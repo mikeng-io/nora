@@ -110,7 +110,7 @@ describe("what is written and not sent", () => {
     p.type("hello");
     p.say("hello", null);
     p.ownStorage.setItem("ticks", "[1]");
-    expect(p.unsent.get()).toEqual({ who: null, draft: "", waiting: [] });
+    expect(p.unsent.get()).toEqual({ who: null, draft: "", about: null, answers: null, waiting: [] });
     expect(device()).toBe("");
   });
 
@@ -127,5 +127,45 @@ describe("what is written and not sent", () => {
     expect(p.unsent.get().waiting[0]).not.toHaveProperty("refused");
     p.writtenBy("a");
     expect(texts(p)).toEqual(["from a"]);
+  });
+});
+
+describe("what the words being typed are about", () => {
+  const about = { kind: "thread" as const, id: "t1", label: "Dinner on Friday" }, answers = { line: "l7", part: [4, 11] as [number, number] };
+  it("comes back with the words after a reload, without its name, and goes with them", async () => {
+    const p = await page();
+    p.writtenBy("a");
+    p.point({ about });
+    p.type("make it nine people", answers);
+    expect(device()).not.toContain("Dinner");
+    const reopened = await page();
+    reopened.writtenBy("a");
+    expect(reopened.unsent.get()).toMatchObject({ draft: "make it nine people", about: { ...about, label: "" }, answers });
+    reopened.type("", null);
+    reopened.point({ about: null });
+    expect(device()).toBe("");
+  });
+
+  it("does not come back without words, and is nobody else's", async () => {
+    const p = await page();
+    p.writtenBy("a");
+    p.point({ about });
+    const reopened = await page();
+    reopened.writtenBy("a");
+    expect(reopened.unsent.get().about).toBeNull();
+    p.type("why?");
+    p.writtenBy("b");
+    expect(p.unsent.get()).toMatchObject({ draft: "", about: null, answers: null });
+  });
+
+  it("stays in the page where it was chosen while another page keeps something else, name and all", async () => {
+    const p = await page();
+    p.writtenBy("a");
+    p.point({ about });
+    dispatchEvent(new StorageEvent("storage", { key: "nora/a/seen", newValue: "l9" }));
+    expect(p.unsent.get().about).toEqual(about);
+    p.type("why?");
+    dispatchEvent(new StorageEvent("storage", { key: "nora/a/draft", newValue: "why?" }));
+    expect(p.unsent.get().about).toEqual(about);
   });
 });

@@ -31,7 +31,7 @@ links:
 - **Nora's rosette is her live state.** Her thread is wound about the clasp in five
   petals. It turns slowly while she is awake, opens as someone types to her, gathers
   into a swell that runs round while she works, ripples when her words arrive, and lies grey and still
-  when her state cannot be read. Words beside it say the same.
+  when she cannot answer or [nobody can say](../web/status.md#how-she-is). Words beside it say the same.
 - **What is touched answers.** The thread beside a row leans to the hand and springs
   back, a length of time is pulled between two knots, a tool on her thread swings, a
   figure rolls to its value, a document grows out of its sheet. An answer ends when

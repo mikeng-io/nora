@@ -31,7 +31,7 @@ export function healthList() {
   const manages = demo.manages.get();
   return ok(page(Object.keys(PARTS).filter((id) => manages || id !== "activity").sort().map((id): Part => {
     const [state = "ok", from = 0, , reason = null] = gaps(id).find(([, begins, hours]) => begins === hours) ?? [];
-    return { id, state, reason: manages ? reason : null, since: state !== "ok" && from < DAY && (manages || id !== "positions") ? ago(from) : null, last_event_at: null, recorded_since: manages ? ago(PARTS[id]![1] ?? SINCE) : null };
+    return { id, state, reason: manages ? reason : null, since: state !== "ok" && from < DAY && (manages || id !== "positions") ? ago(from) : null, last_event_at: null, first_recorded_at: manages ? ago(PARTS[id]![1] ?? SINCE) : null };
   }), "id"));
 }
 
@@ -39,6 +39,6 @@ export function interruptionList(id: string) {
   if (!demo.manages.get() || !PARTS[id]) return nothing();
   // No further back than ninety days or the first record, where a stretch may already have been going on.
   const first = Math.min(TOLD, PARTS[id][1] ?? SINCE);
-  const items = gaps(id).filter(([, from, hours]) => from - hours < first).map(([state, from, hours, reason = null]): Stretch => ({ state, reason, from: ago(Math.min(from, first)), until: from === hours ? null : ago(from - hours) }));
+  const items = gaps(id).filter(([, from, hours]) => from - hours < first).map(([state, from, hours, reason = null]): Stretch => ({ state, reason, since: ago(Math.min(from, first)), until: from === hours ? null : ago(from - hours) }));
   return ok({ ...page(items, "newest"), covers: { since: ago(first), until: new Date(nowMs()).toISOString() } });
 }

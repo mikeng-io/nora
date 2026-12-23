@@ -7,7 +7,7 @@ import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { t } from "../i18n";
 import { nowMs } from "../now";
-import { Avatar, useNames } from "../shell/people";
+import { Avatar, nameOf, useNames } from "../shell/people";
 import { CityPicture } from "./CityPicture";
 import { useWeek } from "./data";
 import { signal, whereNow } from "./signal";
@@ -33,7 +33,7 @@ export function NowMap({ map }: { map: boolean }) {
     return l ? [{ person: tr.person, at: l.at, key: tr.person.id }] : [];
   });
   const near = people.map((p) => p.at);
-  const others = positions.filter((p) => !tracks.some((tr) => tr.person.id === p.person_id));
+  const others = positions.filter((p) => !tracks.some((tr) => tr.person.id === p.person.id));
   if (read.isPending) return <><h2 className="rl">{t("frame.now")}</h2><Waiting what={t("read.whereabouts")} /></>;
   // The frame is on every page, so it does not complain there of what no route serves yet.
   if (!week) return read.error && !(read.error instanceof Unserved) ? <><h2 className="rl">{t("frame.now")}</h2><ReadNotice error={read.error} what={t("read.whereabouts")} /></> : null;
@@ -59,9 +59,9 @@ export function NowMap({ map }: { map: boolean }) {
           );
         })}
         {others.map((p) => (
-          <Link key={p.person_id} to="/people/$id" params={{ id: p.person_id }}>
-            <Avatar person={{ id: p.person_id, name: p.name }} />
-            <span><b>{p.name}</b><span className="soft">{where(p.person_id, now)}</span></span>
+          <Link key={p.person.id} to="/people/$id" params={{ id: p.person.id }}>
+            <Avatar person={p.person} />
+            <span><b>{nameOf(p.person)}</b><span className="soft">{where(p.person.id, now)}</span></span>
           </Link>
         ))}
       </div>

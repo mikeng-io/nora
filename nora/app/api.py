@@ -321,6 +321,7 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
     location_unit: Callable[[str, str], str | None] | None = None,
@@ -355,7 +356,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if exports is not None:
@@ -367,7 +368,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
@@ -405,8 +406,7 @@ def public_routes(
                 viewer_access=functools.partial(
                     viewer_scopes, topology=topology, authority=authority,
                 ),
-                screen=screen,
-                room_label=room_label,
+                screen=screen, room_label=room_label, primary_room=primary_room,
             )
         )
     if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
@@ -423,7 +423,7 @@ def public_routes(
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         graph = thread_graph(access)
-        for route in (threads_route, holdings_route):
+        for route in (functools.partial(threads_route, primary_room=primary_room), holdings_route):
             routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
                                 screen=screen, room_label=room_label))
     routes += _management_routes(

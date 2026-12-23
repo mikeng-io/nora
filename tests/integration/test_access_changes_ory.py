@@ -228,7 +228,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     assert resp.status == 200
     alice = _Notices(resp)
     before = await rooms_read()
-    assert before[own] == _label(*RETRACTED) and others[RETRACTED] in before  # the control
+    assert before[own]["name"] == _label(*RETRACTED) and others[RETRACTED] in before  # the control
 
     async def found(cause: Callable[[], Awaitable[None]]) -> list[tuple[str, str]]:
         started = asyncio.get_running_loop().time()
@@ -262,7 +262,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     assert await found(retract) == ACCESS
     after = await rooms_read()  # a read after the notice shows only the new state
     assert others[RETRACTED] not in after
-    assert own in after and after[own] is None  # the maker still reads it, with no room label
+    assert own in after and after[own] is None  # the maker still reads it, with no room
     assert await found(deny) == ACCESS
     assert await found(roster_departure) == ACCESS
     assert await found(opened_to_anyone) == ACCESS
