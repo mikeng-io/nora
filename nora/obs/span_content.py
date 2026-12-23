@@ -1,6 +1,6 @@
 """What a span may carry when it leaves the process. A library's says which call it was, how long
-it took and how it ended, never a value that was in it. Nora's own spans lose only the values a
-database error quotes, and those of the model calls pass unchanged."""
+it took and how it ended, never a value that was in it. Nora's own spans lose only what an error
+of the database, Redis or aiohttp quotes, and those of the model calls pass unchanged."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from opentelemetry.trace import Status
 _LIBRARIES = "opentelemetry.instrumentation."
 _OURS = "nora"
 _DATABASE_ERRORS = ("sqlalchemy.exc.", "asyncpg.exceptions.")
+#: Their text quotes a whole address, credentials included, or a key.
+_ADDRESS_ERRORS = ("aiohttp.client_exceptions.", "aiohttp.http_exceptions.", "redis.exceptions.")
 
 #: The path segments of the services Nora calls that name a route. Any other one may be an
 #: account, a room or a credential, so it is masked.
@@ -62,11 +64,14 @@ def _type_only(event: Event) -> Event:
     return Event(event.name, kept, event.timestamp)
 
 
-def _without_the_row(event: Event) -> Event:
-    """Keep the type and first line of an error a database error is behind, up to what it quotes."""
+def _without_quotes(event: Event) -> Event:
+    """Keep a database error's first line up to what it quotes, an address error's type only."""
     told = dict(event.attributes or {})
-    if not any(name in f"{told.get('exception.type')} {told.get('exception.stacktrace')}"
-               for name in _DATABASE_ERRORS):
+    # The stack names the errors behind this one, whose words it may repeat.
+    behind = f"{told.get('exception.type')} {told.get('exception.stacktrace')}"
+    if any(name in behind for name in _ADDRESS_ERRORS):
+        return _type_only(event)
+    if not any(name in behind for name in _DATABASE_ERRORS):
         return event
     first = str(told.get("exception.message", "")).partition("\n")[0]
     told["exception.message"] = _LITERAL.sub("?", first.partition(": ")[0])
@@ -82,7 +87,7 @@ def _without_values(span: ReadableSpan, *, strangers_call: bool) -> ReadableSpan
     if not (library or strangers_call or (name.startswith(_OURS) and span.events)):
         return span
     attributes: dict[str, Any] = dict(span.attributes or {})
-    events, status = [_without_the_row(event) for event in span.events], span.status
+    events, status = [_without_quotes(event) for event in span.events], span.status
     if library or strangers_call:
         events, status = [_type_only(event) for event in span.events], Status(status.status_code)
     if library:

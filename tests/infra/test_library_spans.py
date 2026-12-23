@@ -4,27 +4,28 @@ are real, because their drivers and their error texts are what is read here."""
 from __future__ import annotations
 
 import json
-import socket
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractContextManager
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
 import redis.asyncio as aioredis
 import sqlalchemy as sa
+import yarl
 from aiohttp import web
-from aiohttp.abc import AbstractResolver, ResolveResult
 from aiohttp.test_utils import TestServer
 from opentelemetry import baggage, context, trace
 from opentelemetry.instrumentation._semconv import _OpenTelemetrySemanticConventionStability
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Span
+from strands.tools.mcp.mcp_instrumentation import inject_trace_context
 
 from nora.config import TracingConfig
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs import bootstrap
-from nora.obs.trace_context import NoraPropagator
+from nora.obs.trace_context import NoraPropagator, note_destination
 from nora.obs.tracing import instrument_aiohttp_app
 from nora.obs.tracing import span as nora_span
 
@@ -93,21 +94,9 @@ async def server() -> AsyncIterator[TestServer]:
         yield running
 
 
-class _EverythingIsHere(AbstractResolver):
-    """Answer the loopback address for every name, so a public host can be called in a test."""
-
-    async def resolve(
-        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET,
-    ) -> list[ResolveResult]:
-        return [ResolveResult(hostname=host, host="127.0.0.1", port=port, family=socket.AF_INET,
-                              proto=0, flags=0)]
-
-    async def close(self) -> None:
-        """Nothing is held."""
-
-
-def _any_host() -> aiohttp.ClientSession:
-    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=_EverythingIsHere()))
+def _any_host(server: TestServer) -> aiohttp.ClientSession:
+    """A session whose every request, to whatever host, reaches `server` as its proxy."""
+    return aiohttp.ClientSession(proxy=server.make_url("/"))
 
 
 async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_them(
@@ -156,7 +145,7 @@ def test_the_file_exporter_writes_the_spans_of_the_process(tmp_path, leaving):
 async def test_an_address_leaves_as_its_host_and_route(leaving, server, path, route):
     address = f"http://{ACCOUNT}:{BOT_TOKEN.split(':')[1]}@api.example.org:{server.port}{path}"
     with leaving.work():
-        async with _any_host() as session, session.post(address, data=WORDS):
+        async with _any_host(server) as session, session.post(address, data=WORDS):
             pass
     spans = leaving.calls()
     _assert_nothing_private(spans, "POST")
@@ -168,7 +157,7 @@ async def test_an_address_leaves_as_its_host_and_route(leaving, server, path, ro
 async def test_a_failed_request_leaves_without_its_address(leaving, server):
     address = f"http://api.example.org:{server.port}/bot{BOT_TOKEN}/getMe?circle={PHONE}"
     with leaving.work():
-        async with _any_host() as session:
+        async with _any_host(server) as session:
             with pytest.raises(aiohttp.TooManyRedirects, match="Synthetic"):
                 await session.get(address)
     spans = leaving.calls()
@@ -183,9 +172,9 @@ async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):
     heard = {}
     try:
         with leaving.work():
-            async with _any_host() as session:
+            async with _any_host(server) as session:
                 for host in ("api.example.org", "discord-bridge", "host.docker.internal",
-                             "127.0.0.1", "8.8.8.8.example.org"):
+                             "127.0.0.1", "8.8.8.8", "8.8.8.8.example.org"):
                     async with session.get(f"http://{host}:{server.port}/v1/self") as answer:
                         heard[host] = await answer.json()
     finally:
@@ -205,8 +194,17 @@ def test_a_process_strangers_call_sends_its_trace_and_joins_none(leaving):
     assert not trace.get_current_span(strangers.extract(named)).get_span_context().is_valid
     sent: dict[str, str] = {}
     with leaving.work() as work:
+        note_destination(work, SimpleNamespace(url=yarl.URL("http://kratos:4433/sessions")))
         strangers.inject(sent)
     assert sent["traceparent"].split("-")[1] == f"{work.get_span_context().trace_id:032x}"
+
+
+def test_a_tool_call_to_an_mcp_server_carries_no_trace(leaving):
+    with leaving.work() as work:
+        assert inject_trace_context({"own": "kept"}) == {"own": "kept"}
+        note_destination(work, SimpleNamespace(url=yarl.URL("http://bridge:1/v1/self")))
+        assert "traceparent" in inject_trace_context({})  # a mark is what lets it through
+        assert inject_trace_context({}) is None  # and it holds for one request
 
 
 async def test_a_statement_leaves_with_its_placeholders(leaving, clean_pg_url):
@@ -233,10 +231,11 @@ async def test_a_refused_row_leaves_without_the_value_postgres_quotes(leaving, c
         async with engine.connect() as conn:
             await conn.execute(sa.text("CREATE TEMP TABLE one_phone (phone text UNIQUE)"))
             await conn.execute(add, {"phone": PHONE})
-            with pytest.raises(sa.exc.IntegrityError, match="12345678"), leaving.work():
+            with pytest.raises(sa.exc.IntegrityError) as raised, leaving.work():
                 await conn.execute(add, {"phone": PHONE})
     finally:
         await engine.dispose()
+    assert PHONE in str(raised.value.orig.__cause__)  # what the driver, and so its span, is told
     (refused,) = leaving.calls()
     _assert_nothing_private([refused], "INSERT")
     assert not refused.status.is_ok
@@ -277,6 +276,47 @@ async def test_noras_span_tells_a_database_error_without_the_value(
     (event,) = turn.events
     assert event.attributes["exception.message"].endswith(told)
     assert "exception.type" in event.attributes and not turn.status.is_ok
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["itself", "behind-another"])
+async def test_noras_span_tells_an_address_error_by_its_type(
+    leaving, server, redis_client, monkeypatch, wrapped,
+):
+    monkeypatch.setattr(trace, "get_tracer", leaving.provider.get_tracer)
+    address = f"http://api.example.org:{server.port}/bot{BOT_TOKEN}/getMe?circle={PHONE}"
+
+    async def ask_http() -> None:
+        async with _any_host(server) as session:
+            await session.get(address)
+
+    async def ask_redis() -> None:
+        await redis_client.xreadgroup(ACCOUNT, PHONE, {f"nora:{ACCOUNT}": ">"})
+
+    for ask in (ask_http, ask_redis):
+        with pytest.raises(Exception, match=r"Synthetic|some\.account"), nora_span("turn"):
+            try:
+                await ask()
+            except Exception as exc:
+                if wrapped:
+                    raise RuntimeError(str(exc)) from exc
+                raise
+    _assert_nothing_private(leaving.all(), "turn")
+    turns = [left for left in leaving.all() if left.name == "turn"]
+    assert [list(event.attributes) for turn in turns for event in turn.events] == [
+        ["exception.type"], ["exception.type"]]
+
+
+async def test_an_error_of_the_database_lists_no_bound_value(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.connect() as conn:
+            with pytest.raises(sa.exc.DBAPIError) as refused:
+                await conn.execute(sa.text("SELECT CAST(:said AS text), CAST(:n AS text) || 1/0"),
+                                   {"said": WORDS, "n": PHONE})
+    finally:
+        await engine.dispose()
+    assert "division by zero" in str(refused.value)
+    assert WORDS not in str(refused.value) and PHONE not in str(refused.value)
 
 
 def test_noras_span_tells_any_other_error_whole(leaving, monkeypatch):

@@ -17,7 +17,7 @@ from opentelemetry.propagators.textmap import (
 from opentelemetry.trace import Span, get_current_span
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-_to_a_third_party: ContextVar[bool] = ContextVar("nora_request_to_a_third_party", default=False)
+_to_our_own: ContextVar[bool] = ContextVar("nora_request_to_our_own_service", default=False)
 
 
 def _is_ours(host: str | None) -> bool:
@@ -33,7 +33,7 @@ def _is_ours(host: str | None) -> bool:
 def note_destination(_span: Span, params: aiohttp.TraceRequestStartParams) -> None:
     """Tell the propagator whose service the request goes to. The aiohttp instrumentor calls this
     directly before it injects."""
-    _to_a_third_party.set(not _is_ours(params.url.host))
+    _to_our_own.set(_is_ours(params.url.host))
 
 
 class NoraPropagator(TraceContextTextMapPropagator):
@@ -56,10 +56,11 @@ class NoraPropagator(TraceContextTextMapPropagator):
         self, carrier: CarrierT, context: Context | None = None,
         setter: Setter[CarrierT] = default_setter,
     ) -> None:
-        """Write nothing for a call that is not recorded either, because the service called would
-        then record nothing."""
-        withheld = _to_a_third_party.get()
-        _to_a_third_party.set(False)
+        """Write only for a request marked as going to our own service: other libraries inject too,
+        into what a third party reads. Write nothing for a call that is not recorded, because the
+        service called would then record nothing."""
+        ours = _to_our_own.get()
+        _to_our_own.set(False)
         calling = get_current_span(context).get_span_context()
-        if not withheld and calling.trace_flags.sampled:
+        if ours and calling.trace_flags.sampled:
             super().inject(carrier, context, setter)
