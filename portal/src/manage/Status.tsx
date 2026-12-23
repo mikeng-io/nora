@@ -8,6 +8,7 @@ import { parts as joined, t, tn } from "../i18n";
 import { useNow } from "../now";
 import { list, platformName } from "../shell/people";
 import { Rosette } from "../thread/Rosette";
+import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, dayLabel, hourMinute, lasted } from "../time";
 import { atPresent, days, DAYS, faults, grouped, old, type Day, type Past } from "./vitals";
@@ -81,6 +82,8 @@ function Part({ part, now }: { part: HealthPart; now: number }) {
           <Seam days={read.data ? days(part, past, now, Date.parse(read.data.when)) : []} />
         </summary>
         <ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />
+        {read.isPending && <Waiting what={t("read.past")} many={1} />}
+        {read.data && !read.data.payload && <p className="small soft">{t("read.nothing")}</p>}
         {read.data?.payload && <Interrupted part={part} all={past} now={now} stale={old(read.data.when, now)} />}
       </details>
     </li>

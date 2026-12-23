@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { LinkProps } from "@tanstack/react-router";
 import { FileText, UsersRound } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
+import { Unserved } from "../api/client";
 import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
 import { PlaceIcon } from "../circle/parts";
@@ -15,6 +16,12 @@ export type Known = { kind: "thread" | "person" | "place" | "room" | "document";
 
 /** Everything the person may see, by name: what the jump box goes to and `@` points at. */
 export const useRecords = (): Known[] => useAll().known;
+
+/** The same for whoever looks for a name: whether some are still to come, and why others cannot be read. */
+export function useNamed(): { known: Known[]; waits: boolean; error: unknown } {
+  const { known, reads } = useAll(), all = Object.values(reads), errors = all.map((r) => r.error).filter(Boolean);
+  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)) ?? errors[0] };
+}
 
 /** One record by its kind and id, and whether Nora answered at all when it is not there. */
 export function useRecord(kind: Known["kind"], id: string): { record: Known | undefined; error: unknown; answered: boolean } {

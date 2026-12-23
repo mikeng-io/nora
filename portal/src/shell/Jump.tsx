@@ -8,8 +8,10 @@ import { t } from "../i18n";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Spool } from "./icons";
-import { matching, useRecords } from "./records";
+import { matching, useNamed, type Known } from "./records";
+import { ReadNotice } from "../threads/ReadNotice";
 import { useManages } from "./session";
+import { Nothing, Waiting } from "./states";
 import { store } from "./store";
 import { setTheme } from "./theme";
 
@@ -46,7 +48,8 @@ export function Jump() {
 function Box() {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
-  const items = useItems();
+  const { known, waits, error } = useNamed(), items = useItems(known);
+  const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
   const found = matching(items, said).slice(0, said ? 8 : 9);
@@ -63,7 +66,7 @@ function Box() {
         {icon(Search)}
         <span className="sr">{t("jump.label")}</span>
         <input
-          autoFocus role="combobox" aria-expanded="true" aria-controls="jump-list" aria-activedescendant={shown[chosen] ? `jump-${shown[chosen].id}` : undefined}
+          ref={field} autoFocus role="combobox" aria-expanded="true" aria-controls="jump-list" aria-activedescendant={shown[chosen] ? `jump-${shown[chosen].id}` : undefined}
           placeholder={t("jump.placeholder")} value={text}
           onChange={(e) => (setText(e.target.value), setAt(0))}
           onKeyDown={(e) => {
@@ -83,14 +86,19 @@ function Box() {
           </li>
         ))}
       </ul>
+      {/* Whoever asks again goes on typing. */}
+      {(waits || !!error || (said && !found.length)) && (
+        <div className="jumpsays" onClick={() => field.current?.focus()}>
+          {waits ? <Waiting what={t("read.names")} many={1} /> : error ? <ReadNotice error={error} what={t("read.names")} /> : <Nothing>{t("documents.noneFound")}</Nothing>}
+        </div>
+      )}
     </>
   );
 }
 
-function useItems(): Item[] {
+function useItems(records: Known[]): Item[] {
   const navigate = useNavigate();
   const manages = useManages();
-  const records = useRecords();
   return useMemo(() => {
     const viewTransition = true;
     return [
