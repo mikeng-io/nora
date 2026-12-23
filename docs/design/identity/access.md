@@ -148,14 +148,17 @@ allow.
 - **An account is shown where it is seen.** Of a person's accounts those are shown whose
   platform a member list or a room within the resource sees them on, by the label and never
   by an identifier; without a label, by the last four digits of its phone. When they hold
-  several on one platform, nothing says which was seen, so only the platform is told.
+  several on one platform, nothing says which was seen, so only the platform is told. So a
+  missing label can hint at a second account there; no answer says that there is one.
 - **Whether somebody could be given a management action** is one yes or no about their
   [proof](../web/sign-in.md#fresh-proof). A holder of delegate anywhere within the resource is
   told it of the people there, and everyone of themselves.
 - **What changed is read as what stands.** Whoever reads the statements of an action on a
   resource reads when one was given and taken back there, through which source, and by whom
   where that is recorded. That two identities became one is never such a change: what
-  each was given reads as given to the one they are.
+  each was given reads as given to the one they are. Where a room belongs is configuration
+  and keeps no history, so whoever manages a room today also reads what changed on it
+  while it belonged to another unit.
 - **A source, not its roster.** A derived statement says that it came from a member
   list; it names the list's resource only when that is within reach.
 - **Nothing outside the reach shows**, nor that there is any: it reads as nothing

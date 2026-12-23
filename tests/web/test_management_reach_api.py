@@ -106,7 +106,8 @@ def policy_text(*, other_unit: bool, second_space: bool, twin: bool = False) -> 
         'default = "deny"\n\n[dm]\npersons = ["alice"]\n\n'
         '[units.family]\nworkspace = "home"\nprimary = true\n\n'
         '[units.work]\nworkspace = "home"\n\n'
-        '[[conversations]]\nplatform = "signal"\nid = "sig-north"\nlabel = "North"\n'
+        '[[conversations]]\nplatform = "signal"\nid = "sig-north"\n'
+        'also_ids = ["sig-north-other"]\nlabel = "North"\n'
         'unit = "family"\npersons = ["alice"]\ndescription = "the kitchen table"\n'
         'home_room = true\nproactive = true\n\n'
         '[[conversations]]\nplatform = "signal"\nid = "sig-south"\nlabel = "South"\n'
@@ -681,7 +682,7 @@ async def test_a_suspended_and_an_unregistered_subject_are_shown_plainly(
     items = (await get(_statements(rid[HALL]), "roomadmin"))["payload"]["items"]
     subjects = [s["subject"] for s in items if s["subject"] != "anyone"]
     assert subjects == [{"id": "bob", "name": "Bob"}, {"id": "dora", "name": "Dora"},
-                        {"id": "ghost"}]
+                        {"id": "ghost", "name": None}]
 
 
 async def test_answers_page_and_a_cursor_minted_for_another_resource_is_refused(

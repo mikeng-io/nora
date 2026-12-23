@@ -41,6 +41,8 @@ from tests.web.test_management_reach_api import (
     NORTH,
     PHONE,
     ROSTER,
+    SIBLING,
+    SIDE,
     SOUTH,
     SPACE,
     SYNC_SERVICE,
@@ -60,6 +62,7 @@ AT: dict[ResourceAddress, Scope] = {
     SOUTH: Scope(ScopeKind.ROOM, "signal/sig-south"),
     DESK: Scope(ScopeKind.ROOM, "signal/sig-desk"),
     HALL: Scope(ScopeKind.ROOM, f"discord/{GUILD}/{CHANNEL}"),
+    SIDE: Scope(ScopeKind.ROOM, f"discord/{GUILD}/{SIBLING}"),
     FAMILY: Scope(ScopeKind.UNIT, "family"),
     WORK: Scope(ScopeKind.UNIT, "work"),
 }
@@ -260,6 +263,7 @@ async def test_an_account_is_shown_by_its_label_and_never_by_a_number_or_a_handl
         ("kitchen phone", "+15550100011"), (None, "+15550100022"),
         ("+1 555 010 0033", "+15550100033"),
         ("call 5550100044", "+15550199999"), ("@handle", "+15550100055"),
+        (None, "7766"), (None, "+17765"),
     )):
         person = f"held-{n}"
         await world.bindings.register(
@@ -275,8 +279,29 @@ async def test_an_account_is_shown_by_its_label_and_never_by_a_number_or_a_handl
         shown[item["id"]] = [(a["label"], a["phone_ends"]) for a in item["accounts"]]
     assert status == 200 and shown == {
         "bob": [(None, None)], "held-0": [("kitchen phone", None)], "held-1": [(None, "0022")],
-        "held-2": [(None, "0033")], "held-3": [(None, "9999")], "held-4": [(None, "0055")]}
-    assert b"55501" not in raw and b"@" not in raw
+        "held-2": [(None, "0033")], "held-3": [(None, "9999")], "held-4": [(None, "0055")],
+        # Four digits would be the whole number, and of five they are only its end.
+        "held-5": [(None, None)], "held-6": [(None, "7765")]}
+    assert b"55501" not in raw and b"@" not in raw and b"7766" not in raw
+
+
+async def test_a_label_that_holds_the_accounts_own_handle_or_id_is_not_shown(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    for person, kind, value, label in (
+        ("fay", "user_id", "fay_h", "ask FAY_H first"), ("gus", "user_id", "4242", "desk 4242"),
+        ("hal", "user_id", "4343", "desk 4242"),
+    ):
+        await world.person(person, person.title())
+        await _account(world, person, "discord", kind, value, label)
+        await _join(world, person, HALL)
+    client = await aiohttp_client(world.door())
+    rid = await ids_of(_getter(client))
+    told = {person: (await _one(client, "roomadmin", _people(rid[HALL]), person))["accounts"]
+            for person in ("fay", "gus", "hal")}
+    assert {person: [a["label"] for a in accounts] for person, accounts in told.items()} == {
+        "fay": [None], "gus": [None], "hal": ["desk 4242"]}
 
 
 async def test_of_two_accounts_on_one_platform_neither_is_told(
@@ -288,6 +313,76 @@ async def test_of_two_accounts_on_one_platform_neither_is_told(
     rid = await ids_of(_getter(client))
     assert (await _one(client, "roomadmin", _people(rid[HALL]), "dora"))["accounts"] == [
         {"platform": "discord", "label": None, "phone_ends": None}]
+
+
+async def test_a_second_account_takes_the_label_or_the_digits_away_and_nothing_else(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    """What `access.md` says openly: the gap can hint that there is another account, and no
+    byte of the answer says which, or where."""
+    world = await _world(tmp_path)
+    await world.bindings.register(
+        person=ManagedPerson("fay", PersonLifecycle.ACTIVE, display_name="Fay"),
+        account=ManagedAccount(
+            str(uuid4()), "fay", "signal",
+            frozenset({Identifier("signal", "phone", "+15550100066")}), AccountState.BOUND))
+    await _join(world, "fay", NORTH)
+    client = await aiohttp_client(world.door())
+    rid = await ids_of(_getter(client))
+    probes = (
+        ("roomadmin", HALL, "dora", "discord", "user_id", "label", "dora's desk"),
+        ("unitadmin", NORTH, "fay", "signal", "uuid", "phone_ends", "0066"))
+    for reader, where, person, platform, kind, told, value in probes:
+        before = await _one(client, reader, _people(rid[where]), person)
+        assert before["accounts"][0][told] == value
+        await _account(world, person, platform, kind, str(uuid4()), "elsewhere")
+        after = await _one(client, reader, _people(rid[where]), person)
+        gap = [{**before["accounts"][0], told: None}]
+        assert after == {**before, "accounts": gap}
+
+
+async def test_a_member_under_any_id_of_a_room_is_in_it(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    out = await world.bindings.set_membership(
+        person_id="erin", scope=Scope(ScopeKind.ROOM, "signal/sig-north-other"), member=True,
+        source="registration")
+    assert out.status is OutcomeStatus.COMPLETE
+    client = await aiohttp_client(world.door())
+    rid = await ids_of(_getter(client))
+    assert await _names(client, "unitadmin", _people(rid[NORTH])) == ["bob", "erin"]
+    assert await _names(client, "unitadmin", _people(rid[SOUTH])) == []
+
+
+async def test_a_retired_room_is_read_with_its_people_and_changes_by_who_manages_above_it(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    given = _allow("bob", Action.VIEW, SIDE)
+    await world.add(given)
+    await world.statements.change(release=(given,), operation_id="op-back")
+    await world.add(_allow("carol", Action.SPEAK, SIDE))
+    await _join(world, "erin", SIDE)
+    client = await aiohttp_client(world.door())
+    get = _getter(client)
+    rid = await ids_of(get)
+    paths = (_people(rid[SIDE]), _changes(rid[SIDE]),
+             f"/v1/management/changes?within={rid[SPACE]}", _people(rid[SPACE]))
+    live = [await _raw(client, path, "spaceadmin") for path in paths]
+    world.directory.channels[GUILD] = {CHANNEL: "hall"}
+    side = await get(f"/v1/management/resources/{rid[SIDE]}", "spaceadmin")
+    assert side["payload"]["retired"] is True
+    assert await _names(client, "spaceadmin", paths[0]) == ["carol", "erin"]
+    changes = (await get(paths[1], "spaceadmin"))["payload"]["items"]
+    assert [(c["kind"], c["subject"]["id"]) for c in changes] == [
+        ("given", "carol"), ("taken_back", "bob"), ("given", "bob")]
+    # Retired says nothing new about who is there or what was done there.
+    assert [await _raw(client, path, "spaceadmin") for path in paths] == live
+    # Whoever manages only the room beside it finds what they find for no room at all.
+    for make in (_people, _changes):
+        assert await _raw(client, make(rid[SIDE]), "roomadmin") == (
+            await _raw(client, make(UNKNOWN), "roomadmin"))
 
 
 async def test_a_member_list_of_a_whole_unit_says_on_which_platform_they_are_seen(
@@ -322,6 +417,11 @@ async def test_only_who_may_delegate_within_it_reads_whether_somebody_else_has_t
     assert await ready("spaceadmin") == {
         "bob": False, "both": False, "dora": True, "roomadmin": False}
     assert (await ready("both", FAMILY))["dora"] is True
+    # Nobody signs in as them: that is a no, and not something that could not be read.
+    world.sessions.admitted.discard("bob")
+    body = await _getter(client)(_people(rid[HALL]), "spaceadmin")
+    assert {i["id"]: i["ready"] for i in body["payload"]["items"]}["bob"] is False
+    assert body["from"]["complete"] is True
     assert set((await ready("both", NORTH)).values()) == {None}
     assert set((await ready("members")).values()) == {None}
     # One's own is told to everybody, and nobody else's with it.
