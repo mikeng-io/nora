@@ -230,11 +230,14 @@ def _what_a_span_may_say(request: Any) -> Any:
     resource = getattr(request.match_info.route, "resource", None)
     route = resource.canonical if resource is not None else "/{unmatched}"
     # Without a `Host` header aiohttp names the address the request arrived on.
-    return request.clone(
+    told = request.clone(
         rel_url=type(request.rel_url).build(path=route, encoded=True),
         headers={name: request.headers[name] for name in _TRACE_HEADERS
                  if name in request.headers},
     )
+    # aiohttp clears this on its own request alone; here it would hold a broken-off answer.
+    told._task = None
+    return told
 
 
 def instrument_aiohttp_app(app: object) -> None:
