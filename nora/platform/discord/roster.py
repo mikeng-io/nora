@@ -57,13 +57,20 @@ def _guild_half(conversation_id: str) -> str | None:
     return None
 
 
+def live_client(client: Any, listener: DiscordListener | None) -> Any:
+    """The client while its gateway answers: ready, or resumed, since it last disconnected. A
+    client that is reconnecting still holds what it knew before."""
+    return client if listener is not None and listener.connected else None
+
+
 def held_members(
     client: Any, listener: DiscordListener | None, guild_id: str,
 ) -> list[Any] | None:
     """The guild's held `discord.Member`s, or `None` unless connected, available, chunked,
     non-empty and with no outage since the last full ready: a held list missing
     someone under-reports, the unsafe direction (module docstring)."""
-    if client is None or listener is None or not listener.connected:
+    client = live_client(client, listener)
+    if client is None or listener is None:
         return None
     if not (guild_id.isascii() and guild_id.isdigit()):
         log.warning("guild_id %r is not a snowflake; member read refused", guild_id)

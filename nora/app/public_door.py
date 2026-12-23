@@ -36,6 +36,7 @@ from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
+from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
@@ -47,6 +48,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -131,6 +133,7 @@ class DoorParts:
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
     recognition: RecognitionOperations
+    recorded_health: RecordedHealth
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -344,6 +347,7 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
+        recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -381,6 +385,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
+        recorded_health=parts.recorded_health,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,

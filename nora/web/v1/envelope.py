@@ -71,6 +71,19 @@ class PagePayload(BaseModel, Generic[ItemT]):
     )
 
 
+class CoversPayload(BaseModel):
+    """The time a list speaks for; nothing is said of what lies outside it."""
+
+    since: datetime
+    until: datetime
+
+
+class CoveredPagePayload(PagePayload[ItemT], Generic[ItemT]):
+    """A page about a stretch of time: what is not listed inside `covers` did not happen there."""
+
+    covers: CoversPayload
+
+
 class ReadEnvelope(BaseModel, Generic[PayloadT]):
     """Six-part wire answer shared by every v1 read route."""
 
@@ -124,11 +137,17 @@ def serialize_list_read(
     if read.payload is not None:
         items = [item_type.model_validate(item) for item in read.payload.items]
         page_model: Any = PagePayload[item_type]  # type: ignore[valid-type]
+        extra: dict[str, Any] = {}
+        if read.payload.covers is not None:
+            page_model = CoveredPagePayload[item_type]  # type: ignore[valid-type]
+            since, until = read.payload.covers
+            extra = {"covers": CoversPayload(since=since, until=until)}
         payload = page_model(
             items=items,
             order=read.payload.order,
             next_cursor=read.payload.next_cursor,
             complete=read.payload.complete,
+            **extra,
         ).model_dump(mode="json")
     return http_status_for(read.outcome), serialize_read_envelope(
         read, payload=payload, trace_id=trace_id,

@@ -1,6 +1,6 @@
 """Digital observations and the continuous-to-discrete boundary."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -78,13 +78,32 @@ class ActivityObservation:
             raise ValueError("Observation requires source, account and aware time")
 
 
+@dataclass(frozen=True, slots=True)
+class SourceAnswer:
+    """How one request went for the source itself, whatever it said of an account: `refused` is
+    Nora herself being turned away, by her key or by a limit on her."""
+
+    outcome: Literal["ok", "unavailable", "refused"]
+
+
+def round_outcome(answers: Collection[SourceAnswer]) -> str | None:
+    """What a round's requests say of the source together; None when it was not asked."""
+    outcomes = {answer.outcome for answer in answers}
+    if len(outcomes) > 1:
+        return "degraded" if "ok" in outcomes else "unavailable"
+    return next(iter(outcomes), None)
+
+
 class ActivitySource(Protocol):
-    """A poll yields once per requested account. A stream may continue yielding."""
+    """A poll yields once per requested account, and once per request how the source itself
+    answered. A stream may continue yielding."""
 
     @property
     def source(self) -> str: ...
 
-    def observations(self, accounts: frozenset[str]) -> AsyncIterator[ActivityObservation]: ...
+    def observations(
+        self, accounts: frozenset[str],
+    ) -> AsyncIterator[ActivityObservation | SourceAnswer]: ...
 
 
 @dataclass(slots=True)

@@ -213,6 +213,26 @@ count of grant writes are kept in one process, so with a second door, or a Nora
 writing beside it, the same operation id can be taken twice across the two, and a
 change of access made in Nora can show here up to a minute late.
 
+### What the status read shows
+
+`GET /v1/system/health` tells of the parts this file switches on: each enabled
+`[platforms]` entry, `[presence]`, and online activity where Discord or `[online]` is on. Social
+reading is not among them yet. The door must be given the same file as Nora, or it tells of
+other parts than she runs. It reads only the `source_health` rows: the list looks one day back,
+so a state older than that has `since: null`, and a part's interruptions go back 90 days.
+
+After four missed readings a part that was well reads `unknown`, at the earliest after five
+minutes. The pace is the one set now (`[presence] cadence_*`), so changing it also changes which
+gaps of the past are told as `unknown`.
+
+`[memory.retention] horizon_days.source_health` also shortens what that read can tell:
+
+| `horizon_days.source_health` | the status read |
+|---|---|
+| unset | rows are never removed; it tells of up to 90 days |
+| 90 or more | the same 90 days, and the table stops growing |
+| fewer than 90 | each sweep moves a part's `recorded_since` up; nothing is said of the days before it, neither that a part worked nor that it did not |
+
 ## Model endpoints
 
 ```toml
