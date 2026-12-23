@@ -263,16 +263,17 @@ async def test_the_door_shows_a_room_the_files_sent_in_it(
 ) -> None:
     async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
         engine, at = create_sql_engine(clean_pg_url), datetime.now(UTC)
+        item = "item:" + "a" * 64  # As a message is registered.
         try:
             async with engine.begin() as conn:
                 await conn.execute(sa.insert(REGISTRY).values(
-                    id="message:door", unit=UNIT, kind="item"))
+                    id=item, unit=UNIT, kind="item"))
                 await conn.execute(sa.insert(MESSAGES).values(
-                    graph_id="message:door", unit=UNIT, platform=ROOM[0], conversation_id=ROOM[1],
+                    graph_id=item, unit=UNIT, platform=ROOM[0], conversation_id=ROOM[1],
                     conversation_type="group", origin_room=f"{ROOM[0]}:{ROOM[1]}",
                     sender_id="generated-sender", person_id=world.person,
                     ts=int(at.timestamp() * 1000), occurred_at=at, asserted_at=at, valid_from=at,
-                    body="[document]", media_json=media_json(
+                    body="[document]", raw_json="{}", media_json=media_json(
                         (MediaBlob("d" * 64, "application/pdf", 9, "plan.pdf"),))))
         finally:
             await engine.dispose()
@@ -280,14 +281,19 @@ async def test_the_door_shows_a_room_the_files_sent_in_it(
         [room] = rooms["payload"]["items"]
         status, body = await world.get(
             f"/v1/files/attachments?unit={UNIT}&room={room['id']}", headers=world.headers)
+        for shown in body["payload"]["items"]:
+            _, alone = await world.get(
+                f"/v1/files/attachments/{shown['id']}", headers=world.headers)
+            assert alone["payload"] == shown
         for path in ("documents", "exports"):
             one = await world.get(f"/v1/files/{path}?room={room['id']}", headers=world.headers)
             assert (one[0], one[1]["outcome"]) == (200, "ok"), one
     assert (status, body["outcome"]) == (200, "ok"), body
-    [item] = body["payload"]["items"]
-    assert (item["name"], item["sent_by"]) == (
+    assert body["payload"]["complete"]
+    [file] = body["payload"]["items"]
+    assert (file["name"], file["sent_by"]) == (
         "plan.pdf", {"id": world.person, "name": "Door Person"})
-    assert item["source"]["room"] == {"id": room["id"], "name": room["name"]}
+    assert file["source"]["room"] == {"id": room["id"], "name": room["name"]}
 
 
 @pytest.mark.fresh_database
