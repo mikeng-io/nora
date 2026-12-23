@@ -73,10 +73,12 @@ log = logging.getLogger("nora.app.public_door")
 
 Close = Callable[[], Awaitable[None]]
 
-#: How many music searches run at once, and how many reads of a file from its store.
+#: How many music searches run at once, how many reads of a piece of a file, and how many checks
+#: of a whole file before it is first sent.
 SEARCH_THREADS = 4
 FILE_THREADS = 8
-#: How long either waits for a thread before it is unavailable, in seconds.
+CHECK_THREADS = 4
+#: How long any of them waits for a thread before it is unavailable, in seconds.
 LONGEST_WAIT = 10.0
 
 
@@ -218,18 +220,23 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
         log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
         return None
     import boto3
+    from botocore.config import Config as StoreConfig
 
     from nora.infra.blobs.rustfs import RustfsBlobStore
 
     s3 = boto3.client("s3", endpoint_url=rustfs.endpoint, aws_access_key_id=access_key,
-                      aws_secret_access_key=secret_key)
+                      aws_secret_access_key=secret_key,
+                      # A connection for every thread, so a check never takes a piece's.
+                      config=StoreConfig(max_pool_connections=FILE_THREADS + CHECK_THREADS))
 
     async def _close() -> None:
         await asyncio.to_thread(s3.close)
 
     files = BlockingPool("door-files", threads=FILE_THREADS, longest_wait=LONGEST_WAIT)
-    owned += (_close, files.aclose)
-    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run)
+    checks = BlockingPool("door-checks", threads=CHECK_THREADS, longest_wait=LONGEST_WAIT)
+    owned += (_close, files.aclose, checks.aclose)
+    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run,
+                           run_check=checks.run)
 
 
 def _parts(

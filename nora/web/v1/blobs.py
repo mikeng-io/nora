@@ -27,7 +27,8 @@ from nora.domain.api import (
     Read,
     ReadOutcome,
 )
-from nora.domain.blobs import CheckedBlob
+from nora.domain.asker import asker_is_there
+from nora.domain.blobs import BROKEN_OFF, CheckedBlob
 
 from .envelope import (
     UNAUTHORIZED_RESPONSE,
@@ -288,11 +289,16 @@ def add_blob_paths(
 
 def _let_go_when_stalled(request: web.Request) -> None:
     """Have the kernel end the connection once the client takes nothing for `STALLED_SECONDS`."""
-    # Only the kernel sees a slow client move: its buffer is refilled in steps of megabytes.
+    # Only the kernel sees a slow client move: its buffer is refilled in steps of megabytes. It
+    # sees room made in steps too, so a client under a few KB/s can count as taking nothing.
     sock = None if request.transport is None else request.transport.get_extra_info("socket")
     if sys.platform == "linux" and sock is not None:
         sock.setsockopt(
             socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, int(STALLED_SECONDS * 1000))
+
+
+def _is_there(request: web.Request) -> bool:
+    return request.transport is not None and not request.transport.is_closing()
 
 
 def _cut_off(request: web.Request) -> None:
@@ -303,12 +309,13 @@ def _cut_off(request: web.Request) -> None:
 
 async def _send(
     request: web.Request, response: web.StreamResponse, pieces: AsyncGenerator[bytes, None],
-    begins: Callable[[], None],
+    record: Callable[[str], None],
 ) -> web.StreamResponse:
     """Send each piece, reading one only when the last was taken; raises only before the status."""
     async with contextlib.aclosing(pieces):
         piece = await anext(pieces, b"")
-        begins()
+        # A client that leaves was answered; what the door could not finish is broken off.
+        ended = BROKEN_OFF
         try:
             _let_go_when_stalled(request)
             await response.prepare(request)
@@ -316,11 +323,20 @@ async def _send(
                 await response.write(piece)
                 piece = await anext(pieces, b"")
             await response.write_eof()
+            ended = ReadOutcome.OK.value
         except ConnectionError:  # the client left, or was let go
+            ended = ReadOutcome.OK.value
             _cut_off(request)
         except Exception as exc:  # noqa: BLE001 — too late for a status; never log the key
             log.error("api blob broken off: error=%s", type(exc).__name__)
             _cut_off(request)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is None or not task.cancelling():  # its next piece was not read: it left
+                ended = ReadOutcome.OK.value
+            raise
+        finally:
+            record(ended)
     return response
 
 
@@ -337,6 +353,8 @@ class _Sending:
         if task is None:
             raise RuntimeError("a request is answered in a task")
         self._now[task] = request
+        # Its own task, so this ends with the request.
+        asker_is_there.set(functools.partial(_is_there, request))
         try:
             return await handle(request)
         finally:
@@ -375,8 +393,7 @@ def _make_blob_view(
                 ):
                     raise TypeError("blob handler returned an undeclared payload or media type")
                 content = payload.content
-                begins = functools.partial(
-                    record, route.contract.value, "blobs", ReadOutcome.OK.value)
+                ended = functools.partial(record, route.contract.value, "blobs")
                 etag = f'"{content.sha256}"'
                 headers = {
                     **_BLOB_HEADERS,
@@ -385,13 +402,13 @@ def _make_blob_view(
                     "Accept-Ranges": "bytes",
                 }
                 if _etag_matches(request.headers.getall("If-None-Match", []), etag):
-                    begins()
+                    ended(ReadOutcome.OK.value)
                     return web.Response(status=304, headers=headers)
                 size = content.size
                 part = _part(request, etag, size)
                 start, stop = part or (0, size)
                 if part is not None and start >= size:
-                    begins()
+                    ended(ReadOutcome.OK.value)
                     headers["Content-Range"] = f"bytes */{size}"
                     return web.Response(status=416, headers=headers)
                 if part is not None:
@@ -399,7 +416,7 @@ def _make_blob_view(
                 response = web.StreamResponse(status=200 if part is None else 206, headers=headers)
                 response.content_type = payload.media_type
                 response.content_length = stop - start
-                return await _send(request, response, content.pieces(start, stop), begins)
+                return await _send(request, response, content.pieces(start, stop), ended)
             body = serialize_read_envelope(read, payload=None, trace_id=trace_id())
             status = 404 if read.outcome is ReadOutcome.NOTHING_FOUND else 503
             record(route.contract.value, "blobs", read.outcome.value)

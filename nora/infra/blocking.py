@@ -12,6 +12,8 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import ParamSpec, Protocol, TypeVar
 
+from nora.domain.asker import asker_is_there
+
 P = ParamSpec("P")
 T = TypeVar("T")
 
@@ -38,13 +40,16 @@ class BlockingPool:
         self._longest_wait = longest_wait
 
     async def run(self, work: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
-        """`work`'s result. A caller that is cancelled leaves; its thread is free only when
-        `work` has ended."""
+        """`work`'s result. Work whose asker has left when its turn comes is not started: its
+        caller is cancelled. A thread is free only when its work has ended."""
         try:
             async with asyncio.timeout(self._longest_wait):
                 await self._free.acquire()
         except TimeoutError:
             raise NoThreadFreeError from None
+        if not asker_is_there.get()():
+            self._free.release()
+            raise asyncio.CancelledError
         loop = asyncio.get_running_loop()
 
         def _freed(_done: Future[T]) -> None:

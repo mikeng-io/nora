@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
+from nora.infra.blocking import NoThreadFreeError
 from nora.infra.music.ytdlp_source import YtDlpSource
 from nora.music.adapters.sound import MOST_BYTES, SourceSounds
 from nora.music.domain.model import BANDS, LONGEST_SECONDS
@@ -224,3 +226,20 @@ async def test_words_that_find_only_long_mixes_are_asked_again_for_what_is_as_lo
     # What was typed stays words, whatever it holds.
     assert all(t == "ytsearch16:bossa & nova" or t.endswith("search_query=bossa+%26+nova")
                for t in results.asked)
+
+
+async def test_a_search_keeps_what_its_first_ask_found_when_no_thread_is_free_for_the_second(
+) -> None:
+    results = _Results([200, 7200], [240])
+
+    async def once(work: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        if results.asked:
+            raise NoThreadFreeError
+        return work(*args, **kwargs)
+
+    source = YtDlpSource(extractor=results, flat_extractor=results, run=once)
+    async with aiohttp.ClientSession() as session:
+        songs = await SourceSounds(source, session).find("bossa nova", 16)
+        assert [s.title for s in songs] == ["p0"]
+        with pytest.raises(NoThreadFreeError):
+            await SourceSounds(source, session).find("bossa nova", 16)

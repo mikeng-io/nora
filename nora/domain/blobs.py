@@ -13,6 +13,8 @@ from typing import Protocol
 PIECE_BYTES = 512 * 1024
 #: How much of a file's beginning is kept to tell its type from, in bytes.
 HEAD_BYTES = 4096
+#: How a file read is counted that began and could not be finished, beside the read outcomes.
+BROKEN_OFF = "broken_off"
 
 
 class BlobBrokenError(Exception):

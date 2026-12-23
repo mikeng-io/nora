@@ -160,10 +160,14 @@ nothing; while it is not ready, every other request is unavailable. Policy and
 identity reload as they do in Nora. It records the circle audiences it serves,
 as Nora does. It keeps metrics but does not serve them.
 
-At most 4 music searches and 8 reads of a file's bytes run at once; one that finds
-no thread free within 10 s is unavailable. A client that takes nothing of a file for
-60 s is let go, on Linux only. Stopping the door breaks off the files it is sending;
-a client asks again for the part it lacks.
+At most 4 music searches, 4 checks of a whole file before it is first sent and 8 reads
+of a piece run at once, each kind in threads of its own; one that finds no thread free
+within 10 s is unavailable. Someone who asks for many different files at once can fill
+the check threads, so new downloads by others may wait or be unavailable, while running
+ones go on. A client that takes nothing of a file for 60 s is let go, on Linux only. The
+kernel sees a client move in steps, so one that takes under a few KB a second can be let
+go too. Stopping the door breaks off the files it is sending; a client asks again for the
+part it lacks.
 
 What it does not do:
 

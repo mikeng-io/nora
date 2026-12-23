@@ -6,15 +6,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import hashlib
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from botocore.exceptions import ClientError
 
+from nora.domain.asker import asker_is_there
 from nora.domain.blobs import HEAD_BYTES, PIECE_BYTES, BlobBrokenError, CheckedBlob, HeldBlob
 from nora.domain.ports import BlobDeletion
 from nora.infra.blobs.cipher import NONCE_BYTES, TAG_BYTES, BlobCipher
@@ -44,6 +46,14 @@ class _Checked:
     digests: tuple[bytes, ...]
 
 
+@dataclass(slots=True)
+class _Checking:
+    """One check, waiting or running, and whoever awaits it."""
+
+    task: asyncio.Task[HeldBlob | _Checked | None]
+    askers: list[Callable[[], bool]] = field(default_factory=list)
+
+
 class RustfsBlobStore:
     """Satisfies `nora.domain.ports.BlobStore` against a real `boto3` S3
     client and bucket (RustFS)."""
@@ -51,14 +61,16 @@ class RustfsBlobStore:
     def __init__(
         self, *, s3_client: S3Client, bucket: str, cipher: BlobCipher,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        run: RunBlocking = asyncio.to_thread,
+        run: RunBlocking = asyncio.to_thread, run_check: RunBlocking = asyncio.to_thread,
     ) -> None:
         self._s3 = s3_client
         self._bucket = bucket
         self._cipher = cipher
         self._clock = clock
         self._run = run
+        self._run_check = run_check
         self._checked: OrderedDict[str, _Checked] = OrderedDict()
+        self._checking: dict[str, _Checking] = {}
 
     async def aclose(self) -> None:
         self._s3.close()
@@ -116,16 +128,44 @@ class RustfsBlobStore:
             if head is None:
                 return None
             if head["ETag"] == known.etag:
-                self._checked.move_to_end(key)
+                self._remember(key, known)
                 return _PiecedBlob(self, key, known)
-        found = await self._run(self._check, key)
-        if isinstance(found, _Checked):
-            self._checked[key] = found
-            self._checked.move_to_end(key)
-            if len(self._checked) > _REMEMBERED:
-                self._checked.popitem(last=False)
-            return _PiecedBlob(self, key, found)
-        return found
+        found = await self._check_once(key)
+        return _PiecedBlob(self, key, found) if isinstance(found, _Checked) else found
+
+    def _remember(self, key: str, checked: _Checked) -> None:
+        """Keep `checked` as the newest, whether or not it was dropped meanwhile."""
+        self._checked[key] = checked
+        self._checked.move_to_end(key)
+        while len(self._checked) > _REMEMBERED:
+            self._checked.popitem(last=False)
+
+    async def _check_once(self, key: str) -> HeldBlob | _Checked | None:
+        """The object's one check: whoever asks while it waits or runs awaits the same one."""
+        checking = self._checking.get(key)
+        if checking is None:
+            askers: list[Callable[[], bool]] = []
+            # It belongs to all of them, so it starts while any is there and none can cancel it.
+            context = contextvars.copy_context()
+            context.run(asker_is_there.set, lambda: any(there() for there in askers))
+            checking = _Checking(
+                asyncio.create_task(self._check_and_remember(key), context=context), askers)
+            self._checking[key] = checking
+        asker = asker_is_there.get()
+        checking.askers.append(asker)
+        try:
+            return await asyncio.shield(checking.task)
+        finally:
+            checking.askers.remove(asker)
+
+    async def _check_and_remember(self, key: str) -> HeldBlob | _Checked | None:
+        try:
+            found = await self._run_check(self._check, key)
+            if isinstance(found, _Checked):
+                self._remember(key, found)
+            return found
+        finally:
+            del self._checking[key]
 
     def _check(self, key: str) -> HeldBlob | _Checked | None:
         """Read the object in order against its tag and its key, keeping it only if small."""
