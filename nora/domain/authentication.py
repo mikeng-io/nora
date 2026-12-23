@@ -99,10 +99,13 @@ class PersonSession:
 
 @dataclass(frozen=True)
 class Approval:
-    """What a person approved, as every token of that approval carries it: which client sign-in
-    it belongs to and the `contract.kind` operations it may submit, `None` for all of theirs."""
+    """What a person approved, as every token of that approval carries it: the client sign-in,
+    the name the client claimed then, how often the person's had all been ended, and the
+    `contract.kind` operations it may submit, `None` for all of theirs."""
 
     sign_in_id: str
+    claimed_name: str
+    ended: int
     kinds: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
@@ -112,11 +115,9 @@ class Approval:
 
 @dataclass(frozen=True)
 class ClientSignIn:
-    """One client sign-in as the issuer records it: one person's approval of one client, whose
-    name is the client's own claim."""
+    """One client sign-in as the issuer records it: one person's approval of one client."""
 
     approval: Approval
-    claimed_name: str
     approved_at: datetime
 
 

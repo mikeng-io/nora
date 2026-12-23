@@ -16,6 +16,9 @@ from nora.domain.authentication import (
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
 
+#: The journal kind that owes the issuer the clearing of what was ended here.
+CLEAR_CLIENT_SIGN_INS = "clear_client_sign_ins"
+
 
 @runtime_checkable
 class SessionAuthority(Protocol):
@@ -86,10 +89,6 @@ class Issuer(Protocol):
     async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
         """End `sign_in_id`, which the caller has found among the person's own: the issuer does
         not check whose it is."""
-        ...
-
-    async def end_client_sign_ins(self, *, subject: str) -> Outcome:
-        """End every client sign-in of `subject`; having none is a completed effect."""
         ...
 
 

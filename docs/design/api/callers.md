@@ -140,13 +140,18 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   see or do is asked of [access](../identity/access.md) on every request, as for a session.
 - **It is listed under the person's devices and ended there.** A client sign-in is the
   issuer's record of one person's approval of one client. Nora lists a person's own, each
-  with the client's claimed name, the kinds its approval names and when it was approved, and
-  ending one withdraws that approval, which ends its tokens. When it was last used is
-  unknown, because the issuer does not record it. It records the
-  account that approved it and ends as a session does: when it is ended, when the person is
-  suspended, and when that account's binding ends or is
-  [unlinked](../identity/linking.md#unlinking). Each takes effect on the next request. A
-  client ends its own by removing its registration.
+  with the name the client claimed when it was approved, the kinds its approval names and
+  when it was approved, and ending one withdraws that approval, which ends its tokens. When
+  it was last used is unknown, because the issuer does not record it. A client ends its own
+  by removing its registration.
+- **Nora ends all of them herself.** Every client sign-in of a person ends when they are
+  suspended, when any of their accounts is [unlinked](../identity/linking.md#unlinking), and
+  when their identity is merged into another. Nora counts these endings in her own record of
+  the person, in the write that causes one. An approval carries the count that stood before
+  its fresh proof was checked, and the door accepts it only while that count stands. So an
+  ending takes effect on the next request with the issuer away, and holds for an approval
+  the issuer had not yet recorded. Clearing them at the issuer follows, is tried until it is
+  done, and nothing waits for it.
 
 ## The portal
 
@@ -215,6 +220,8 @@ from the contract document. It adds no route and no rule.
   every token she accepts.
 - **Tokens asked about, not read.** A token the door could check alone would outlive the
   grant it came from until it expired; asking the issuer ends it on the next request.
+- **A count, not a time.** Two events in one instant, or two processes whose clocks differ,
+  could let an older approval pass as a newer one. A count has neither.
 - **Generated, not written.** Three clients kept by hand would be three descriptions of
   one API.
 - **Two doors rather than one**: the internet needs none of what moves between Nora's

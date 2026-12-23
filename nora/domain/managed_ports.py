@@ -160,7 +160,21 @@ class BindingStore(PersonDirectory, Protocol):
 
     async def revoke_binding(self, *, account: Identifier) -> Outcome:
         """End one account's binding — `denied` when the identifier is not
-        bound. Other accounts and the person are untouched."""
+        bound. Other accounts are untouched; every client sign-in of the person ends."""
+        ...
+
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        """End every client sign-in of the person as of now. Suspending somebody and revoking a
+        binding do it in the same write."""
+        ...
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        """How often all of this person's client sign-ins were ended: an approval stands only
+        while the count it was given at does. `None` for an id nobody holds, a former one too."""
+        ...
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        """Tell the person's open pages that their client sign-ins changed."""
         ...
 
     async def set_membership(

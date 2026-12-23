@@ -35,7 +35,7 @@ class ClientSignInItem(BaseModel):
 
     id: str = Field(description="Names it in `end_session`, which ends it.")
     claimed_name: str = Field(
-        description="What the client calls itself. Its own claim: nobody checked it.")
+        description="What the client called itself when it was approved: its own claim.")
     kinds: list[OperationKindName] | None = Field(
         description="The `contract.kind` operations it may submit. Null: every one the person may.")
     approved_at: datetime
@@ -48,7 +48,7 @@ def _item(found: ClientSignIn, caller: Caller) -> ClientSignInItem:
     approval = found.approval
     return ClientSignInItem(
         id=approval.sign_in_id,
-        claimed_name=found.claimed_name,
+        claimed_name=approval.claimed_name,
         kinds=None if approval.kinds is None else sorted(approval.kinds),
         approved_at=found.approved_at,
         current=approval.sign_in_id == caller.client_sign_in_id,

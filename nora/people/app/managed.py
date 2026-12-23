@@ -47,6 +47,7 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.domain.presence_circles import CircleObservations, CircleRecord
+from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import (
@@ -61,6 +62,7 @@ from nora.people.app.managed_ops import (
     _recorded_replay,
     _revisions_fresh,
     _step_done,
+    end_every_sign_in,
 )
 from nora.people.app.managed_profile import (
     ProfileService,
@@ -91,8 +93,10 @@ class ManagedServices:
         access: IdentityAccess | None = None,
         circle_observations: CircleObservations | None = None,
         record_circles: CircleRecord | None = None,
+        client_sign_ins: ClientSignInCleanup | None = None,
     ) -> None:
         self.bindings = bindings
+        self._client_sign_ins = client_sign_ins
         self.statements = statements
         self.grants = grants
         self.topology = topology
@@ -127,7 +131,8 @@ class ManagedServices:
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""
         finished: list[OperationRecord] = []
-        for service in (self.publication, self.authority, self.profile, self.scoped_profile):
+        for service in (self.publication, self.authority, self.profile, self.scoped_profile,
+                        *((self._client_sign_ins,) if self._client_sign_ins else ())):
             try:
                 finished.extend(await service.reconcile())
             except ManagedError:
@@ -506,7 +511,7 @@ class RegistrationService:
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._run_binding(
                 record, "sessions",
-                lambda: self._registry.drop_sessions(external_id=bound.person_id),
+                lambda: end_every_sign_in(self._bindings, self._registry, bound.person_id),
             )
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._run_binding(

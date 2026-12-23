@@ -169,11 +169,13 @@ def managed_services(
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
     from nora.infra.sql.statement_record import SqlStatementRecord
+    from nora.people.adapters.client_sign_in_endings import client_sign_ins_ended
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
+    from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
     from nora.people.app.managed import ManagedServices
 
     def key(name):
@@ -198,19 +200,23 @@ def managed_services(
         api_key=key(managed.kratos_admin_key_env),
     )
     topology = FileTopologySource(policy)
+    hydra = issuer(managed, session)
+    bindings = SqlBindingStore(
+        engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
+        linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
+        sign_ins_ended=None if hydra is None else client_sign_ins_ended,
+        lock_engine=lock_engine,
+    )
     return ManagedServices(
-        bindings=SqlBindingStore(
-            engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
-            linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
-            lock_engine=lock_engine,
-        ),
+        bindings=bindings,
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
         topology=topology,
-        registry=KratosIdentityRegistry(kratos_client, issuer(managed, session)),
+        registry=KratosIdentityRegistry(kratos_client),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
+        client_sign_ins=None if hydra is None else ClientSignInCleanup(bindings, hydra),
     )
 
 

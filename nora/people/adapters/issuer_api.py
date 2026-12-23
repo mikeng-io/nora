@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nora.domain.api import Caller
 from nora.domain.managed import OutcomeStatus, denied
+from nora.domain.managed_ports import BindingStore
 from nora.people.app.client_sign_in import (
     HandOff,
     answer_login,
@@ -120,7 +121,7 @@ def _view(
 
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
-    audience: str, kinds: frozenset[str] = frozenset(),
+    audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
 ) -> None:
     """Serve the issuer's hand-offs behind the door's own check of the browser's session.
     `kinds` are the operations this door serves: an approval names no other."""
@@ -141,7 +142,8 @@ def register_issuer_hand_offs(
             return HandOff(denied("unknown-kind"))
         return await decide_consent(
             caller, challenge=body.challenge, client_id=body.client_id, approve=body.approve,
-            issuer=issuer, audience=audience, missing_step=fresh_proof.missing_step, kinds=named,
+            issuer=issuer, audience=audience, missing_step=fresh_proof.missing_step,
+            bindings=bindings, kinds=named,
         )
 
     app.router.add_post(f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, _code))

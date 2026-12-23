@@ -48,16 +48,18 @@ class _Hydra:
         self.keeps_ended = False
         self.down_after_end = False
         self.ends: list[dict[str, str]] = []
+        self.lists = 0
 
     def approve(self, sign_in: str, subject: str, *, kinds: Any = "all",
                 name: str = "nora command line", at: str = "2026-12-20T10:00:00.123456789Z",
-                mark: Any = None) -> str:
-        approval = {"sign_in": sign_in, "kinds": kinds} if mark is None else mark
+                ended: int = 0, mark: Any = None) -> str:
+        approval = ({"sign_in": sign_in, "name": name, "ended": ended, "kinds": kinds}
+                    if mark is None else mark)
         self.consents.append({
             "consent_request_id": sign_in, "handled_at": at,
             "session": {"access_token": {APPROVAL_MARK: approval}},
             "consent_request": {"subject": subject, "client": {
-                "client_id": f"client-{sign_in}", "client_name": name}}})
+                "client_id": f"client-{sign_in}", "client_name": "renamed since"}}})
         return f"ory_at_{sign_in}"
 
     async def answer(self, request: web.Request) -> web.Response:
@@ -80,9 +82,9 @@ class _Hydra:
             if not self.keeps_ended:
                 self.consents = [
                     c for c in self.consents
-                    if c["consent_request_id"] != request.query.get("consent_request_id")
-                    and c["consent_request"]["subject"] != request.query.get("subject")]
+                    if c["consent_request_id"] != request.query["consent_request_id"]]
             return web.Response(status=204)
+        self.lists += 1
         held_by = [c for c in self.consents
                    if self.answers_everybody
                    or c["consent_request"]["subject"] == request.query["subject"]]
@@ -203,7 +205,8 @@ async def test_a_consent_nora_did_not_record_is_no_client_sign_in_and_one_misrea
     _, body = await world.get(SIGN_INS, ALICE)
     assert body["outcome"] == "ok" and body["payload"]["items"] == []
     assert (await world.get(SIGN_INS, token))[0] == 401
-    world.hydra.approve("another", "alice", mark={"sign_in": "not-this-one", "kinds": "all"})
+    world.hydra.approve("another", "alice", mark={
+        "sign_in": "not-this-one", "name": "", "ended": 0, "kinds": "all"})
     assert (await world.get(SIGN_INS, ALICE))[0] == 503
 
 
@@ -272,13 +275,77 @@ async def test_a_client_submits_only_the_kinds_its_approval_names(world: _World)
 
 
 @pytest.mark.parametrize("mark", [
-    {"sign_in": "one"}, {"sign_in": "one", "kinds": None}, {"sign_in": "one", "kinds": [1]},
-    {"sign_in": "", "kinds": "all"}, {"kinds": "all"},
+    {"kinds": None}, {"kinds": [1]}, {"sign_in": ""}, {"sign_in": None}, {"name": None},
+    {"ended": None}, {"ended": "0"}, {"ended": False},
 ])
-async def test_an_approval_that_does_not_say_its_kinds_or_its_sign_in_lets_nobody_in(
+async def test_an_approval_that_does_not_say_all_of_what_was_approved_lets_nobody_in(
     world: _World, mark: dict[str, Any],
 ) -> None:
-    assert (await world.get(SESSIONS, world.hydra.approve("one", "alice", mark=mark)))[0] == 401
+    whole = {"sign_in": "one", "name": "n", "ended": 0, "kinds": "all"}
+    assert (await world.get(SESSIONS, world.hydra.approve("one", "alice", mark=whole)))[0] == 200
+    world.hydra.consents.clear()
+    token = world.hydra.approve("one", "alice", mark={**whole, **mark})
+    assert (await world.get(SESSIONS, token))[0] == 401
+
+
+async def _suspended_and_back(world: _World) -> None:
+    for lifecycle in (PersonLifecycle.SUSPENDED, PersonLifecycle.ACTIVE):
+        await world.bindings.set_lifecycle(person_id="alice", lifecycle=lifecycle)
+
+
+async def _account_unlinked(world: _World) -> None:
+    account = Identifier("signal", "uuid", "sig-alice")
+    assert (await world.bindings.revoke_binding(account=account)).status.value == "complete"
+
+
+@pytest.mark.parametrize("ending", [_suspended_and_back, _account_unlinked])
+async def test_what_nora_ended_is_refused_and_not_listed_though_the_issuer_still_holds_it(
+    world: _World, ending: Any,
+) -> None:
+    old, bobs = world.hydra.approve("old", "alice"), world.hydra.approve("bobs", "bob")
+    assert (await world.get(SESSIONS, old))[0] == 200
+    await ending(world)
+    assert (await world.get(SESSIONS, old))[0] == 401
+    assert (await world.get(SESSIONS, bobs))[0] == 200
+    new = world.hydra.approve("new", "alice", ended=1)
+    assert (await world.get(SESSIONS, new))[0] == 200
+    _, body = await world.get(SIGN_INS, ALICE)
+    assert [item["id"] for item in body["payload"]["items"]] == ["new"]
+    assert (await world.end(ALICE, "old"))[1]["outcome"] == "rejected"
+    assert world.hydra.ends == []
+
+
+async def test_a_token_of_an_identity_merged_into_another_is_not_signed_in(world: _World) -> None:
+    token = world.hydra.approve("one", "alice")
+    await world.bindings.consolidate(survivor="bob", former="alice")
+    assert (await world.get(SESSIONS, token))[0] == 401
+
+
+async def test_a_client_ended_while_it_asks_is_told_nothing(world: _World) -> None:
+    token = world.hydra.approve("one", "alice")
+    original = world.sessions.list_sessions
+
+    async def ended_first(*, external_id: str) -> Any:
+        await world.bindings.end_client_sign_ins("alice")
+        return await original(external_id=external_id)
+
+    world.sessions.list_sessions = ended_first  # type: ignore[method-assign]
+    assert (await world.get(SESSIONS, token))[1]["outcome"] == "unavailable"
+
+
+async def test_a_client_asks_the_issuer_once_for_its_persons_sign_ins(world: _World) -> None:
+    assert (await world.get(SIGN_INS, world.hydra.approve("one", "alice")))[0] == 200
+    assert world.hydra.lists == 1
+
+
+async def test_only_an_ending_that_read_back_is_told_to_the_persons_pages(world: _World) -> None:
+    world.hydra.approve("one", "alice")
+    world.hydra.keeps_ended = True
+    await world.end(ALICE, "one")
+    assert world.bindings.announced == []
+    world.hydra.keeps_ended = False
+    assert (await world.end(ALICE, "one"))[1]["outcome"] == "complete"
+    assert world.bindings.announced == ["alice"]
 
 
 async def test_a_kind_needing_fresh_proof_is_refused_to_a_client_that_may_submit_it(

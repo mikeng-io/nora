@@ -34,7 +34,7 @@ from nora.domain.managed import (
     OutcomeStatus,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.people.app.authentication import list_own_sessions
+from nora.people.app.authentication import list_own_sessions, live_client_sign_ins
 from nora.people.domain.sessions import Issuer, SessionAuthority
 
 log = logging.getLogger("nora.people.session_operations")
@@ -177,8 +177,9 @@ class SessionOperations:
             return True, _STEP
         if self._issuer is None or caller.person_id is None:
             return True, None
-        listed, held = await self._issuer.client_sign_ins(subject=caller.person_id)
-        if listed.status is not OutcomeStatus.COMPLETE or held is None:
+        _, held = await live_client_sign_ins(
+            caller.person_id, bindings=self._bindings, issuer=self._issuer)
+        if held is None:
             return False, None
         own = any(item.approval.sign_in_id == subject for item in held)
         return True, _CLIENT_STEP if own else None
@@ -253,8 +254,14 @@ class SessionOperations:
             return False
         await self._issuer.end_client_sign_in(sign_in_id=sign_in_id)
         read, held = await self._issuer.client_sign_ins(subject=actor)
-        return (read.status is OutcomeStatus.COMPLETE and held is not None
-                and all(item.approval.sign_in_id != sign_in_id for item in held))
+        ended = (read.status is OutcomeStatus.COMPLETE and held is not None
+                 and all(item.approval.sign_in_id != sign_in_id for item in held))
+        if ended:
+            try:
+                await self._bindings.announce_client_sign_ins(actor)
+            except Exception as exc:  # noqa: BLE001 — it ended; an unheard notice changes nothing
+                log.warning("an ended client sign-in was not told: %s", type(exc).__name__)
+        return ended
 
     async def get(
         self, caller: Caller, *, operation_id: str,

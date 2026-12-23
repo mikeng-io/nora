@@ -280,10 +280,12 @@ as unavailable and names no issuer.
 
 They need `[api.public] url` and `[identity.managed] hydra_admin_url`, Hydra's private
 admin address; the door does not start with one of the two alone. Give Nora the same file:
-with `hydra_admin_url` she also ends a person's client sign-ins when they are suspended or
-unlink an account, and while Hydra is away such a change stays unfinished, as it does
-without Kratos. The door is ready without Hydra: only a client's token, the list and the
-ending of a client sign-in are then unavailable.
+suspending a person, unlinking an account or merging two people ends their client sign-ins
+at once, Hydra away or not, and with `hydra_admin_url` she then clears them from Hydra,
+trying again every `[identity.onboarding] retry_seconds` until it is done. The log says how
+many are still owed. The door is ready without Hydra: only a client's token, the list and
+`end_session` for a client sign-in are then `unavailable`, and `end_session` can be sent
+again once Hydra is back.
 
 - `url` is what every token names as its audience. Changing it ends the use of every token
   issued before, and they stay in the list until they are ended.

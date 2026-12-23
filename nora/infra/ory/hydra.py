@@ -48,7 +48,8 @@ def _strings(value: Any) -> tuple[str, ...] | None:
 
 def _mark(approval: Approval) -> dict[str, Any]:
     kinds = _ALL_KINDS if approval.kinds is None else sorted(approval.kinds)
-    return {APPROVAL_MARK: {"sign_in": approval.sign_in_id, "kinds": kinds}}
+    return {APPROVAL_MARK: {"sign_in": approval.sign_in_id, "name": approval.claimed_name,
+                            "ended": approval.ended, "kinds": kinds}}
 
 
 def _parse_mark(claims: Any) -> Approval | None:
@@ -56,13 +57,16 @@ def _parse_mark(claims: Any) -> Approval | None:
     mark = claims.get(APPROVAL_MARK) if isinstance(claims, dict) else None
     if not isinstance(mark, dict):
         return None
-    sign_in_id, kinds = mark.get("sign_in"), mark.get("kinds")
+    sign_in_id, name, ended = mark.get("sign_in"), mark.get("name"), mark.get("ended")
     if not isinstance(sign_in_id, str) or not sign_in_id.strip():
         return None
+    if not isinstance(name, str) or type(ended) is not int:
+        return None
+    kinds = mark.get("kinds")
     if kinds == _ALL_KINDS:
-        return Approval(sign_in_id)
+        return Approval(sign_in_id, name, ended)
     named = _strings(kinds) if isinstance(kinds, list) else None
-    return None if named is None else Approval(sign_in_id, frozenset(named))
+    return None if named is None else Approval(sign_in_id, name, ended, frozenset(named))
 
 
 def _parse_sign_in(item: Any, subject: str) -> tuple[bool, ClientSignIn | None]:
@@ -75,14 +79,10 @@ def _parse_sign_in(item: Any, subject: str) -> tuple[bool, ClientSignIn | None]:
     approval = _parse_mark(item["session"].get("access_token"))
     if approval is None:
         return True, None
-    client, handled = asked.get("client"), _parse_timestamp(item.get("handled_at"))
-    if (approval.sign_in_id != item.get("consent_request_id") or handled is None
-            or not isinstance(client, dict)):
+    handled = _parse_timestamp(item.get("handled_at"))
+    if approval.sign_in_id != item.get("consent_request_id") or handled is None:
         return False, None
-    name = client.get("client_name") or ""
-    if not isinstance(name, str):
-        return False, None
-    return True, ClientSignIn(approval, name, handled)
+    return True, ClientSignIn(approval, handled)
 
 
 def _parse_token(body: Any) -> IssuedToken | None:
@@ -258,17 +258,11 @@ class HydraClient:
     async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
         """End one client sign-in and every token of it. Hydra ends it whoever approved it and
         answers alike when there is none, so the caller checks whose it is and reads back."""
-        return await self._end({"consent_request_id": sign_in_id})
-
-    async def end_client_sign_ins(self, *, subject: str) -> Outcome:
-        """End every client sign-in of `subject`; having none is done too."""
-        return await self._end({"subject": subject, "all": "true"})
-
-    async def _end(self, params: dict[str, str]) -> Outcome:
-        if not all(value.strip() for value in params.values()):
+        if not sign_in_id.strip():
             return denied("invalid-sign-in")
         result = await request(
-            self.session, "DELETE", self._sign_ins_url(), params=params,
+            self.session, "DELETE", self._sign_ins_url(),
+            params={"consent_request_id": sign_in_id},
             timeout_seconds=self.timeout_seconds, expected={204: HttpStatus.OK},
         )
         return complete() if result.status is HttpStatus.OK else unavailable(result.detail)

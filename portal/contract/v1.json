@@ -249,7 +249,7 @@
       "type": "string"
      },
      "claimed_name": {
-      "description": "What the client calls itself. Its own claim: nobody checked it.",
+      "description": "What the client called itself when it was approved: its own claim.",
       "title": "Claimed Name",
       "type": "string"
      },
@@ -4608,6 +4608,35 @@
     ],
     "type": "object"
    },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "client-sign-ins"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
    "changes.music_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `music` changed.",
@@ -7937,6 +7966,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }

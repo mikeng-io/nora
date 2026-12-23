@@ -746,3 +746,18 @@ async def test_the_journaled_snapshot_lists_identifiers_in_canonical_order():
             identifiers, key=lambda i: (i.platform, i.kind, i.value)
         )
     ]
+
+
+async def test_unlinking_outdates_an_approval_given_from_a_session_not_yet_ended():
+    store, registry, svc = _service()
+    await _register(svc, "op-1")
+    drop, given = registry.drop_sessions, []
+
+    async def approved_first(*, external_id):
+        given.append(await store.client_sign_ins_ended(PERSON))
+        return await drop(external_id=external_id)
+
+    registry.drop_sessions = approved_first
+    outcome = await svc.apply(await _unlink_operation(store))
+    assert outcome.status is OutcomeStatus.COMPLETE
+    assert await store.client_sign_ins_ended(PERSON) > given[0]

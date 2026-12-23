@@ -14,13 +14,22 @@ from datetime import timedelta
 
 from nora.domain.api import Caller, CallerKind, FreshProofStep
 from nora.domain.authentication import Approval, ClientSignIn, ConsentRequest
-from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
+from nora.domain.managed import (
+    Outcome,
+    OutcomeStatus,
+    Verdict,
+    complete,
+    denied,
+    unavailable,
+)
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import (
     PersonAuthenticationError,
+    active_canonical_person,
     bearer_token,
     identify_person_token,
     list_own_sessions,
+    live_client_sign_ins,
     person_caller,
 )
 from nora.people.domain.sessions import Issuer, SessionAuthority
@@ -49,6 +58,8 @@ async def identify_client_token(
         raise PersonAuthenticationError("token check unavailable")
     if issued.approval is None or issued.subject == issued.client_id:
         return None  # a client's own token (client credentials) speaks for no person
+    if await bindings.client_sign_ins_ended(issued.subject) != issued.approval.ended:
+        return None  # ended here since it was approved, whatever the issuer still says
     if audience not in issued.audience:
         return None
     if issued.lifetime > max_lifetime + _LIFETIME_GRACE:
@@ -82,13 +93,18 @@ async def list_own_client_sign_ins(
     read, as for their sessions; without an issuer nothing can be told."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None or issuer is None:
         return unavailable("no-person-or-issuer"), None
-    outcome, found = await issuer.client_sign_ins(subject=caller.person_id)
-    if outcome.status is not OutcomeStatus.COMPLETE or found is None:
-        return unavailable(outcome.detail), None
-    outcome, _ = await list_own_sessions(
-        caller, bindings=bindings, sessions=sessions, issuer=issuer)
-    if outcome.status is not OutcomeStatus.COMPLETE:
+    outcome, found = await live_client_sign_ins(
+        caller.person_id, bindings=bindings, issuer=issuer)
+    if found is None:
         return outcome, None
+    if caller.client_sign_in_id is None:
+        outcome, _ = await list_own_sessions(caller, bindings=bindings, sessions=sessions)
+        return outcome, found if outcome.status is OutcomeStatus.COMPLETE else None
+    if all(item.approval.sign_in_id != caller.client_sign_in_id for item in found):
+        return unavailable("asking-session-ended"), None
+    verdict, _ = await active_canonical_person(bindings, caller.person_id)
+    if verdict is not Verdict.ALLOWED:
+        return unavailable("caller-changed"), None
     return complete(), found
 
 
@@ -152,7 +168,7 @@ async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) ->
 async def decide_consent(
     caller: Caller, *, challenge: str, client_id: str, approve: bool, issuer: Issuer,
     audience: str, missing_step: Callable[[Caller], Awaitable[FreshProofStep | None]],
-    kinds: frozenset[str] | None = None,
+    bindings: BindingStore, kinds: frozenset[str] | None = None,
 ) -> HandOff:
     """Approve or refuse the waiting client sign-in the person was shown. Approving needs
     fresh proof on the very session asking, names the client and grants only this Nora, for
@@ -168,6 +184,10 @@ async def decide_consent(
     if caller.session_id is None or audience not in found.asked.audience \
             or not approvable(found.asked):
         return HandOff(denied("refused"))
+    # Read before the proof is asked for, so an ending at any moment from here on outdates it.
+    ended = await bindings.client_sign_ins_ended(found.asked.subject)
+    if ended is None:
+        return HandOff(denied("refused"))
     # Raises when it cannot be checked, and nothing is approved. Its read also requires the
     # caller's own session to be live still.
     if (step := await missing_step(caller)) is not None:
@@ -175,6 +195,6 @@ async def decide_consent(
     outcome, target = await issuer.accept_consent(
         challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
         audience=(audience,), approved_with=caller.session_id,
-        approval=Approval(found.asked.request_id, kinds),
+        approval=Approval(found.asked.request_id, found.asked.client_name, ended, kinds),
     )
     return HandOff(outcome, target)

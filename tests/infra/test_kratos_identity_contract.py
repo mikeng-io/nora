@@ -9,7 +9,6 @@ import pytest
 from aiohttp import web
 
 from nora.domain.managed import OutcomeStatus
-from nora.infra.ory import HydraClient
 from nora.infra.ory.kratos import KratosClient, KratosPublicClient
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.adapters.managed_handoff import KratosAdmission
@@ -215,33 +214,6 @@ async def test_registry_never_reports_a_missing_identity_readback_as_revocation_
     state["identity_get"] = 404
     assert (await registry.drop_sessions(external_id=state["external"])
             ).status is OutcomeStatus.DENIED
-
-
-@pytest.mark.parametrize(("kratos", "hydra", "told"), [
-    (204, 204, OutcomeStatus.COMPLETE),
-    (204, 503, OutcomeStatus.UNAVAILABLE),
-    (503, 204, OutcomeStatus.UNAVAILABLE),
-])
-async def test_ending_a_persons_sessions_ends_their_client_sign_ins_whichever_service_fails(
-    api, aiohttp_server, kratos, hydra, told,
-):
-    client, state = api
-    state["session_delete"] = kratos
-    ended = []
-
-    async def end(request):
-        ended.append((request.method, request.path, dict(request.query)))
-        return web.Response(status=hydra)
-
-    app = web.Application()
-    app.router.add_route("*", "/{tail:.*}", end)
-    server = await aiohttp_server(app)
-    issuer = HydraClient(client.session, str(server.make_url("")).rstrip("/"))
-    outcome = await KratosIdentityRegistry(client, issuer).drop_sessions(
-        external_id=state["external"])
-    assert outcome.status is told
-    assert ended == [("DELETE", "/admin/oauth2/auth/sessions/consent",
-                      {"subject": state["external"], "all": "true"})]
 
 
 def _session_payload(

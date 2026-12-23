@@ -32,6 +32,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import (
     BindingStore,
+    IdentityRegistry,
     TopologySource,
 )
 from nora.domain.management import (
@@ -84,6 +85,17 @@ async def _publication_refusal(
         if await store.identity_held(person) is not False:
             return unavailable("identity-publication-pending")
     return None
+
+
+async def end_every_sign_in(
+    bindings: BindingStore, registry: IdentityRegistry, person_id: str,
+) -> Outcome:
+    """End the person's sessions, then once more their client sign-ins: one may have been approved
+    from a session that outlived the write which ended the others."""
+    outcome = await registry.drop_sessions(external_id=person_id)
+    if outcome.status is not OutcomeStatus.COMPLETE:
+        return outcome
+    return await bindings.end_client_sign_ins(person_id)
 
 
 def _scope_snapshot(scope: Scope) -> dict[str, str]:

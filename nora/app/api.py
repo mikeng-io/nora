@@ -256,8 +256,8 @@ def build_public_door(
             and fresh_proof_seconds is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
-            kinds=frozenset(f"{o.contract.value}.{spec.kind}"
-                            for o in operations for spec in o.kinds),
+            bindings=bindings, kinds=frozenset(f"{o.contract.value}.{spec.kind}"
+                                               for o in operations for spec in o.kinds),
             fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
                                    window=timedelta(seconds=fresh_proof_seconds)))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
@@ -560,6 +560,7 @@ def live_changes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
+    people: Mapping[ChangeFeed, ChangeAudience] | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -567,9 +568,9 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    """The change stream: documents, and each other audience whose reads are given: direct lines
+    with the direct access, holdings with the member graph, `music` and `people`. Its one
+    listening connection opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -582,6 +583,7 @@ def live_changes(
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    audiences.update(people or {})
     hub = ChangeHub(audiences, timings, clock)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,

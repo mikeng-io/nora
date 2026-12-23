@@ -5,16 +5,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from nora.domain.managed import CheckResult, Outcome, OutcomeStatus, complete
+from nora.domain.managed import CheckResult, Outcome, complete
 from nora.domain.managed_ports import IdentityRegistry
 from nora.infra.ory import KratosClient
-from nora.people.domain.sessions import Issuer
 
 
 class KratosIdentityRegistry(IdentityRegistry):
-    def __init__(self, client: KratosClient, issuer: Issuer | None = None) -> None:
+    def __init__(self, client: KratosClient) -> None:
         self._client = client
-        self._issuer = issuer
 
     async def ensure_identity(
         self, *, external_id: str, traits: dict[str, Any]
@@ -67,12 +65,7 @@ class KratosIdentityRegistry(IdentityRegistry):
         outcome, identity = await self._client.get_by_external_id(external_id)
         if identity is None:
             return outcome
-        dropped = await self._client.drop_sessions(kratos_identity_id=identity.kratos_identity_id)
-        if self._issuer is None:
-            return dropped
-        # Client sign-ins end whenever sessions do, and one service away never spares the other.
-        ended = await self._issuer.end_client_sign_ins(subject=external_id)
-        return ended if dropped.status is OutcomeStatus.COMPLETE else dropped
+        return await self._client.drop_sessions(kratos_identity_id=identity.kratos_identity_id)
 
     async def aclose(self) -> None:
         """The client shares the caller's session — nothing to close."""

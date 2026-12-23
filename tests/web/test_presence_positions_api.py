@@ -363,7 +363,8 @@ async def test_public_routes_partial_dependencies_and_location_unit_for() -> Non
     )
     assert {r.list_path for r in only_presence} == {
         "/v1/management/identities", "/v1/management/accounts",
-        "/v1/management/sessions", "/v1/management/resources", "/v1/presence/positions",
+        "/v1/management/sessions", "/v1/management/client-sign-ins",
+        "/v1/management/resources", "/v1/presence/positions",
     }
 
     policy = Policy(

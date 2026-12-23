@@ -12,6 +12,7 @@ from nora.domain.authentication import (
     Approval,
     AuthenticatedPrincipal,
     AuthenticationResult,
+    ClientSignIn,
     PersonSession,
     RoomAuthentication,
     SessionBinding,
@@ -128,6 +129,18 @@ async def identify_person(
     )
 
 
+async def live_client_sign_ins(
+    person_id: str, *, bindings: BindingStore, issuer: Issuer,
+) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:
+    """The client sign-ins this person approved and Nora has not ended since, whatever the issuer
+    still holds."""
+    outcome, held = await issuer.client_sign_ins(subject=person_id)
+    if outcome.status is not OutcomeStatus.COMPLETE or held is None:
+        return unavailable(outcome.detail or "client-sign-ins-unavailable"), None
+    ended = await bindings.client_sign_ins_ended(person_id)
+    return complete(), tuple(item for item in held if item.approval.ended == ended)
+
+
 async def list_own_sessions(
     caller: Caller,
     *,
@@ -151,9 +164,10 @@ async def list_own_sessions(
     else:
         if issuer is None:
             return unavailable("no-issuer"), None
-        outcome, held = await issuer.client_sign_ins(subject=caller.person_id)
-        if outcome.status is not OutcomeStatus.COMPLETE or held is None:
-            return unavailable(outcome.detail or "client-sign-ins-unavailable"), None
+        outcome, held = await live_client_sign_ins(
+            caller.person_id, bindings=bindings, issuer=issuer)
+        if held is None:
+            return outcome, None
         still_live = any(item.approval.sign_in_id == caller.client_sign_in_id for item in held)
     if not still_live:
         return unavailable("asking-session-ended"), None

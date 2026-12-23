@@ -87,6 +87,8 @@ class _Store(Protocol):
     async def memberships_for(self, person_id: str) -> Any: ...
     async def members_of(self, scope: Scope) -> Any: ...
     async def revoke_binding(self, *, account: Identifier) -> Any: ...
+    async def end_client_sign_ins(self, person_id: str) -> Any: ...
+    async def client_sign_ins_ended(self, person_id: str) -> int | None: ...
     async def add_alias(self, *, former_id: str, person_id: str) -> Any: ...
     async def canonical_person(self, person_id: str) -> Any: ...
     async def identity_ids(self, person_id: str) -> Any: ...
@@ -780,3 +782,29 @@ async def test_recording_an_observation_replaces_the_mark_whole(store: _Store):
         scope=ROOM)
     assert mark == _observation(
         2_000, operation_id="generated-op-2", effect="second")
+
+
+async def test_each_ending_of_a_persons_client_sign_ins_is_counted_in_the_write_that_causes_it(
+    store: _Store,
+) -> None:
+    async def counts() -> tuple[int | None, int | None]:
+        return (await store.client_sign_ins_ended(PERSON),
+                await store.client_sign_ins_ended("person-other"))
+
+    await store.register(person=_person(), account=_account())
+    await store.register(person=_person("person-other"), account=_account(
+        person_id="person-other", identifiers=frozenset({ACCT_2})))
+    assert await counts() == (0, 0)
+    await store.set_lifecycle(person_id=PERSON, lifecycle=PersonLifecycle.SUSPENDED)
+    assert await counts() == (1, 0)
+    await store.set_lifecycle(person_id=PERSON, lifecycle=PersonLifecycle.ACTIVE)
+    await store.set_display_name(person_id=PERSON, display_name="Another")
+    assert await counts() == (1, 0)
+    await store.end_client_sign_ins(PERSON)
+    assert await counts() == (2, 0)
+    assert (await store.revoke_binding(account=ACCT)).status is OutcomeStatus.COMPLETE
+    assert (await store.revoke_binding(account=ACCT)).status is OutcomeStatus.DENIED
+    assert await counts() == (3, 0)
+    await store.consolidate(survivor=PERSON, former="person-other")
+    assert await counts() == (3, None)  # a former id is nobody's, so no approval of it stands
+    assert await store.client_sign_ins_ended("person-unknown") is None
