@@ -131,7 +131,8 @@ async def test_source_only_plan_never_reaches_a_target(sources, capsys):
     assert "plan file-admission:" in out  # positive control: the bounded counts
 
 
-async def test_a_partial_target_refuses_instead_of_assessing(sources, capsys):
+@pytest.mark.parametrize("flag", ["--kratos-admin-url", "--region"])
+async def test_a_partial_target_refuses_instead_of_assessing(sources, capsys, flag):
     """One target flag is a request to check the target — the command
     refuses the incomplete target rather than claim it was assessed."""
     identity_path, policy_path = sources
@@ -143,7 +144,7 @@ async def test_a_partial_target_refuses_instead_of_assessing(sources, capsys):
         yield None
 
     rc = await run(_argv(
-        "plan", identity_path, policy_path, "--kratos-admin-url", "generated",
+        "plan", identity_path, policy_path, flag, "generated",
     ), services=factory)
     captured = _clean(_SENTINEL, capsys)
     assert rc == REFUSED
