@@ -184,7 +184,7 @@ async def _own_shared(
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
             recognition_erasers=recognition_erasers(),
-            lock_engine=_one_connection(cfg, database_url, "nora_public_door_lock", owned),
+            lock_engine=_beside(cfg, database_url, "nora_public_door_lock", 1, owned),
         )
     except ValueError:
         raise PublicDoorError(
@@ -198,11 +198,13 @@ async def _own_shared(
                        session=session)
 
 
-def _one_connection(cfg: Config, database_url: str, name: str, owned: list[Close]) -> AsyncEngine:
-    """One connection beside the requests' pool, for work that must not wait for that pool."""
+def _beside(
+    cfg: Config, database_url: str, name: str, connections: int, owned: list[Close],
+) -> AsyncEngine:
+    """Connections beside the requests' pool, for work that must not wait for that pool."""
     seconds = cfg.api.public.statement_timeout_seconds
     engine = create_sql_engine(
-        database_url, pool_size=1, pool_timeout=seconds,
+        database_url, pool_size=connections, pool_timeout=seconds,
         session_settings={"statement_timeout": str(int(seconds * 1000)), "application_name": name})
     owned.append(engine.dispose)
     return engine
@@ -228,7 +230,8 @@ def _sign_in(
             bindings=bindings, registry=managed.registry)
 
     # Recording takes longer for a registered account, so it takes nothing a request waits for.
-    beside = _one_connection(cfg, database_url, "nora_public_door_codes", owned)
+    # Requests past a full queue are dropped: one connection loses real ones in a flood.
+    beside = _beside(cfg, database_url, "nora_public_door_codes", 4, owned)
     return CodeSignIn(codes=_codes(engine, managed.bindings), opener=opener,
                       requests=_codes(beside, SqlBindingStore(beside)),
                       account_sessions=AccountSessions(managed.bindings, managed.registry))

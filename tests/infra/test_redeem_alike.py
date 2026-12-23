@@ -70,12 +70,18 @@ async def _attempts(engine: Any, challenge: uuid.UUID) -> int:
             OTP_ATTEMPT.c.challenge_id == challenge)))
 
 
+async def _last_number(engine: Any) -> int:
+    async with engine.connect() as conn:
+        return int(await conn.scalar(sa.text("SELECT last_value FROM otp_attempt_id_seq")))
+
+
 async def test_every_challenge_id_is_checked_by_the_same_statements_and_commit(
     engine: Any,
 ) -> None:
     store, ran = SqlOtpStore(engine), []
     made = {kind: await _challenge(store, kind) for kind in KINDS}
     before = {kind: await _attempts(engine, made[kind]) for kind in KINDS}
+    numbers = await _last_number(engine)
 
     @sa.event.listens_for(engine.sync_engine, "before_cursor_execute")
     def _ran(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
@@ -98,6 +104,8 @@ async def test_every_challenge_id_is_checked_by_the_same_statements_and_commit(
     # Only a guess at a live code counts, as before; no id leaves a row behind by being guessed.
     kept = {kind: await _attempts(engine, made[kind]) - before[kind] for kind in KINDS}
     assert kept == {kind: int(kind == "waiting for a guess") for kind in KINDS}
+    # Anyone can guess at ids that do not exist; that may not use up the rows' numbers.
+    assert await _last_number(engine) == numbers + 1
 
 
 @pytest.mark.parametrize("kind", ["waiting for a guess", "unknown"])

@@ -8,6 +8,7 @@ serialises checks, so two wrong guesses at once cannot both count as the last.
 from __future__ import annotations
 
 import hmac
+import random
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -165,11 +166,14 @@ class SqlOtpStore:
             ok = hmac.compare_digest(
                 row.code_hash if live and row is not None else _NO_CODE, code_hash) and live
             # Written for every id and taken back where there was nothing to guess: a commit
-            # that writes nothing would be told by its speed.
+            # that writes nothing would be told by its speed. One taken back takes no number:
+            # the sequence would not get it back, and anyone can guess at ids until it is used up.
+            number = sa.case((sa.literal(live), sa.func.nextval("otp_attempt_id_seq")),
+                             else_=sa.literal(-1 - random.getrandbits(31)))
             guess = await conn.begin_nested()
             result = await conn.execute(
                 pg_insert(a)
-                .values(challenge_id=challenge_id, ok=ok, attempted_at=now)
+                .values(id=number, challenge_id=challenge_id, ok=ok, attempted_at=now)
                 .on_conflict_do_nothing(
                     index_elements=[a.c.challenge_id], index_where=a.c.ok,
                 )
