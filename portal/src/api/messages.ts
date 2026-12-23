@@ -4,8 +4,8 @@ import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
 
 /** What a line carries that Nora does not serve yet, so only the sample has it. */
-export type Extras = { about: AskedAbout | null; card: { spec: unknown; blobs: Schemas["DocumentBlobRef"][] } | null };
-/** Whether a message may name what it is about, apart from its words. */
+export type Extras = { card: { spec: unknown; blobs: Schemas["DocumentBlobRef"][] } | null };
+/** Whether the screens offer to ask about something. */
 export const refers = sampled;
 /** The longest message Nora takes, in characters. */
 export const LONGEST = 4_000;
@@ -19,13 +19,13 @@ export type Answering = { line: string; part: [from: number, to: number] | null 
 export type AnswerState = Schemas["MessageAnswer"]["state"];
 
 /** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
-export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null };
+export type PortalLine = Extras & { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
 export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
-const asLine = ({ id, said_by, said_at, text, attachments, reply_to: to, answer, about = null, card = null }: SaidLine): PortalLine =>
-  ({ id, from: said_by, at: said_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about, card });
+const asLine = ({ id, said_by, said_at, text, attachments, reply_to: to, answer, about, card = null }: SaidLine): PortalLine =>
+  ({ id, from: said_by, at: said_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {
@@ -47,7 +47,7 @@ export async function pickedAgain({ line, part }: Answering, atHand: PortalLine[
 /** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
 export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Act & { line?: string }> {
   const answer = await api.POST("/v1/intake/operations", {
-    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(refers && { about }) },
+    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, about: refers && about ? { kind: about.kind, id: about.id } : null },
   });
   const act = await acted(Promise.resolve(answer));
   // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.

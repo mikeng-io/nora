@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
+  Act, Answer, LngLat, Person, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -10,10 +10,12 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
+import { holding } from "./graph";
 import { sampleManage } from "./manage";
+import { documentItem } from "./merged";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
-import { threadRoom } from "./threads";
+import { sampleThreads, threadRoom } from "./threads";
 import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
@@ -27,13 +29,13 @@ const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
+type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, about: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -84,7 +86,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
     drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
-  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
+  if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
   }
   if (/morning/.test(asked)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong." };
@@ -139,12 +141,23 @@ export function sampleLines(cursor: string | null) {
   return { ...page(lines.slice(from, end).reverse(), "said_newest"), next_cursor: from > 0 ? lines[from]!.id : null };
 }
 
+/** What a thing somebody asks about is called now, as Nora reads it back. */
+function named({ kind, id }: Pick<NonNullable<Said["about"]>, "kind" | "id">): string | null {
+  switch (kind) {
+    case "thread": return sampleThreads().find((th) => th.id === id)?.text ?? null;
+    case "person": return Object.values(people).find((p) => p.id === id)?.name ?? null;
+    case "place": return sampleWeek().places.find((p) => p.id === id)?.name ?? null;
+    case "document": return documentItem(id)?.payload?.title ?? null;
+    case "row": return holding(id)?.text ?? null;
+  }
+}
+
 /** Records the message once, then the sample answers it the way a pass would: step by step, then whole. */
-export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
+export function sampleSay({ id, text, about: asked = null, reply_to = null }: { id: string; text: string; about?: Parameters<typeof named>[0] | null } & Partial<Pick<Said, "reply_to">>): { line: string; at: string } {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.said_at };
-  const at = clockNow().toISOString();
+  const at = clockNow().toISOString(), about = asked && { ...asked, name: named(asked) };
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
   announce("conversation");
   void answer({ text, about, reply_to }, own);
