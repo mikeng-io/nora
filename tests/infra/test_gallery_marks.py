@@ -23,6 +23,7 @@ from tests.infra.gallery_world import (
     PEOPLE,
     GalleryWorld,
     gallery_world,
+    logged,
     names,
     scopes,
     told,
@@ -457,9 +458,10 @@ async def test_a_look_leaves_nothing_behind(
     changed = {name for name, value in world.world.metrics.snapshot().items()
                if counted.get(name) != value}
     assert changed and all("recognition" not in str(name) for name in changed)
-    assert "a picture was not looked at: ConnectionError" in caplog.text
+    said = logged(caplog)
+    assert "a picture was not looked at: ConnectionError" in said
     for secret in (*world.blobs.blobs, "Name of", "maybe_you", str(list(LEFT)), key):
-        assert secret not in caplog.text
+        assert secret not in said
 
 
 # -- one look at a time -----------------------------------------------------------------------

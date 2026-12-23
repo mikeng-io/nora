@@ -13,7 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import private_routes, public_routes
-from nora.media import GalleryReads
+from nora.media.app.gallery import GalleryReads
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory.app.member_posts import PostPeople, SeenPosts
 from nora.music.app.reads import MusicReads
