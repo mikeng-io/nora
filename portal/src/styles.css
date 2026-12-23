@@ -103,13 +103,8 @@ p.danger { color: var(--bad); }
 .hail h1 { font-size: clamp(56px, 8vw, 104px); line-height: .92; letter-spacing: calc(-.045em * var(--tight)); margin-bottom: 14px; }
 .hail p { font-size: 17px; }
 .hail .b { margin-top: 20px; min-height: 44px; }
-.creed { display: grid; gap: 40px; margin-bottom: 64px; }
-.creed > div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px 32px; }
-.creed h3 { font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); padding-top: 9px; }
-.creed p { grid-column: -2; font: 550 clamp(22px, 2.3vw, 30px)/1.22 var(--display); letter-spacing: calc(-.02em * var(--tight)); text-wrap: balance; }
-.creed p.soft { font: 400 16px/1.6 var(--body); letter-spacing: 0; text-wrap: pretty; max-width: 56ch; }
 .about-her .blk { margin-top: 64px; }
-@media (max-width: 700px) { .creed > div { grid-template-columns: minmax(0, 1fr); gap: 6px; } .creed h3 { padding: 0; } .hail > div { flex-basis: 100%; } }
+@media (max-width: 700px) { .hail > div { flex-basis: 100%; } }
 .about-her .blk > h2 { font-size: 26px; letter-spacing: calc(-.02em * var(--tight)); }
 .about-her .sec { margin-top: 24px; }
 .hung { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 32px 20px; margin-top: 24px; }
