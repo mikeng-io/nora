@@ -80,12 +80,12 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["Threads", "Your rooms"] },
+    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Your rooms"] },
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
     whole: { late: [["This room"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "Documents", "Files", "People"] },
+    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
