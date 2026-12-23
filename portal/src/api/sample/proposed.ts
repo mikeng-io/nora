@@ -348,17 +348,5 @@ export const sampleProposed = {
     return complete;
   },
 
-  /** Disputing marks the claim; forgetting hides it at once. */
-  async dispute(claim: string): Promise<Act> {
-    sampleState.disputed.add(claim);
-    announce("you");
-    return complete;
-  },
-  async forget(claim: string): Promise<Act> {
-    sampleState.forgotten.add(claim);
-    announce("you");
-    return complete;
-  },
-
   ...sampleManage,
 };

@@ -4,9 +4,9 @@ import { now as clockNow } from "../../now";
 import { LINES, type HoldingLine, type Holdings, type HoldingsAsked, type HoldingWhole } from "../holdings";
 import type { Person } from "../proposed";
 import { HOUR, people, rooms, UNIT } from "./common";
-import { claims, documents } from "./merged";
+import { documents, held as believed } from "./merged";
 import { CHATTER, LASTING, PLOTS, type Line, type Plot } from "./plots";
-import { onAnnounce } from "./state";
+import { onAnnounce, sampleState } from "./state";
 import { sampleThreads, threadRoom } from "./threads";
 
 const DAY = 24 * HOUR;
@@ -161,17 +161,17 @@ function tell(now: Date): HoldingWhole[] {
 
   /* What she believes about whoever is signed in, as the page You lists it. A private talk is there without its words. */
   const mine = new Map<string, HoldingWhole>();
-  for (const c of claims(now).payload!.items) {
+  for (const c of believed(now)) {
     const room = c.from_direct_room ? null : roomOf(c.room?.id);
     const from = c.sources.map((s, i) => add(
       { id: `${c.id}-from-${i + 1}`, text: room ? s.text : null, room, ...(s.sent_by ? { kind: "item", form: "message", by: you.id } : { kind: "aggregate", form: "count", people: [you] }) },
       Date.parse(s.sent_at) - 60_000,
     ));
     // What was said stays; what she made of it is gone at once when the one it is about says it is wrong.
-    if (c.state === "disputed") continue;
+    if (sampleState.hidden.has(c.id)) continue;
     mine.set(c.id, add({
       id: c.id, kind: "claim", form: c.part, text: c.text ?? null, people: [you], room, reasoning: c.reasoning ?? null, confidence: c.part === "guess" ? "low" : c.reasoning === "told" ? "high" : "medium",
-      state: "current", lines: line("cites", ...from),
+      state: c.state === "disputed" ? "disputed" : "current", lines: line("cites", ...from),
     }, Date.parse(c.asserted_at)));
   }
   for (let day = 3; day < WEEKS * 7 - 2; day += between(1, 5)) {

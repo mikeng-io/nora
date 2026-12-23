@@ -40,11 +40,14 @@ export function roomItem(id: string): S["rooms.item"] | null {
   return room ? ok(room) : null;
 }
 
+/** What Nora believes about who is signed in, less what they called wrong or had forgotten. */
 export function claims(now = clockNow()): S["claims.list"] {
+  return ok(page(held(now).filter((c) => !sampleState.hidden.has(c.id)), "asserted_at desc,id"));
+}
+
+export function held(now = clockNow()): S["ClaimItem"][] {
   const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, until: null };
-  const shown = (c: S["ClaimItem"]): S["ClaimItem"] =>
-    sampleState.disputed.has(c.id) ? { ...c, state: "disputed", disputed_at: now.toISOString() } : c;
-  return ok(page(([
+  const all: S["ClaimItem"][] = [
     {
       ...base, id: "claim-vegetarian", part: "fact", reasoning: "told", text: "You are vegetarian.",
       asserted_at: ago(24 * 49, now), from_direct_room: true, room: null,
@@ -69,7 +72,7 @@ export function claims(now = clockNow()): S["claims.list"] {
       ],
     },
     {
-      ...base, id: "claim-plan-ahead", part: "trait", reasoning: "induced", text: "You like a plan settled a day ahead.",
+      ...base, id: "claim-plan-ahead", state: "disputed", disputed_at: ago(24 * 2, now), part: "trait", reasoning: "induced", text: "You like a plan settled a day ahead.",
       asserted_at: ago(24 * 9, now), from_direct_room: false, room: roomRef(rooms.hikers),
       sources: [
         { text: "can we lock it in tonight so i can sleep", sent_at: ago(24 * 9, now), sent_by: { id: you.id, name: you.name } },
@@ -86,7 +89,8 @@ export function claims(now = clockNow()): S["claims.list"] {
       asserted_at: ago(24 * 3, now), from_direct_room: false, room: roomRef(rooms.hikers),
       sources: [{ text: "You took the longer way over the water three times this month.", sent_at: ago(24 * 3, now), sent_by: null }],
     },
-  ] satisfies S["ClaimItem"][]).filter((c) => !sampleState.forgotten.has(c.id)).map(shown)));
+  ];
+  return all.sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
 }
 
 const docItems = (now: Date) => [
