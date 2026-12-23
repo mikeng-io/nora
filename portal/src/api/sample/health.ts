@@ -1,41 +1,42 @@
-// What Nora recorded about her own parts, for the sample.
+// What Nora recorded about her own parts, for the sample. The door has a record of her platforms, the messages, the places and the activity; the others are designed.
+import type { Schemas } from "../client";
 import { demo } from "../demo";
-import type { HealthPart, Interruption, Read } from "../proposed";
 import { nowMs } from "../../now";
-import { ago } from "./common";
+import { ago, nothing, ok, page } from "./common";
 
-const DAY = 24, SINCE = 71 * DAY;
-type Gap = [state: Interruption["state"], from: number, hours: number, reason?: Interruption["reason"]];
+type Part = Schemas["RecordedHealthPart"];
+type Stretch = Schemas["InterruptionItem"];
+const DAY = 24, SINCE = 71 * DAY, LATELY = 16 * DAY;
+type Gap = [state: Stretch["state"], from: number, hours: number, reason?: Stretch["reason"]];
 /** Hours ago and how long. While she herself is off, nothing is recorded of any part. */
 const OFF: Gap = ["unknown", 40 * DAY, 9];
-const GAPS: Record<string, Gap[]> = {
-  "platform.whatsapp": [["unavailable", 12 * DAY, 7.4, "signed_out"], ["degraded", 33 * DAY, 0.4, "reconnecting"], OFF, ["unavailable", 58 * DAY, 26, "signed_out"]],
-  "platform.signal": [["degraded", 25 * DAY, 1.2, "behind"], OFF],
-  "platform.discord": [["unavailable", 5 * DAY, 0.7], OFF, ["degraded", 63 * DAY, 3, "reconnecting"]],
-  "platform.telegram": [OFF],
-  "platform.instagram": [["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], OFF, ["unavailable", 51 * DAY, 40, "signed_out"]],
-  positions: [["unavailable", 29 * DAY, 2.1, "not_answering"], OFF],
-  activity: [OFF],
-  files: [["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"]],
+/** Each part by what it was, and since when it is recorded. */
+const PARTS: Record<string, [gaps: Gap[], recorded?: number]> = {
+  "platform.signal": [[["degraded", 25 * DAY, 1.2, "behind"], OFF]],
+  "platform.whatsapp": [[["unavailable", 12 * DAY, 7.4, "signed_out"], ["degraded", 33 * DAY, 0.4, "reconnecting"], OFF, ["unavailable", 58 * DAY, 26, "signed_out"]]],
+  "platform.discord": [[["unavailable", 5 * DAY, 0.7], OFF, ["degraded", 63 * DAY, 3, "reconnecting"]]],
+  "platform.telegram": [[OFF]],
+  "platform.instagram": [[["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], OFF, ["unavailable", 51 * DAY, 40, "signed_out"]]],
+  messages: [[["unavailable", 7 * DAY, 0.3]], LATELY],
+  positions: [[["unavailable", 29 * DAY, 2.1, "not_answering"], OFF]],
+  activity: [[OFF]],
+  model: [[], LATELY], reflection: [[], LATELY], transcription: [[], LATELY], sign_in: [[], LATELY],
+  files: [[["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"]], LATELY],
+  computer: [[["unknown", 2, 2]], LATELY],
 };
-/** Hours since each last carried something, and since when it is recorded; these are recorded only since lately. */
-const LATELY = 16 * DAY;
-const PARTS: Record<string, [quiet: number, recorded?: number]> = {
-  "platform.signal": [0.05], "platform.whatsapp": [0.7], "platform.discord": [2.2], "platform.telegram": [31], "platform.instagram": [6], positions: [0.02], activity: [0.3],
-  model: [0.05, LATELY], reflection: [20, LATELY], transcription: [27, LATELY], sign_in: [4, LATELY], files: [1.1, LATELY], computer: [52, LATELY],
-};
+const gaps = (id: string): Gap[] => [...(id === "positions" && demo.locationDown.get() ? [["unavailable", 0.2, 0.2, "not_answering"] as Gap] : []), ...PARTS[id]![0]];
 
-const gaps = (id: string): Gap[] => [...(id === "positions" && demo.locationDown.get() ? [["unavailable", 0.2, 0.2, "not_answering"] as Gap] : []), ...(id === "computer" ? [["unknown", 2, 2] as Gap] : []), ...(GAPS[id] ?? [])];
-const read = <T>(payload: T): Read<T> => ({ outcome: "ok", when: new Date(nowMs()).toISOString(), payload });
+/** Whoever looks after nothing is told how each part is, of most also since when, and nothing of what people do online. */
+export function healthList() {
+  const manages = demo.manages.get();
+  return ok(page(Object.keys(PARTS).filter((id) => manages || id !== "activity").sort().map((id): Part => {
+    const [state = "ok", from = 0, , reason = null] = gaps(id).find(([, begins, hours]) => begins === hours) ?? [];
+    return { id, state, reason: manages ? reason : null, since: state !== "ok" && from < DAY && (manages || id !== "positions") ? ago(from) : null, last_event_at: null, recorded_since: manages ? ago(PARTS[id]![1] ?? SINCE) : null };
+  }), "id"));
+}
 
-export const sampleHealth = {
-  async health(): Promise<Read<HealthPart[]>> {
-    return read(Object.entries(PARTS).map(([id, [quiet, recorded = SINCE]]) => {
-      const going = gaps(id).find(([, from, hours]) => from === hours);
-      return { id, state: going?.[0] ?? "ok", reason: going?.[3] ?? null, since: going ? ago(going[1]) : null, last_event_at: ago(Math.max(quiet, going?.[1] ?? 0)), recorded_since: ago(recorded) };
-    }));
-  },
-  async interruptions(id: string): Promise<Read<{ items: Interruption[]; complete: boolean }>> {
-    return read({ items: gaps(id).map(([state, from, hours, reason = null]) => ({ state, reason, from: ago(from), until: from === hours ? null : ago(from - hours) })), complete: true });
-  },
-};
+export function interruptionList(id: string) {
+  if (!demo.manages.get() || !PARTS[id]) return nothing();
+  const items = gaps(id).map(([state, from, hours, reason = null]): Stretch => ({ state, reason, from: ago(from), until: from === hours ? null : ago(from - hours) }));
+  return ok({ ...page(items, "newest"), covers: { since: ago(90 * DAY), until: new Date(nowMs()).toISOString() } });
+}

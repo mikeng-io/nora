@@ -34,6 +34,9 @@ groups people think in and not in the ones she is deployed in:
 | **reaches further** | where people are, what they are doing online, files, the computer |
 | **lets people in** | sign-in |
 
+While something is wrong, the place has a mark in the menu beside every other page, with the same
+sentence for whoever cannot see it. While all is well, or nothing is known, it has none.
+
 A part that is switched off is not there. Nobody has to wonder about something she never had. Her
 database is not there either: without it there is no answer to show, and the page says that. Social
 reading is not on the page yet.

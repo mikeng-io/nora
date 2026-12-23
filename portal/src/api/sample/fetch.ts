@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { healthList, interruptionList } from "./health";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -34,6 +35,8 @@ export const routes: [string, RegExp, Handler][] = [
     const { within, q, cursor, limit } = (await r.json()) as { within: string; q: string; cursor: string | null; limit: number };
     return paged(holderList(within, { named: q, cursor, limit }));
   }],
+  ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
+  ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/graph\/holdings$/, async (_m, _r, url) => {
     const { holdings, holdingWords } = await told(), asked = url.searchParams, unit = asked.get("unit")!, ids = asked.get("ids");

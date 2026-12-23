@@ -1,4 +1,10 @@
-import type { HealthPart, Interruption, PartState, Read } from "../api/proposed";
+import type { Schemas } from "../api/client";
+
+/** One part of Nora that is switched on: `platform.signal`, `messages`, `positions`. Of a person's place in it nothing is said, so what is null is only that. */
+export type HealthPart = Schemas["RecordedHealthPart"];
+export type PartState = HealthPart["state"];
+/** A stretch that was not well, or not known, newest first. What is not listed was well for as long as `covers` says. */
+export type Interruption = Schemas["InterruptionItem"];
 
 const MINUTE = 60_000, OLD = 5 * MINUTE;
 /** A stretch shorter than this does not make a day one on which something was wrong. */
@@ -7,7 +13,7 @@ export const DAYS = 90;
 
 /** The parts in the order people think of them. One that this page does not know yet comes last. */
 const GROUPS = {
-  hears: ["platform.", "voice", "transcription"],
+  hears: ["platform.", "messages", "voice", "transcription"],
   thinks: ["model", "reflection"],
   reaches: ["positions", "activity", "social", "files", "computer"],
   enters: ["sign_in"],
@@ -26,27 +32,31 @@ export function grouped(parts: HealthPart[]): [Group, HealthPart[]][] {
 /** Whether an answer is too old to say anything of now. */
 export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 /** What is so now, which an answer that grew old while the page was open does not say. */
-export const atPresent = ({ when, payload }: Read<HealthPart[]>, now: number): HealthPart[] =>
-  old(when, now) ? (payload ?? []).map((p) => ({ ...p, state: "unknown", reason: null, since: when })) : payload ?? [];
+export const atPresent = ({ when, payload }: Schemas["health.list"], now: number): HealthPart[] =>
+  (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
 
 /** What is wrong, by how much it weighs: every state that some part is in, but the good one. */
 export const faults = (parts: HealthPart[]) =>
   (["unavailable", "degraded", "unknown"] as const).map((state) => ({ state, parts: parts.filter((p) => p.state === state) })).filter((f) => f.parts.length);
 
-export type Past = { items: Interruption[]; complete: boolean };
+export type Past = Pick<Schemas["CoveredPagePayload_InterruptionItem_"], "items" | "covers">;
 /** A day that nobody measured has no state. */
 export type Day = { at: number; state: Exclude<PartState, "unknown"> | null };
 
-/** From when on it is known what a part was, or null where nothing is. An answer that was cut short knows nothing before its last row. */
-export function knownFrom({ recorded_since }: HealthPart, { items, complete }: Past): number | null {
-  const oldest = items.at(-1)?.from;
-  if (!recorded_since || (!complete && !oldest)) return null;
-  return Math.max(Date.parse(recorded_since), complete ? 0 : Date.parse(oldest!));
+/** From when on it is known what a part was, or null where nothing is. */
+const knownFrom = ({ recorded_since }: HealthPart, { covers }: Past) => (recorded_since ? Math.max(Date.parse(recorded_since), Date.parse(covers.since)) : null);
+
+/** When what is so now began. One that is a day old is told by the days before alone, and one from before those by nobody. */
+export function begun(part: HealthPart, past: Past | null | undefined): number | null {
+  if (part.state === "ok") return null;
+  if (part.since) return Date.parse(part.since);
+  const going = past?.items.find((s) => s.until === null && s.state === part.state);
+  return going && Date.parse(going.from) > Date.parse(past!.covers.since) ? Date.parse(going.from) : null;
 }
 
-/** The last days, oldest first, each by what it was for more than a few minutes. `told` is when Nora said so: of what came after it nothing is known. A day works only if most of it was measured, today as far as it has come. */
-export function days(part: HealthPart, past: Past, now: number, told: number): Day[] {
-  const from = knownFrom(part, past) ?? Infinity, today = new Date(now);
+/** The last days, oldest first, each by what it was for more than a few minutes. Of what came after the time an answer speaks for nothing is known. A day works only if most of it was measured, today as far as it has come. */
+export function days(part: HealthPart, past: Past, now: number): Day[] {
+  const from = knownFrom(part, past) ?? Infinity, told = Date.parse(past.covers.until), today = new Date(now);
   const day = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n).getTime();
   return Array.from({ length: DAYS }, (_, i) => {
     const at = day(DAYS - 1 - i), over = Math.min(day(DAYS - 2 - i), now), begins = Math.max(at, from), ends = Math.min(over, told);

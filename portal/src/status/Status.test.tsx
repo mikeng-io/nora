@@ -2,20 +2,27 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { HealthPart, Interruption } from "../api/proposed";
+import { demo } from "../api/demo";
 import { q } from "../api/queries";
+import { ok, page } from "../api/sample/common";
+import { healthList, interruptionList } from "../api/sample/health";
 import { nowMs } from "../now";
 import { session } from "../shell/session";
 import { dayLabel } from "../time";
-import { Lamp, Status } from "./Status";
+import { Lamp } from "./Lamp";
+import { Status } from "./Status";
+import StatusPage from "./StatusPage";
+import type { HealthPart, Interruption } from "./vitals";
 
 const past = vi.hoisted(() => ({ of: (_: string): unknown => null }));
-vi.mock("../api/proposed", async (real) => ({ ...(await real<object>()), proposed: { interruptions: async (id: string) => past.of(id) } }));
+vi.mock("../api/sample/health", async (real) => { const its = await real<typeof import("../api/sample/health")>(); return { ...its, healthList: vi.fn(its.healthList), interruptionList: vi.fn((id: string) => past.of(id)) }; });
 vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
 
 const ago = (minutes: number) => new Date(nowMs() - minutes * 60_000).toISOString();
-const part = (id: string, more: Partial<HealthPart> = {}): HealthPart => ({ id, state: "ok", reason: null, since: null, last_event_at: ago(5), recorded_since: ago(60 * 24 * 30), ...more });
-const read = (items: Interruption[], complete = true, when = ago(0)) => ({ outcome: "ok", when, payload: { items, complete } });
+const part = (id: string, more: Partial<HealthPart> = {}): HealthPart => ({ id, state: "ok", reason: null, since: null, last_event_at: null, recorded_since: ago(60 * 24 * 30), ...more });
+/** What is told of the days before, for the time until `told`. */
+const read = (items: Interruption[], told = ago(0), since = ago(60 * 24 * 90)) => ok({ ...page(items, "newest"), covers: { since, until: told } }, told);
+const nothing = { outcome: "nothing_found", when: "w", payload: null };
 
 let root: Root, box: HTMLElement;
 beforeEach(() => {
@@ -27,13 +34,14 @@ beforeEach(() => {
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
 });
-afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => { root.unmount(); demo.manages.set(true); }); vi.mocked(interruptionList).mockClear(); box.remove(); vi.unstubAllGlobals(); });
 async function show(parts: HealthPart[], when = ago(0)) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // A page that stands already keeps what it read before.
+  // The frame knows by then whether they look after anything. A page that stands already keeps what it read before.
+  await client.prefetchQuery(q.places);
   await act(async () => root.unmount());
   root = createRoot(box);
-  await act(async () => root.render(<QueryClientProvider client={client}><Status read={{ outcome: "ok", when, payload: parts }} /></QueryClientProvider>));
+  await act(async () => root.render(<QueryClientProvider client={client}><Status read={ok(page(parts, "id"), when)} /></QueryClientProvider>));
   // What was read is told to the page a moment after it came.
   await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r)); }); expect(client.isFetching()).toBe(0); });
 }
@@ -53,9 +61,18 @@ test("it says first what is wrong, all of it, and that all is well only when all
   expect(head()).toEqual(["Nothing can be checked.", ""]);
 });
 
-test("where there is no part, nothing is said to work", async () => {
-  const lamp = async (parts: HealthPart[]) => { await act(async () => root.render(<Lamp read={{ outcome: "ok", when: ago(0), payload: parts }} />)); return box.querySelector(".lamp")?.getAttribute("aria-label"); };
-  expect([await lamp([]), await lamp([part("model")])]).toEqual([undefined, "All of Nora works."]);
+test("beside other pages a mark says what is wrong, and there is none while all is well or nothing is known", async () => {
+  const lamp = async (parts: HealthPart[]) => {
+    vi.mocked(healthList).mockReturnValueOnce(ok(page(parts, "id")));
+    await act(async () => root.unmount());
+    root = createRoot(box);
+    const client = new QueryClient();
+    await client.prefetchQuery(q.health);
+    await act(async () => root.render(<QueryClientProvider client={client}><Lamp /></QueryClientProvider>));
+    return box.querySelector(".lamp")?.getAttribute("aria-label");
+  };
+  expect([await lamp([]), await lamp([part("model")])]).toEqual([undefined, undefined]);
+  expect(await lamp([part("model"), part("files", { state: "degraded" }), part("messages", { state: "unavailable" })])).toBe("Message handling is down.");
 });
 
 test("a fault is said by what it means for people, and why only where that is known", async () => {
@@ -68,8 +85,8 @@ test("a fault is said by what it means for people, and why only where that is kn
 });
 
 test("a quiet part is well, and an answer that has grown old leaves nothing said to work", async () => {
-  await show([part("platform.signal", { last_event_at: ago(60 * 9) })]);
-  expect(said("platform.signal")).toContain("Last active 9 hours ago.Works");
+  await show([part("platform.signal")]);
+  expect(said("platform.signal")).toMatch(/^SignalWorks/);
   await show([part("platform.signal")], ago(12));
   expect(said("platform.signal")).toContain("Nobody can say whether it works.Not checked for 12 minutes");
   expect(head()[0]).toBe("Signal can't be checked.");
@@ -93,16 +110,14 @@ test("what is on screen stops saying that it works when nothing new comes for so
 
 test("a part lists what was interrupted, and says from when on it was measured and when that cannot be read", async () => {
   past.of = (id) => ({
-    model: read([{ state: "unavailable", reason: "not_answering", from: ago(50), until: null }, { state: "degraded", reason: null, from: ago(60 * 24 * 9), until: ago(60 * 24 * 9 - 30) }], false),
+    model: read([{ state: "unavailable", reason: "not_answering", from: ago(50), until: null }, { state: "degraded", reason: null, from: ago(60 * 24 * 9), until: ago(60 * 24 * 9 - 30) }]),
     social: { outcome: "unavailable", when: "w", payload: null },
   })[id] ?? read([]);
   await show([part("model", { state: "unavailable" }), part("social"), part("files"), part("computer", { recorded_since: null })]);
   expect(said("model")).toMatch(/Since .*Down, 50 minutes, it did not answer.* to .*Slow, 30 minutes/);
-  expect(said("model")).toContain("There is more than could be shown here.");
   expect(said("social")).toContain("What happened before can't be read right now.");
   expect(said("files")).toContain("Nothing was interrupted since");
   expect(said("computer")).toContain("Nobody has measured it yet.");
-  // Cut short, the answer still tells since when there is a record, and not that it begins with its last row.
   expect(said("model")).toContain(`Measured since ${dayLabel(nowMs() - 30 * 24 * 60 * 60_000)}.`);
   // Only what was measured has stitches; what could not be read has not a single one that says it worked.
   const sewn = (id: string) => box.querySelector(`[data-part="${id}"] .seam [data-state=ok]`)!.getAttribute("d")!.split("M").length - 1;
@@ -113,7 +128,7 @@ test("whether her parts work is asked again every minute or so", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   try {
     let asked = 0;
-    const client = new QueryClient(), Asks = () => { useQuery({ ...q.health, queryFn: async () => { asked++; return { outcome: "ok" as const, when: "w", payload: [] }; } }); return null; };
+    const client = new QueryClient(), Asks = () => { useQuery({ ...q.health, queryFn: async () => { asked++; return ok(page([], "id")); } }); return null; };
     await act(async () => root.render(<QueryClientProvider client={client}><Asks /></QueryClientProvider>));
     await act(async () => { vi.advanceTimersByTime(2 * 60_000); });
     expect(asked).toBeGreaterThan(1);
@@ -124,13 +139,13 @@ test("whether her parts work is asked again every minute or so", async () => {
 const sewnFrom = (n: number) => n + Number(new Date(nowMs()).getHours() < 12);
 
 test("that nothing was interrupted is said only of a part that works, and by an answer that is not old", async () => {
-  past.of = (id) => read([], id !== "voice", ago(id === "files" ? 60 * 24 * 2 : 0));
-  await show([part("model", { state: "unavailable", since: ago(2) }), part("files"), part("voice"), part("social")]);
-  expect([said("model"), said("files"), said("voice")].filter((text) => text!.includes("Nothing was interrupted"))).toEqual([]);
+  past.of = (id) => read([], ago(id === "files" ? 60 * 24 * 2 : 0));
+  await show([part("model", { state: "unavailable", since: ago(2) }), part("files"), part("social")]);
+  expect([said("model"), said("files")].filter((text) => text!.includes("Nothing was interrupted"))).toEqual([]);
   expect(said("files")).toContain("Measured since");
   expect(said("social")).toContain("Nothing was interrupted since");
   // Nor is what was still so in an old answer counted on until now.
-  past.of = () => read([{ state: "unavailable", reason: null, from: ago(60 * 50), until: null }], true, ago(60 * 48));
+  past.of = () => read([{ state: "unavailable", reason: null, from: ago(60 * 50), until: null }], ago(60 * 48));
   await show([part("sign_in")]);
   expect(said("sign_in")).toMatch(/Since [^,]+, [\d:]+Down/);
   expect(said("sign_in")).not.toContain("days");
@@ -138,9 +153,54 @@ test("that nothing was interrupted is said only of a part that works, and by an 
 
 test("the days end with the answer they are drawn from", async () => {
   const sewn = async (when: string) => {
-    past.of = () => read([], true, when);
+    past.of = () => read([], when);
     await show([part("model")]);
     return box.querySelector("[data-part=model] .seam [data-state=ok]")!.getAttribute("d")!.split("M").length - 1;
   };
   expect(await sewn(ago(60 * 48))).toBeLessThan(await sewn(ago(0)));
+});
+
+test("whoever looks after nothing is shown how each part is and never that there is more", async () => {
+  demo.manages.set(false);
+  past.of = () => nothing;
+  await show([part("platform.whatsapp", { state: "unavailable", since: ago(47), recorded_since: null }), part("positions", { state: "unavailable", recorded_since: null }), part("messages", { recorded_since: null })]);
+  expect([said("platform.whatsapp"), said("positions"), said("messages")]).toEqual([
+    "WhatsAppWhat is written on WhatsApp doesn't reach her, and she can't answer there.Down for 47 minutes",
+    "LocationShe doesn't know where anybody is now.Down", "Message handlingWorks",
+  ]);
+  expect([box.querySelectorAll("details, .seam, .note, .fuller").length, vi.mocked(interruptionList).mock.calls]).toEqual([0, []]);
+});
+
+test("whoever may manage is told that others see less, once Nora has answered as to one who may", async () => {
+  await show([part("messages")]);
+  expect(box.querySelector(".fuller")?.textContent).toContain("you see more than others do");
+  // The portal took them for somebody who may manage, and Nora does not.
+  past.of = () => nothing;
+  await show([part("messages")]);
+  expect([box.querySelectorAll("details, .fuller").length, said("messages")]).toEqual([0, "Message handlingWorks"]);
+});
+
+test("since when a state holds that is older than a day is told by the days before, unless it began before those", async () => {
+  const down = part("model", { state: "unavailable" }), going = (from: string): Interruption => ({ state: "unavailable", reason: null, from, until: null });
+  past.of = () => read([going(ago(60 * 24 * 3))]);
+  await show([down]);
+  expect(said("model")).toContain("Down for 3 days");
+  past.of = () => read([going(ago(60 * 24 * 90))]);
+  await show([down]);
+  expect(said("model")).toMatch(/can't answer\.Down(?! for)/);
+});
+
+test("where Nora does not answer the page says that, and not that there is nothing", async () => {
+  const open = async () => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => root.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>)); return client; };
+  vi.mocked(healthList).mockReturnValueOnce({ outcome: "unavailable", when: "w", payload: null } as never);
+  const client = await open();
+  await vi.waitFor(() => act(async () => expect(head()[0]).toBe("Nora doesn't answer.")));
+  expect(box.querySelectorAll("[data-part], .nothing").length).toBe(0);
+  // Over what was known before, only that it could not be read again.
+  await act(async () => void client.refetchQueries());
+  await vi.waitFor(() => act(async () => expect(head()[0]).toBe("File storage is slow.")));
+  vi.mocked(healthList).mockReturnValueOnce({ outcome: "unavailable", when: "w", payload: null } as never);
+  await act(async () => void client.refetchQueries({ queryKey: q.health.queryKey }));
+  await vi.waitFor(() => act(async () => expect(box.querySelector(".note.bad")?.textContent).toContain("What you see was read at")));
+  expect(head()[0]).toBe("File storage is slow.");
 });

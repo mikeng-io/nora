@@ -31,6 +31,7 @@ const listeners = new Set<(topic: Topic) => void>();
 let quietSince: number | null = null;
 demo.signalLost.subscribe(() => { quietSince = demo.signalLost.get() ? nowMs() : null; announce("positions"); });
 demo.locationDown.subscribe(() => announce("positions"));
+demo.manages.subscribe(() => announce("manage"));
 /** Since when the sample's one lost phone has been quiet. */
 export const quiet = () => quietSince;
 

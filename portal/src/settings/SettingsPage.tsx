@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, Hourglass, Languages, Map as MapIcon, MapPinOff, RadioTower, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Bell, Hourglass, Languages, Map as MapIcon, MapPinOff, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
 import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -63,6 +63,7 @@ function SampleControls() {
   const lost = demo.signalLost.use();
   const down = demo.locationDown.use();
   const offline = demo.offline.use();
+  const manages = demo.manages.use();
   const answers = demo.answers.use(), client = useQueryClient();
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
@@ -77,6 +78,7 @@ function SampleControls() {
       </Row>
       {flip(<RadioTower className="i" aria-hidden="true" />, t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
       {flip(<MapPinOff className="i" aria-hidden="true" />, t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}
+      {flip(<SlidersHorizontal className="i" aria-hidden="true" />, t("sample.manages"), t("sample.managesNote"), manages, () => demo.manages.set(!manages), "s-man")}
       <Row mark={<Hourglass className="i" aria-hidden="true" />} id="s-ans" name={t("sample.answers")} line={t("sample.answersNote")}>
         <Select aria-labelledby="s-ans" value={answers} onChange={(e) => { demo.answers.set(ANSWERS.find((a) => a === e.target.value)!); void client.resetQueries(); }}>
           {ANSWERS.map((a) => <option key={a} value={a}>{t(`sample.answers.${a}`)}</option>)}

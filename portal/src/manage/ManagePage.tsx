@@ -16,16 +16,15 @@ import { Opened } from "./Opened";
 import { ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
-import { Lamp, Status } from "./Status";
 import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
 const MANY = 12, PAGE = 50;
 const NONE: never[] = [];
 
-/** For those who look after a unit: what was given to whom in it, its rooms, and whether Nora's parts work. */
+/** For those who look after a unit: what was given to whom in it, and its rooms. */
 export function ManagePage({ view }: { view: View }) {
-  const managed = useQuery(q.places), health = useQuery(q.health);
+  const managed = useQuery(q.places);
   const [chosen, setChosen] = useState<string | null>(null);
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
@@ -46,15 +45,10 @@ export function ManagePage({ view }: { view: View }) {
         {VIEWS.map((v) => (
           <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
             {t(`manage.tab.${v}`)}
-            {v === "status" && health.data && <Lamp read={health.data} />}
           </Link>
         ))}
       </nav>
-      {view === "status"
-        ? <Held read={health} what={t("read.health")} many={6} none={t("status.nothing")}>{() => <Status read={health.data!} />}</Held>
-        : (
-          <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
-        )}
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
     </div>
   );
 }

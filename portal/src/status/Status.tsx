@@ -1,90 +1,78 @@
-import { useQuery } from "@tanstack/react-query";
-import { AudioLines, ChevronDown, FileText, Headphones, Image, KeyRound, MapPin, MessageCircle, Mic, Monitor, Moon, Wrench, type LucideIcon } from "lucide-react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { AudioLines, BrainCircuit, ChevronDown, FileText, Headphones, Image, KeyRound, MapPin, MessageCircle, Mic, Monitor, Moon, Wrench, type LucideIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { HealthPart, Interruption, PartState, Read } from "../api/proposed";
+import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { Brand } from "../gate/Brand";
 import { parts as joined, t, tn } from "../i18n";
 import { useNow } from "../now";
-import { list, platformName } from "../shell/people";
-import { Rosette } from "../thread/Rosette";
+import { useManages } from "../shell/session";
 import { Waiting } from "../shell/states";
+import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
-import { age, dayLabel, hourMinute, lasted } from "../time";
-import { atPresent, days, DAYS, faults, grouped, old, type Day, type Past } from "./vitals";
+import { dayLabel, hourMinute, lasted } from "../time";
+import { atPresent, begun, days, DAYS, grouped, old, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
+import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
-const KNOWN = { voice: Mic, transcription: AudioLines, model: MessageCircle, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<string, LucideIcon>;
-type Known = keyof typeof KNOWN;
-const known = (id: string): id is Known => id in KNOWN;
-/** The platform a part carries, if it is one. */
-const platformOf = (id: string) => (id.startsWith("platform.") ? id.slice(9) : null);
-const nameOf = ({ id }: HealthPart) => { const on = platformOf(id); return on ? platformName(on) : known(id) ? t(`status.part.${id}`) : id; };
+const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
 
-/** What it means for people that a part is as it is. */
-function meaning(part: HealthPart): string {
-  const { id, state } = part, name = nameOf(part);
-  if (state === "ok") return part.last_event_at ? t("status.lastActive", { age: age(part.last_event_at) }) : "";
-  if (state === "unknown") return t("status.means.unknown");
-  const says = platformOf(id) ? t(`status.means.platform.${state}`, { name }) : state === "degraded" ? t("status.means.slow") : t(known(id) ? `status.means.${id}` : "status.means.other");
-  return sentences([says, part.reason && t(`status.reason.${part.reason}`)]);
-}
-
-const sentences = (all: (string | number | null | false | undefined)[]) => all.filter(Boolean).join(t("join.sentences"));
-/** Several parts in one sentence. After the first, one that is no platform is no name and begins small. */
-const named = (all: HealthPart[]) => list().format(all.map((p, i) => (i && !platformOf(p.id) ? nameOf(p).replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()) : nameOf(p))));
-/** What is wrong, one sentence for each kind of trouble, the worst first; or that nothing is. */
-function saying(parts: HealthPart[]): [first: string, ...string[]] {
-  const [first, ...more] = faults(parts).map((f) => (f.parts.length === parts.length && parts.length > 1 ? t(`status.head.all.${f.state}`) : tn(`status.head.${f.state}`, f.parts.length, { names: named(f.parts) })));
-  return first === undefined ? [t("status.head.ok")] : [first, ...more];
-}
-
-/** The same in one mark, for whoever is not on this page. Where there is no part, nothing was checked and there is nothing to say. */
-export function Lamp({ read }: { read: Read<HealthPart[]> }) {
-  const parts = atPresent(read, useNow());
-  if (!parts.length) return null;
-  return <i className="lamp" data-state={faults(parts)[0]?.state} role="img" aria-label={saying(parts)[0]} />;
-}
-
-/** Whether every part of Nora works: each one a thread that runs to her. */
-export function Status({ read }: { read: Read<HealthPart[]> }) {
+/** Whether every part of Nora works: each one a thread that runs to her. Whoever may manage finds the days before as well. */
+export function Status({ read }: { read: Schemas["health.list"] }) {
   const now = useNow(), parts = atPresent(read, now), [first, ...more] = saying(parts), well = parts.filter((p) => p.state === "ok").length;
+  // Whether somebody sees more than others is hers to say: only then the days before are answered.
+  const manages = useManages(), fuller = useQueries({ queries: manages ? parts.map((p) => q.interruptions(p.id)) : [], combine: (all) => all.some((r) => r.data?.payload) });
   return (
-    <div className="weft" style={{ "--all": parts.length } as CSSProperties}>
-      <Weft parts={parts} />
-      <header>
-        <div>
-          <h2>{first}</h2>
-          {well < parts.length && <p className="soft">{sentences([...more, well && tn("status.rest", well)])}</p>}
-        </div>
-        <Rosette size={132} />
-      </header>
-      {grouped(parts).map(([group, all]) => (
-        <section key={group}>
-          <h3>{t(`status.group.${group}`)}</h3>
-          <ul>{all.map((part) => <Part key={part.id} part={part} now={now} />)}</ul>
-        </section>
-      ))}
-    </div>
+    <>
+      <div className="weft" style={{ "--all": parts.length } as CSSProperties}>
+        <Weft parts={parts} />
+        <header>
+          <div>
+            <h2>{first}</h2>
+            {well < parts.length && <p className="soft">{sentences([...more, well && tn("status.rest", well)])}</p>}
+          </div>
+          <Rosette size={132} />
+        </header>
+        {grouped(parts).map(([group, all]) => (
+          <section key={group}>
+            <h3>{t(`status.group.${group}`)}</h3>
+            <ul>{all.map((part) => (manages ? <Remembered key={part.id} part={part} now={now} /> : <Part key={part.id} part={part} now={now} />))}</ul>
+          </section>
+        ))}
+      </div>
+      {fuller && <p className="small soft fuller">{t("status.fuller")}</p>}
+    </>
   );
 }
 
-function Part({ part, now }: { part: HealthPart; now: number }) {
-  const read = useQuery(q.interruptions(part.id)), on = platformOf(part.id), Icon = known(part.id) ? KNOWN[part.id] : Wrench;
-  const past = read.data?.payload ?? { items: [], complete: false };
+/** What a part is now, and for how long where that is known. */
+function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undefined; now: number }) {
+  const on = platformOf(part.id), Icon = known(part.id) ? ICONS[part.id] : Wrench, since = begun(part, past), means = meaning(part);
+  return (
+    <>
+      {on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />}
+      <span className="says"><b>{nameOf(part)}</b>{means && <span className="small soft">{means}</span>}</span>
+      <span className="how small">{since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) })}</span>
+    </>
+  );
+}
+
+const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part={part.id} data-state={part.state}><div className="now-is"><Now part={part} now={now} /></div></li>;
+
+/** A part with its days before. Where Nora finds none to tell, it stands as it does for everybody. */
+function Remembered({ part, now }: { part: HealthPart; now: number }) {
+  const read = useQuery(q.interruptions(part.id)), past = read.data?.payload;
+  if (read.data && !past) return <Part part={part} now={now} />;
   return (
     <li data-part={part.id} data-state={part.state}>
       <details>
         <summary>
-          {on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />}
-          <span className="says"><b>{nameOf(part)}</b><span className="small soft">{meaning(part)}</span></span>
-          <span className="how small">{part.since && part.state !== "ok" ? t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - Date.parse(part.since)) }) : t(`status.is.${part.state}`)}</span>
+          <Now part={part} past={past} now={now} />
           <ChevronDown className="i turn" aria-hidden="true" />
-          <Seam days={read.data ? days(part, past, now, Date.parse(read.data.when)) : []} />
+          <Seam days={past ? days(part, past, now) : []} />
         </summary>
         <ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />
         {read.isPending && <Waiting what={t("read.past")} many={1} />}
-        {read.data && !read.data.payload && <p className="small soft">{t("read.nothing")}</p>}
-        {read.data?.payload && <Interrupted part={part} all={past} now={now} stale={old(read.data.when, now)} />}
+        {past && <Interrupted part={part} all={past} now={now} stale={old(past.covers.until, now)} />}
       </details>
     </li>
   );
@@ -115,7 +103,7 @@ function Seam({ days: all }: { days: Day[] }) {
 
 /** What is recorded of the days before. That nothing was interrupted is said only of a part that works, by an answer that is whole and new. */
 function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; now: number; stale: boolean }) {
-  const quiet = all.complete && !all.items.length && part.state === "ok" && !stale;
+  const quiet = !all.items.length && part.state === "ok" && !stale;
   const span = ({ from: a, until }: Interruption) => {
     const begins = Date.parse(a), ends = until ? Date.parse(until) : null, on = (ms: number) => joined([dayLabel(ms), hourMinute(ms)]);
     return ends === null ? t("status.sinceThen", { from: on(begins) }) : t("status.span", { from: on(begins), until: dayLabel(ends) === dayLabel(begins) ? hourMinute(ends) : on(ends) });
@@ -132,7 +120,6 @@ function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; n
           ))}
         </ol>
       )}
-      {!all.complete && <p className="small soft">{t("read.partly")}</p>}
       <p className="small soft">{part.recorded_since ? t(quiet ? "status.nothingSince" : "status.measuredFrom", { day: dayLabel(Date.parse(part.recorded_since)) }) : t("status.neverMeasured")}</p>
     </div>
   );

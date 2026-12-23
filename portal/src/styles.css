@@ -303,6 +303,10 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .nav:hover { background: var(--p4); }
 .nav[aria-current=page] { background: var(--p4); color: var(--copper-t); }
 .nav.nora { display: none; }
+/* Whatever the height, everything beside a page is within reach: many people scroll among themselves, rows move closer, and who is where, which Circle tells too, goes first. */
+.rail .now { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+@media (min-width: 1100px) and (max-height: 920px) { .nav { height: 34px; } }
+@media (min-width: 1100px) and (max-height: 840px) { .rail :is(.rl, .mini, .now, .rl + .tacked, .rl + .note) { display: none; } }
 .rl { font: 500 13px/1.3 var(--body); letter-spacing: 0; color: var(--soft); padding: 16px 12px 8px; }
 .mini { position: relative; display: block; flex: 0 1 128px; min-height: 96px; border-radius: 12px; overflow: hidden; border: 1px solid var(--p6); background: var(--sea); }
 .mini:hover { border-color: var(--p8); }
@@ -1475,6 +1479,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .rail :is(a, button):is(:hover, :focus-visible) .l { opacity: 1; transition: opacity .1s var(--in) .2s; }
 }
 @media (min-width: 640px) and (max-width: 1099px) and (min-height: 520px) { .rail { overflow: visible; } }
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 680px) { .nav, .find { height: 42px; } }
+@media (min-width: 640px) and (max-width: 1099px) { .nav > .lamp { position: absolute; right: 8px; top: 8px; } }
 @media (max-width: 639px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto 16px calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
@@ -1571,6 +1577,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .manage-page .tabs { margin-bottom: 28px; overflow-x: auto; scrollbar-width: none; }
 .manage-page .tabs a { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .manage-page .tabs a:hover { color: var(--ink); }
+.nav > .lamp { margin-left: auto; } .lg-menu-item .lamp { display: inline-block; margin-left: 10px; vertical-align: 1px; }
+.fuller { max-width: 62ch; margin-top: 32px; }
+.weft > header .note { margin: 6px 0 0; }
 .lamp { width: 8px; height: 8px; border-radius: 99px; background: var(--ok); }
 .lamp[data-state=unavailable] { border-radius: 1px; rotate: 45deg; background: var(--bad); }
 .lamp[data-state=degraded] { border: 1.5px solid var(--copper); background: linear-gradient(to top, var(--copper) 50%, transparent 50%); }
@@ -1706,9 +1715,10 @@ section > .kept:first-child { margin-top: 0; }
 .weft > section { margin-right: calc(var(--lanes) + 6px); }
 .weft h3 { font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); margin-bottom: 4px; }
 .weft [data-part] { border-top: 1px solid var(--p6); }
-.weft summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 18px; align-items: start; gap: 2px 12px; padding: 14px 0 12px; cursor: pointer; list-style: none; }
+.weft :is(summary, .now-is) { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 18px; align-items: start; gap: 2px 12px; padding: 14px 0 12px; list-style: none; }
+.weft summary { cursor: pointer; } .weft .now-is { grid-template-columns: 24px minmax(0, 1fr) auto; }
 .weft summary::-webkit-details-marker { display: none; }
-.weft summary > :is(.i, .brand) { margin-top: 2px; }
+.weft :is(summary, .now-is) > :is(.i, .brand) { margin-top: 2px; }
 .weft summary > .turn { width: 18px; height: 18px; margin-top: 3px; color: var(--soft); transition: rotate .24s var(--in); }
 .weft [open] > summary > .turn { rotate: 180deg; }
 .weft .says { display: grid; gap: 2px; line-height: 1.45; } .weft b { font-weight: 550; }

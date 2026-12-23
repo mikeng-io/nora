@@ -25,6 +25,7 @@ import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
 import { setTheme, theme, type Theme } from "./theme";
+import { Lamp } from "../status/Lamp";
 import { Rosette } from "../thread/Rosette";
 
 const WIDE = "(min-width: 1100px)";
@@ -182,6 +183,7 @@ function Rail({ inert }: { inert: boolean }) {
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
+            {p.to === "/status" && <Lamp />}
           </Link>
         );
       })}

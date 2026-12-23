@@ -15,6 +15,7 @@ export const demo = {
   signalLost: store(false),
   locationDown: store(false),
   signedIn: store(true),
+  manages: store(true),
   answers,
 };
 
