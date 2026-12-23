@@ -442,31 +442,38 @@ async def test_what_was_only_searched_for_is_forgotten_after_a_day(
 async def test_a_change_tells_the_unit_and_a_report_only_a_quiet_device_heard_again(
     aiohttp_client: Any, world: World,
 ) -> None:
-    heard: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    heard: asyncio.Queue[Any] = asyncio.Queue()
     listener = await asyncpg.connect(listen_dsn(world.url))
     await listener.add_listener(CHANGES_CHANNEL, lambda *a: heard.put_nowait(json.loads(a[3])))
+
+    async def told() -> list[Any]:
+        """Every notice sent since the last call: Postgres delivers in commit order, so all of
+        them come before a mark sent now."""
+        await listener.execute("SELECT pg_notify($1, 'null')", CHANGES_CHANNEL)
+        notices = []
+        while (notice := await asyncio.wait_for(heard.get(), 5)) is not None:
+            notices.append(notice)
+        return notices
+
+    lists = {"contract": "music", "collections": ["lists"], "scope": [UNIT]}
     try:
         client = await aiohttp_client(world.door())
         await _add(client, 2)
-        assert (await asyncio.wait_for(heard.get(), 5)) == {
-            "contract": "music", "collections": ["lists"], "scope": [UNIT]}
-        while not heard.empty():
-            heard.get_nowait()
+        assert await told() == [lists, lists]
         playing = op("play_on", device="phone-1")
         await client.post("/v1/music/operations", headers=as_("mei"), json=playing)
-        await asyncio.wait_for(heard.get(), 5)
+        assert await told() == [lists]
         report = op("report", playing=playing["id"], number=1, at=2.0)
         await client.post("/v1/music/operations", headers=as_("mei"), json=report)
+        assert await told() == []
         await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
-        paused = await asyncio.wait_for(heard.get(), 5)
-        assert heard.empty() and paused["collections"] == ["lists"]
         await client.post("/v1/music/operations", headers=as_("mei"), json=op("resume"))
-        await asyncio.wait_for(heard.get(), 5)
+        assert await told() == [lists, lists]
         await _sql(world, sa.update(MUSIC_LISTS).values(
             heard=sa.func.now() - sa.text("interval '1 minute'"),
             as_of=sa.func.now() - sa.text("interval '1 minute'")).returning(MUSIC_LISTS.c.unit))
         again = op("report", playing=playing["id"], number=2, at=4.0, id=str(uuid4()))
         await client.post("/v1/music/operations", headers=as_("mei"), json=again)
-        assert (await asyncio.wait_for(heard.get(), 5))["scope"] == [UNIT]
+        assert await told() == [lists]
     finally:
         await listener.close()
