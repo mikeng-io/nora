@@ -6,7 +6,9 @@ from __future__ import annotations
 import logging
 from io import BytesIO
 
-from PIL import Image, ImageOps
+from PIL import Image
+
+from nora.ingest.exif import upright
 
 log = logging.getLogger("nora.media.clean_copy")
 
@@ -44,12 +46,8 @@ def clean_copy(data: bytes) -> bytes | None:
 
 
 def _still(image: Image.Image) -> bytes:
-    upright = ImageOps.exif_transpose(image)
-    if upright.mode == "P" or "transparency" in upright.info:
-        upright = upright.convert("RGBA")
-    upright.info.clear()
     out = BytesIO()
-    upright.save(out, "JPEG" if image.format == "MPO" else image.format, quality=95)
+    upright(image).save(out, "JPEG" if image.format == "MPO" else image.format, quality=95)
     return out.getvalue()
 
 
