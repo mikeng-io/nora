@@ -8,18 +8,18 @@ vi.mock("glisse", () => ({ SegmentedControl: () => null, Modal: ({ open, childre
 
 const WHEN = "2026-12-01T00:00:00Z", CODE = "7K2M-9QXD-4TBH";
 type Reply = { status?: number; body: object };
-let away: Set<string>, ways: object | null, root: Root, box: HTMLElement, sent: Record<string, unknown>[], held: { accounts: object[]; links: object[]; proofs: object[] }, replies: Reply[], client: QueryClient, session: (typeof import("../shell/session"))["session"], draw: () => Promise<void>;
+let away: Set<string>, late: Promise<void> | null, ways: object | null, root: Root, box: HTMLElement, sent: Record<string, unknown>[], held: { accounts: object[]; links: object[]; proofs: object[] }, replies: Reply[], client: QueryClient, session: (typeof import("../shell/session"))["session"], draw: () => Promise<void>;
 const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  sent = []; replies = []; away = new Set();
+  sent = []; replies = []; away = new Set(); late = null;
   ways = { code_platforms: ["signal"], passkey: true, providers: [] };
   held = { accounts: [signal], links: [], proofs: [] };
   const { api } = await import("../api/client");
-  vi.spyOn(api, "GET").mockImplementation((async (path: string) => away.has(path.split("/").at(-1)!) ? { error: { outcome: "unavailable", when: WHEN }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: WHEN, payload: { items: held[path.split("/").at(-1) as keyof typeof held], complete: true, next_cursor: null, order: "id" } }, response: new Response() })) as never);
+  vi.spyOn(api, "GET").mockImplementation((async (path: string) => (path.endsWith("/links") && await late, away.has(path.split("/").at(-1)!) ? { error: { outcome: "unavailable", when: WHEN }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: WHEN, payload: { items: held[path.split("/").at(-1) as keyof typeof held], complete: true, next_cursor: null, order: "id" } }, response: new Response() }))) as never);
   vi.spyOn(api, "POST").mockImplementation((async (path: string, { body }: { body: Record<string, unknown> }) => {
     if (path === "/v1/sign-in/ways") return ways ? { data: ways, response: new Response() } : { error: {}, response: new Response(null, { status: 503 }) };
     sent.push(body);
@@ -153,6 +153,22 @@ test("the last yes links: who stays is told so, and who does not is signed out",
   await sees(() => expect(button("Agree")).toBeDefined());
   await press("Agree");
   await sees(() => expect(session.get().person).toBeNull());
+});
+
+test("a linked request goes at once and stays told as linked, though the accounts are read again before the requests", async () => {
+  held.links = [link({}, false, true)];
+  replies = [done({ state: "linked" })];
+  await draw();
+  await sees(() => expect(button("Agree")).toBeDefined());
+  let answer!: () => void;
+  late = new Promise((r) => { answer = r; });
+  held.accounts = [signal, { ...signal, id: "a-2", platform: "whatsapp", label: "…0932" }];
+  held.links = [];
+  await press("Agree");
+  await sees(() => expect(box.querySelectorAll(".rows > li")).toHaveLength(2));
+  expect(button("Agree")).toBeUndefined();
+  await act(async () => { answer(); await new Promise((r) => setTimeout(r, 50)); });
+  expect(box.textContent).toContain("Linked. WhatsApp …0932 is yours now.");
 });
 
 test("a yes that Nora could not carry out yet is told as written down, not as done and not as lost", async () => {

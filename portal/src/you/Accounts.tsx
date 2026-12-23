@@ -212,6 +212,8 @@ function Request({ link, next, linked }: { link: Link; next: boolean; linked: (o
     // Where theirs is the one that ends, so did this session.
     if (state === "linked" && !stay) return leave();
     if (state === "linked") {
+      // It is open no more, so it goes before the lists are read again: the accounts may well come first.
+      client.setQueryData(q.links.queryKey, (had) => had?.payload ? { ...had, payload: { ...had.payload, items: had.payload.items.filter((l) => l.id !== id) } } : had);
       linked(called(other));
       return client.invalidateQueries();
     }
