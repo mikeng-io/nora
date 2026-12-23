@@ -105,6 +105,14 @@ signs someone in or out calls its `signedOut` first, a page that another service
 so that every open page of the device asks again.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
 
+## When a page breaks
+
+`src/reports.ts` tells Sentry, if [the installation has it on](../docs/design/web/README.md#when-a-page-breaks).
+`reportTo` takes the address or null; the sample's is null, and until a route carries it the real build has none.
+A new field is a new disclosure: `reports.test.tsx` compares the whole of what is sent. Only the built app's own
+files count as places, so the dev server reports next to nothing. How to read one is in
+[observability](../docs/operations/observability.md#a-broken-page-of-the-web-app).
+
 ## Language
 
 Every word the portal shows is in `src/i18n/en.ts`, read through `t()`, and again in `zh-Hant.ts` and

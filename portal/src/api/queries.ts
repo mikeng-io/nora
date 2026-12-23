@@ -78,6 +78,7 @@ export const q = {
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
+  installation: queryOptions({ queryKey: ["installation"], queryFn: () => proposal(proposed.installation()) }),
   nora: queryOptions({ queryKey: ["nora"], queryFn: () => proposal(proposed.nora()) }),
   doctrine: queryOptions({ queryKey: ["doctrine"], queryFn: () => proposal(proposed.doctrine()) }),
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),

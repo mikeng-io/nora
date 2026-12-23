@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -6,9 +7,11 @@ import { installable } from "./installable.ts";
 // In development the browser still talks only to its own origin: /v1 is forwarded
 // to a Nora public door on this machine when NORA_API names one.
 const api = process.env.NORA_API;
+const version = JSON.parse(readFileSync(new URL("../.release-please-manifest.json", import.meta.url), "utf8"))["."];
 
 export default defineConfig({
   plugins: [react(), installable()],
+  define: { __RELEASE__: JSON.stringify(`nora-portal@${version}`) },
   // The document catalogue is still read from ../app, which finds its packages here.
   resolve: { alias: { "@": fileURLToPath(new URL("../app/src", import.meta.url)) }, dedupe: ["zod", "@json-render/core", "@json-render/react", "react"] },
   server: {

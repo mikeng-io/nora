@@ -6,7 +6,7 @@ import { t, type MessageKey } from "../i18n";
 export function Legal({ page }: { page: "privacy" | "terms" }) {
   const parts: [MessageKey, MessageKey][] =
     page === "privacy"
-      ? [["privacy.h1", "privacy.p1"], ["privacy.h2", "privacy.p2"], ["privacy.h3", "privacy.p3"], ["privacy.h4", "privacy.p4"]]
+      ? [["privacy.h1", "privacy.p1"], ["privacy.h2", "privacy.p2"], ["privacy.h3", "privacy.p3"], ["privacy.leaves", "privacy.leavesText"], ["privacy.h4", "privacy.p4"]]
       : [["terms.h1", "terms.p1"], ["terms.h2", "terms.p2"], ["terms.h3", "terms.p3"]];
   return (
     <div className="prose">
