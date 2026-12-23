@@ -46,7 +46,8 @@ class TelegramWebhook:
 
     async def _update(self, req: web.Request) -> web.Response:
         # Before anything of the call is read: whoever does not know it learns nothing.
-        if not hmac.compare_digest(req.headers.get(SECRET_HEADER, "").encode(), self._secret):
+        told = req.headers.get(SECRET_HEADER, "").encode(errors="surrogateescape")
+        if not hmac.compare_digest(told, self._secret):
             return web.Response(status=401)
         try:
             async with asyncio.timeout(UPDATE_SECONDS):

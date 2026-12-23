@@ -93,6 +93,16 @@ async def test_without_the_right_secret_nothing_is_recorded_and_nothing_is_said(
         assert telegram.sent == []
 
 
+async def test_a_secret_that_is_no_text_is_a_wrong_one(called, telegram):
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside):
+        reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
+        writer.write(b"POST /telegram HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n"
+                     + SECRET_HEADER.encode() + b": \xff\r\n\r\n")
+        assert (await reader.readline()).split()[1] == b"401"
+        writer.close()
+
+
 async def test_a_message_that_does_not_call_her_is_recorded_and_not_answered(called, telegram):
     inside = TelegramInside(api_base=telegram.url, port=0)
     async with called.door(telegram=inside) as door:
