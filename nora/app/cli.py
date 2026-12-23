@@ -11,9 +11,6 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
-
 from nora.app import config_cli, lessons_cli, report
 from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
@@ -36,6 +33,7 @@ from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
 from nora.infra.life360 import Life360Client, Life360DiscoveryError
 from nora.infra.sql import (
+    DatabaseRefusedError,
     SqlRecordStore,
     create_readonly_sql_engine,
     create_sql_engine,
@@ -43,6 +41,7 @@ from nora.infra.sql import (
     run_migrations,
     snapshot_at,
 )
+from nora.infra.sql.engine import database_address
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
 from nora.infra.sql.tension import SqlTensionStore
 from nora.people import operator_token
@@ -281,7 +280,7 @@ async def cmd_migrate(args: argparse.Namespace) -> int:
     url = _database_url(_config(args))
     try:
         await asyncio.to_thread(run_migrations, url)
-    except Exception as exc:  # one readable line, never a traceback
+    except Exception as exc:  # a message, never a traceback
         raise CliError(f"migration failed: {type(exc).__name__}: {exc}") from exc
     print(f"schema at {head_revision()}")
     return 0
@@ -334,7 +333,7 @@ async def execute(args: argparse.Namespace) -> int:
     """Map CLI errors to messages and exit codes outside the event loop runner."""
     try:
         return int(await args.func(args))
-    except CliError as exc:
+    except (CliError, DatabaseRefusedError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -771,8 +770,8 @@ def _database_url(cfg: Config) -> str:
 def _redacted(url: str) -> str:
     """Exclude passwords because this connection label appears in reports."""
     try:
-        u = make_url(url)
-    except ArgumentError:
+        u = database_address(url)
+    except DatabaseRefusedError:
         return "the PostgreSQL record store"
     where = "/".join(filter(None, [f"{u.host or ''}:{u.port}" if u.host else "", u.database]))
     return f"{u.username}@{where}" if u.username else where or "the PostgreSQL record store"

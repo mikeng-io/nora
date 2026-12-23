@@ -8,7 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -22,7 +22,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from nora.domain.graph_stimuli import EmissionPolicy
-from nora.infra.sql.engine import create_sql_engine, create_sync_engine, sync_url_for
+from nora.infra.sql.engine import (
+    DatabaseRefusedError,
+    create_sql_engine,
+    create_sync_engine,
+    sync_url_for,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -191,22 +196,23 @@ def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = Non
         command.upgrade(alembic_config(sync_url), "head")
 
 
-class SchemaBehindError(RuntimeError):
-    """This build needs a newer schema than the database has; the message names the command."""
+def refuse_schema_behind(found: Sequence[str]) -> None:
+    """Refuse a schema whose tips are behind this build. One it does not know passes as newer,
+    because a deploy migrates first and the processes it has not replaced yet still serve."""
+    head = head_revision()
+    if tuple(found) == (head,):
+        return
+    at = ", ".join(found) or "no revision"
+    if not found or any(tip != head and revision_is_known(tip) for tip in found):
+        raise DatabaseRefusedError(f"the database schema is at {at} and this build needs {head}: "
+                                   "run `nora migrate`, then start again")
+    log.warning("the database schema is at %s, which this build does not know; taking it as a "
+                "newer one", at)
 
 
 def check_schema(url: str) -> None:
-    """Refuse a schema behind this build, only reading it. One ahead passes, because a deploy
-    migrates first and the processes it has not replaced yet may still start."""
-    found = current_heads(url)
-    if found == (head_revision(),):
-        return
-    at = ", ".join(found) or "no revision"
-    if all(revision_is_known(revision) for revision in found):
-        raise SchemaBehindError(f"the database schema is at {at} and this build needs "
-                                f"{head_revision()}: run `nora migrate`, then start again")
-    log.warning("the database schema is at %s, which this build does not know; starting on it "
-                "as a newer one", at)
+    """Refuse a schema behind this build, only reading it."""
+    refuse_schema_behind(current_heads(url))
 
 
 def start_database(url: str, *, migrate_at_start: bool, keep_connections: bool) -> AsyncEngine:
@@ -437,7 +443,7 @@ def prepare_graph_query_schema(
 def _replace_search_room_indexes(url: str) -> None:
     from nora.infra.sql.migrations.search_room_key import replace_room_indexes
 
-    engine = create_sync_engine(url, isolation_level="AUTOCOMMIT")
+    engine = create_sync_engine(url, autocommit=True)
     try:
         with _migration_lock(url), engine.connect() as conn:
             replace_room_indexes(conn, lexical_time=True, vector_time=True)
@@ -446,7 +452,7 @@ def _replace_search_room_indexes(url: str) -> None:
 
 
 def _vacuum_search_room_key(url: str) -> None:
-    engine = create_sync_engine(url, isolation_level="AUTOCOMMIT")
+    engine = create_sync_engine(url, autocommit=True)
     try:
         with engine.connect() as conn:
             conn.exec_driver_sql("SET lock_timeout = '750ms'")

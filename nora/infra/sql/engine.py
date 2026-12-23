@@ -7,41 +7,72 @@ of them. The read-only engine's guarantee is enforced by Postgres, not by its ca
 
 from __future__ import annotations
 
-import re
 import ssl
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qsl
 
 import asyncpg  # type: ignore[import-untyped]  # asyncpg ships no type stubs
 import sqlalchemy as sa
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 #: No query is compiled before it runs. The graph's reads branch over every source table, so
 #: Postgres costs a large one high enough to compile it, which takes seconds and ignores a cancel.
 _SESSION = {"jit": "off"}
 
-#: Read from the raw text, because parsing drops a parameter whose value is empty.
-_NAMES_SERVER_CHECK = re.compile(r"[?&]ssl(?:mode|rootcert)\b", re.IGNORECASE)
+
+class DatabaseRefusedError(ValueError):
+    """The database is not used as it is; the message says what to change and quotes no address."""
+
+
+def _after_login(url: str, address: URL) -> str:
+    """The address's text behind its user and password, by the rules `make_url` reads them with."""
+    rest = url.partition("://")[2]
+    if address.password is not None:
+        rest = rest.partition(":")[2]
+    return rest if address.username is None else rest.partition("@")[2]
+
+
+def _parsed(url: str) -> tuple[URL, dict[str, Any]]:
+    """The address and the parameters it names, or fixed words: a driver's own would quote it."""
+    try:
+        address = make_url(url)
+    except (ArgumentError, ValueError):
+        raise DatabaseRefusedError("the database address cannot be read; "
+                                   "it is postgresql+asyncpg://user:password@host:port/name"
+                                   ) from None
+    rest = _after_login(url, address)
+    if "@" in rest or "#" in rest or not 0 < (address.port or 5432) < 65536:
+        raise DatabaseRefusedError("the database address has a port out of range, or an @ or # "
+                                   "that must be written %40 or %23")
+    # Parsing drops a parameter whose value is empty, so those are read from the text.
+    named = {**dict(parse_qsl(rest.partition("?")[2], keep_blank_values=True)), **address.query}
+    return address, {name.lower(): value for name, value in named.items()}
 
 
 def database_address(url: str) -> URL:
     """Parse a database address. One that names `sslmode` must say `verify-full`; its authorities
     are the `sslrootcert` file, else the system's. Anything weaker is refused, never used."""
-    address = make_url(url)
-    if not _NAMES_SERVER_CHECK.search(url):
+    address, named = _parsed(url)
+    if "ssl" in named:
+        raise DatabaseRefusedError("write sslmode=verify-full in the database address, not ssl=")
+    if not {"sslmode", "sslrootcert"} & named.keys():
         return address
     if address.query.get("sslmode") != "verify-full":
-        raise ValueError("the database address must say sslmode=verify-full, or name no sslmode")
-    if not address.host or address.host.startswith("/") or "host" in address.query:
-        raise ValueError("sslmode=verify-full needs one server name in the database address")
-    authorities = address.query.get("sslrootcert", "system")
+        raise DatabaseRefusedError(
+            "the database address must say sslmode=verify-full, or name no sslmode")
+    if not address.host or address.host.startswith("/") or "host" in named:
+        raise DatabaseRefusedError(
+            "sslmode=verify-full needs one server name in the database address")
+    authorities = named.get("sslrootcert", "system")
     if authorities == "system":
         # Resolved here because the libpq that psycopg bundles looks in a folder of its own.
-        authorities = ssl.get_default_verify_paths().cafile or ""
+        authorities = ssl.get_default_verify_paths().cafile
     if not isinstance(authorities, str) or not authorities:
-        raise ValueError("no certificate authorities found; name one file in sslrootcert")
+        raise DatabaseRefusedError("no certificate authorities found; name one file in sslrootcert")
     return address.update_query_dict({"sslrootcert": authorities})
 
 
@@ -107,10 +138,14 @@ def sync_url_for(url: str, *, session_settings: Mapping[str, str] | None = None)
 
 
 def create_sync_engine(
-    url: str, *, session_settings: Mapping[str, str] | None = None, **options: Any,
+    url: str, *, session_settings: Mapping[str, str] | None = None, autocommit: bool = False,
+    poolclass: type[sa.Pool] | None = None,
 ) -> sa.Engine:
-    """Create the synchronous engine that migrations and their checks use."""
-    return sa.create_engine(sync_url_for(url, session_settings=session_settings), **options)
+    """Create the synchronous engine that migrations and their checks use. It takes no other
+    option, because `connect_args` could turn the server's check off."""
+    return sa.create_engine(
+        sync_url_for(url, session_settings=session_settings), poolclass=poolclass,
+        isolation_level="AUTOCOMMIT" if autocommit else None)
 
 
 def listen_dsn(url: str) -> str:

@@ -1047,6 +1047,39 @@ test('a non-ASCII bearer is a 401, not a crash, and the bridge keeps serving', a
   }
 });
 
+for (const [address, refused] of [
+  ['postgresql+asyncpg://u:p@127.0.0.1:1/db?sslmode=verify-full', true],
+  ['postgresql+asyncpg://u:p@127.0.0.1:1/db?%73slmode=verify-full', true],
+  ['postgresql+asyncpg://u:p@127.0.0.1:1/db', false],
+]) {
+  test(`switching TLS checks off ${refused ? 'refuses' : 'does not stop'} a start on ${address.split('/').pop()}`, async () => {
+    const child = spawn(process.execPath, [
+      'bridge.js', '--port', String(await freePort()), '--session', mkdtempSync(path.join(tmpdir(), 'bridge-tls-')),
+    ], {
+      cwd: path.dirname(fileURLToPath(import.meta.url)),
+      env: { ...process.env, NORA_BRIDGE_TOKEN: 't0k', DATABASE_URL: address, NODE_TLS_REJECT_UNAUTHORIZED: '0' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    const said = new Promise((resolve) => {
+      const hear = (chunk) => {
+        output += chunk;
+        if (/refusing to start|listening on/.test(output)) resolve();
+      };
+      child.stdout.on('data', hear);
+      child.stderr.on('data', hear);
+      child.on('exit', resolve);
+    });
+    try {
+      await said;
+      assert.equal(output.includes('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off'), refused, output);
+      assert.equal(output.includes('listening on'), !refused, output);
+    } finally {
+      if (child.exitCode === null && child.kill()) await once(child, 'exit');
+    }
+  });
+}
+
 async function freePort() {
   const server = net.createServer();
   server.listen(0, '127.0.0.1');

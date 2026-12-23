@@ -19,7 +19,7 @@ from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveSequence
 from nora.domain.managed import Verdict
 from nora.infra.life360 import Life360Client
-from nora.infra.sql import SchemaBehindError, start_database
+from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -162,7 +162,7 @@ def build_collector(
             engine = start_database(
                 database_url, migrate_at_start=cfg.store.migrate_at_start,
                 keep_connections=cfg.store.keep_connections)
-        except SchemaBehindError as exc:
+        except DatabaseRefusedError as exc:
             raise PresenceStartupError(str(exc)) from None
         except Exception as exc:  # noqa: BLE001 — bounded startup error
             raise PresenceStartupError(f"migration failed ({type(exc).__name__})") from None
@@ -245,7 +245,7 @@ async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
         engine = start_database(
             database_url, migrate_at_start=cfg.store.migrate_at_start,
             keep_connections=cfg.store.keep_connections)
-    except SchemaBehindError as exc:
+    except DatabaseRefusedError as exc:
         raise PresenceStartupError(str(exc)) from None
     except Exception as exc:  # noqa: BLE001 — startup errors must not echo private paths or SQL
         raise PresenceStartupError(

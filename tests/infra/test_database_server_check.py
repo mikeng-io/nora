@@ -183,6 +183,12 @@ async def test_a_server_without_encryption_is_refused(connect: Connect, server: 
     ("?sslmode=disable&sslmode=verify-full", "sslmode=verify-full"),
     ("?sslrootcert=/generated.pem", "sslmode=verify-full"),
     ("?sslmode=verify-full&host=elsewhere", "one server name"),
+    ("?ssl=disable", "not ssl="),
+    ("?ssl=require", "not ssl="),
+    ("?sslmode=verify-full&ssl=disable", "not ssl="),
+    ("?%73slmode=disable&%73slrootcert=/generated.pem", "sslmode=verify-full"),
+    ("?SSLMODE=verify-full", "sslmode=verify-full"),
+    ("?sslmode=verify-full&sslrootcert=", "name one file"),
 ])
 async def test_an_address_that_asks_for_less_is_refused_before_connecting(
     connect: Connect, query: str, reason: str,

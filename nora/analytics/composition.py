@@ -21,7 +21,7 @@ from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequi
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
-from nora.infra.sql import SchemaBehindError, start_database
+from nora.infra.sql import DatabaseRefusedError, start_database
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
 from nora.infra.sql.item_registration import (
@@ -283,7 +283,7 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
         engine = start_database(
             database_url, migrate_at_start=cfg.store.migrate_at_start,
             keep_connections=cfg.store.keep_connections)
-    except SchemaBehindError as exc:
+    except DatabaseRefusedError as exc:
         raise AnalyticsStartupError(str(exc)) from None
     except Exception as exc:  # noqa: BLE001 — CLI startup must not echo credentials or SQL parameters
         raise AnalyticsStartupError(

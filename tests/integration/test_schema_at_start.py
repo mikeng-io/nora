@@ -9,7 +9,7 @@ import logging
 import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -22,18 +22,20 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.memory as memory
+import nora.people as people
 from nora.__main__ import build_parser
 from nora.analytics.composition import build_rollup, open_rollup
 from nora.app import cli
 from nora.app.composition import build_dependencies
 from nora.config import Config, load
 from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
-from nora.infra.sql.engine import listen_dsn
+from nora.infra.sql.engine import DatabaseRefusedError, listen_dsn
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     current_heads,
     database_use_from_env,
     head_revision,
+    refuse_schema_behind,
 )
 from nora.presence.composition import build_collector, open_collector
 from tests.builders import override_config
@@ -59,8 +61,8 @@ class Process:
             "dreamer.dir": ROOT / "nora" / "prompts" / "reflection", **changes})
 
 
-class _OpenedError(Exception):
-    """Stops a bridge's start right after it opened its database."""
+class _OpenedError(BaseException):
+    """Stops a start right after it opened its database, past what turns failures to words."""
 
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
@@ -104,12 +106,13 @@ def _module(path: str) -> ModuleType:
 
 
 @asynccontextmanager
-async def _bridge(process: Process, run: Callable[[], Awaitable[object]]) -> AsyncIterator[
-        AsyncEngine]:
-    def opened(engine: AsyncEngine) -> None:
+async def _stopped(process: Process, next_step: tuple[object, str],
+                   run: Callable[[], Awaitable[object]]) -> AsyncIterator[AsyncEngine]:
+    """Run a start until `next_step`, the first call that is given the engine it opened."""
+    def opened(engine: AsyncEngine, **_rest: object) -> None:
         raise _OpenedError(engine)
 
-    process.monkeypatch.setattr(memory.wire, "bridge_act_envelope", opened)
+    process.monkeypatch.setattr(*next_step, opened)
     try:
         await run()
     except _OpenedError as stop:
@@ -117,6 +120,10 @@ async def _bridge(process: Process, run: Callable[[], Awaitable[object]]) -> Asy
             yield stop.engine
         finally:
             await stop.engine.dispose()
+
+
+def _bridge(process: Process, run: Callable[[], Awaitable[object]]):
+    return _stopped(process, (memory.wire, "bridge_act_envelope"), run)
 
 
 def _discord(process: Process):
@@ -144,17 +151,24 @@ def _managed(process: Process, area: str) -> Config:
                              "keto_write_url"), "http://127.0.0.1:1")))})
 
 
+def _entered(process: Process, opening: AbstractAsyncContextManager[object]):
+    async def run() -> None:
+        async with opening:
+            pass
+
+    return _stopped(process, (people, "managed_services"), run)
+
+
 def _managed_presence(process: Process):
-    return open_collector(_managed(process, "presence"))
+    return _entered(process, open_collector(_managed(process, "presence")))
 
 
 def _managed_analytics(process: Process):
-    return open_rollup(_managed(process, "analytics"))
+    return _entered(process, open_rollup(_managed(process, "analytics")))
 
 
-STARTS = [_nora, _presence, _analytics, _discord, _signal, _telegram]
-#: The managed two reach identity services next, so only their refusal is seen from here.
-REFUSALS = [*STARTS, _managed_presence, _managed_analytics]
+STARTS = [_nora, _presence, _analytics, _managed_presence, _managed_analytics,
+          _discord, _signal, _telegram]
 
 
 @pytest.fixture
@@ -237,7 +251,7 @@ async def test_a_process_that_does_not_migrate_starts_on_a_current_or_newer_sche
     assert _schema(pg_url) == before
 
 
-@pytest.mark.parametrize("start", REFUSALS)
+@pytest.mark.parametrize("start", STARTS)
 async def test_a_process_that_does_not_migrate_refuses_a_schema_that_is_behind(
     start, process, pg_url,
 ):
@@ -248,6 +262,19 @@ async def test_a_process_that_does_not_migrate_refuses_a_schema_that_is_behind(
         async with start(process):
             pass
     assert _schema(pg_url) == before
+
+
+@pytest.mark.parametrize("tips", [
+    (), (EARLIER,), (NEWER, EARLIER), (EARLIER, NEWER), (head_revision(), EARLIER)])
+def test_any_tip_this_build_has_passed_makes_the_schema_behind(tips):
+    with pytest.raises(DatabaseRefusedError, match="run `nora migrate`"):
+        refuse_schema_behind(tips)
+
+
+@pytest.mark.parametrize("tips", [(NEWER,), (NEWER, head_revision())])
+def test_an_unknown_tip_beside_none_that_is_behind_is_newer(tips, caplog):
+    refuse_schema_behind(tips)
+    assert NEWER in caplog.text
 
 
 async def test_an_empty_database_is_behind(process, empty_pg_url):
