@@ -56,7 +56,7 @@ event streams.
   one canonical record per reading, never multiplied per unit, never given a
   graph identity, never embedded and never sent directly to a model. A round records
   once whether its source answered, whatever it said of an account, for the
-  [status read](../web/status.md). Each poll or stream transition feeds operational
+  [status read](../web/status.md) alone: that is no source coverage. Each poll or stream transition feeds operational
   source coverage (distinct from legacy graph-registered health rows) so a quiet
   source and a disconnected source remain distinguishable.
 - **Operational live head.** An operational per-person, per-source current head
