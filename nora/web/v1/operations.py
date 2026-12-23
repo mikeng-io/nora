@@ -108,9 +108,8 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 @dataclass(frozen=True)
 class OperationKindSpec:
     """One closed operation kind and its strict Pydantic request model; `callers`, when set,
-    replaces its route's for this kind. A `fresh_proof` kind without a recent proof is refused
-    with 403 `fresh_proof_required` and the `steps` that would do, `refused_first` having had its
-    say."""
+    replaces its route's. After `refused_first`, a `fresh_proof` kind without a recent proof is
+    refused with 403 `fresh_proof_required` and the `steps` that would do."""
 
     kind: str
     request_type: type[BaseModel]

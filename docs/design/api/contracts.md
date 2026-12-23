@@ -56,6 +56,7 @@ of several owners; a collection is never shared by two.
 | `intake` | | `message`, `pick`, `approval` | conversation |
 | | | `stop`, `dispute`, `forget`, `correction` | memory |
 | | | `name_reference`, `refuse_reference` and `remove_reference`, of a face or thing in a [reference](../media/recognition.md#where-references-come-from) | media |
+| | | `save_place`, `rename_place`, `remove_place`: a [saved place](../location/README.md#place-resolution) of a unit | location |
 | | `unplaced-events` | `event`, `woken_utterance`, `roster_observation`, `reading` from a source | the source's area |
 | `presence` | `positions`, `stays`, `trips`, `places`, `times-together` | none | location |
 | | `activity` | none | people |
@@ -98,7 +99,12 @@ document](conventions.md#versions) holds each one's shape.
   whose words stay in that room, and the answer says so, apart from words not sent.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
-- A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
+- A person's position is returned by one read only, the
+  [map read](../location/README.md#the-map-read). A saved place's own point is returned with it.
+- *Places* are those people saved for the units the caller belongs to, and the provider's of
+  the circles the caller shares now. Any other does not exist for them: not in the list, not by
+  its id, and not in what an operation on it answers. An operation changes a unit's place alone;
+  the provider's is no such place to it.
 - In `system`, a person's *health* is what Nora [recorded of each of her
   parts](../web/status.md) that is switched on: whether it works, since when it does not, and
   what was interrupted before. It is told from readings of the source itself and never from

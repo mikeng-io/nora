@@ -52,7 +52,13 @@ from nora.domain.managed_ports import BindingStore, StatementReads, TopologySour
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
-from nora.location import DaySources, map_routes
+from nora.location import (
+    DaySources,
+    DoorPlaces,
+    map_routes,
+    place_operations_route,
+    places_route,
+)
 from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
@@ -368,6 +374,7 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None,
+    places: DoorPlaces | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
@@ -448,7 +455,7 @@ def public_routes(
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         people=people, recognition=recognition, social=social,
     )
-    routes.extend(music_routes(music.reads) if music is not None else ())
+    routes += _music_and_places(music, places, room_label, primary_room)
     if notifications is not None:
         routes.append(notified_devices_route(notifications))
     return tuple(routes)
@@ -473,6 +480,17 @@ def _message_routes(
             graph=graph, documents=documents, bindings=bindings, topology=topology,
             authority=authority, primary_unit=primary_unit, screen=screen),
     ),)
+
+
+def _music_and_places(
+    music: DoorMusic | None, places: DoorPlaces | None,
+    room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None,
+) -> list[CollectionRoute[Any]]:
+    routes: list[CollectionRoute[Any]] = [*music_routes(music.reads)] if music else []
+    if places is not None:
+        routes.append(places_route(places.reads, room_label, primary_room))
+    return routes
 
 
 def _member_graph_routes(
@@ -570,6 +588,7 @@ def public_operations(
     links: PortalLinks | None = None,
     grants: GrantOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
+    places: DoorPlaces | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
     `statements` that say who manages and whether the door takes `codes`; a portal message is
@@ -638,6 +657,8 @@ def public_operations(
         )
     if music is not None:
         routes.append(music_operations_route(music.operations, music.names))
+    if places is not None:
+        routes.append(place_operations_route(places.operations))
     return tuple(routes)
 
 
@@ -650,6 +671,7 @@ def live_changes(
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
     people: Mapping[ChangeFeed, ChangeAudience] | None = None,
+    places: ChangeAudience | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
@@ -659,8 +681,9 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream: documents, and each other audience whose reads are given: direct lines
-    with the direct access, holdings with the member graph, `music` and `people`. `looked_at` is
-    told of each browser holding a stream; its listening connection lives as long as the door."""
+    with the direct access, holdings with the member graph, `music`, `people` and `places`.
+    `looked_at` is told of each browser holding a stream; its one listening connection lives as
+    long as the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -673,6 +696,8 @@ def live_changes(
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    if places is not None:
+        audiences[ChangeFeed.PLACES] = places
     audiences.update(people or {})
     hub = ChangeHub(audiences, timings, clock, one_question)
     listener = ChangeListener(

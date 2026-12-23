@@ -88,6 +88,8 @@ class PositionReads:
         rooms = await self._named_rooms(viewer)
         if isinstance(rooms, CheckResult):
             raise _Unsettled
+        if not any(self._location_unit(*room) for room in rooms):
+            return {}  # Nobody can be shown, so the collector is asked nothing.
         circles = await self._current_circles()
         room_rosters: dict[RoomKey, tuple[str, frozenset[str]]] = {}
         for platform, conv_id in sorted(rooms):

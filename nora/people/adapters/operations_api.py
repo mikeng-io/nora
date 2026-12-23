@@ -1,10 +1,8 @@
 """Route declaration for the `management` operations on Nora's API: «end a session», turning
 recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
 own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
-
 Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition or social reading off, which only take away, and their own look,
-which gives nothing."""
+turning recognition or social reading off, which only take away, and a look, which gives nothing."""
 
 from __future__ import annotations
 

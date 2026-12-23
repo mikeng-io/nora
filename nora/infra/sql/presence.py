@@ -16,6 +16,8 @@ from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.api import ContractName
+from nora.domain.changes import Change
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.domain.presence import (
     MemberPositionData,
@@ -24,6 +26,7 @@ from nora.domain.presence import (
     SavedPlace,
     WireState,
 )
+from nora.infra.sql.changes import publish
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.fix_admission import admitted_fix
@@ -37,6 +40,8 @@ log = logging.getLogger("nora.presence.store")
 DEFAULT_RETENTION_DAYS = 180
 _MS_PER_DAY = 86_400_000
 _TEXTS = ARRAY(sa.Text)
+#: What a person sees of a saved place: a snapshot that moves none of it is no change.
+_SHOWN = ("name", "lat", "lng", "radius_m")
 
 
 def fixes_at_clock(conn: AsyncConnection) -> sa.ColumnElement[bool]:
@@ -191,7 +196,7 @@ class PresenceStore:
                 await conn.execute(sa.select(1))
             else:
                 if state_keys:
-                    await _read_member_states(conn, state_keys, states_by_person)
+                    await read_member_states(conn, state_keys, states_by_person)
                 if fix_keys:
                     await _read_admitted_fixes(conn, fix_keys, fixes_by_person)
         return {
@@ -237,6 +242,8 @@ class PresenceStore:
             circle_id, observed_persons=observed_persons,
         ) if scope else {None: ()}
         by_id = {place.place_id: place for place in places}
+        told = [unit for unit in placements or () if unit is not None and await self._moves(
+            circle_id, unit, by_id, partial)]
         async with self._engine.begin() as conn:
             for unit, persons in (placements or {None: ()}).items():
                 await self._write_place_heads(
@@ -252,6 +259,24 @@ class PresenceStore:
                 for unit in prior_units:
                     if unit not in placements:
                         await self._write_place_heads(conn, circle_id, unit, {}, False, (), ())
+                        told += [unit] if unit is not None else []
+            for unit in told:
+                await publish(conn, Change(ContractName.PRESENCE, ("places",), (circle_id, unit)))
+
+    async def _moves(
+        self, circle_id: str, unit: str, by_id: Mapping[str, SavedPlace], partial: bool,
+    ) -> bool:
+        """Whether a snapshot changes what a person sees; one that cannot be compared does."""
+        try:
+            held = {place.place_id: place
+                    for place in await self.places_for(circle_id=circle_id, unit=unit)}
+        except Exception as exc:  # noqa: BLE001 — the snapshot is written all the same
+            log.warning("saved places not compared: %s", type(exc).__name__)
+            return True
+        return (not partial and bool(held.keys() - by_id.keys())) or any(
+            key not in held or any(
+                getattr(held[key], name) != getattr(place, name) for name in _SHOWN)
+            for key, place in by_id.items())
 
     async def _write_place_heads(
         self, conn: AsyncConnection, circle_id: str, unit: str | None,
@@ -427,11 +452,12 @@ def _row_to_fix(row: Any) -> PresenceFix:
     )
 
 
-async def _read_member_states(
+async def read_member_states(
     conn: AsyncConnection,
     keys: Sequence[tuple[str, str, str]],
     out: dict[str, dict[str, WireState]],
 ) -> None:
+    """Put each `(person, circle, stored id)` key's newest sharing state in `out`."""
     s_in = (
         sa.func.unnest(
             sa.cast(sa.bindparam("s_canonical", [c for c, _, _ in keys], type_=_TEXTS), _TEXTS),

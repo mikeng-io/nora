@@ -1,18 +1,29 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
 from nora.agent.whereis import Circle, circles_from_persons
 from nora.app.composition_readers import reverse_geocoder
+from nora.domain.changes import ChangeAudience
 from nora.domain.live import LiveSequence
+from nora.domain.managed_ports import BindingStore
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
+from nora.location.adapters.place_store import SqlPlaceStore
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
 from nora.location.adapters.tools import scoped as _scoped
 from nora.location.app.days import DaySources
+from nora.location.app.places import (
+    MemberUnits,
+    PlaceChangeAudience,
+    PlaceOperations,
+    PlaceReads,
+)
+from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms, PositionReads
+from nora.location.domain.saved_places import UnitPlace
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -125,6 +136,36 @@ def past_days(cfg, episodes, audiences) -> DaySources:
         together_radius_m=analytics.colocation_radius_m,
         together_min_ms=int(analytics.colocation_min_overlap_seconds * 1000),
     )
+
+
+@dataclass(frozen=True)
+class DoorPlaces:
+    """What the public door's saved places are built over: their reads, their operations and who
+    is told of a change."""
+
+    reads: PlaceReads
+    operations: PlaceOperations
+    audience: ChangeAudience
+
+
+def door_places(
+    engine: Any, *, positions: Any, bindings: BindingStore, member_units: MemberUnits,
+    named_rooms: NamedRooms, current_circles: CurrentCircles, location_unit: LocationUnit,
+) -> DoorPlaces:
+    """The saved places the door serves: a unit's to its members, a circle's to who shares there."""
+    store = SqlPlaceStore(engine)
+    people = PositionReads(store=positions, bindings=bindings, named_rooms=named_rooms,
+                           current_circles=current_circles, location_unit=location_unit)
+    reads = PlaceReads(store=store, positions=people, bindings=bindings,
+                       member_units=member_units, location_unit=location_unit)
+    return DoorPlaces(reads=reads, audience=PlaceChangeAudience(reads),
+                      operations=PlaceOperations(store=store, reads=reads))
+
+
+def unit_places(engine: Any) -> Callable[[str], Awaitable[tuple[UnitPlace, ...]]]:
+    """The places people saved for a unit, as Nora's own tools look them up."""
+    store = SqlPlaceStore(engine)
+    return lambda unit: store.of_units(frozenset({unit}))
 
 
 @dataclass(frozen=True)

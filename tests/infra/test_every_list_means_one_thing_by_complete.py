@@ -19,6 +19,8 @@ from nora.domain.identity import room_handle
 from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
+from nora.location.app.places import PlaceReads
+from nora.location.domain.saved_places import UnitPlace
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from nora.obs.metrics import Metrics
@@ -270,6 +272,45 @@ async def _past_day(env: dict[str, Any], collection: str) -> list[Page]:
     return await _follow(_over_http(client, path, PAST_HEADERS))
 
 
+class _Saved:
+    """A unit's three saved places, their saver, and nobody who shares a circle."""
+
+    async def of_units(self, _units: frozenset[str]) -> tuple[UnitPlace, ...]:
+        return tuple(UnitPlace(
+            id=f"place:{n}", unit=UNIT, name=f"Place {n}", lat=1.0, lng=1.0, radius_m=75.0,
+            note=None, saved_by="alice", saved_at=ago(hours=n), revision=1) for n in (1, 2, 3))
+
+    async def canonical_person(self, _person: str) -> None:
+        return None
+
+    async def snapshot_access(self, _viewer: str) -> dict[str, Any]:
+        return {}
+
+    async def position_targets(self, _ids: Any, _admitted: Any) -> tuple[dict[str, str], list[Any]]:
+        return {}, []
+
+    async def provided(self, _scopes: Any) -> tuple[Any, ...]:
+        return ()
+
+    async def homes_of(self, _residents: Any) -> dict[Any, Any]:
+        return {}
+
+
+async def _places(_env: dict[str, Any]) -> list[Page]:
+    async def units(_person: str) -> tuple[str, ...]:
+        return (UNIT,)
+
+    saved: Any = _Saved()
+    reads = PlaceReads(store=saved, positions=saved, bindings=saved, member_units=units,
+                       location_unit=lambda _platform, _room: None)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list("alice", cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -282,6 +323,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("presence", "trips"): partial(_past_day, collection="trips"),
     ("presence", "times-together"): partial(_past_day, collection="times-together"),
     ("management", "identities"): _identities,
+    ("presence", "places"): _places,
     ("management", "resources"): _resources,
     ("management", "rooms", "members"): _members,
     ("management", "statements"): _statements,

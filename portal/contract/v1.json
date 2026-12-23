@@ -3629,6 +3629,45 @@
     "title": "PagePayload[PersonRef]",
     "type": "object"
    },
+   "PagePayload_PlaceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PlaceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PlaceItem]",
+    "type": "object"
+   },
    "PagePayload_PositionItem_": {
     "properties": {
      "complete": {
@@ -4311,6 +4350,237 @@
      "name"
     ],
     "title": "PersonRef",
+    "type": "object"
+   },
+   "PlaceCoordinate": {
+    "additionalProperties": false,
+    "description": "Where a saved place is: the place's own point, never a person's position.",
+    "properties": {
+     "latitude": {
+      "maximum": 90,
+      "minimum": -90,
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "maximum": 180,
+      "minimum": -180,
+      "title": "Longitude",
+      "type": "number"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude"
+    ],
+    "title": "PlaceCoordinate",
+    "type": "object"
+   },
+   "PlaceItem": {
+    "description": "A place somebody saved lies in `unit`; one the provider holds has a `room` that stands for\nits location circle, and `people` whose home it is. `saved_by` is null for the provider's and\nonce whoever saved it left the unit. `revision` is there for whoever may remove it.",
+    "properties": {
+     "coordinate": {
+      "$ref": "#/components/schemas/PlaceCoordinate"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "home",
+       "saved"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "radius_m": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Radius M"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "saved_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Saved At"
+     },
+     "saved_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "people",
+     "coordinate"
+    ],
+    "title": "PlaceItem",
+    "type": "object"
+   },
+   "PlaceOperationItem": {
+    "description": "How an operation on a place ended. `subject` is the place, the new one after a save, and\n`revision` the place's own as it stands, for a caller who may change it.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "save_place",
+       "rename_place",
+       "remove_place"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "denied",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_unit",
+         "no_such_place",
+         "name_taken",
+         "not_yours",
+         "stale_revision",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "PlaceOperationItem",
     "type": "object"
    },
    "PlaceRef": {
@@ -6605,6 +6875,35 @@
     ],
     "type": "object"
    },
+   "changes.presence_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `presence` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "places"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "presence",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
    "claims.list": {
     "properties": {
      "from": {
@@ -7931,6 +8230,9 @@
         "$ref": "#/components/schemas/MessageOperationItem"
        },
        {
+        "$ref": "#/components/schemas/PlaceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -7971,7 +8273,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
+    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -7991,6 +8293,9 @@
         "$ref": "#/components/schemas/MessageOperationItem"
        },
        {
+        "$ref": "#/components/schemas/PlaceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -8031,7 +8336,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
+    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "links.item": {
@@ -10094,6 +10399,265 @@
     ],
     "type": "object"
    },
+   "place_operations.remove_place": {
+    "additionalProperties": false,
+    "description": "Removes a place, for everyone and for Nora: one the caller saved, or one of their unit\nwhose saver no longer belongs to it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove_place",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "revision"
+    ],
+    "title": "RemovePlaceOperation",
+    "type": "object"
+   },
+   "place_operations.rename_place": {
+    "additionalProperties": false,
+    "description": "Gives a place the caller saved another name. One the provider holds is no such place here,\nas it is for `remove_place`: it is changed at the provider.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "rename_place",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
+      "title": "Name",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "revision",
+     "name"
+    ],
+    "title": "RenamePlaceOperation",
+    "type": "object"
+   },
+   "place_operations.save_place": {
+    "additionalProperties": false,
+    "description": "Saves a place for `unit`, one the caller belongs to; everybody in it sees the place.",
+    "properties": {
+     "coordinate": {
+      "$ref": "#/components/schemas/PlaceCoordinate"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "save_place",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
+      "title": "Name",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "radius_m": {
+      "anyOf": [
+       {
+        "maximum": 500.0,
+        "minimum": 30.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Radius M"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "name",
+     "coordinate"
+    ],
+    "title": "SavePlaceOperation",
+    "type": "object"
+   },
+   "places.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PlaceItem]",
+    "type": "object"
+   },
+   "places.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PlaceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PlaceItem]]",
+    "type": "object"
+   },
    "positions.list": {
     "properties": {
      "from": {
@@ -11690,6 +12254,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.presence_notice"
           },
           {
            "$ref": "#/components/schemas/changes.management_notice"
@@ -14162,7 +14729,10 @@
          "mapping": {
           "dispute": "#/components/schemas/intake_operations.dispute",
           "forget": "#/components/schemas/intake_operations.forget",
-          "message": "#/components/schemas/message_operations.message"
+          "message": "#/components/schemas/message_operations.message",
+          "remove_place": "#/components/schemas/place_operations.remove_place",
+          "rename_place": "#/components/schemas/place_operations.rename_place",
+          "save_place": "#/components/schemas/place_operations.save_place"
          },
          "propertyName": "kind"
         },
@@ -14175,6 +14745,15 @@
          },
          {
           "$ref": "#/components/schemas/message_operations.message"
+         },
+         {
+          "$ref": "#/components/schemas/place_operations.save_place"
+         },
+         {
+          "$ref": "#/components/schemas/place_operations.rename_place"
+         },
+         {
+          "$ref": "#/components/schemas/place_operations.remove_place"
          }
         ]
        }
@@ -14334,7 +14913,10 @@
     "x-nora-operation-kinds": [
      "dispute",
      "forget",
-     "message"
+     "message",
+     "save_place",
+     "rename_place",
+     "remove_place"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -18297,6 +18879,218 @@
     "x-nora-contract": "music",
     "x-nora-kind": "item",
     "x-nora-name": "music_songs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/places": {
+   "get": {
+    "description": "The places people saved for the units the caller belongs to, and the provider's in the location circles they share now, by id. A home is a provider's place where somebody who shares with the caller lives. Any other place is nothing found.",
+    "operationId": "list_places",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/places.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/places.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "places",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "places",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/places/{id}": {
+   "get": {
+    "operationId": "get_places",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/places.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/places.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "places",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "item",
+    "x-nora-name": "places",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

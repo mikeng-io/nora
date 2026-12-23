@@ -53,6 +53,7 @@ FilesCollection = Literal["documents", "revisions"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
+PlacesCollection = Literal["places"]
 ManagementCollection = Literal[
     "identities", "rooms", "accounts", "links", "proofs", "notified-devices", "client-sign-ins",
     "resources", "statements", "subjects", "people",
@@ -70,6 +71,7 @@ class ChangeFeed(StrEnum):
     LINES = ContractName.GRAPH.value
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
+    PLACES = ContractName.PRESENCE.value
     PEOPLE = ContractName.MANAGEMENT.value
     OWN = "management.own"
     MANAGED = "management.managed"
@@ -121,9 +123,9 @@ class ChangeShape:
                 and len(change.scope) in self.scope_parts and change.kind in self.kinds)
 
 
-# Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
-# files (platform, conversation id); lines, whose direct line; music, a unit; holdings, a unit and
-# the member rule's inputs of each row (`holding_notices`); the last three, `management_notice`.
+# Any role may NOTIFY, so a payload outside these shapes is unreadable. Scopes: files (platform,
+# conversation id); lines, whose; music, a unit; places, a unit or a circle and a unit; holdings,
+# a unit and each row's member inputs (`holding_notices`); the last three, `management_notice`.
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
@@ -134,6 +136,8 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
         range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
     ChangeFeed.MUSIC: ChangeShape(
         ContractName.MUSIC, frozenset(get_args(MusicCollection)), range(1, 2)),
+    ChangeFeed.PLACES: ChangeShape(
+        ContractName.PRESENCE, frozenset(get_args(PlacesCollection)), range(1, 3)),
     ChangeFeed.PEOPLE: ChangeShape(
         ContractName.MANAGEMENT, _told(Told.SEERS, Told.VIEWERS), range(2, 3)),
     ChangeFeed.OWN: ChangeShape(

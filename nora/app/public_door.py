@@ -85,6 +85,7 @@ from nora.people import (
     SocialChoiceOperations,
     SqlStatementReads,
     managed_services,
+    named_viewable_rooms,
 )
 
 if TYPE_CHECKING:
@@ -168,6 +169,7 @@ class DoorParts:
     fresh_proof_seconds: float
     people: DoorPeople
     music: Any = None
+    places: Any = None
     #: Passes the web app's crash reports on to Sentry; None lets each one go.
     page_faults: PageFaultSender | None = None
     owned: tuple[Close, ...] = ()
@@ -344,6 +346,7 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+    positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
     return DoorParts(
         shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
@@ -355,7 +358,7 @@ def _parts(
                                                timezone=cfg.cognition.timezone),
         thread_graph=lambda viewer: memory.graph_query_engine(
             engine, access, lineage, viewer_access=viewer),
-        presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
+        presence=positions,
         presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
             cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
@@ -401,6 +404,13 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        places=wires["location"].door_places(
+            engine, positions=positions, member_units=access.member_units,
+            bindings=shared.managed.bindings, current_circles=access.current_circles,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=shared.managed.topology,
+                authority=shared.managed.authority),
+            location_unit=functools.partial(location_unit_for, policy)),
         page_faults=page_faults,
         owned=tuple(owned),
     )
@@ -435,7 +445,7 @@ def public_door(parts: DoorParts) -> web.Application:
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
-        links=parts.links, social=parts.social, proofs=parts.proofs,
+        links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -450,7 +460,7 @@ def public_door(parts: DoorParts) -> web.Application:
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
-        social=parts.social, proofs=parts.proofs,
+        social=parts.social, proofs=parts.proofs, places=parts.places,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -458,7 +468,8 @@ def public_door(parts: DoorParts) -> web.Application:
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph, people=parts.people.audiences,
-                           music=parts.music and parts.music.audience, looked_at=parts.looked_at)
+                           music=parts.music and parts.music.audience, looked_at=parts.looked_at,
+                           places=parts.places and parts.places.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

@@ -248,6 +248,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "otp_claim": "operational",
     "person_consent": "operational",
     "person_look": "operational",
+    "place_operation": "operational",
     "portal_open": "operational",
     "presence_corridor_speed": "legacy",
     "presence_fixes": "operational",
@@ -287,6 +288,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "tag_debounce_state": "operational",
     "tag_trace": "operational",
     "turn_verdict": "operational",
+    "unit_place": "operational",
     "version_announcements": "transport",
     "video_readings": "legacy",
 })

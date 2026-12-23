@@ -126,6 +126,8 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # Keep build versions because a historical read needs the Rollup that was current at that
     # instant.
     "presence_places": ("circle_id", "place_id", "unit"),
+    # A place a person saved for their unit: renamed in place, deleted when it is removed.
+    "unit_place": ("id",),
     "presence_stays": ("id",),
     "activity_event": ("id",),
     "activity_session": ("id",),
@@ -189,6 +191,8 @@ APPEND_ONLY: dict[str, str] = {
     "notified_device_operation": "recorded_at",
     # 0178_memory_operation: append-only per-actor records of `intake` disputes and forgets.
     "memory_operation": "recorded_at",
+    # 0198_saved_places: append-only per-actor records of saved, renamed and removed places.
+    "place_operation": "recorded_at",
     # 0097_otp, 0184_otp_claim: a request for a one-time code, the sender's claim that made
     # its code, and the attempts against it; making, spending, failing and superseding a
     # code are all rows, so nothing is updated.

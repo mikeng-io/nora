@@ -1,4 +1,4 @@
-"""Location reads, wayfinding and the map read: positions and past days."""
+"""Location reads, wayfinding, the map read, positions and past days, and saved places."""
 
 from typing import TYPE_CHECKING, Any
 
@@ -18,9 +18,17 @@ if TYPE_CHECKING:
     )
     from nora.location.adapters.days_api import DaySources as DaySources
     from nora.location.adapters.days_api import map_routes as map_routes
+    from nora.location.adapters.places_api import (
+        place_operations_route as place_operations_route,
+    )
+    from nora.location.adapters.places_api import (
+        places_route as places_route,
+    )
+    from nora.location.wire import DoorPlaces as DoorPlaces
 
 _API_EXPORTS = frozenset({"Coordinate", "PositionItem", "PositionReading", "positions_route"})
 _DAY_EXPORTS = frozenset({"DaySources", "map_routes"})
+_PLACES_EXPORTS = frozenset({"place_operations_route", "places_route"})
 
 
 def __getattr__(name: str) -> Any:
@@ -28,6 +36,14 @@ def __getattr__(name: str) -> Any:
         import importlib
 
         return importlib.import_module(f"{__name__}.wire")
+    if name == "DoorPlaces":
+        import importlib
+
+        return importlib.import_module(f"{__name__}.wire").DoorPlaces
+    if name in _PLACES_EXPORTS:
+        import importlib
+
+        return getattr(importlib.import_module(f"{__name__}.adapters.places_api"), name)
     if name in _API_EXPORTS:
         import importlib
 
