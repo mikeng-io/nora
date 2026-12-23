@@ -24,14 +24,15 @@ from nora.conversation import (
     DeviceNotifications,
     DirectAccess,
     DirectChangeAudience,
+    LookedAt,
     OwedTurns,
     PortalLines,
     TranscriptRows,
     bridge_event_operations_route,
     message_operations_route,
     messages_route,
-    notification_operations_route,
-    notification_routes,
+    notified_device_operations_route,
+    notified_devices_route,
 )
 from nora.documents import (
     DocumentChangeAudience,
@@ -341,7 +342,9 @@ def public_routes(
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition),
+        identities_route(
+            bindings=bindings, recognition=recognition,
+            notification_key=None if notifications is None else notifications.public_key),
         accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
@@ -432,7 +435,8 @@ def public_routes(
         recorded_health=recorded_health,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
-    routes.extend(notification_routes(notifications) if notifications is not None else ())
+    if notifications is not None:
+        routes.append(notified_devices_route(notifications))
     return tuple(routes)
 
 
@@ -507,7 +511,7 @@ def public_operations(
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
         ))
         if notifications is not None:
-            routes.append(notification_operations_route(notifications, fresh_proof=FreshProof(
+            routes.append(notified_device_operations_route(notifications, fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions,
                 window=timedelta(seconds=fresh_proof_seconds)).missing_step))
     elif notifications is not None:
@@ -571,13 +575,15 @@ def live_changes(
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
+    looked_at: LookedAt | None = None,
     health_interval: float = 15.0,
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
     is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    is, and its one listening connection, which opens and closes with the door. `looked_at` is
+    told of each browser that holds a stream."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -595,7 +601,8 @@ def live_changes(
         listen_dsn(database_url), hub, health_interval=health_interval,
         health_timeout=health_timeout, backoff=backoff,
     )
-    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
+    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close,
+                        looked_at=looked_at)
 
 
 def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:

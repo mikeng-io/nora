@@ -121,4 +121,5 @@ nothing; a device that cannot be notified loses no message.
 - **She calls only the address a browser registered**, under the rules for any address from
   outside: no private network, and no redirect followed.
 - **It is off until the installation turns it on**, with a key pair of its own made at the
-  host. The contract gives the public half, and gives none while it is off.
+  host. A person's own [identity](../api/contracts.md) gives the public half, which a browser
+  registers for, and none while it is off.

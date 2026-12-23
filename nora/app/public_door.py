@@ -32,12 +32,19 @@ from nora.app.api import (
 )
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.composition_notifications import device_notifications
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import (
+    DeviceNotifications,
+    LookedAt,
+    SqlOpenPortals,
+    SqlOwedTurns,
+    SqlPortalLines,
+)
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
@@ -133,6 +140,8 @@ class DoorParts:
     portal_lines: SqlPortalLines
     recognition: RecognitionOperations
     recorded_health: RecordedHealth
+    notifications: DeviceNotifications
+    looked_at: LookedAt
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -303,9 +312,9 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
     return DoorParts(
-        shared=shared, policy=policy,
-        sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
+        shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
         sign_in=_sign_in(cfg, engine, shared,
                          KratosSessionOpener(public=kratos_public, admin=kratos_admin),
@@ -337,6 +346,9 @@ def _parts(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
+        notifications=device_notifications(
+            cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
+        looked_at=LookedAt(SqlOpenPortals(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -374,7 +386,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health,
+        recorded_health=parts.recorded_health, notifications=parts.notifications,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -386,7 +398,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, notifications=parts.notifications,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -394,7 +406,7 @@ def public_door(parts: DoorParts) -> web.Application:
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,
-                           music=parts.music and parts.music.audience)
+                           music=parts.music and parts.music.audience, looked_at=parts.looked_at)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

@@ -50,11 +50,13 @@ class RecognitionItem(BaseModel):
 
 class IdentityItem(BaseModel):
     """The asking person's canonical identity record. `recognition` is the holder's alone: on
-    their own record it is present, null when it could not be read; elsewhere it is absent."""
+    their own record it is present, null when it could not be read; elsewhere it is absent.
+    A browser registers for `notification_key`; it is null while notifications are off."""
 
     id: str
     display_name: str
     recognition: RecognitionItem | None = None
+    notification_key: str | None = None
 
     @model_serializer(mode="wrap")
     def _holder_only(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -114,10 +116,13 @@ def _nothing_found_read(source: str, observed_at: datetime) -> Read[T]:
     )
 
 
-def _project_identity(person: ManagedPerson, own: OwnRecognition | None) -> IdentityItem:
+def _project_identity(
+    person: ManagedPerson, own: OwnRecognition | None, notification_key: str | None,
+) -> IdentityItem:
     """The holder's own record: the only projection there is, so it always says recognition."""
     shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
-    return IdentityItem(id=person.person_id, display_name=person.display_name, recognition=shown)
+    return IdentityItem(id=person.person_id, display_name=person.display_name, recognition=shown,
+                        notification_key=notification_key)
 
 
 def _project_account(account: ManagedAccount) -> AccountItem:
@@ -141,6 +146,7 @@ def identities_route(
     *,
     bindings: BindingStore,
     recognition: RecognitionOperations | None = None,
+    notification_key: str | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[IdentityItem]:
     """Declare the `management` `identities` collection and one-item read route for a person.
@@ -149,7 +155,7 @@ def identities_route(
     async def _own(person: ManagedPerson) -> tuple[IdentityItem, tuple[str, ...]]:
         own = None if recognition is None else await recognition.own(person.person_id)
         failed = (_RECOGNITION_SOURCE,) if own is None else ()
-        return _project_identity(person, own), failed
+        return _project_identity(person, own, notification_key), failed
 
     async def _list_identities(request: ReadRequest) -> Read[Page[IdentityItem]]:
         observed_at = clock()

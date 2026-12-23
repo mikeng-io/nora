@@ -1,0 +1,192 @@
+"""Notified devices and open portals in Postgres. A line of Nora's owes its person's devices a
+notice in the transaction that writes it (`nora.infra.sql.record_insert`); here it is taken up."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import Any, cast
+from uuid import UUID, uuid4
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from nora.conversation.domain.notified_devices import (
+    ADD_DEVICE,
+    REMOVE_DEVICE,
+    DeviceKind,
+    DeviceOperation,
+    NotifiedDevice,
+    OwedNotice,
+)
+from nora.infra.sql.schema_notified_devices import (
+    NOTIFIED_DEVICE,
+    NOTIFIED_DEVICE_OPERATION,
+    PORTAL_OPEN,
+)
+
+_D, _O, _P = NOTIFIED_DEVICE.c, NOTIFIED_DEVICE_OPERATION.c, PORTAL_OPEN.c
+_NOW = sa.func.clock_timestamp()
+
+
+def _in(seconds: float) -> sa.ColumnElement[Any]:
+    return _NOW + sa.func.make_interval(0, 0, 0, 0, 0, 0, seconds)
+
+
+def _looking() -> sa.ColumnElement[bool]:
+    return sa.exists().where(_P.person_id == _D.person_id, _P.until > _NOW)
+
+
+def _operation(row: Any) -> DeviceOperation:
+    return DeviceOperation(actor=row.actor, id=row.id, kind=row.kind, digest=row.digest,
+                           device=row.device, outcome=row.outcome,
+                           recorded_at=row.recorded_at, reason=row.reason)
+
+
+async def _recorded(
+    conn: AsyncConnection, actor: str, operation_id: UUID,
+) -> DeviceOperation | None:
+    row = (await conn.execute(sa.select(NOTIFIED_DEVICE_OPERATION).where(
+        _O.actor == actor, _O.id == operation_id))).first()
+    return None if row is None else _operation(row)
+
+
+class SqlNotifiedDevices:
+    """`NotifiedDevices` for the door and `OwedNotices` for the sender, over one engine."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def of_person(self, person_id: str) -> tuple[NotifiedDevice, ...]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(
+                sa.select(_D.id, _D.session_id, _D.label, _D.added_at)
+                .where(_D.person_id == person_id).order_by(_D.added_at, _D.id))).all()
+        return tuple(NotifiedDevice(r.id, r.session_id, r.label, r.added_at) for r in rows)
+
+    async def operation(self, actor: str, operation_id: UUID) -> DeviceOperation | None:
+        async with self._engine.connect() as conn:
+            return await _recorded(conn, actor, operation_id)
+
+    async def _once(
+        self, actor: str, operation_id: UUID,
+        kind: DeviceKind, digest: str, apply: Callable[[AsyncConnection], Awaitable[UUID | None]],
+        *, device: UUID | None = None,
+    ) -> DeviceOperation:
+        """The record this identity already has, or `apply`'s effect and record in one commit. It
+        answers the device it changed; without one `device` is no device of the actor's."""
+        async with self._engine.begin() as conn:
+            held = await _recorded(conn, actor, operation_id)
+            if held is not None:
+                return held
+            changed = await apply(conn)
+            row = (await conn.execute(sa.insert(NOTIFIED_DEVICE_OPERATION).values(
+                actor=actor, id=operation_id, kind=kind, digest=digest, device=changed or device,
+                outcome="rejected" if changed is None else "complete",
+                reason="no_such_device" if changed is None else None,
+            ).returning(NOTIFIED_DEVICE_OPERATION))).one()
+        return _operation(row)
+
+    async def add(
+        self, *, actor: str, operation_id: UUID, digest: str, session_id: str, address: str,
+        label: str, public_key: str,
+    ) -> DeviceOperation:
+        async def _apply(conn: AsyncConnection) -> UUID:
+            held = (await conn.execute(
+                sa.update(NOTIFIED_DEVICE).values(label=label).where(
+                    _D.person_id == actor, _D.session_id == session_id, _D.address == address,
+                    _D.public_key == public_key).returning(_D.id))).scalar_one_or_none()
+            if held is not None:
+                return cast("UUID", held)
+            added = uuid4()
+            # The browser is this session's now, whoever had it added before.
+            await conn.execute(sa.delete(NOTIFIED_DEVICE).where(
+                sa.or_(_D.session_id == session_id, _D.address == address)))
+            await conn.execute(sa.insert(NOTIFIED_DEVICE).values(
+                id=added, person_id=actor, session_id=session_id, label=label,
+                address=address, public_key=public_key))
+            return added
+
+        return await self._once(actor, operation_id, ADD_DEVICE, digest, _apply)
+
+    async def remove(
+        self, *, actor: str, operation_id: UUID, digest: str, device: UUID,
+    ) -> DeviceOperation:
+        async def _apply(conn: AsyncConnection) -> UUID | None:
+            return (await conn.execute(
+                sa.delete(NOTIFIED_DEVICE).where(_D.id == device, _D.person_id == actor)
+                .returning(_D.id))).scalar_one_or_none()
+
+        return await self._once(actor, operation_id, REMOVE_DEVICE, digest, _apply, device=device)
+
+    async def owed(self, *, public_key: str, limit: int) -> tuple[OwedNotice, ...]:
+        query = (
+            sa.select(_D.id, _D.person_id, _D.session_id, _D.address, _D.owed_line, _D.tries,
+                      _looking().label("looking"))
+            .where(_D.due_at <= _NOW, _D.public_key == public_key)
+            .order_by(_D.due_at).limit(limit))
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+        return tuple(OwedNotice(device=r.id, person_id=r.person_id, session_id=r.session_id,
+                                address=r.address, line=r.owed_line, tries=r.tries,
+                                looking=r.looking) for r in rows)
+
+    async def _change(
+        self, owed: OwedNotice, after: int, *where: sa.ColumnElement[bool], **values: Any,
+    ) -> bool:
+        """Change the row only while it still owes this line `after` so many tries."""
+        async with self._engine.begin() as conn:
+            done = await conn.execute(sa.update(NOTIFIED_DEVICE).values(**values).where(
+                _D.id == owed.device, _D.owed_line == owed.line, _D.tries == after,
+                *where).returning(_D.id))
+            return done.first() is not None
+
+    async def settle(self, owed: OwedNotice) -> None:
+        await self._change(owed, owed.tries, owed_line=None, tries=0, due_at=None)
+
+    async def claim(self, owed: OwedNotice) -> bool:
+        return await self._change(owed, owed.tries, _D.due_at <= _NOW, sa.not_(_looking()),
+                                  tries=owed.tries + 1, due_at=None)
+
+    async def told(self, owed: OwedNotice) -> None:
+        await self._change(owed, owed.tries + 1, owed_line=None, tries=0, due_at=None)
+
+    async def owe_again(self, owed: OwedNotice, *, seconds: float) -> None:
+        await self._change(owed, owed.tries + 1, due_at=_in(seconds))
+
+    async def forget(self, device: UUID) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.delete(NOTIFIED_DEVICE).where(_D.id == device))
+
+    async def sessions(self) -> dict[str, dict[str, UUID]]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(sa.select(_D.person_id, _D.session_id, _D.id))).all()
+        found: dict[str, dict[str, UUID]] = {}
+        for row in rows:
+            found.setdefault(row.person_id, {})[row.session_id] = row.id
+        return found
+
+    async def forget_other_keys(self, public_key: str) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.delete(NOTIFIED_DEVICE).where(_D.public_key != public_key))
+
+
+class SqlOpenPortals:
+    """`OpenPortals`: one row for each live connection, which lapses by itself."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def opened(self, connection: UUID, person_id: str, *, seconds: float) -> None:
+        async with self._engine.begin() as conn:
+            held = (await conn.execute(sa.update(PORTAL_OPEN).values(until=_in(seconds))
+                                       .where(_P.id == connection).returning(_P.id))).first()
+            if held is None:
+                # What a door that died left behind goes when its person comes back.
+                await conn.execute(sa.delete(PORTAL_OPEN).where(
+                    _P.person_id == person_id, _P.until <= _NOW))
+                await conn.execute(sa.insert(PORTAL_OPEN).values(
+                    id=connection, person_id=person_id, until=_in(seconds)))
+
+    async def closed(self, connection: UUID) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.delete(PORTAL_OPEN).where(_P.id == connection))

@@ -147,6 +147,25 @@ async def list_own_sessions(
     return complete(), live
 
 
+async def live_session_ids(
+    person_id: str, *, bindings: BindingStore, sessions: SessionAuthority,
+) -> frozenset[str] | None:
+    """The sessions that prove `person_id` now, asked by no request of theirs: none for someone
+    suspended or whose id became another's, None when it cannot be answered."""
+    canonical = await bindings.canonical_person(person_id)
+    if canonical != person_id:
+        return frozenset()
+    verdict, _ = await active_canonical_person(bindings, person_id)
+    if verdict is Verdict.DENIED:
+        return frozenset()
+    if verdict is not Verdict.ALLOWED:
+        return None
+    outcome, found = await sessions.list_sessions(external_id=person_id)
+    if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+        return None
+    return frozenset(item.session_id for item in found if item.active)
+
+
 class AccountSessions:
     def __init__(self, bindings: BindingStore, registry: IdentityRegistry) -> None:
         self._bindings = bindings

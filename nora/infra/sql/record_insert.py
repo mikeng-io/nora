@@ -5,6 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.changes import line_change
@@ -19,6 +20,7 @@ from nora.domain.models import (
     recorded_raw_json,
 )
 from nora.infra.sql.changes import publish
+from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
 #: (platform, address) to the canonical person who holds that direct address, or None.
@@ -104,12 +106,19 @@ async def direct_line_owner(
 
 
 async def publish_portal_line(
-    conn: AsyncConnection, message: NormalizedMessage, direct_owner: str | None,
+    conn: AsyncConnection, message: NormalizedMessage, direct_owner: str | None, *,
+    nora_line: int | None = None,
 ) -> None:
-    """Tell the owner's streams of a new line of their portal room, in the writer's transaction,
-    so a rolled-back write sends nothing. No other line publishes."""
-    if direct_owner is not None and message.platform == PORTAL:
-        await publish(conn, line_change(direct_owner))
+    """Tell the owner's streams of a new line of their portal room, and owe their devices a notice
+    of `nora_line`, one of hers, in the writer's transaction: a rolled-back write does neither.
+    No other line publishes."""
+    if direct_owner is None or message.platform != PORTAL:
+        return
+    await publish(conn, line_change(direct_owner))
+    if nora_line is not None:
+        await conn.execute(
+            sa.update(NOTIFIED_DEVICE).where(NOTIFIED_DEVICE.c.person_id == direct_owner)
+            .values(owed_line=nora_line, tries=0, due_at=sa.func.clock_timestamp()))
 
 
 def edit_mentions_json(message: NormalizedMessage) -> str | None:

@@ -1178,6 +1178,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         + ").",
         ("contract", "kind", "outcome"),
     ),
+    _CounterSpec(
+        "nora_device_notices_total",
+        "Tries to tell a device that Nora wrote to the portal, by how each ended: told (the push "
+        "service took it), gone (the registration ended), away (it took nothing), refused, or "
+        "uncertain.",
+        ("outcome",),
+    ),
 )
 
 _GAUGES: tuple[_GaugeSpec, ...] = (

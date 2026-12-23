@@ -57,6 +57,7 @@ from nora.people.app.authentication import (
 )
 from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
+from nora.people.app.authentication import live_session_ids as live_session_ids
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof

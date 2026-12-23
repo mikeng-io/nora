@@ -186,6 +186,7 @@ APPEND_ONLY: dict[str, str] = {
     # 0174_document_operation: append-only per-actor operation records for document changes.
     "document_operation": "recorded_at",
     "music_operations": "recorded_at",
+    "notified_device_operation": "recorded_at",
     # 0178_memory_operation: append-only per-actor records of `intake` disputes and forgets.
     "memory_operation": "recorded_at",
     # 0097_otp, 0184_otp_claim: a request for a one-time code, the sender's claim that made
@@ -334,6 +335,8 @@ NOT_RESTORED: dict[str, str] = {
     "person_consent": "live consent; a restore keeps the current choice, never one as of T",
     "face_reference": "references keep no history; a deleted face is never copied anywhere",
     "face_refusal": "live refusals; a restore keeps the current ones, never those as of T",
+    "notified_device": "live browsers of live sessions; one from T could ring a removed device",
+    "portal_open": "which portals are looked at now; a row lapses within seconds",
 
 }
 

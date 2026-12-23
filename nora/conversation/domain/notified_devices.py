@@ -59,7 +59,7 @@ class NotifiedDevice:
     id: UUID
     session_id: str
     label: str
-    since: datetime
+    added_at: datetime
 
 
 @dataclass(frozen=True)
@@ -72,20 +72,20 @@ class DeviceOperation:
     digest: str
     device: UUID
     outcome: Literal["complete", "rejected"]
+    recorded_at: datetime
     reason: Literal["no_such_device"] | None = None
 
 
 @dataclass(frozen=True)
 class OwedNotice:
-    """A device with a line of Nora's it was not told of, or one whose push service was away.
-    `line` is her newest line, `told_through` and `tries` what the device's row said."""
+    """A device that is owed a notice of `line`, her newest one, after `tries` tries of it.
+    `looking`: its person has the portal open."""
 
     device: UUID
     person_id: str
     session_id: str
     address: str = field(repr=False)
     line: int
-    told_through: int
     tries: int
     looking: bool
 
@@ -115,18 +115,22 @@ class NotifiedDevices(Protocol):
 
 
 class OwedNotices(Protocol):
-    """What the sender reads and settles. Every change names what it read, so of two senders one
-    acts."""
+    """What the sender reads and settles. Every change names the line and the tries it read, so
+    of two senders one acts, and a newer line stays owed."""
 
     async def owed(self, *, public_key: str, limit: int) -> tuple[OwedNotice, ...]: ...
 
     async def settle(self, owed: OwedNotice) -> None:
-        """Owe the device nothing up to `line`: its person saw it, or may not be told."""
+        """Owe nothing for this line: its person sees it, or may not be told."""
         ...
 
     async def claim(self, owed: OwedNotice) -> bool:
-        """Take the one try that is owed, before it is made; False when somebody else did or the
-        portal has been opened."""
+        """Take the try before it is made; False when somebody else did or the portal has been
+        opened. A try nobody reports on is never made again."""
+        ...
+
+    async def told(self, owed: OwedNotice) -> None:
+        """The claimed try is over and no other is owed."""
         ...
 
     async def owe_again(self, owed: OwedNotice, *, seconds: float) -> None:
@@ -139,9 +143,19 @@ class OwedNotices(Protocol):
         """Every device by its person and its session."""
         ...
 
-    async def forget_other_keys(self, public_key: str) -> int:
+    async def forget_other_keys(self, public_key: str) -> None:
         """Forget the devices registered for another key pair, which no notice can reach."""
         ...
+
+
+class OpenPortals(Protocol):
+    """Which portals are looked at, stored for the process that sends."""
+
+    async def opened(self, connection: UUID, person_id: str, *, seconds: float) -> None:
+        """This connection is open, for `seconds` unless it is said again."""
+        ...
+
+    async def closed(self, connection: UUID) -> None: ...
 
 
 class PushService(Protocol):

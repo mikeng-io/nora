@@ -1407,7 +1407,7 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
+    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.\nA browser registers for `notification_key`; it is null while notifications are off.",
     "properties": {
      "display_name": {
       "title": "Display Name",
@@ -1416,6 +1416,18 @@
      "id": {
       "title": "Id",
       "type": "string"
+     },
+     "notification_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Notification Key"
      },
      "recognition": {
       "anyOf": [
@@ -2232,28 +2244,14 @@
     "title": "MusicSongItem",
     "type": "object"
    },
-   "NotificationKeyItem": {
-    "description": "The public key a browser registers for, as its `applicationServerKey`: base64url without\npadding. None is listed while notifications are off.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "public_key": {
-      "title": "Public Key",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "public_key"
-    ],
-    "title": "NotificationKeyItem",
-    "type": "object"
-   },
    "NotifiedDeviceItem": {
     "description": "One of the asking person's browsers that is told when Nora writes to the portal and\nnobody looks at it. `current` is the one that asks.",
     "properties": {
+     "added_at": {
+      "format": "date-time",
+      "title": "Added At",
+      "type": "string"
+     },
      "current": {
       "title": "Current",
       "type": "boolean"
@@ -2265,17 +2263,12 @@
      "label": {
       "title": "Label",
       "type": "string"
-     },
-     "since": {
-      "format": "date-time",
-      "title": "Since",
-      "type": "string"
      }
     },
     "required": [
      "id",
      "label",
-     "since",
+     "added_at",
      "current"
     ],
     "title": "NotifiedDeviceItem",
@@ -2320,6 +2313,11 @@
       "default": null,
       "title": "Reason"
      },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
      "subject": {
       "anyOf": [
        {
@@ -2336,7 +2334,8 @@
     "required": [
      "id",
      "kind",
-     "outcome"
+     "outcome",
+     "recorded_at"
     ],
     "title": "NotifiedDeviceOperationItem",
     "type": "object"
@@ -2783,45 +2782,6 @@
      "complete"
     ],
     "title": "PagePayload[MusicSongItem]",
-    "type": "object"
-   },
-   "PagePayload_NotificationKeyItem_": {
-    "properties": {
-     "complete": {
-      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
-      "title": "Complete",
-      "type": "boolean"
-     },
-     "items": {
-      "items": {
-       "$ref": "#/components/schemas/NotificationKeyItem"
-      },
-      "title": "Items",
-      "type": "array"
-     },
-     "next_cursor": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Next Cursor"
-     },
-     "order": {
-      "title": "Order",
-      "type": "string"
-     }
-    },
-    "required": [
-     "items",
-     "order",
-     "complete"
-    ],
-    "title": "PagePayload[NotificationKeyItem]",
     "type": "object"
    },
    "PagePayload_NotifiedDeviceItem_": {
@@ -7101,118 +7061,6 @@
     "title": "ReadEnvelope[NoneType]",
     "type": "object"
    },
-   "notification_keys.item": {
-    "properties": {
-     "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
-     },
-     "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
-     },
-     "payload": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/NotificationKeyItem"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "scope": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ScopePayload"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "trace": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Trace"
-     },
-     "when": {
-      "format": "date-time",
-      "title": "When",
-      "type": "string"
-     }
-    },
-    "required": [
-     "outcome",
-     "when",
-     "from"
-    ],
-    "title": "ReadEnvelope[NotificationKeyItem]",
-    "type": "object"
-   },
-   "notification_keys.list": {
-    "properties": {
-     "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
-     },
-     "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
-     },
-     "payload": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/PagePayload_NotificationKeyItem_"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "scope": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ScopePayload"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "trace": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Trace"
-     },
-     "when": {
-      "format": "date-time",
-      "title": "When",
-      "type": "string"
-     }
-    },
-    "required": [
-     "outcome",
-     "when",
-     "from"
-    ],
-    "title": "ReadEnvelope[PagePayload[NotificationKeyItem]]",
-    "type": "object"
-   },
    "notified_device_operations.add_notified_device": {
     "additionalProperties": false,
     "description": "Typed request body for `add_notified_device`: the browser that asks. `endpoint` is what its\npush subscription gives; its keys are not sent, because a notice carries nothing to seal.",
@@ -11273,196 +11121,6 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "identities",
-    "x-nora-outcomes": [
-     "ok",
-     "nothing_found",
-     "unavailable"
-    ]
-   }
-  },
-  "/v1/management/notification-keys": {
-   "get": {
-    "operationId": "list_notification_keys",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/notification_keys.list"
-        }
-       }
-      },
-      "description": "Read completed (outcome is ok or nothing_found)."
-     },
-     "400": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "properties": {
-          "error": {
-           "type": "string"
-          }
-         },
-         "required": [
-          "error"
-         ],
-         "type": "object"
-        }
-       }
-      },
-      "description": "Malformed or unknown query parameters or cursor."
-     },
-     "401": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "properties": {
-          "error": {
-           "type": "string"
-          }
-         },
-         "required": [
-          "error"
-         ],
-         "type": "object"
-        }
-       }
-      },
-      "description": "No known caller."
-     },
-     "503": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "anyOf": [
-          {
-           "$ref": "#/components/schemas/notification_keys.list"
-          },
-          {
-           "properties": {
-            "error": {
-             "type": "string"
-            }
-           },
-           "required": [
-            "error"
-           ],
-           "type": "object"
-          }
-         ]
-        }
-       }
-      },
-      "description": "Unavailable: the read, or the check of who is calling."
-     }
-    },
-    "x-nora-callers": [
-     "person"
-    ],
-    "x-nora-collection": "notification-keys",
-    "x-nora-contract": "management",
-    "x-nora-kind": "list",
-    "x-nora-name": "notification_keys",
-    "x-nora-outcomes": [
-     "ok",
-     "nothing_found",
-     "unavailable"
-    ]
-   }
-  },
-  "/v1/management/notification-keys/{id}": {
-   "get": {
-    "operationId": "get_notification_keys",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "id",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/notification_keys.item"
-        }
-       }
-      },
-      "description": "Read completed (outcome is ok or nothing_found)."
-     },
-     "400": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "properties": {
-          "error": {
-           "type": "string"
-          }
-         },
-         "required": [
-          "error"
-         ],
-         "type": "object"
-        }
-       }
-      },
-      "description": "Malformed or unknown query parameters or cursor."
-     },
-     "401": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "properties": {
-          "error": {
-           "type": "string"
-          }
-         },
-         "required": [
-          "error"
-         ],
-         "type": "object"
-        }
-       }
-      },
-      "description": "No known caller."
-     },
-     "503": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "anyOf": [
-          {
-           "$ref": "#/components/schemas/notification_keys.item"
-          },
-          {
-           "properties": {
-            "error": {
-             "type": "string"
-            }
-           },
-           "required": [
-            "error"
-           ],
-           "type": "object"
-          }
-         ]
-        }
-       }
-      },
-      "description": "Unavailable: the read, or the check of who is calling."
-     }
-    },
-    "x-nora-callers": [
-     "person"
-    ],
-    "x-nora-collection": "notification-keys",
-    "x-nora-contract": "management",
-    "x-nora-kind": "item",
-    "x-nora-name": "notification_keys",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

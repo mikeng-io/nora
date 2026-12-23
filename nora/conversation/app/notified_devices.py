@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -36,7 +35,6 @@ log = logging.getLogger("nora.conversation.notified_devices")
 
 T = TypeVar("T")
 _SOURCE = "conversation.notified_devices"
-_KEYS_SOURCE = "conversation.notification_keys"
 _SELF = Scope(kind=ScopeKind.SELF)
 
 DeviceReason = Literal["no_such_device", "operation_conflict"]
@@ -50,15 +48,8 @@ class DeviceAnswer:
     kind: DeviceKind
     device: UUID | None
     outcome: OperationOutcome
+    recorded_at: datetime
     reason: DeviceReason | None = None
-
-
-@dataclass(frozen=True)
-class NotificationKey:
-    """The public half of the key pair a browser registers for."""
-
-    id: str
-    public_key: str
 
 
 def _now_utc() -> datetime:
@@ -67,12 +58,12 @@ def _now_utc() -> datetime:
 
 def _shown(record: DeviceOperation) -> DeviceAnswer:
     return DeviceAnswer(record.id, record.kind, record.device, OperationOutcome(record.outcome),
-                        record.reason)
+                        record.recorded_at, record.reason)
 
 
 class DeviceNotifications:
     """What a person reads and changes of their devices. Without `public_key` notifications are
-    off: there is no key, adding a device is unsupported, and what is stored can still be read
+    off: adding a device is unsupported, and what is stored can still be read
     and removed."""
 
     def __init__(
@@ -84,11 +75,10 @@ class DeviceNotifications:
         self._public_key = public_key
         self._clock = clock
 
-    def _read(self, outcome: ReadOutcome, payload: T | None = None,
-              source: str = _SOURCE) -> Read[T]:
+    def _read(self, outcome: ReadOutcome, payload: T | None = None) -> Read[T]:
         failed = outcome is ReadOutcome.UNAVAILABLE
-        return Read(outcome=outcome, payload=payload, observed_at=self._clock(), source=source,
-                    scope=_SELF, failed_sources=(source,) if failed else (), complete=not failed)
+        return Read(outcome=outcome, payload=payload, observed_at=self._clock(), source=_SOURCE,
+                    scope=_SELF, failed_sources=(_SOURCE,) if failed else (), complete=not failed)
 
     def _answer(
         self, outcome: OperationOutcome, payload: DeviceAnswer | None = None,
@@ -98,19 +88,17 @@ class DeviceNotifications:
             outcome=outcome, payload=payload, observed_at=self._clock(), source=_SOURCE,
             scope=_SELF, failed_sources=(_SOURCE,) if failed else (), complete=not failed)
 
-    def keys(self) -> Read[Page[NotificationKey]]:
-        """The key to register for: one while notifications are on, none while they are off."""
-        key = self._public_key
-        items = () if key is None else (
-            NotificationKey(hashlib.sha256(key.encode()).hexdigest()[:16], key),)
-        return self._read(ReadOutcome.OK, Page(items=items, order="id"), _KEYS_SOURCE)
+    @property
+    def public_key(self) -> str | None:
+        """What a browser registers for; None while notifications are off."""
+        return self._public_key
 
     async def list_devices(self, caller: Caller) -> Read[Page[NotifiedDevice]]:
         """The caller's devices whose session still lives, oldest first."""
         found = await self._own(caller)
         if found is None:
             return self._read(ReadOutcome.UNAVAILABLE)
-        return self._read(ReadOutcome.OK, Page(items=found, order="since,id"))
+        return self._read(ReadOutcome.OK, Page(items=found, order="added_at,id"))
 
     async def device(self, caller: Caller, device_id: str) -> Read[NotifiedDevice]:
         """One of them; anyone else's and an unknown id alike are nothing found."""
@@ -179,7 +167,8 @@ class DeviceNotifications:
             return self._answer(OperationOutcome.UNAVAILABLE)
         if record.kind != kind or record.digest != digest:
             return self._answer(OperationOutcome.REJECTED, DeviceAnswer(
-                operation_id, kind, None, OperationOutcome.REJECTED, "operation_conflict"))
+                operation_id, kind, None, OperationOutcome.REJECTED, self._clock(),
+                "operation_conflict"))
         return self._answer(OperationOutcome(record.outcome), _shown(record))
 
     async def operation(self, caller: Caller, operation_id: str) -> Read[DeviceAnswer]:

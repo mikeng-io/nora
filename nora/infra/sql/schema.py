@@ -87,6 +87,11 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_memory_operation import (
     MEMORY_OPERATION as MEMORY_OPERATION,
 )
+from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE as NOTIFIED_DEVICE
+from nora.infra.sql.schema_notified_devices import (
+    NOTIFIED_DEVICE_OPERATION as NOTIFIED_DEVICE_OPERATION,
+)
+from nora.infra.sql.schema_notified_devices import PORTAL_OPEN as PORTAL_OPEN
 from nora.infra.sql.schema_otp import (
     IDX_OTP_CHALLENGE_PERSON as IDX_OTP_CHALLENGE_PERSON,
 )

@@ -1,5 +1,5 @@
-"""Routes for `management` `notification-keys` and `notified-devices` on Nora's API, and the two
-operations that add this browser and remove a device."""
+"""The `management` `notified-devices` collection on Nora's API, and the two operations that add
+this browser and remove a device."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from nora.conversation.app.notified_devices import (
     DeviceAnswer,
     DeviceNotifications,
     DeviceReason,
-    NotificationKey,
 )
 from nora.conversation.domain.notified_devices import (
     ADD_DEVICE,
@@ -33,7 +32,6 @@ from nora.domain.api import (
     OperationRequest,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
 )
 from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
@@ -42,21 +40,13 @@ from nora.web.v1.operations import FreshProofCheck
 _PERSON = frozenset({CallerKind.PERSON})
 
 
-class NotificationKeyItem(BaseModel):
-    """The public key a browser registers for, as its `applicationServerKey`: base64url without
-    padding. None is listed while notifications are off."""
-
-    id: str
-    public_key: str
-
-
 class NotifiedDeviceItem(BaseModel):
     """One of the asking person's browsers that is told when Nora writes to the portal and
     nobody looks at it. `current` is the one that asks."""
 
     id: str
     label: str
-    since: datetime
+    added_at: datetime
     current: bool
 
 
@@ -103,14 +93,11 @@ class NotifiedDeviceOperationItem(BaseModel):
     subject: str | None = None
     outcome: Literal["complete", "rejected"]
     reason: DeviceReason | None = None
-
-
-def _key_item(key: NotificationKey) -> NotificationKeyItem:
-    return NotificationKeyItem(id=key.id, public_key=key.public_key)
+    recorded_at: datetime
 
 
 def _device_item(device: NotifiedDevice, session_id: str | None) -> NotifiedDeviceItem:
-    return NotifiedDeviceItem(id=str(device.id), label=device.label, since=device.since,
+    return NotifiedDeviceItem(id=str(device.id), label=device.label, added_at=device.added_at,
                               current=device.session_id == session_id)
 
 
@@ -118,7 +105,7 @@ def _operation_item(done: DeviceAnswer) -> NotifiedDeviceOperationItem:
     return NotifiedDeviceOperationItem.model_validate({
         "id": str(done.id), "kind": done.kind,
         "subject": None if done.device is None else str(done.device),
-        "outcome": done.outcome.value, "reason": done.reason,
+        "outcome": done.outcome.value, "reason": done.reason, "recorded_at": done.recorded_at,
     })
 
 
@@ -126,49 +113,31 @@ def _mapped(answer: Any, shape: Callable[[Any], BaseModel]) -> Any:
     return replace(answer, payload=None if answer.payload is None else shape(answer.payload))
 
 
-def _mapped_page(read: Any, shape: Callable[[Any], BaseModel]) -> Any:
-    return _mapped(read, lambda page: replace(page, items=tuple(shape(i) for i in page.items)))
-
-
-def notification_routes(notifications: DeviceNotifications) -> tuple[CollectionRoute[Any], ...]:
-    """Declare the two `management` collections: the key, and the caller's own devices."""
-
-    async def _list_keys(_request: ReadRequest) -> Read[Page[NotificationKeyItem]]:
-        return cast("Read[Page[NotificationKeyItem]]",
-                    _mapped_page(notifications.keys(), _key_item))
-
-    async def _get_key(request: ReadRequest) -> Read[NotificationKeyItem]:
-        read = notifications.keys()
-        found = next((key for key in read.payload.items if key.id == request.item_id), None) \
-            if read.payload is not None else None
-        return Read(
-            outcome=ReadOutcome.NOTHING_FOUND if found is None else ReadOutcome.OK,
-            payload=None if found is None else _key_item(found), observed_at=read.observed_at,
-            source=read.source, scope=read.scope)
+def notified_devices_route(
+    notifications: DeviceNotifications,
+) -> CollectionRoute[NotifiedDeviceItem]:
+    """Declare the `management` `notified-devices` collection: the caller's own."""
 
     async def _list_devices(request: ReadRequest) -> Read[Page[NotifiedDeviceItem]]:
         read = await notifications.list_devices(request.caller)
-        return cast("Read[Page[NotifiedDeviceItem]]", _mapped_page(
-            read, lambda device: _device_item(device, request.caller.session_id)))
+        if read.payload is None:
+            return cast("Read[Page[NotifiedDeviceItem]]", read)
+        items = tuple(_device_item(d, request.caller.session_id) for d in read.payload.items)
+        page: Page[NotifiedDeviceItem] = replace(cast("Any", read.payload), items=items)
+        return replace(cast("Any", read), payload=page)
 
     async def _get_device(request: ReadRequest) -> Read[NotifiedDeviceItem]:
         read = await notifications.device(request.caller, request.item_id or "")
         return cast("Read[NotifiedDeviceItem]", _mapped(
             read, lambda device: _device_item(device, request.caller.session_id)))
 
-    return (
-        CollectionRoute(
-            contract=ContractName.MANAGEMENT, collection="notification-keys",
-            stable_name="notification_keys", item_type=NotificationKeyItem, callers=_PERSON,
-            list_handler=_list_keys, item_handler=_get_key),
-        CollectionRoute(
-            contract=ContractName.MANAGEMENT, collection="notified-devices",
-            stable_name="notified_devices", item_type=NotifiedDeviceItem, callers=_PERSON,
-            list_handler=_list_devices, item_handler=_get_device),
-    )
+    return CollectionRoute(
+        contract=ContractName.MANAGEMENT, collection="notified-devices",
+        stable_name="notified_devices", item_type=NotifiedDeviceItem, callers=_PERSON,
+        list_handler=_list_devices, item_handler=_get_device)
 
 
-def notification_operations_route(
+def notified_device_operations_route(
     notifications: DeviceNotifications, *, fresh_proof: FreshProofCheck,
 ) -> OperationRoute:
     """Declare the two kinds beside people's on `POST /v1/management/operations`. Removing only

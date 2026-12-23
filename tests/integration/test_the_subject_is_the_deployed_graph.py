@@ -96,7 +96,7 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     assert isinstance(subject.deps, Dependencies)
     fields = {f.name for f in dataclasses.fields(Dependencies)}
     added = {"graph_observe", "managed_link_delivery", "profile_screen", "wake_poller",
-             "recognition_loop", "music_fetching", "owed_readings", "model_answers"}
+             "recognition_loop", "area_loops", "owed_readings", "model_answers"}
     retired = {
         "dream_adaptors", "dream_schedule_clock", "dream_schedules", "language_scopes",
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
