@@ -516,6 +516,9 @@ async def test_changes_within_a_place_are_those_of_each_place_in_it_and_of_one_p
         assert await told(person, f"within={top}") == sorted(each), person
         if each:
             assert {json.loads(line)["resource"] for line in each} <= set(reached)
+    # Within one room of a wider reach is that room alone.
+    north = await told("unitadmin", f"resource={rid[NORTH]}")
+    assert north and await told("unitadmin", f"within={rid[NORTH]}") == north
     bobs = await told("unitadmin", f"within={rid[FAMILY]}&person=bob")
     assert {json.loads(line)["subject"]["id"] for line in bobs} == {"bob"}
     assert {json.loads(line)["resource"] for line in bobs} == {rid[NORTH], rid[HALL]}
