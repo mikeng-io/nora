@@ -73,13 +73,13 @@ class ChannelObservation:
 
 class DiscoveredRooms:
     """Latest channel sightings and the rooms that have been registered from them. `live_only`:
-    this process follows another's record, so a space it cannot list has no known rooms."""
+    this process follows another's record, and answers nothing of a space it cannot list."""
 
     def __init__(
         self, *, live_only: bool = False, clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.live_only, self.clock = live_only, clock
-        #: When each space's channels were last listed whole, by `clock`.
+        #: When each space's last whole listing was read from its source, by `clock`.
         self.listed_at: dict[str, float] = {}
         self._guilds: dict[str, dict[str, ChannelObservation]] = {}
         self._pending: dict[tuple[str, str], ChannelObservation] = {}
@@ -91,7 +91,9 @@ class DiscoveredRooms:
     def restore(self, rows: Iterable[ChannelObservation]) -> None:
         self.revision += 1
         for row in rows:
-            self._guilds.setdefault(row.guild_id, {}).setdefault(row.channel_id, row)
+            known = self._guilds.setdefault(row.guild_id, {})
+            if self.live_only or row.channel_id not in known:
+                known[row.channel_id] = row
 
     def observed(self, guild_id: str) -> tuple[ChannelObservation, ...]:
         rows = self._guilds.get(guild_id, {})
@@ -333,7 +335,8 @@ class PolicyRegistry:
 
     @property
     def live_only(self) -> bool:
-        """Whether a space this process cannot list has no known rooms, not the last ones seen."""
+        """Whether access to a space's rooms is unavailable, not as last seen, while this
+        process cannot list it."""
         return self._discovery.live_only
 
     def room_unknown(self, platform: str, cid: str) -> bool:
@@ -372,7 +375,6 @@ class PolicyRegistry:
 
     def _read_directory(self) -> _Reading:
         """Ask for every space's channels, and build the rooms anew only when something changed."""
-        listed_at = self._discovery.clock()
         listings = tuple(self._listing(guild_id) for _, guild_id in self._spaces)
         self._unlisted = frozenset(
             space_address(*space) for space, listing in zip(self._spaces, listings, strict=True)
@@ -389,8 +391,9 @@ class PolicyRegistry:
             kept = tuple(None if listing is None else dict(listing) for listing in listings)
             last = self._reading = _Reading(kept, self._discovery.revision, rooms, by_id)
         for (_, guild_id), listing in zip(self._spaces, listings, strict=True):
-            if listing is not None:
-                self._discovery.listed_at[guild_id] = listed_at
+            if listing is not None and self._channels is not None:
+                self._discovery.listed_at[guild_id] = (
+                    self._discovery.clock() - self._channels.listing_age(guild_id=guild_id))
         return last
 
     def _listing(self, guild_id: str) -> Mapping[str, str] | None:

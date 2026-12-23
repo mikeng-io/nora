@@ -168,6 +168,9 @@ class ClientChannelDirectory:
             and getattr(ch, "name", None)
         }
 
+    def listing_age(self, *, guild_id: str) -> float:
+        return 0.0
+
     def parent_channel(self, *, channel_id: str) -> str | None:
         client = self._client_getter()
         if client is None:
@@ -196,6 +199,9 @@ class StaticChannelDirectory:
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         return self._channels.get(guild_id)
+
+    def listing_age(self, *, guild_id: str) -> float:
+        return 0.0
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         return self._threads.get(channel_id)

@@ -21,6 +21,7 @@ from nora.infra.sql.resource_registry import (
     StoredChannelDirectory,
 )
 from nora.infra.sql.schema_managed import RESOURCE_CHANNEL_LISTING
+from nora.platform.discord.bridge_control import BridgeChannelDirectory
 from nora.platform.discord.channels import ClientChannelDirectory
 from nora.policy import Policy, load_policy
 from tests.fakes import FakeClock, FakeDiscordChannel, FakeDiscordClient, FakeDiscordGuild
@@ -245,6 +246,50 @@ async def test_a_removed_channel_is_known_as_removed_to_a_process_that_never_saw
     )
 
 
+async def test_a_follower_takes_the_last_name_of_a_room_renamed_and_removed_between_reads(
+    nora: _Nora, engine: Any,
+) -> None:
+    rooms = DiscoveredRooms(live_only=True)
+    directory = StoredChannelDirectory(engine, rooms)
+    policy = load_policy(nora.path, channels=directory, discovery=rooms)
+    await nora.look()
+    await _channels(directory)
+    assert {room.label for room in policy.rooms()} == {"hall", "side"}
+
+    nora.name(SIDE, "attic")
+    await nora.look(after=1)
+    nora.remove(SIDE)
+    await nora.look(after=1)
+    await _channels(directory)
+
+    assert {room.label for room in policy.rooms()} == {"hall"}
+    assert ChannelObservation(
+        GUILD, SIDE, "attic", retired=True, registered=True) in rooms.observed(GUILD)
+
+
+async def test_a_stamp_is_as_old_as_the_bridges_read_of_that_server(
+    nora: _Nora, engine: Any,
+) -> None:
+    slow = 25.0
+
+    class _Control:
+        async def read(self, _op: str, _params: dict[str, Any]) -> dict[str, Any]:
+            nora.clock.advance(slow)
+            return {"available": True, "value": {"channels": {HALL: "hall"}}}
+
+    bridge = BridgeChannelDirectory(
+        control=_Control(), guild_ids=(GUILD,), clock=nora.clock)  # type: ignore[arg-type]
+    await bridge.refresh()
+    rooms = DiscoveredRooms(clock=nora.clock)
+    load_policy(nora.path, channels=bridge, discovery=rooms).registry.refresh()
+    await SqlResourceRegistryStore(engine, rooms).flush()
+
+    async with engine.connect() as conn:
+        age = (await conn.execute(sa.select(
+            sa.func.clock_timestamp() - RESOURCE_CHANNEL_LISTING.c.listed_at))).scalar_one()
+    assert age >= timedelta(seconds=slow)
+
+
 async def test_a_steady_listing_writes_one_stamp_an_interval_and_nothing_else(
     nora: _Nora, engine: Any,
 ) -> None:
@@ -305,7 +350,8 @@ async def test_a_server_the_policy_leaves_is_neither_stamped_nor_known(
 
 
 async def test_a_server_without_a_fresh_listing_is_said_once_naming_no_server(
-    nora: _Nora, directory: StoredChannelDirectory, caplog: pytest.LogCaptureFixture,
+    nora: _Nora, directory: StoredChannelDirectory, engine: Any,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO)
     for _ in range(3):
@@ -313,9 +359,12 @@ async def test_a_server_without_a_fresh_listing_is_said_once_naming_no_server(
     await nora.look()
     for _ in range(3):
         await _channels(directory)
+    await _age(engine, LISTING_FRESH_SECONDS)
+    for _ in range(3):
+        await _channels(directory)
 
     said = [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
+    missing = "1 Discord server(s) without a fresh channel listing from the running Nora"
     assert [line.split(";")[0] for line in said] == [
-        "1 Discord server(s) without a fresh channel listing from the running Nora",
-        "every Discord server has a fresh channel listing"]
+        missing, "every Discord server has a fresh channel listing", missing]
     assert GUILD not in caplog.text

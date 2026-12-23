@@ -169,7 +169,8 @@ What it does not do:
 - It never lists a Discord server's channels itself. It takes them from the database,
   where a running Nora stores them and says when she last read them whole. While that is
   under a minute old the door serves the server's rooms, and a channel added, renamed or
-  removed shows within about 15 seconds. Without it, as when Nora or her bridge has been
+  removed shows within about 15 seconds, or 25 while the bridge hangs on another server,
+  and never later than a minute after the bridge last read the old one. Without it, as when Nora or her bridge has been
   down for a minute, every read that needs rooms answers unavailable, for every platform,
   until she lists the server again; the log says so once, naming no server.
 - It has no client sign-in.

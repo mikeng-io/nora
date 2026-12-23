@@ -23,7 +23,7 @@ from nora.infra.sql.schema_managed import (
 log = logging.getLogger(__name__)
 _SQL_TIMEOUT_SECONDS = 5
 #: How old a server's last whole listing may be and still say what its channels are. A stamp is
-#: at most 23 s old while Nora lists, so half a minute is left for a write that fails.
+#: at most about 28 s old while Nora lists, 38 s while another server's read hangs.
 LISTING_FRESH_SECONDS = 60.0
 #: How often a listing that does not change is stamped again; Nora looks every 3 s.
 LISTING_STAMP_SECONDS = 20.0
@@ -188,6 +188,9 @@ class StoredChannelDirectory:
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         until, channels = self._held.get(guild_id, (0.0, None))
         return channels if channels is not None and self._clock() < until else None
+
+    def listing_age(self, *, guild_id: str) -> float:
+        return self._clock() + LISTING_FRESH_SECONDS - self._held[guild_id][0]
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         """None: Nora stores no threads, so none is known here."""
