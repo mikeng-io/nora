@@ -6,6 +6,7 @@ mentions and one-time codes are not offered: each answers as where a platform la
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -13,9 +14,13 @@ from nora.domain.actions import ActionOwner
 from nora.domain.identity import PlatformIdentity
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import AdapterHealth, ReactionResult, SendResult
+from nora.domain.turn_step import TurnStep
 
 #: Nora's fixed sender on her own surface: no account stands between.
 NORA_ON_PORTAL = "nora"
+
+#: Records the step of a turn's run, by the turn's id and generation (`SqlBridgeStore.record_step`).
+RecordStep = Callable[[int, int, TurnStep | None], Awaitable[bool]]
 
 
 @dataclass(frozen=True)
@@ -27,12 +32,19 @@ class PortalSurface:
     action_owner: ActionOwner | None = None
     first_line: int = 0
     next_line: dict[str, int] = field(default_factory=dict, compare=False, repr=False)
+    record_step: RecordStep | None = field(default=None, compare=False, repr=False)
 
     def bind_owner(self, owner: ActionOwner) -> PortalSurface:
         return replace(self, action_owner=owner, first_line=self.next_line.pop(owner.id, 0))
 
     async def resolve_identity(self) -> PlatformIdentity:
         return PlatformIdentity(platform=PORTAL, primary=NORA_ON_PORTAL)
+
+    async def at_step(self, step: TurnStep | None) -> None:
+        """The person who waits is told that the bound turn is at `step`, or at none with a name."""
+        owner = self.action_owner
+        if self.record_step is not None and owner is not None and owner.generation is not None:
+            await self.record_step(int(owner.id.removeprefix("w-")), owner.generation, step)
 
     async def send(self, **_: Any) -> SendResult:
         return SendResult(ok=False)  # her line is recorded, never sent

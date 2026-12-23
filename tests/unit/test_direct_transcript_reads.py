@@ -317,6 +317,18 @@ async def test_a_portal_lines_answer_follows_its_newest_turn_and_her_lines(turn,
     assert answers[1] == state
 
 
+async def test_only_an_answer_she_works_on_has_a_step() -> None:
+    lines = {1: OwedTurn(7, working=True, ended=False, step="looking"),
+             2: OwedTurn(8, working=False, ended=False, step="looking"),
+             3: OwedTurn(9, working=False, ended=True, step="writing")}
+    read = await _reads(FakeTranscriptRows(tuple(map(portal_hit, lines))),
+                        turns=FakeOwedTurns(lines)).list_messages("alice", room="portal")
+
+    assert read.payload is not None and {m.id: m.answer for m in read.payload.items} == {
+        "1": ShownAnswer("working", "looking"), "2": ShownAnswer("waiting"),
+        "3": ShownAnswer("ended")}
+
+
 async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() -> None:
     """The state is read from her lines of the turn, wherever they lie, so neither a page's edge nor
     a cursor a caller makes up tells when a turn ended."""

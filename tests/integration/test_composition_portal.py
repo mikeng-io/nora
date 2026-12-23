@@ -61,6 +61,7 @@ async def test_with_no_bridge_and_no_redis_the_app_answers_a_portal_turn(env):
         runtime = app.deps.bridge_runtime
         assert (runtime.redis, runtime.readers, runtime.inspector) == (None, [], None)
         assert (await runtime.health())["ok"] is True
+        assert runtime.runner._adapters[PORTAL].record_step == runtime.store.record_step
         app.deps.engagement._runner = model = Echo()  # the model is the one thing scripted
         turn_id = await owe_on(app.deps.audit, runtime.store, "Fixture question",
                                person="miles", at_ms=MS, operation=str(uuid.uuid4()),

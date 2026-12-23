@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import line_change
 from nora.domain.lineage import PORTAL
+from nora.domain.turn_step import TurnStep
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
 
@@ -362,6 +363,20 @@ class SqlBridgeStore:
             .concat(sa.cast({"admission": admission}, pg.JSONB)),
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
+
+    async def record_step(self, work_id: int, generation: int, step: TurnStep | None) -> bool:
+        """Keep the step of the run that holds this turn, and tell its person. False, and nothing
+        written, once that run has ended or another has taken over."""
+        work = BRIDGE_WORK.c
+        async with self._engine.begin() as conn:
+            held = await conn.execute(sa.update(BRIDGE_WORK).where(
+                work.id == work_id, work.generation == generation, work.state == "running").values(
+                result=sa.func.coalesce(work.result, sa.cast({}, pg.JSONB)).concat(
+                    sa.cast({"step": {"at": step, "generation": generation}}, pg.JSONB)))
+                .returning(work.kind, work.platform, work.conversation_id))
+            told = held.mappings().all()
+            await _tell_of_turns(conn, *told)
+            return bool(told)
 
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
         """Boot-scan + sweep source: work a dead owner left non-terminal.
