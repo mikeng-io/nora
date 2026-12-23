@@ -301,12 +301,13 @@ test("an account that wants a sign-in of its own leads there only where Nora off
   held.accounts = [{ id: "a-5", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" }, { ...signal, can: [], reason: "account_not_proved" }];
   await draw();
   await sees(() => expect(client.isFetching()).toBe(0));
-  expect(button("Sign in with it")).toBeUndefined();
+  expect([button("Sign in with it"), box.textContent!.includes("whoever it knows")]).toEqual([undefined, false]);
   await act(async () => root.unmount());
   box.remove();
   ways = { code_platforms: [], passkey: false, providers: ["discord"] };
   await draw();
   await sees(() => expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with it"]));
+  expect(document.getElementById(button("Sign in with it")!.getAttribute("aria-describedby")!.split(" ")[1]!)!.textContent).toContain("Discord signs in whoever it knows in this browser");
   const { leaving } = await import("../gate/Provider"), to = vi.spyOn(leaving, "to").mockImplementation(() => {});
   replies = [{ body: { ceremony: "c-1", url: "https://discord.example/go" } }];
   await press("Sign in with it");

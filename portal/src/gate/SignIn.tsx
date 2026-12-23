@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
@@ -44,6 +44,9 @@ export function SignIn({ next = "/" }: { next?: string }) {
   const byPasskey = !!ways.data?.passkey && canPasskey(), providers = providersOf(ways.data?.providers), choice = byPasskey || providers.length > 0;
   /** How they came back from a platform's own page, and `answer` while Nora checks what it said. */
   const [back, setBack] = useState(() => { const it = cameBack(); return it && { inside: it.inside, why: it.why as keyof typeof CAME }; });
+  const came = useRef<HTMLParagraphElement>(null);
+  // It is there as the page opens, where a screen reader tells of it only if it has the focus.
+  useEffect(() => { if (back && back.why !== "answer") came.current?.focus(); }, [back]);
   const [chosen, setByCode] = useState(awaited), byCode = chosen || (!choice && to.length > 0);
   const { history } = useRouter();
   const ended = useRouterState({ select: (s) => s.location.state.ended });
@@ -81,7 +84,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
       <div className="box">
         {mark}
         {ended && <p className="note" role="status">{t("signin.ended")}</p>}
-        {back && <p className={back.why === "answer" ? "soft" : "note"} role="status">{t(CAME[back.why])}</p>}
+        {back && <p ref={came} tabIndex={-1} className={back.why === "answer" ? "soft" : "note"} role="status">{t(CAME[back.why])}</p>}
         {back?.why === "answer" ? <Waiting /> : <>
           {back?.inside && <button className="b" onClick={() => history.replace(next)}>{t("provider.stay")}</button>}
           {!byCode && !ways.data && (ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />)}

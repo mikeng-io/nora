@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../api/client";
 import type { Done, ProofWay } from "../api/proposed";
+import { leaving } from "../gate/Provider";
 import { ProofAsked, withProof } from "./proof";
 import { present, session } from "./session";
 
@@ -22,6 +23,7 @@ beforeEach(async () => {
   const post = api.POST.bind(api) as (...a: unknown[]) => Promise<unknown>;
   vi.spyOn(api, "POST").mockImplementation((async (path: string, init: { body: object }) => {
     if (path === "/v1/sign-in/ways") return ways ? { data: ways, response: new Response() } : { error: { error: "unavailable" }, response: new Response(null, { status: 503 }) };
+    if (path === "/v1/sign-in/provider") return { data: { ceremony: "c-1", url: "https://discord.example/go" }, response: new Response() };
     if (path !== "/v1/sign-in/proof") return post(path, init);
     shown.push(init.body);
     const { status = 200, body = { until: "2026-12-01T00:00:00Z" } } = reply, response = new Response(null, { status });
@@ -116,6 +118,31 @@ test("where there is no way it says so and offers nothing but to leave; where th
   await ask(["code"]);
   await sees(() => expect(box.textContent).toContain("The ways to sign in can't be read right now."));
   expect(box.querySelector("#acct")).toBeNull();
+});
+
+test("somebody who has only Discord signs in with it again: back to the same page, with nothing done meanwhile", async () => {
+  const to = vi.spyOn(leaving, "to").mockImplementation(() => {}), was = location.href;
+  history.replaceState(null, "", "/you?view=control");
+  ways = { code_platforms: [], passkey: false, providers: ["discord"] };
+  const asked = await ask(["code"]);
+  await sees(() => expect(buttons()).toEqual(["Sign in with Discord", "Leave it as it is"]));
+  expect(box.textContent).not.toContain("There is no way");
+  const about = [...box.querySelectorAll("button")][0]!.getAttribute("aria-describedby")!;
+  expect([...box.querySelectorAll("p")].find((p) => p.id === about)!.textContent).toBe("Discord signs in whoever it knows in this browser, so check there that the account is yours. You come back to this page. What you wanted to do is not done then, so press it again.");
+  await press("Sign in with Discord");
+  await sees(() => expect(to.mock.calls).toEqual([["https://discord.example/go"]]));
+  expect(JSON.parse(sessionStorage.getItem("nora/provider")!)).toEqual({ provider: "discord", ceremony: "c-1", next: "/you?view=control", inside: true });
+  expect([asked.times, asked.end, shown]).toEqual([1, null, []]);
+  sessionStorage.clear();
+  history.replaceState(null, "", was);
+});
+
+test("Discord stands beside the code where both would do, and is not offered to somebody who has something stronger", async () => {
+  ways = { code_platforms: ["signal"], passkey: true, providers: ["discord"] };
+  await ask(["code"]);
+  await sees(() => expect([!!box.querySelector("#acct"), buttons().includes("Sign in with Discord")]).toEqual([true, true]));
+  await ask(["passkey", "second_factor"]);
+  expect(buttons()).toEqual(["Use your passkey", "It's me", "Leave it as it is"]);
 });
 
 test("the question can be left at every step", async () => {

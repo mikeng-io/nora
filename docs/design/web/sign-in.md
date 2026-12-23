@@ -193,7 +193,9 @@ asked is not recorded until then, so the same request is sent again after the pr
 The page asks over what the person was doing, offers each step that was named and no other, and then
 goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the
 person it is for: where somebody else is signed in on that browser by then, it is refused and the page is
-nobody's. A browser's own passkey window that is closed changes nothing, and is no fault.
+nobody's. A browser's own passkey window that is closed changes nothing, and is no fault. Where the step is
+a sign-in, a platform's own does as well, and only that leaves the page: the person comes back to it, and
+nothing goes on until they ask for it again.
 
 **An administrator's proof is never a code sent to a chat account**, because whoever holds
 the phone receives it.

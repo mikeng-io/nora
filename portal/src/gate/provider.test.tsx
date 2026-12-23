@@ -1,4 +1,6 @@
 // Signing in at a platform's own page: what the tab keeps meanwhile, and that nothing of the way back stays anywhere. The platform itself is not tried here.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -54,6 +56,13 @@ const sessions = () => asked.filter((a) => a.path.endsWith("provider-session"));
 const everywhere = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.title, document.documentElement.outerHTML]);
 const begun = (more = {}) => sessionStorage.setItem(KEPT, JSON.stringify({ ...BEGUN, ...more }));
 
+test("the page as it is served asks for nothing with its address, from its first file on", () => {
+  const page = new DOMParser().parseFromString(readFileSync(join(import.meta.dirname, "../../index.html"), "utf8"), "text/html"), line = page.querySelector("meta[name=referrer]");
+  expect(line?.getAttribute("content")).toBe("no-referrer");
+  const first = page.querySelector("link, script")!;
+  expect(line!.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 test("it leaves for the platform with what fits the answer kept in this tab alone", async () => {
   replies["/v1/sign-in/provider"] = { body: { ceremony: "CEREMONY", url: "https://discord.example/go?x=1" } };
   await load("/sign-in?next=%2Fsettings");
@@ -103,13 +112,14 @@ test("the answer is out of the address before anything is fetched or drawn, is s
 
 test.each([
   ["nothing was kept", ANSWER, false, "That sign-in was not finished, or it is over. Begin again."],
-  ["they did not go on", `${BACK}?error=access_denied&error_description=SECRETWORDS&state=s`, true, "You did not go on with Discord. Choose how you want to sign in."],
+  ["they did not go on", `${BACK}?error=access_denied&error_description=SECRETWORDS&state=s`, true, "You did not go on with Discord."],
   ["the platform could not", `${BACK}?error=server_error&state=s`, true, "Discord could not do it this time. Begin again, or choose another way."],
   ["it brought nothing", BACK, true, "That sign-in was not finished, or it is over. Begin again."],
 ])("where %s it says so, asks Nora nothing, and the ways are there again", async (_, address, kept, words) => {
   if (kept) begun();
   await load(address);
   await sees(() => expect([said(), !!button("Continue with Discord")]).toEqual([words, true]));
+  expect(document.activeElement?.textContent).toBe(words);
   expect([sessions(), sessionStorage.getItem(KEPT), everywhere().includes("SECRET"), box.querySelector("[role=alert]")]).toEqual([[], null, false, null]);
 });
 
@@ -118,6 +128,7 @@ test.each([[401, "Signing in with Discord did not work. Begin again, or choose a
   replies["/v1/sign-in/provider-session"] = { status, body: { error: "x" } };
   await load(ANSWER);
   await sees(() => expect(said()).toBe(words));
+  await sees(() => expect(document.activeElement?.textContent).toBe(words));
   await sees(() => expect(button("Continue with Discord")).toBeDefined());
   expect([location.pathname, sessions().length, sessionStorage.getItem(KEPT)]).toEqual(["/sign-in", 1, null]);
 });

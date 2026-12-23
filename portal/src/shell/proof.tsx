@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Modal } from "glisse";
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { api, needsProof, type Schemas } from "../api/client";
 import type { Act, Done, ProofWay } from "../api/proposed";
 import { q } from "../api/queries";
 import { AppCode } from "../gate/AppCode";
 import { CodeSteps, codesTo } from "../gate/CodeSteps";
 import { Passkey, type End } from "../gate/Passkey";
+import { Provider, providersOf } from "../gate/Provider";
 import { canPasskey } from "../gate/webauthn";
 import { t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -75,14 +76,21 @@ function Ways({ ways, atHost, done }: Wanted & { done: () => void }) {
       <p>{t("proof.why")}</p>
       {here.includes("passkey") && <Passkey go="proof.go" check={(shown) => prove({ kind: "passkey", ...shown })} done={done} />}
       {here.includes("second_factor") && <AppCode go={t("proof.code")} check={(code) => prove({ kind: "second_factor", code })} done={done} />}
-      {here.includes("code") && <ByCode done={done} />}
+      {here.includes("code") && <BySignIn done={done} />}
     </>
   );
 }
 
-function ByCode({ done }: { done: () => void }) {
-  const ways = useQuery(q.ways), to = codesTo(ways.data?.code_platforms ?? []);
+/** Signing in once more, with a code or at a platform. The platform's page takes the place of this one, so what waits here ends and is done only once it is asked for again. */
+function BySignIn({ done }: { done: () => void }) {
+  const ways = useQuery(q.ways), to = codesTo(ways.data?.code_platforms ?? []), providers = providersOf(ways.data?.providers), note = useId();
   if (!ways.data) return ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />;
-  if (!to.length) return <p className="soft">{t("proof.noWay")}</p>;
-  return <CodeSteps to={to} check={(shown) => prove({ kind: "code", ...shown })} done={done} go={t("proof.code")} />;
+  if (!to.length && !providers.length) return <p className="soft">{t("proof.noWay")}</p>;
+  return (
+    <>
+      {to.length > 0 && <CodeSteps to={to} check={(shown) => prove({ kind: "code", ...shown })} done={done} go={t("proof.code")} />}
+      {providers.length > 0 && <p id={note} className="small soft">{[t("provider.whose"), t("proof.again")].join(t("join.sentences"))}</p>}
+      {providers.map((p) => <Provider key={p} of={p} go={`proof.${p}`} next={location.pathname + location.search + location.hash} inside about={note} />)}
+    </>
+  );
 }
