@@ -62,6 +62,7 @@ from nora.people import (
     CodeSignIn,
     KratosSessionAuthority,
     KratosSessionOpener,
+    ProviderSignIn,
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
@@ -132,6 +133,7 @@ class DoorParts:
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
     recognition: RecognitionOperations
+    providers: ProviderSignIn
     recorded_health: RecordedHealth
     database_url: str
     portal_origin: str
@@ -292,9 +294,11 @@ def _parts(
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
                                        timeout_seconds=ory.timeout_seconds)
+    admin_key = _key(cfg, ory.kratos_admin_key_env)
     kratos_admin = KratosClient(shared.session, ory.kratos_admin_url,
-                                timeout_seconds=ory.timeout_seconds,
-                                api_key=_key(cfg, ory.kratos_admin_key_env))
+                                timeout_seconds=ory.timeout_seconds, api_key=admin_key)
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
+    opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
     registration = SqlItemRegistration(
         RegistrationScope(policy, None, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, None),
@@ -305,11 +309,9 @@ def _parts(
     doctrine = shared.doctrine
     return DoorParts(
         shared=shared, policy=policy,
-        sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
+        sessions=sessions,
         kratos_public=kratos_public,
-        sign_in=_sign_in(cfg, engine, shared,
-                         KratosSessionOpener(public=kratos_public, admin=kratos_admin),
-                         database_url, owned),
+        sign_in=_sign_in(cfg, engine, shared, opener, database_url, owned),
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -336,6 +338,9 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
+        providers=wires["people"].provider_sign_in(
+            shared.managed, cfg=cfg, session=shared.session, sessions=sessions, opener=opener,
+            admin_key=admin_key),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
@@ -398,6 +403,7 @@ def public_door(parts: DoorParts) -> web.Application:
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
-        sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
+        sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
+        portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
     )

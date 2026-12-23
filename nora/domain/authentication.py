@@ -141,3 +141,24 @@ class OpenedSession:
             raise ValueError("OpenedSession.token must be non-empty")
         if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in self.token):
             raise ValueError("OpenedSession.token must not contain whitespace or control chars")
+
+
+#: Accounts as (provider, the account's permanent identifier there).
+ProviderAccounts = frozenset[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class ProviderFlow:
+    """One sign-in waiting at the provider. `exchange_code` stays with the browser that began."""
+
+    flow_id: str = field(repr=False)
+    exchange_code: str = field(repr=False)
+    url: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class HeldAccounts:
+    """The provider accounts that sign one person in, and when they last changed."""
+
+    accounts: ProviderAccounts
+    changed_at: datetime | None

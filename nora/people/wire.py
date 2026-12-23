@@ -14,7 +14,9 @@ if TYPE_CHECKING:
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.domain.recognition import LearnedErasure
+    from nora.people.domain.sessions import SessionAuthority, SessionOpener
     from nora.policy import Policy
 
 from nora.agent.lineage import LineagePolicy
@@ -208,3 +210,22 @@ def holder_links(
         services.registration,
         signal_delivery=signal_delivery,
     )
+
+
+def provider_sign_in(
+    services: ManagedServices, *, cfg: Any, session: ClientSession, sessions: SessionAuthority,
+    opener: SessionOpener, admin_key: str | None,
+) -> ProviderSignIn:
+    """Signing in at the platforms this configuration names, through its Kratos."""
+    from nora.infra.ory import KratosProviderClient
+    from nora.people.app.authentication import AccountSessions
+    from nora.people.app.provider_sign_in import ProviderSignIn
+
+    ory = cfg.identity.managed
+    return ProviderSignIn(
+        providers=ory.sign_in_providers, sessions=sessions, opener=opener,
+        authority=KratosProviderClient(
+            session, ory.kratos_public_url, ory.kratos_admin_url,
+            timeout_seconds=ory.timeout_seconds, api_key=admin_key),
+        account_sessions=AccountSessions(services.bindings, services.registry),
+        bindings=services.bindings, portal_origin=cfg.api.public.portal_origin)

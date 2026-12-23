@@ -68,6 +68,7 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    ProviderSignIn,
     RecognitionOperations,
     SessionAuthority,
     SqlRecognitionChoice,
@@ -79,6 +80,7 @@ from nora.people import (
     identities_route,
     management_operations_route,
     named_viewable_rooms,
+    provider_sign_in_steps,
     read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
@@ -181,6 +183,7 @@ def build_public_door(
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
     sign_in_unavailable: bool = False,
+    providers: ProviderSignIn | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -191,8 +194,8 @@ def build_public_door(
     fresh_proof_seconds: float | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
-    """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
+    of `sign_in` (or each unavailable) and `providers` bound to `portal_origin`, and with an
     `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
@@ -230,6 +233,7 @@ def build_public_door(
 
     steps = (sign_in_steps(sign_in) if sign_in is not None
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
+    steps += () if providers is None else provider_sign_in_steps(providers)
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(

@@ -7338,6 +7338,91 @@
     "title": "SignInCodeResponse",
     "type": "object"
    },
+   "sign_in.provider-session.request": {
+    "additionalProperties": false,
+    "description": "What the provider sent the browser back with, and the ceremony it began with.",
+    "properties": {
+     "ceremony": {
+      "pattern": "^[A-Za-z0-9.-]{1,256}$",
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "code": {
+      "pattern": "^[\\x21-\\x7e]{1,2048}$",
+      "title": "Code",
+      "type": "string"
+     },
+     "provider": {
+      "const": "discord",
+      "title": "Provider",
+      "type": "string"
+     },
+     "state": {
+      "pattern": "^[\\x21-\\x7e]{1,2048}$",
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "provider",
+     "ceremony",
+     "code",
+     "state"
+    ],
+    "title": "ProviderSessionRequest",
+    "type": "object"
+   },
+   "sign_in.provider-session.response": {
+    "description": "Response body for `POST /v1/sign-in/session` (token goes only in the cookie).",
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expires_at"
+    ],
+    "title": "SignInSessionResponse",
+    "type": "object"
+   },
+   "sign_in.provider.request": {
+    "additionalProperties": false,
+    "description": "Begins a sign-in at a platform's own page; it names nobody.",
+    "properties": {
+     "provider": {
+      "const": "discord",
+      "title": "Provider",
+      "type": "string"
+     }
+    },
+    "required": [
+     "provider"
+    ],
+    "title": "ProviderRequest",
+    "type": "object"
+   },
+   "sign_in.provider.response": {
+    "properties": {
+     "ceremony": {
+      "description": "Kept by this browser alone until the provider sends it back.",
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "url": {
+      "description": "The provider's page to send the browser to. It comes back to the portal at `/self-service/methods/oidc/callback/{provider}`, with `code` and `state`, or `error`.",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ceremony",
+     "url"
+    ],
+    "title": "ProviderResponse",
+    "type": "object"
+   },
    "sign_in.session.request": {
     "additionalProperties": false,
     "description": "Request body for `POST /v1/sign-in/session`.",
@@ -13270,6 +13355,252 @@
     },
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "code"
+   }
+  },
+  "/v1/sign-in/provider": {
+   "post": {
+    "operationId": "sign_in_provider",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.provider.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.provider.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "provider"
+   }
+  },
+  "/v1/sign-in/provider-session": {
+   "post": {
+    "operationId": "sign_in_provider-session",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.provider-session.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.provider-session.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed.",
+      "headers": {
+       "Set-Cookie": {
+        "description": "HttpOnly Secure session cookie.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "provider-session"
    }
   },
   "/v1/sign-in/session": {

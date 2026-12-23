@@ -307,13 +307,15 @@ class PublicDoorProcess:
         log.info("public door listening on port %s", self.port)
 
     async def run(self) -> None:
-        """Start, then reload policy and identity and ask readiness again until cancelled."""
+        """Start, then reload policy and identity, ask readiness again and keep the accounts that
+        sign people in, until cancelled."""
         await self.start()
         if self.reload is None or self.readiness is None:
             raise RuntimeError("the public door did not start")
         loop = asyncio.get_running_loop()
         self._tasks = (loop.create_task(self._reloading(self.reload)),
-                       loop.create_task(self.readiness.run(self._readiness_seconds)))
+                       loop.create_task(self.readiness.run(self._readiness_seconds)),
+                       loop.create_task(self.parts.providers.run()))
         await asyncio.gather(*self._tasks)
 
     async def _reloading(self, reload: ReloadFiles) -> None:

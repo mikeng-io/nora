@@ -38,7 +38,7 @@ from nora.domain.managed import (
 from nora.domain.management import Scope
 from nora.infra.sql import managed_observations
 from nora.infra.sql import managed_scoped_names as scoped_names
-from nora.infra.sql.identity_views import stored_identity_family
+from nora.infra.sql.identity_views import stored_accounts_on, stored_identity_family
 from nora.infra.sql.managed_publication import (
     consolidate_people,
     drop_membership_support,
@@ -258,6 +258,9 @@ class SqlBindingStore:
             for row in rows:
                 out.append((await self._account_from_row(conn, row)).bound_account())
             return tuple(out)
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        return await stored_accounts_on(self._engine, platform)
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         async with self._engine.connect() as conn:

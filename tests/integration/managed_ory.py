@@ -279,7 +279,9 @@ def kratos_service(config_dir: Path | None = None) -> Iterator[_Kratos]:
                 "-e", "DSN=sqlite:///home/ory/data/kratos.db?_fk=true",
                 "--entrypoint", "kratos", KRATOS_IMAGE,
                 "migrate", "sql", "-e", "--yes")
+        # A provider's stand-in runs in the test process, on the host.
         _docker("run", "--pull=never", "-d", "--name", name,
+                "--add-host", "host.docker.internal:host-gateway",
                 "-v", f"{kratos_cfg}:/etc/kratos:ro", "-v", f"{name}:/home/ory/data",
                 "-e", "DSN=sqlite:///home/ory/data/kratos.db?_fk=true",
                 "-e", "SERVE_PUBLIC_HOST=0.0.0.0",
