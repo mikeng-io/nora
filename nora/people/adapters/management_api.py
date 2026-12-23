@@ -47,7 +47,7 @@ from nora.people.domain.people_in_reach import (
     LookMouth,
     LookShape,
 )
-from nora.web.v1 import CollectionRoute, SubCollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef, SubCollectionRoute
 
 T = TypeVar("T")
 
@@ -71,7 +71,7 @@ class RecognitionItem(BaseModel):
 class LookItem(BaseModel):
     """How a person chose to be drawn, `hue` in degrees. What is null they left open."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     hue: Annotated[float, Field(ge=0, lt=360, allow_inf_nan=False)] | None
     shape: LookShape | None
@@ -85,7 +85,7 @@ class IdentityItem(BaseModel):
     null when it could not be read; elsewhere it is absent."""
 
     id: str
-    display_name: str
+    name: str | None
     self: bool
     look: LookItem | None
     recognition: RecognitionItem | None = None
@@ -104,14 +104,6 @@ class AccountItem(BaseModel):
     id: str
     platform: str
     label: str | None = None
-
-
-class RoomMemberItem(BaseModel):
-    """One active person on a room's member list. The answer's `when` is the time that list was
-    last seen whole; where no such time is known the page is not `complete`."""
-
-    id: str
-    name: str
 
 
 class RoomItem(BaseModel):
@@ -167,14 +159,15 @@ def _project_identity(
     """The holder's own record, which always says recognition."""
     shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
     return IdentityItem.model_validate({
-        "id": person.person_id, "display_name": person.display_name, "self": True,
+        "id": person.person_id, "name": person.display_name or None, "self": True,
         "look": _look(look), "recognition": shown})
 
 
 def _project_known(person: KnownPerson) -> IdentityItem:
     """Somebody else's record, which never says recognition."""
     return IdentityItem.model_validate({
-        "id": person.id, "display_name": person.name, "self": False, "look": _look(person.look)})
+        "id": person.id, "name": person.name or None, "self": False,
+        "look": _look(person.look)})
 
 
 def _project_account(account: ManagedAccount) -> AccountItem:
@@ -208,12 +201,11 @@ def _after(request: ReadRequest, bound: dict[str, str]) -> str | None:
 def _people_page(
     people: Sequence[KnownPerson], request: ReadRequest, bound: dict[str, str],
 ) -> tuple[Sequence[KnownPerson], str | None]:
-    """One page of `people` and the cursor to the next. A cursor holds an id and never a name;
-    once its person is no longer in the list it is refused, as one nobody minted is."""
+    """One page of `people`, and the cursor to the next, which holds an id and never a name."""
     after, start = _after(request, bound), 0
     if after is not None:
         places = {person.id: index for index, person in enumerate(people)}
-        if after not in places:
+        if after not in places:  # gone since, or never shown: one answer for both
             raise InvalidCursorError("invalid people cursor")
         start = places[after] + 1
     taken = people[start:start + (request.limit or DEFAULT_PAGE_LIMIT)]
@@ -325,10 +317,10 @@ def identities_route(
 
 def _members_route(
     people: PeopleInReach, clock: Callable[[], datetime],
-) -> SubCollectionRoute[RoomMemberItem]:
+) -> SubCollectionRoute[PersonRef]:
     """Declare `rooms/{id}/members`: the people of a room the caller may view now."""
 
-    async def _list_members(request: ReadRequest) -> Read[Page[RoomMemberItem]]:
+    async def _list_members(request: ReadRequest) -> Read[Page[PersonRef]]:
         read_at, caller, room = clock(), request.caller.person_id, request.item_id
         if caller is None or room is None:
             return _unavailable_read(_MEMBERS_SOURCE, read_at)
@@ -343,7 +335,7 @@ def _members_route(
         return Read(
             outcome=ReadOutcome.OK,
             payload=Page(
-                items=tuple(RoomMemberItem(id=p.id, name=p.name) for p in page),
+                items=tuple(PersonRef(id=p.id, name=p.name or None) for p in page),
                 order="name,id", next_cursor=cursor, complete=whole),
             observed_at=found.observed_at or read_at,
             source=_MEMBERS_SOURCE,
@@ -352,7 +344,7 @@ def _members_route(
         )
 
     return SubCollectionRoute(
-        name="members", stable_name="room_members", item_type=RoomMemberItem,
+        name="members", stable_name="room_members", item_type=PersonRef,
         list_handler=_list_members, paged=True,
     )
 
@@ -468,4 +460,7 @@ def rooms_route(
         list_handler=_list_rooms,
         item_handler=_get_room,
         sub_collection=None if people is None else _members_route(people, clock),
+        description="A room's `members` are the active people on its member list, by name. "
+                    "Their answer's `when` is the time that list was last seen whole; where no "
+                    "such time is known the page is not `complete`.",
     )

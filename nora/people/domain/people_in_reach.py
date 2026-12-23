@@ -11,14 +11,14 @@ from nora.domain.managed import OperationRecord
 from nora.domain.management import Scope
 
 LookShape = Literal[
-    "circle", "squircle", "softSquare", "blob", "pebble", "bean", "hexagon", "wide", "tall",
+    "circle", "squircle", "soft_square", "blob", "pebble", "bean", "hexagon", "wide", "tall",
 ]
 LookEyes = Literal[
-    "pupils", "small", "bigPupils", "sparkle", "happy", "calm", "sleepy", "wink", "lookUp",
-    "tallPupils",
+    "pupils", "small", "big_pupils", "sparkle", "happy", "calm", "sleepy", "wink", "look_up",
+    "tall_pupils",
 ]
 LookMouth = Literal[
-    "smile", "smileOpen", "grin", "line", "smirk", "cat", "open", "tongue", "teeth", "bigSmile",
+    "smile", "smile_open", "grin", "line", "smirk", "cat", "open", "tongue", "teeth", "big_smile",
 ]
 
 

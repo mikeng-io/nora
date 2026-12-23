@@ -34,7 +34,7 @@ _ROOM = ScopeKind.ROOM.value
 
 
 class SqlPeopleInReach:
-    """`FakePeopleReads` is the contract-bound test double of its reads."""
+    """People's own record of who is on which member list, and how each chose to be drawn."""
 
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine

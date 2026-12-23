@@ -62,7 +62,7 @@ of several owners; a collection is never shared by two.
 | `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
+| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, with their members as a sub-collection, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
@@ -106,7 +106,12 @@ one's exact name and shape.
   [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
   a part they are not shown is one that does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
-- In `management`, *rooms* are the group rooms the caller may view. *Resources* are
+- In `management`, *identities* are the caller and [whom they
+  see](../identity/access.md#who-sees-whom), each with how that person chose to be drawn, which
+  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, and
+  a room's *members* the people on its member list, told with the time that list was last seen
+  whole. Where no such time is known the page is not complete, so nobody is taken to have left.
+  *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,

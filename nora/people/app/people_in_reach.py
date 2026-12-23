@@ -60,7 +60,7 @@ class PeopleInReach:
         self._authority = authority
         self._reads = reads
 
-    async def _rooms(self, only: str | None) -> Rooms:
+    async def _rooms(self) -> Rooms:
         """Each group room's id with every scope its member list may be kept under."""
         rooms: dict[str, tuple[Scope, ...]] = {}
         for scope in await self._topology.scopes():
@@ -72,8 +72,7 @@ class PeopleInReach:
             if address.kind is not ResourceKind.GROUP_ROOM:
                 continue  # a direct room is sealed
             room = resource_id(address)
-            if only is None or room == only:
-                rooms[room] = (*rooms.get(room, ()), scope)
+            rooms[room] = (*rooms.get(room, ()), scope)
         return rooms
 
     async def _viewed(self, viewer: str, rooms: Rooms) -> dict[str, bool]:
@@ -90,8 +89,10 @@ class PeopleInReach:
 
     async def _read(self, viewer: str, only: str | None = None) -> tuple[SeenPeople, Rooms]:
         """Everyone seen, and the rooms that count, whether or not they list anybody."""
-        rooms = await self._rooms(only)
-        asked = {room: rooms[room] for room in await self._viewed(viewer, rooms)}
+        # Every room is asked about even for one, or a failure would tell which rooms exist.
+        rooms = await self._rooms()
+        asked = {room: rooms[room] for room in await self._viewed(viewer, rooms)
+                 if only is None or room == only}
         listed = await self._reads.listed(
             viewer, [scope for scopes in asked.values() for scope in scopes])
         counted: dict[str, tuple[Scope, ...]] = {}

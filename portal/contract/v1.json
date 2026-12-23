@@ -1409,10 +1409,6 @@
    "IdentityItem": {
     "description": "One person the caller may see; `self` marks the caller, and `look` is null until that\nperson chose one. `recognition` is the holder's alone: on their own record it is present,\nnull when it could not be read; elsewhere it is absent.",
     "properties": {
-     "display_name": {
-      "title": "Display Name",
-      "type": "string"
-     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -1426,6 +1422,17 @@
         "type": "null"
        }
       ]
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
      },
      "recognition": {
       "anyOf": [
@@ -1445,7 +1452,7 @@
     },
     "required": [
      "id",
-     "display_name",
+     "name",
      "self",
      "look"
     ],
@@ -1586,14 +1593,14 @@
         "enum": [
          "pupils",
          "small",
-         "bigPupils",
+         "big_pupils",
          "sparkle",
          "happy",
          "calm",
          "sleepy",
          "wink",
-         "lookUp",
-         "tallPupils"
+         "look_up",
+         "tall_pupils"
         ],
         "type": "string"
        },
@@ -1621,7 +1628,7 @@
        {
         "enum": [
          "smile",
-         "smileOpen",
+         "smile_open",
          "grin",
          "line",
          "smirk",
@@ -1629,7 +1636,7 @@
          "open",
          "tongue",
          "teeth",
-         "bigSmile"
+         "big_smile"
         ],
         "type": "string"
        },
@@ -1645,7 +1652,7 @@
         "enum": [
          "circle",
          "squircle",
-         "softSquare",
+         "soft_square",
          "blob",
          "pebble",
          "bean",
@@ -2788,6 +2795,45 @@
     "title": "PagePayload[MusicSongItem]",
     "type": "object"
    },
+   "PagePayload_PersonRef_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PersonRef]",
+    "type": "object"
+   },
    "PagePayload_PositionItem_": {
     "properties": {
      "complete": {
@@ -2944,45 +2990,6 @@
     "title": "PagePayload[RoomItem]",
     "type": "object"
    },
-   "PagePayload_RoomMemberItem_": {
-    "properties": {
-     "complete": {
-      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
-      "title": "Complete",
-      "type": "boolean"
-     },
-     "items": {
-      "items": {
-       "$ref": "#/components/schemas/RoomMemberItem"
-      },
-      "title": "Items",
-      "type": "array"
-     },
-     "next_cursor": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Next Cursor"
-     },
-     "order": {
-      "title": "Order",
-      "type": "string"
-     }
-    },
-    "required": [
-     "items",
-     "order",
-     "complete"
-    ],
-    "title": "PagePayload[RoomMemberItem]",
-    "type": "object"
-   },
    "PagePayload_SessionItem_": {
     "properties": {
      "complete": {
@@ -3098,6 +3105,32 @@
      "complete"
     ],
     "title": "PagePayload[ThreadItem]",
+    "type": "object"
+   },
+   "PersonRef": {
+    "description": "A person as another resource names them; `name` is null when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
     "type": "object"
    },
    "PlacedStatementItem": {
@@ -3586,25 +3619,6 @@
      "unit"
     ],
     "title": "RoomItem",
-    "type": "object"
-   },
-   "RoomMemberItem": {
-    "description": "One active person on a room's member list. The answer's `when` is the time that list was\nlast seen whole; where no such time is known the page is not `complete`.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "RoomMemberItem",
     "type": "object"
    },
    "RoomSettingsItem": {
@@ -7310,7 +7324,7 @@
      "payload": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/PagePayload_RoomMemberItem_"
+        "$ref": "#/components/schemas/PagePayload_PersonRef_"
        },
        {
         "type": "null"
@@ -7352,7 +7366,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[PagePayload[RoomMemberItem]]",
+    "title": "ReadEnvelope[PagePayload[PersonRef]]",
     "type": "object"
    },
    "rooms.item": {
@@ -11733,6 +11747,7 @@
   },
   "/v1/management/rooms": {
    "get": {
+    "description": "A room's `members` are the active people on its member list, by name. Their answer's `when` is the time that list was last seen whole; where no such time is known the page is not `complete`.",
     "operationId": "list_rooms",
     "responses": {
      "200": {

@@ -32,7 +32,7 @@ export async function own(): Promise<Read<Me>> {
   const { outcome, when, person } = await asker();
   if (!person) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? person.id }, operator: sampled } };
 }
 
 export const q = {

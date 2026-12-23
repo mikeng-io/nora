@@ -8,6 +8,7 @@ owns:
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate"
   - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
+  - who sees whom: "whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves"
   - scoped authority
   - management operation
   - roster synchronisation
@@ -128,6 +129,20 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - Which tools a room may use and whether it may hear where its people are are
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.
+
+### Who sees whom
+
+A person sees themselves, and the active people on the member list of a room they may view
+now. Two people who share no such room do not exist for each other, in a list, by id or among
+a room's members.
+
+- **Only the room's own member list counts.** A server's or a unit's says nothing of one room.
+- **A room open to *anyone*** shows its people only to somebody on its own list: that anyone may
+  look opens what is shared there, not who is there.
+- **Losing the room is losing its people**, at the next read, and open pages are told that
+  access changed.
+- **Whoever is suspended is seen by nobody**, and one that was linked is seen as the identity it
+  became. One whose change is unfinished is missing, and the list says that it is not complete.
 
 ### Reading access
 

@@ -1,0 +1,489 @@
+"""Whom somebody may see, over the real door routes and Postgres: the active people on the member
+list of a room the caller may view now. Everybody else answers as somebody who was invented."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+import sqlalchemy as sa
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.app.api import build_public_door, public_operations, public_routes
+from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
+from nora.domain.api import Caller, CallerKind, OperationOutcome, encode_cursor
+from nora.domain.authentication import PersonSession, SessionProof
+from nora.domain.changes import CHANGES_CHANNEL, Change, decode_change, look_change
+from nora.domain.identity import Identifier, room_handle
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    OutcomeStatus,
+    PersonLifecycle,
+    room_scope_id,
+)
+from nora.domain.management import (
+    Actor,
+    ActorKind,
+    Operation,
+    RosterSync,
+    Scope,
+    ScopeKind,
+    Target,
+    TargetKind,
+)
+from nora.domain.resource_registry import room_address
+from nora.domain.rollup import room_key
+from nora.infra.sql.engine import connect_listener, create_sql_engine, listen_dsn
+from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.schema_managed import PERSON_LOOK
+from nora.obs.metrics import Metrics
+from nora.people import (
+    AuthorityService,
+    DoorPeople,
+    LookOperations,
+    PeopleChangeAudience,
+    PeopleInReach,
+    SqlPeopleInReach,
+)
+from nora.people.adapters.operations_api import ProfileOperation
+from nora.people.domain.people_in_reach import Look
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeTopologySource
+from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
+
+HIKERS, FLAT, CHESS, PLAZA = "conv-hikers", "conv-flat", "conv-chess", "conv-plaza"
+HIKERS_MOVED = "conv-hikers-moved"
+BRIDGE = Actor(ActorKind.SERVICE, service_id="generated-bridge", sources={"signal"})
+VIEWER, VIEWER_TOKEN = "person-viewer", "synthetic-reach-token"
+HEADERS = {"Authorization": f"Bearer {VIEWER_TOKEN}"}
+PEOPLE = "/v1/management/identities"
+_VOLATILE = re.compile(r'"(when|trace)":\s*(?:"[^"]*"|null)')
+
+
+def _room(conversation: str) -> Scope:
+    return Scope(ScopeKind.ROOM, room_scope_id("signal", conversation))
+
+
+def _members(conversation: str, platform: str = "signal") -> str:
+    return f"/v1/management/rooms/{room_handle(room_key(platform, conversation))}/members"
+
+
+def _view(who: Any, conversation: str) -> Statement:
+    return Statement(who, Action.VIEW, room_address("signal", conversation), Effect.ALLOW,
+                     authored())
+
+
+class _Grants(FakeGrantStore):
+    """Counts the questions put to the access store."""
+
+    asked = 0
+
+    async def ask(self, questions: Any, registry: Any) -> Any:
+        self.asked += 1
+        return await super().ask(questions, registry)
+
+
+class _Reads(SqlPeopleInReach):
+    """Lets something happen right after the member lists were read."""
+
+    then: Any = None
+
+    async def listed(self, viewer: str, rooms: Any) -> Any:
+        found = await super().listed(viewer, rooms)
+        if self.then is not None:
+            then, self.then = self.then, None
+            await then()
+        return found
+
+
+@dataclass
+class World:
+    engine: AsyncEngine
+    bindings: SqlBindingStore
+    statements: FakeStatementRecord = field(default_factory=FakeStatementRecord)
+    grants: _Grants = field(default_factory=_Grants)
+    topology: FakeTopologySource = field(default_factory=lambda: FakeTopologySource(
+        rooms={_room(HIKERS).id: ("near", False), _room(FLAT).id: ("near", False),
+               _room(PLAZA).id: ("near", False), _room(CHESS).id: ("far", False)},
+        room_aliases={_room(HIKERS_MOVED).id: _room(HIKERS).id},
+        units={"near": "home", "far": "home"}, workspaces={"home"}, primary_unit="near"))
+    client: Any = None
+
+    def __post_init__(self) -> None:
+        self.authority = AuthorityService(
+            self.bindings, self.statements, self.grants, self.topology)
+        self.reads = _Reads(self.engine)
+        self.reach = PeopleInReach(
+            topology=self.topology, authority=self.authority, reads=self.reads)
+        self.looks = LookOperations(self.reads)
+
+    async def person(self, person_id: str, name: str, *rooms: str) -> None:
+        await self.bindings.register(
+            person=ManagedPerson(person_id, PersonLifecycle.ACTIVE, display_name=name),
+            account=ManagedAccount(
+                account_id=str(uuid4()), person_id=person_id, platform="signal",
+                identifiers=frozenset({Identifier("signal", "uuid", f"account-{person_id}")}),
+                state=AccountState.BOUND))
+        for room in rooms:
+            await self.bindings.set_membership(
+                person_id=person_id, scope=_room(room), member=True, source="generated-list")
+
+    async def access(self, *, add: Any = (), release: Any = ()) -> None:
+        out = await self.statements.change(add=add, release=release, operation_id=uuid4().hex)
+        assert out.status is OutcomeStatus.COMPLETE
+        assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
+
+    async def get(self, path: str) -> tuple[int, dict[str, Any]]:
+        resp = await self.client.get(path, headers=HEADERS)
+        return resp.status, await resp.json()
+
+    async def alike(self, *paths: str) -> bool:
+        """Whether every path answers *nothing found* with the same bytes."""
+        answers = set()
+        for path in paths:
+            resp = await self.client.get(path, headers=HEADERS)
+            body = await resp.text()
+            assert json.loads(body)["outcome"] == "nothing_found", path
+            answers.add((resp.status, _VOLATILE.sub("", body)))
+        return len(answers) == 1
+
+    async def names(self, path: str = PEOPLE) -> list[str]:
+        _, body = await self.get(path)
+        return [item["name"] for item in body["payload"]["items"]]
+
+
+@pytest.fixture
+async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        world = World(engine, SqlBindingStore(engine))
+        await world.person(VIEWER, "Zoe", HIKERS, FLAT)
+        await world.person("person-ada", "ada", HIKERS)
+        await world.person("person-ben", "Ben", FLAT, HIKERS_MOVED)
+        await world.person("person-far", "Farid", CHESS)
+        await world.person("person-plaza", "Pia", PLAZA)
+        await world.access(add=[
+            _view(Identity(VIEWER), HIKERS), _view(Identity(VIEWER), FLAT),
+            _view(Identity("person-far"), CHESS), _view(ANYONE, PLAZA)])
+        sessions, now = FakeSessionAuthority(), datetime.now(UTC)
+        sessions.mint(VIEWER_TOKEN, PersonSession(
+            session_id="sess-viewer", external_id=VIEWER, authenticated_at=now,
+            expires_at=now + timedelta(hours=1), methods=("code",),
+            proofs=(SessionProof(now, second_factor=False),)))
+        people = DoorPeople(world.reach, world.looks, PeopleChangeAudience(world.reach))
+        world.client = await aiohttp_client(build_public_door(
+            routes=public_routes(
+                bindings=world.bindings, sessions=sessions, topology=world.topology,
+                authority=world.authority, room_label=lambda _p, _c: "", people=people),
+            operations=public_operations(
+                bindings=world.bindings, sessions=sessions, fresh_proof_seconds=300,
+                people=people),
+            metrics=Metrics(), bindings=world.bindings, sessions=sessions))
+        yield world
+    finally:
+        await engine.dispose()
+
+
+async def test_the_caller_comes_first_and_then_whoever_shares_a_viewable_room_by_name(
+    world: World,
+) -> None:
+    _, body = await world.get(PEOPLE)
+
+    mine, *others = body["payload"]["items"]
+    assert mine == {"id": VIEWER, "name": "Zoe", "self": True, "look": None,
+                    "recognition": None}
+    assert others == [
+        {"id": "person-ada", "name": "ada", "self": False, "look": None},
+        {"id": "person-ben", "name": "Ben", "self": False, "look": None}]
+    assert body["payload"]["order"] == "self,name,id"
+    assert body["payload"]["complete"] is True
+    _, one = await world.get(f"{PEOPLE}/person-ada")
+    assert one["payload"] == others[0]
+
+
+async def test_a_rooms_people_are_named_under_every_id_the_room_carries(world: World) -> None:
+    _, body = await world.get(_members(HIKERS))
+    assert body["payload"]["items"] == [
+        {"id": "person-ada", "name": "ada"}, {"id": "person-ben", "name": "Ben"},
+        {"id": VIEWER, "name": "Zoe"}]
+
+
+async def test_somebody_of_another_unit_suspended_merged_or_gone_answers_as_nobody(
+    world: World,
+) -> None:
+    await world.person("person-held-back", "Sol", HIKERS)
+    await world.person("person-before", "Ada before", HIKERS)
+    await world.person("person-left", "Lea", HIKERS)
+    assert {"Sol", "Ada before", "Lea"} <= set(await world.names())
+
+    await world.bindings.set_lifecycle(
+        person_id="person-held-back", lifecycle=PersonLifecycle.SUSPENDED)
+    await world.bindings.consolidate(survivor="person-ada", former="person-before")
+    await world.bindings.set_membership(
+        person_id="person-left", scope=_room(HIKERS), member=False, source="generated-list")
+
+    assert await world.names() == ["Zoe", "ada", "Ben"]
+    assert await world.names(_members(HIKERS)) == ["ada", "Ben", "Zoe"]
+    assert await world.alike(*(f"{PEOPLE}/{who}" for who in (
+        "person-invented", "person-far", "person-held-back", "person-before", "person-left")))
+
+
+async def test_a_room_not_viewed_a_direct_room_and_an_invented_one_answer_alike(
+    world: World,
+) -> None:
+    await world.bindings.set_membership(
+        person_id=VIEWER, scope=Scope(ScopeKind.ROOM, room_scope_id("portal", VIEWER)),
+        member=True, source="generated-list")
+    assert await world.alike(
+        _members("conv-invented"), _members(CHESS), _members(VIEWER, "portal"),
+        "/v1/management/rooms/not-a-room/members")
+
+
+async def test_a_room_lost_while_it_is_read_names_nobody(world: World) -> None:
+    async def lose() -> None:
+        await world.access(release=[_view(Identity(VIEWER), HIKERS)])
+
+    async def gain() -> None:
+        await world.access(add=[_view(Identity(VIEWER), HIKERS)])
+
+    invented = f"{PEOPLE}/person-invented"
+    world.reads.then = lose
+    assert await world.names() == ["Zoe", "Ben"]
+    for lost, same in ((f"{PEOPLE}/person-ada", invented),
+                       (_members(HIKERS), _members("conv-invented"))):
+        await gain()
+        world.reads.then = lose
+        assert await world.alike(lost, same)
+
+
+async def test_a_room_open_to_anyone_names_its_people_only_to_whoever_is_on_its_list(
+    world: World,
+) -> None:
+    assert await world.alike(f"{PEOPLE}/person-plaza", f"{PEOPLE}/person-invented")
+    assert await world.alike(_members(PLAZA), _members("conv-invented"))
+
+    await world.bindings.set_membership(
+        person_id=VIEWER, scope=_room(PLAZA), member=True, source="generated-list")
+
+    assert await world.names() == ["Zoe", "ada", "Ben", "Pia"]
+    assert await world.names(_members(PLAZA)) == ["Pia", "Zoe"]
+
+
+async def test_pages_follow_each_other_and_a_cursor_tells_nothing_of_who_is_not_shown(
+    world: World,
+) -> None:
+    for path, whole in ((PEOPLE, ["Zoe", "ada", "Ben"]), (_members(HIKERS), ["ada", "Ben", "Zoe"])):
+        walked, cursor = [], ""
+        while cursor is not None:
+            _, body = await world.get(f"{path}?limit=1{cursor and '&cursor=' + cursor}")
+            walked += [i["name"] for i in body["payload"]["items"]]
+            assert len(body["payload"]["items"]) == 1
+            last, cursor = cursor, body["payload"]["next_cursor"]
+        assert walked == whole
+        assert (await world.get(f"{_members(FLAT)}?cursor={last}"))[0] == 400  # another list's
+
+    refused = [await world.get(f"{PEOPLE}?cursor={encode_cursor({'after': who})}")
+               for who in ("person-far", "person-invented")]
+    assert refused[0] == refused[1] and refused[0][0] == 400
+
+
+async def test_an_unfinished_identity_is_missing_and_said_to_be(world: World) -> None:
+    await world.bindings.hold_identity(person_id="person-ada", operation_id="generated-link")
+
+    _, listed = await world.get(PEOPLE)
+    _, members = await world.get(_members(HIKERS))
+
+    assert "person-ada" not in json.dumps([listed, members])
+    assert listed["payload"]["complete"] is False and members["payload"]["complete"] is False
+    assert (await world.get(f"{PEOPLE}/person-ada"))[0] == 503
+
+
+async def test_when_access_cannot_be_asked_the_caller_is_given_alone_and_nobody_is_denied(
+    world: World,
+) -> None:
+    _, first = await world.get(f"{PEOPLE}?limit=1")
+    world.grants.down = True
+
+    status, body = await world.get(PEOPLE)
+
+    assert status == 200 and [i["id"] for i in body["payload"]["items"]] == [VIEWER]
+    assert body["payload"]["complete"] is False and "people.in_reach" in body["from"]["failed"]
+    assert (await world.get(f"{PEOPLE}/{VIEWER}"))[1]["payload"]["self"] is True
+    for path in (f"{PEOPLE}/person-ada", f"{PEOPLE}/person-invented", _members(HIKERS),
+                 _members("conv-invented"),
+                 f"{PEOPLE}?cursor={first['payload']['next_cursor']}"):
+        assert (await world.get(path))[0] == 503, path
+
+
+async def test_access_is_asked_in_one_question_and_once_more_before_release(world: World) -> None:
+    for path in (PEOPLE, _members(HIKERS)):
+        world.grants.asked = 0
+        await world.get(path)
+        assert world.grants.asked == 2
+
+
+def _sync(observed_ms: int, *people: str, complete: bool = True) -> Operation:
+    return Operation(
+        operation_id=uuid4().hex, kind="sync_membership", actor=BRIDGE,
+        target=Target(TargetKind.SCOPE, scope=_room(HIKERS)),
+        payload=RosterSync(
+            members=frozenset(Identifier("signal", "uuid", f"account-{p}") for p in people),
+            complete=complete, collection=HIKERS, observed_ms=observed_ms),
+        observed_revisions={"authority": "0"})
+
+
+async def test_the_time_of_a_member_list_is_when_it_was_last_seen_whole(world: World) -> None:
+    async def told() -> tuple[bool, datetime, list[str]]:
+        _, body = await world.get(_members(HIKERS))
+        return (body["payload"]["complete"], datetime.fromisoformat(body["when"]),
+                [item["name"] for item in body["payload"]["items"]])
+
+    seen = int(time.time() * 1000) - 60_000
+    assert (await told())[0] is False  # no source ever listed this room
+
+    whole = await world.authority.apply(_sync(seen, VIEWER, "person-far"))
+    assert whole.status is OutcomeStatus.COMPLETE
+    assert await told() == (
+        True, datetime.fromtimestamp(seen / 1000, UTC), ["ada", "Ben", "Farid", "Zoe"])
+
+    partial = await world.authority.apply(_sync(seen + 1000, VIEWER, complete=False))
+    assert partial.status is OutcomeStatus.COMPLETE
+    complete, when, names = await told()
+    assert complete is False and when > datetime.fromtimestamp(seen / 1000 + 30, UTC)
+    assert names == ["ada", "Ben", "Farid", "Zoe"]  # nobody left by a list seen in part
+
+
+def _caller(person_id: str = VIEWER) -> Caller:
+    return Caller(CallerKind.PERSON, person_id, "sess-1")
+
+
+async def _profile(world: World, look: Any, op: UUID | None = None) -> tuple[int, Any]:
+    resp = await world.client.post("/v1/management/operations", headers=HEADERS, json={
+        "id": str(op or uuid4()), "kind": "profile", "look": look})
+    return resp.status, await resp.json()
+
+
+async def test_a_look_is_chosen_by_its_holder_and_read_by_whoever_sees_them(world: World) -> None:
+    mine = {"hue": 101.5, "shape": "hexagon", "eyes": "wink", "mouth": None}
+    op = uuid4()
+    status, body = await _profile(world, mine, op)
+    assert status == 200 and body["outcome"] == "complete"
+    assert body["payload"] == {"id": str(op), "kind": "profile", "subject": None,
+                               "outcome": "complete", "reason": None}
+    assert (await world.get(f"/v1/management/operations/{op}"))[1]["payload"] == body["payload"]
+    assert (await world.get(f"{PEOPLE}/{VIEWER}"))[1]["payload"]["look"] == mine
+
+    answer = await world.looks.submit(
+        _caller("person-ada"), operation_id=op, look=Look(shape="blob"))  # her own id space
+    assert answer.outcome is OperationOutcome.COMPLETE
+    assert (await world.get(f"{PEOPLE}/person-ada"))[1]["payload"]["look"] == {
+        "hue": None, "shape": "blob", "eyes": None, "mouth": None}
+    assert (await world.get(f"{PEOPLE}/{VIEWER}"))[1]["payload"]["look"] == mine
+
+
+async def test_a_look_sent_again_never_puts_an_older_one_back(world: World) -> None:
+    first = uuid4()
+    for op, shape in ((first, "tall"), (uuid4(), "wide"), (first, "tall")):
+        answer = await world.looks.submit(_caller(), operation_id=op, look=Look(shape=shape))
+        assert answer.outcome is OperationOutcome.COMPLETE
+    other = await world.looks.submit(_caller(), operation_id=first, look=Look(shape="bean"))
+    assert other.outcome is OperationOutcome.REJECTED
+    assert other.payload is not None and other.payload.reason == "operation_conflict"
+    assert (await world.get(f"{PEOPLE}/{VIEWER}"))[1]["payload"]["look"]["shape"] == "wide"
+
+
+@pytest.mark.parametrize("change", [
+    {"shape": "<script>"}, {"eyes": "lookUp"}, {"mouth": "beak"}, {"hue": 360}, {"hue": -1},
+    {"hue": "78"}, {"wings": "two"},
+])
+async def test_a_word_outside_the_closed_set_is_refused(world: World, change: Any) -> None:
+    look = {"hue": 78, "shape": "circle", "eyes": "happy", "mouth": "grin"}
+    assert (await _profile(world, {**look, **change}))[0] == 400
+    assert (await world.get(f"{PEOPLE}/{VIEWER}"))[1]["payload"]["look"] is None
+    assert (await _profile(world, look))[0] == 200
+
+
+def test_a_profile_names_nobody_and_leaves_nothing_out() -> None:
+    look = {"hue": None, "shape": None, "eyes": None, "mouth": None}
+    body = {"id": uuid4(), "kind": "profile", "look": look}
+    assert ProfileOperation.model_validate(body)
+    for wrong in ({**body, "subject": "person-ada"}, {**body, "look": {"shape": "blob"}}):
+        with pytest.raises(ValidationError):
+            ProfileOperation.model_validate(wrong)
+
+
+async def test_nobody_suspended_or_unknown_is_drawn_and_a_merge_keeps_the_survivors_look(
+    world: World,
+) -> None:
+    await world.bindings.set_lifecycle(
+        person_id="person-far", lifecycle=PersonLifecycle.SUSPENDED)
+    for who in ("person-far", "person-invented"):
+        answer = await world.looks.submit(_caller(who), operation_id=uuid4(), look=Look(hue=1))
+        assert answer.outcome is OperationOutcome.UNAVAILABLE
+    for who, shape in (("person-ada", "blob"), ("person-ben", "bean")):
+        await world.looks.submit(_caller(who), operation_id=uuid4(), look=Look(shape=shape))
+    await world.bindings.consolidate(survivor="person-ada", former="person-ben")
+    async with world.engine.connect() as conn:
+        rows = (await conn.execute(sa.select(PERSON_LOOK.c.person_id, PERSON_LOOK.c.shape))).all()
+    assert [tuple(row) for row in rows] == [("person-ada", "blob")]
+
+
+async def test_a_new_look_is_told_with_its_write_and_a_repeat_tells_nothing(
+    world: World, clean_pg_url: str,
+) -> None:
+    heard: list[Change | None] = []
+    conn = await connect_listener(listen_dsn(clean_pg_url), "generated-listener")
+    try:
+        await conn.add_listener(
+            CHANGES_CHANNEL, lambda _c, _pid, _ch, payload: heard.append(decode_change(payload)))
+        op = uuid4()
+        for _ in range(2):
+            await world.looks.submit(_caller(), operation_id=op, look=Look(hue=5))
+        # Postgres delivers in commit order, so this one comes after any the repeat had sent.
+        await world.looks.submit(_caller("person-ada"), operation_id=uuid4(), look=Look(hue=6))
+        await conn.execute("SELECT 1")
+    finally:
+        await conn.close()
+    assert heard == [look_change(VIEWER), look_change("person-ada")]
+
+
+async def test_only_those_who_see_somebody_are_told_and_losing_sight_is_a_loss(
+    world: World,
+) -> None:
+    audience = PeopleChangeAudience(world.reach)
+
+    async def view() -> Any:
+        found = await audience.reach(VIEWER)
+        assert found is not None
+        return found
+
+    before = await view()
+    assert before.sees(look_change("person-ada")) and before.sees(look_change(VIEWER))
+    assert not before.sees(look_change("person-far"))
+    assert not before.lost_since(await view()) and not before.gained_since(await view())
+
+    # Still seen in the flat, so only the list of the hikers' room is shorter.
+    await world.bindings.set_membership(
+        person_id="person-ben", scope=_room(HIKERS_MOVED), member=False, source="generated-list")
+    shorter = await view()
+    assert shorter.lost_since(before) and not shorter.gained_since(before)
+    assert before.gained_since(shorter)
+
+    await world.bindings.set_lifecycle(
+        person_id="person-ada", lifecycle=PersonLifecycle.SUSPENDED)
+    gone = await view()
+    assert gone.lost_since(shorter) and not gone.sees(look_change("person-ada"))
+
+    world.grants.down = True
+    assert await audience.reach(VIEWER) is None
