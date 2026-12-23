@@ -71,8 +71,9 @@ def with_cards(
 ) -> Callable[..., Awaitable[dict]] | None:
     """`message_send` with a card, or None for a turn that offers none. `act` takes the same
     arguments and `record`."""
-    called = not (deps.fire_turn or deps.dream_adaptor or deps.subagent_job)
-    if deps.cards is None or not called or deps.room is None or deps.room.platform != PORTAL:
+    if deps.cards is None or deps.room is None or deps.room.platform != PORTAL:
+        return None
+    if deps.fire_turn or deps.dream_adaptor or deps.subagent_job:
         return None
     desk, plain = CardDesk(deps), inspect.signature(message_send)
 
