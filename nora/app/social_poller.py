@@ -29,6 +29,7 @@ from nora.domain.ports import (
 )
 from nora.domain.social_stream import (
     CUSTODY_OUTCOMES,
+    Account,
     BackfillEnd,
     BackfillItemOutcome,
     Cap,
@@ -189,6 +190,7 @@ class SocialPoller:
             key=lambda m: (self._attempted.get(m.person) or datetime.min.replace(tzinfo=UTC),
                            m.person),
         )
+        self._login.follows({m.person for m in roster}, due=bool(due))
         for member in due:
             if not self._afford(self._source.probe_cost):
                 self._skip("budget")
@@ -388,16 +390,17 @@ class SocialPoller:
         return since is None or now - since >= self._ceiling
 
     async def _call(
-        self, stage: PollStage, cost: int, call: Callable[[], Awaitable[Any]],
+        self, member: Member, stage: PollStage, cost: int,
+        call: Callable[[Account], Awaitable[Any]],
     ) -> tuple[Any, int]:
         """Exclude unsupported bridge refusals from spend because no upstream call occurs."""
         if self._settings.jitter_seconds > 0:
             await self._sleep(self._rand() * self._settings.jitter_seconds)
         self._calls_this_tick += 1
         started = time.monotonic()
-        result = await call()
+        result = await call(member.account)
         latency = int((time.monotonic() - started) * 1000)
-        self._login.called(result)
+        self._login.called(member.person, result)
         if isinstance(result, Failed) and result.kind is FailureKind.UNSUPPORTED:
             return result, latency
         self._spent.append((self._clock(), cost))
@@ -410,8 +413,7 @@ class SocialPoller:
 
     async def _poll(self, member: Member) -> SkipReason | None:
         probe, ms = await self._call(
-            "probe", self._source.probe_cost,
-            lambda: self._source.probe(account=member.account),
+            member, "probe", self._source.probe_cost, lambda a: self._source.probe(account=a),
         )
         now = self._clock()
         self._attempted[member.person] = now
@@ -457,7 +459,7 @@ class SocialPoller:
     async def _read_story(self, member: Member, probe: Probe) -> SkipReason | None:
         if not self._afford(1):
             return "budget"
-        snap, ms = await self._call("story", 1, lambda: self._source.story(account=member.account))
+        snap, ms = await self._call(member, "story", 1, lambda a: self._source.story(account=a))
         if isinstance(snap, Failed):
             return await self._failed(
                 member, "story", snap, ms, latest_reel_media=probe.latest_reel_media,
@@ -497,7 +499,7 @@ class SocialPoller:
         stage: PollStage = "backfill" if first else "items"
         self._listed.add(member.person)
         page, ms = await self._call(
-            stage, 1, lambda: self._source.list_items(account=member.account, after=None),
+            member, stage, 1, lambda a: self._source.list_items(account=a, after=None),
         )
         if isinstance(page, Failed):
             return await self._failed(member, stage, page, ms)
@@ -630,8 +632,7 @@ class SocialPoller:
             raise RuntimeError("social backfill: first-page probe boundary unavailable")
         self._listed.add(member.person)
         page, ms = await self._call(
-            "backfill", 1,
-            lambda: self._source.list_items(account=member.account, after=at.cursor),
+            member, "backfill", 1, lambda a: self._source.list_items(account=a, after=at.cursor),
         )
         if isinstance(page, Failed):
             if at.cursor is None:
@@ -760,8 +761,7 @@ class SocialPoller:
     async def _relist_page(self, member: Member, at: Relist) -> SkipReason | None:
         self._listed.add(member.person)
         page, ms = await self._call(
-            "relist", 1,
-            lambda: self._source.list_items(account=member.account, after=at.cursor),
+            member, "relist", 1, lambda a: self._source.list_items(account=a, after=at.cursor),
         )
         if isinstance(page, Failed):
             stop = await self._failed(member, "relist", page, ms)
@@ -823,7 +823,7 @@ class SocialPoller:
         """Leave new items to news polling and use this page only for counts and places."""
         self._listed.add(member.person)
         page, ms = await self._call(
-            "recount", 1, lambda: self._source.list_items(account=member.account, after=None),
+            member, "recount", 1, lambda a: self._source.list_items(account=a, after=None),
         )
         if isinstance(page, Failed):
             return await self._failed(member, "recount", page, ms)

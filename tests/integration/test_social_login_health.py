@@ -19,6 +19,7 @@ from nora.domain.models import PersonRef
 from nora.domain.social_stream import Failed, FailureKind, Page
 from nora.domain.source_coverage import HEALTHY_OUTCOMES, CoverageReference, judge
 from nora.domain.source_health import (
+    OUTCOME_STATES,
     STATUS_SCOPE,
     HealthTrack,
     PartNow,
@@ -115,11 +116,11 @@ async def test_each_tick_writes_one_reading_of_how_the_login_stands(login: Login
     ({"ada": ADA}, {}, {}),
     ({}, {"ada": ADA}, {}),
     ({"ada": ADA}, {"ada": ADA}, {ADA: probe(posts=0, is_private=True, following=False)}),
-    ({"ada": ADA}, {"ada": ADA}, {ADA: UNANSWERED}),
+    ({"ada": ADA, "bea": BEA}, {"ada": ADA, "bea": BEA}, {ADA: UNANSWERED}),
     ({"ada": ADA}, {"ada": ADA}, {ADA: Failed(FailureKind.NOT_FOUND, "404")}),
     ({"ada": ADA}, {"ada": ADA}, {ADA: Failed(FailureKind.UNAVAILABLE, "bad_target")}),
 ], ids=["linked", "unlinked", "last_one_unlinked", "first_one_linked", "turned_private",
-        "never_answered", "unknown", "never_sent"])
+        "one_of_two_never_answered", "unknown", "never_sent"])
 async def test_nothing_one_person_does_changes_the_answer_while_the_bridge_works(
     login: Login, before: dict[str, str], after: dict[str, str], accounts: dict[str, Any],
 ) -> None:
@@ -155,10 +156,11 @@ async def test_a_bridge_that_dies_shows_at_once_and_never_reads_ok_again(
     assert past.stretches[0] == Stretch("unavailable", None, login.ms(begin), None)
 
 
-@pytest.mark.parametrize(("session", "connected"), [
-    ("authenticated", False), ("checkpointed", True), ("logged_out", False)])
-async def test_reads_that_all_fail_behind_a_bridge_that_is_cut_off_never_read_ok(
-    login: Login, aiohttp_server: Any, session: str, connected: bool,
+@pytest.mark.parametrize(("session", "connected", "state"), [
+    ("authenticated", False, "unavailable"), ("checkpointed", True, "unavailable"),
+    ("logged_out", False, "unavailable"), ("authenticated", True, "unknown")])
+async def test_a_day_of_reads_that_all_fail_never_reads_ok_whatever_the_bridge_says(
+    login: Login, aiohttp_server: Any, session: str, connected: bool, state: str,
 ) -> None:
     """Over the bridge's own wire: a session stays signed in while its network is gone."""
     reads: list[str] = []
@@ -176,11 +178,14 @@ async def test_reads_that_all_fail_behind_a_bridge_that_is_cut_off_never_read_ok
     server = await aiohttp_server(app)
     login.world.source = InstagramSocialSource(  # type: ignore[assignment]
         base_url=str(server.make_url("")).rstrip("/"))
-    await login.tick(login.poller(), *range(0, 121, 4))
+    await login.tick(login.poller(), *range(0, 24 * 60, 10))
     assert bool(reads) is (session == "authenticated")
+    said = {OUTCOME_STATES[outcome] for outcome in await login.ticks()}
+    assert said == ({"unavailable"} if state == "unavailable" else set())
     now, past = await login.told()
-    assert (now.state, now.since_ms) == ("unavailable", login.ms(0))
-    assert past.stretches == (Stretch("unavailable", None, login.ms(0), None),)
+    assert (now.state, now.since_ms) == (
+        state, login.ms(0) if state == "unavailable" else None)
+    assert len(past.stretches) == (state == "unavailable")
 
 
 async def test_a_tick_whose_calls_all_went_unanswered_is_never_recorded_as_ok(
@@ -196,6 +201,77 @@ async def test_a_tick_whose_calls_all_went_unanswered_is_never_recorded_as_ok(
     login.world.source.probes[ADA] = probe(posts=0)
     await login.tick(poller, 44)
     assert await login.ticks() == ["up"]
+
+
+async def test_reads_that_all_fail_behind_a_connected_bridge_stop_reading_ok(
+    login: Login,
+) -> None:
+    """The ticks between two tries make no call, and the bridge's word is not enough for them."""
+    source = login.world.source
+    for account in (ADA, BEA):
+        source.probes[account] = UNANSWERED
+    poller = login.poller()
+    await login.tick(poller, *range(0, 24 * 60, 4))
+    assert login.world.probes().count(ADA) == login.world.probes().count(BEA) > 40
+    assert await login.ticks() == [], "nothing said it was well, and nothing that it was not"
+
+    source.probes[ADA] = probe(posts=0)
+    await login.tick(poller, *range(24 * 60, 25 * 60, 4))
+    assert (await login.told())[0].state == "ok", "one answered read is enough"
+    assert (await login.ticks())[0] == "up"
+
+
+async def test_an_outage_behind_a_connected_bridge_ends_ok_at_the_reads_that_fail(
+    login: Login,
+) -> None:
+    quiet(login.world, ADA, BEA)
+    poller = login.poller()
+    await login.tick(poller, 0, 4)
+    for account in (ADA, BEA):
+        login.world.source.probes[account] = UNANSWERED
+    await login.tick(poller, *range(8, 24 * 60, 4))
+    now, past = await login.told()
+    assert (now.state, now.since_ms) == ("unknown", login.ms(6 * 60 - 4))
+    assert past.stretches == (Stretch("unknown", None, login.ms(6 * 60 - 4), None),)
+
+
+async def test_a_restart_in_an_outage_reads_ok_at_most_until_the_next_due_read(
+    login: Login,
+) -> None:
+    for account in (ADA, BEA):
+        login.world.source.probes[account] = UNANSWERED
+    await login.tick(login.poller(), *range(0, 60, 4))
+    assert await login.ticks() == []
+    tried = len(login.world.probes())
+    again, minute = login.poller(), 60
+    while len(login.world.probes()) == tried:
+        await login.tick(again, minute)
+        minute += 4
+    before = len(await login.ticks())
+    await login.tick(again, *range(minute, minute + 12 * 60, 4))
+    assert len(await login.ticks()) == before, "not one more after the read that failed"
+    assert (await login.told())[0].state == "unknown"
+
+
+async def test_a_read_that_is_due_and_not_afforded_withholds_ok(login: Login) -> None:
+    quiet(login.world, ADA, BEA)
+    poller = login.poller(hourly_budget=1)  # a probe costs two
+    await login.tick(poller, 0, 4)
+    assert login.world.probes() == [] and await login.ticks() == []
+
+
+async def test_the_only_followed_account_never_answered_leaves_social_unknown(
+    login: Login,
+) -> None:
+    """Nobody can tell its fault from the source's; followed by no other, it reads so."""
+    login.world.subjects = FakeSocialSubjectIndex({"ada": ADA})
+    login.world.source.probes[ADA] = UNANSWERED
+    poller = login.poller()
+    await login.tick(poller, *range(0, 121, 4))
+    assert (await login.told())[0].state == "unknown"
+    login.world.subjects.igids = {}
+    await login.tick(poller, 124)
+    assert (await login.told())[0].state == "ok", "with nobody to ask, nothing is failing"
 
 
 async def test_a_tick_that_could_not_read_whom_to_ask_writes_nothing(login: Login) -> None:
@@ -254,7 +330,7 @@ async def test_the_status_readings_change_no_verdict_of_memory(
     async with login.world.engine.begin() as conn:
         gone = (await conn.scalars(sa.delete(SOURCE_HEALTH).where(
             SOURCE_HEALTH.c.event == "poll").returning(SOURCE_HEALTH.c.units))).all()
-    assert len(gone) > 100 and not any(gone), "no unit is admitted to them"
+    assert len(gone) > 30 and not any(gone), "no unit is admitted to them"
     assert with_them == await verdicts()
 
 

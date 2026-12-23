@@ -4,7 +4,7 @@ means that nothing was recorded (docs/design/web/status.md)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -31,23 +31,37 @@ class SocialLoginHealth:
         self._log = log
         self._metrics = metrics
         self._clock = clock
-        #: Whether any call this tick was answered: the bridge is up, so an unavailable page is
-        #: the page's own.
-        self.answered = False
-        self._unanswered = False
+        # Person -> whether anything asked about them was answered: this tick, and when last asked.
+        self._asked: dict[str, bool] = {}
+        self._last: dict[str, bool] = {}
+        # Whether a read was due and nothing was asked yet.
+        self._owed = False
         #: Kind of read -> when its query was last seen stale, by this process or one before it.
         self.stale: dict[str, datetime] = {}
 
-    def begin_tick(self) -> None:
-        self.answered = self._unanswered = False
+    @property
+    def answered(self) -> bool:
+        """Whether any call this tick was answered: the bridge is up, so an unavailable page is
+        the page's own."""
+        return any(self._asked.values())
 
-    def called(self, result: Any) -> None:
+    def begin_tick(self) -> None:
+        self._asked = {}
+        self._owed = False
+
+    def follows(self, persons: Collection[str], *, due: bool) -> None:
+        """Take over who is followed now; what was found of anybody else counts no longer."""
+        self._last = {person: found for person, found in self._last.items() if person in persons}
+        self._owed = due
+
+    def called(self, person: str, result: Any) -> None:
         """Note whether a call was answered. An id refused before it was sent asked nobody."""
-        if not (isinstance(result, Failed) and result.kind is FailureKind.UNAVAILABLE
-                and result.detail != REFUSED_REQUEST):
-            self.answered = True
-        elif result.detail != "bad_target":
-            self._unanswered = True
+        self._owed = False
+        answered = not (isinstance(result, Failed) and result.kind is FailureKind.UNAVAILABLE
+                        and result.detail != REFUSED_REQUEST)
+        if answered or result.detail != "bad_target":
+            self._asked[person] = self._asked.get(person, False) or answered
+            self._last[person] = self._asked[person]
 
     def restore(self, kind: str, outcome: str, at: datetime) -> None:
         """Take over a recorded change of one kind of read."""
@@ -62,14 +76,20 @@ class SocialLoginHealth:
             outcome = "locked" if locked else "halted"
         elif not self.answered and not await self._reads.connected():
             outcome = "unavailable"
-        elif self._unanswered and not self.answered:
+        elif self._asked and not self.answered:
             # Connected, and no account was answered: the source's fault, or only theirs. Written
             # as `unknown` it would show everybody each try at one person's broken account.
             return
         else:
             stale = any(self._clock() - seen < STALE_COUNTS for seen in self.stale.values())
             outcome = "backed_off" if paused else "stale_query" if stale else "up"
+            if outcome == "up" and not self._works():
+                return
         await self._record(STATUS_SCOPE, outcome, "poll")
+
+    def _works(self) -> bool:
+        """Whether somebody was answered when last asked, or nobody had to be asked yet."""
+        return any(self._last.values()) if self._last else not self._owed
 
     async def transition(self, scope: str, outcome: str, detail: str = "") -> None:
         await self._record(scope, outcome, "transition", detail)
