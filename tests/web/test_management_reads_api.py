@@ -116,7 +116,7 @@ async def _publish(
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
-async def _seed_two_people_world(shares_location: Any = None) -> tuple[Any, ...]:
+async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str], tuple[str, str]]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
@@ -191,7 +191,6 @@ async def _seed_two_people_world(shares_location: Any = None) -> tuple[Any, ...]
                 topology=topology,
                 authority=authority,
                 room_label=lambda p, c: labels.get((p, c), ""),
-                shares_location=shares_location,
                 clock=lambda: NOW,
             ),
         ),
@@ -252,14 +251,15 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
 
     alice_rooms = await (await client.get("/v1/management/rooms", headers=HEADERS_A)).json()
     assert alice_rooms["payload"]["items"] == [
-        {"id": handle_a, "name": "North", "platform": "signal", "unit": "family",
-         "shares_location": None},
+        {"id": handle_a, "name": "North", "platform": "signal", "unit": "family"},
     ]
     alice_room_one = await (
         await client.get(f"/v1/management/rooms/{handle_a}", headers=HEADERS_A)
     ).json()
     assert alice_room_one["outcome"] == "ok"
-    assert alice_room_one["payload"] == alice_rooms["payload"]["items"][0]
+    assert alice_room_one["payload"] == {
+        "id": handle_a, "name": "North", "platform": "signal", "unit": "family",
+    }
 
     for hdrs, not_yours, unknown in (
         (HEADERS_A, "/v1/management/identities/bob", "/v1/management/identities/no-such-person"),
@@ -534,10 +534,11 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     by_id = {item["id"]: item for item in ok_body["payload"]["items"]}
     assert "name" not in by_id[declared_handle]
     assert by_id == {
-        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family",
-                          "shares_location": None},
-        discovered_handle: {"id": discovered_handle, "name": "Discovered Hall",
-                            "platform": "discord", "unit": "family", "shares_location": None},
+        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family"},
+        discovered_handle: {
+            "id": discovered_handle, "name": "Discovered Hall",
+            "platform": "discord", "unit": "family",
+        },
     }
     item_resp = await client.get(f"/v1/management/rooms/{declared_handle}", headers=HEADERS_A)
     assert "name" not in (await item_resp.json())["payload"]

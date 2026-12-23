@@ -283,6 +283,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "tag_debounce_state": "operational",
     "tag_trace": "operational",
     "turn_verdict": "operational",
+    "unit_place": "operational",
     "version_announcements": "transport",
     "video_readings": "legacy",
 })

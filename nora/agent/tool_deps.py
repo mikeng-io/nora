@@ -120,6 +120,7 @@ class ToolDeps:
     fetched_pages: Any = None
     social_source: Any = None
     presence_source: Any = None
+    unit_places: Any = None
     presence_circles: Any = ()
     location_trusted: bool = False
     mobility: Any = None

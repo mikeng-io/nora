@@ -348,7 +348,7 @@ def _parts(
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
         places=wires["location"].door_places(
-            engine, registration=registration, positions=positions,
+            engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=shared.managed.topology,

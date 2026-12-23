@@ -322,6 +322,10 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "circle_id": "c", "place_id": f"pl{i}", "unit": None, "name": f"place {i}", "lat": 22.30,
         "lng": 114.20, "updated_ms": MS0 + i,
     },
+    "unit_place": lambda i: {
+        "id": f"place:{i}", "unit": "u", "name": f"place {i}", "name_key": f"place {i}",
+        "lat": 22.30, "lng": 114.20, "radius_m": 75.0, "saved_by": "a", "saved_at": T0,
+    },
     "presence_stays": lambda i: {
         "id": 6000 + i, "subject_id": "s", "person_id": "s", "circle_id": "c",
         "started_ts": MS0 + i, "ended_ts": MS0 + 600_000 + i, "lat": 22.35, "lng": 114.30,
@@ -509,6 +513,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "social_item_state": ("source_state", lambda i: "hidden"),
     "social_poll": ("outcome", lambda i: "read_ok"),
     "presence_places": ("name", lambda i: f"renamed place {i}"),
+    "unit_place": ("name", lambda i: f"renamed place {i}"),
     "presence_stays": ("place_id", lambda i: 6200 + i),
     "presence_trips": ("corridor_id", lambda i: 6400 + i),
     "presence_derived_places": ("label", lambda i: f"label {i}"),
@@ -536,10 +541,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
 #: One append-only row, number `n`, citing the stable key-0 parents.
 APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     **managed_rows.APPEND,
-    "place_operation": lambda n: {
-        "actor": "p", "id": _uuid("po", n), "kind": "save_place", "subject": "place:0123456789ab",
-        "digest": f"{n:064x}", "outcome": "complete", "revision": n,
-    },
     "music_operations": lambda n: {
         "actor": "p", "id": _uuid("mo", n), "kind": "add", "unit": "u", "digest": f"{n:064x}",
         "outcome": "complete", "revision": n,

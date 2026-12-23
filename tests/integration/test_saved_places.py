@@ -1,11 +1,11 @@
-"""Saved places over a real database: the door's reads and operations, the collector's own store
-beside them, and Nora's place resolution. A test changes who is in which room and circle."""
+"""Saved places over a real database: the door's reads and operations with the collector's own
+store beside them. A test changes who is in which unit, room and circle."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -14,8 +14,7 @@ import pytest
 import sqlalchemy as sa
 from aiohttp import web
 
-from nora.agent.room import RoomView
-from nora.agent.whereis import Circle, resolvable_places
+from nora.agent.whereis import Circle
 from nora.domain.api import Caller, CallerKind
 from nora.domain.changes import decode_change
 from nora.domain.identity import Identifier, room_handle
@@ -34,14 +33,16 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
 from nora.location import place_operations_route, places_route
+from nora.location.domain.saved_places import ProvidedPlace
 from nora.location.wire import DoorPlaces, door_places
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeBindingStore
+from nora.web.presence import build_presence_places_payload
 from nora.web.v1 import build_door
 from tests.infra.test_item_registration import _FixedRevisions
 
-UNIT = "family"
+UNIT, ELSEWHERE = "family", "work"
 ROOM = ("signal", "room-1")
 SECOND = ("signal", "room-2")
 CIRCLE, OTHER = "circle-1", "circle-2"
@@ -55,8 +56,8 @@ def handle(room: tuple[str, str]) -> str:
 
 @dataclass
 class World:
-    """ada and ben share a circle and a room; cleo is in the room with a circle of her own; dan is
-    in neither."""
+    """ada, ben and cleo are of one unit. ada and ben share a circle; cleo has one of her own. dan
+    is of another unit."""
 
     engine: Any
     store: PresenceStore
@@ -64,6 +65,7 @@ class World:
     circles: dict[str, set[str]]
     rooms: dict[tuple[str, str], set[str]]
     units: dict[tuple[str, str], str | None]
+    members: dict[str, set[str]]
     between: Callable[[], None] | None = None
     unreadable: bool = False
     asked: int = 0
@@ -81,6 +83,9 @@ class World:
             raise RuntimeError("circles are unavailable")
         return {circle: frozenset(people) for circle, people in self.circles.items()}
 
+    async def member_units(self, person: str) -> tuple[str, ...]:
+        return tuple(sorted(unit for unit, people in self.members.items() if person in people))
+
     async def get(self, person: str, path: str) -> tuple[int, dict[str, Any]]:
         self.asked = 0
         resp = await self.client.get(path, headers={"Authorization": f"Bearer {person}"})
@@ -97,23 +102,12 @@ class World:
                                       headers={"Authorization": f"Bearer {person}"})
         return resp.status, await resp.json()
 
-    async def saved(self, person: str = "ada", name: str = "Climbing hall") -> dict[str, Any]:
-        _, body = await self.do(person, save(name))
+    async def saved(
+        self, person: str = "ada", name: str = "Climbing hall", **more: Any,
+    ) -> dict[str, Any]:
+        _, body = await self.do(person, save(name, **more))
         assert body["outcome"] == "complete", body
         return body["payload"]
-
-    async def nora_finds(self) -> list[str]:
-        """The names Nora's tools resolve a place among, in the room."""
-
-        class _Room:
-            async def scope(self) -> RoomView:
-                return RoomView(True, (PersonRef("ada", "Ada"), PersonRef("ben", "Ben")))
-
-        found = await resolvable_places(
-            room=_Room(), circles=(Circle(CIRCLE, frozenset(self.circles[CIRCLE])),),
-            presence=self.store, unit=UNIT)
-        assert found is not None
-        return [place.name for place in found]
 
     async def provider_lists(self, *places: SavedPlace, circle: str = CIRCLE) -> None:
         """The collector's hourly snapshot of a circle."""
@@ -126,8 +120,8 @@ def provided(name: str, place_id: str, circle: str = CIRCLE) -> SavedPlace:
                       radius_m=100.0, updated_ms=1_795_000_000_000)
 
 
-def save(name: str = "Climbing hall", room: tuple[str, str] = ROOM, **more: Any) -> dict[str, Any]:
-    return {"id": str(uuid4()), "kind": "save_place", "room": handle(room), "name": name,
+def save(name: str = "Climbing hall", unit: str = UNIT, **more: Any) -> dict[str, Any]:
+    return {"id": str(uuid4()), "kind": "save_place", "unit": unit, "name": name,
             "coordinate": {"latitude": 22.31, "longitude": 114.17}, **more}
 
 
@@ -179,9 +173,10 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
         store=PresenceStore(engine, registration=registration,
                             aggregate_graph=SqlCognitiveGraph(engine)),
         circles={CIRCLE: {"ada", "ben"}, OTHER: {"cleo"}},
-        rooms={ROOM: {"ada", "ben", "cleo"}}, units={ROOM: UNIT, SECOND: UNIT})
+        rooms={ROOM: {"ada", "ben", "cleo"}}, units={ROOM: UNIT, SECOND: UNIT},
+        members={UNIT: {"ada", "ben", "cleo"}, ELSEWHERE: {"dan"}})
     made.places = door_places(
-        engine, registration=registration, positions=made.store, bindings=bindings,
+        engine, positions=made.store, bindings=bindings, member_units=made.member_units,
         named_rooms=made.named_rooms, current_circles=made.current_circles,
         location_unit=lambda platform, room: made.units.get((platform, room)))
     app: web.Application = build_door(
@@ -217,69 +212,95 @@ async def _shares(world: World, person: str, state: str, at_ms: int) -> None:
         circle_id=CIRCLE, person_id=person, state=state, at_ms=at_ms)
 
 
-async def test_a_saved_place_is_shown_to_its_circle_and_found_by_nora_until_it_is_removed(
-    world: World,
-) -> None:
+async def test_everybody_in_the_unit_sees_a_saved_place_until_it_is_removed(world: World) -> None:
     status, body = await world.do("ada", save(note="the wall with the blue holds"))
     assert (status, body["outcome"]) == (200, "complete")
     place = body["payload"]["subject"]
 
-    _, seen = await world.get("ben", f"/v1/presence/places/{place}")
-    item = seen["payload"]
-    assert item.pop("saved_at") is not None
-    assert item == {
-        "id": place, "name": "Climbing hall", "kind": "saved", "people": [],
-        "room": {"id": handle(ROOM), "name": "Family"},
-        "coordinate": {"latitude": 22.31, "longitude": 114.17}, "radius_m": 75.0,
-        "note": "the wall with the blue holds", "saved_by": {"id": "ada", "name": "Ada"},
-        "revision": None}
-    assert await world.nora_finds() == ["Climbing hall"]
+    seen = {}
+    for person in ("ada", "ben", "cleo"):  # cleo shares her location with neither
+        _, read = await world.get(person, f"/v1/presence/places/{place}")
+        seen[person] = read["payload"]
+    assert seen["ada"].pop("revision") == 1
+    assert seen["ben"].pop("revision") is None
+    assert seen["ben"].pop("saved_at") == seen["ada"].pop("saved_at") is not None
+    assert seen["ben"] == seen["ada"] == {
+        "id": place, "name": "Climbing hall", "kind": "saved", "people": [], "unit": UNIT,
+        "room": None, "coordinate": {"latitude": 22.31, "longitude": 114.17}, "radius_m": 75.0,
+        "note": "the wall with the blue holds", "saved_by": {"id": "ada", "name": "Ada"}}
+    assert {**seen["cleo"], "saved_at": 0} == {**seen["ben"], "saved_at": 0, "revision": None}
 
-    await world.provider_lists(provided("Library", "p-1"))
-    assert await world.names("ada") == ["Climbing hall", "Library"]
-
-    _, own = await world.get("ada", f"/v1/presence/places/{place}")
-    _, renamed = await world.do("ada", alter(
-        "rename_place", place, own["payload"]["revision"], name="The wall"))
+    _, renamed = await world.do("ada", alter("rename_place", place, 1, name="The wall"))
     assert renamed["outcome"] == "complete"
-    assert await world.nora_finds() == ["Library", "The wall"]
     _, after = await world.get("ben", f"/v1/presence/places/{place}")
-    assert after["payload"]["note"] == "the wall with the blue holds"
-
+    assert (after["payload"]["name"], after["payload"]["note"]) == (
+        "The wall", "the wall with the blue holds")
     _, removed = await world.do("ada", alter(
         "remove_place", place, renamed["payload"]["revision"]))
-    assert removed["outcome"] == "complete"
-    assert await world.names("ben") == ["Library"]
-    assert await world.nora_finds() == ["Library"]
+    assert (removed["outcome"], removed["payload"]["revision"]) == ("complete", None)
+    assert await world.names("ben") == []
 
 
-@pytest.mark.parametrize("person", ["cleo", "dan"])
-async def test_somebody_outside_the_circle_learns_nothing_of_a_place(
-    world: World, person: str,
-) -> None:
+async def test_nobody_outside_the_unit_learns_of_a_place(world: World) -> None:
     place = await world.saved()
-    assert await world.names("ada") == ["Climbing hall"]
-    assert await world.names(person) == []
-    assert said(await world.get(person, f"/v1/presence/places/{place['subject']}")) == said(
-        await world.get(person, f"/v1/presence/places/{GONE}"))
+    assert await world.names("dan") == []
+    assert said(await world.get("dan", f"/v1/presence/places/{place['subject']}")) == said(
+        await world.get("dan", f"/v1/presence/places/{GONE}"))
     for kind, more in (("rename_place", {"name": "Mine"}), ("remove_place", {})):
-        real = await world.do(person, alter(kind, place["subject"], place["revision"], **more))
-        assert said(real) == said(await world.do(
-            person, alter(kind, GONE, place["revision"], **more)))
+        real = await world.do("dan", alter(kind, place["subject"], 1, **more))
+        assert said(real) == said(await world.do("dan", alter(kind, GONE, 1, **more)))
         assert real[1]["payload"]["reason"] == "no_such_place"
+    # Neither the name taken there nor the unit itself is told of.
+    unknown = said(await world.do("dan", save(unit="never-there")))
+    assert unknown[1]["payload"]["reason"] == "no_such_unit"
+    assert said(await world.do("dan", save())) == unknown
     assert await world.names("ada") == ["Climbing hall"]
 
 
-async def test_a_room_that_shares_no_location_with_the_caller_is_no_room_to_save_into(
+async def test_that_somebody_lives_at_a_place_never_shows_to_who_does_not_share_with_them(
     world: World,
 ) -> None:
-    unknown = said(await world.do("dan", save(room=("signal", "never-there"))))
-    assert unknown[1]["payload"]["reason"] == "no_such_room"
-    assert said(await world.do("dan", save())) == unknown
-    world.units[ROOM] = None
-    assert said(await world.do("ada", save())) == unknown
-    world.units[ROOM] = UNIT
-    assert (await world.do("ada", save()))[1]["outcome"] == "complete"
+    """ben lives where the provider's Home is, and somebody saved a place at the same spot. ada
+    shares with ben and cleo, of the same unit, does not."""
+    at = {"latitude": 22.3, "longitude": 114.2}
+    await world.saved(name="Corner house", coordinate=at)
+    _, before = await world.get("cleo", "/v1/presence/places")
+    await world.provider_lists(provided("Home", "p-home"))
+    await _learn_home(world, "ben", "p-home")
+    await _shares(world, "ben", "live", 1)
+
+    _, after = await world.get("cleo", "/v1/presence/places")
+    assert (after["outcome"], after["from"], after["payload"]) == (
+        before["outcome"], before["from"], before["payload"])
+    (corner,) = after["payload"]["items"]
+    assert (corner["kind"], corner["people"]) == ("saved", [])
+
+    _, told = await world.get("ada", "/v1/presence/places")
+    items = {item["name"]: item for item in told["payload"]["items"]}
+    assert (items["Home"]["kind"], items["Home"]["people"]) == (
+        "home", [{"id": "ben", "name": "Ben"}])
+    # The saved place says the same to who may know: nothing of who lives there.
+    assert {**items["Corner house"], "revision": None} == corner
+
+    # Nor by trying: the household's Home does not exist for cleo, whose name for one is free.
+    for kind, more in (("rename_place", {"name": "Mine"}), ("remove_place", {})):
+        real = await world.do("cleo", alter(kind, items["Home"]["id"], 1, **more))
+        assert said(real) == said(await world.do("cleo", alter(kind, GONE, 1, **more)))
+    assert (await world.do("cleo", save(name="Home")))[1]["outcome"] == "complete"
+
+
+async def test_a_provider_place_is_of_its_circle_and_nobodys_to_change(world: World) -> None:
+    await world.provider_lists(provided("Library", "p-1"))
+    assert [await world.names(p) for p in PEOPLE] == [["Library"], ["Library"], [], []]
+    _, listed = await world.get("ada", "/v1/presence/places")
+    (library,) = listed["payload"]["items"]
+    assert library["room"] == {"id": handle(ROOM), "name": "Family"}
+    assert [library[key] for key in ("unit", "note", "saved_by", "saved_at", "revision")] == [
+        None] * 5
+    for body in (alter("rename_place", library["id"], 1, name="Mine"),
+                 alter("remove_place", library["id"], 1)):
+        _, answer = await world.do("ada", body)
+        assert (answer["outcome"], answer["payload"]["reason"]) == ("denied", "not_yours")
 
 
 def _leave_the_circle(world: World) -> None:
@@ -296,43 +317,60 @@ def _switch_location_off(world: World) -> None:
 
 @pytest.mark.parametrize("lose", [_leave_the_circle, _lose_the_room, _switch_location_off])
 @pytest.mark.parametrize("during", [False, True])
-async def test_a_place_goes_with_the_access_to_its_circle_even_during_the_read(
+async def test_a_provider_place_goes_with_the_access_to_its_circle_even_during_the_read(
     world: World, lose: Callable[[World], None], during: bool,
 ) -> None:
-    place = await world.saved()
+    await world.provider_lists(provided("Library", "p-1"))
+    await world.saved()
     before = await world.places.audience.reach("ada")
     if during:
         world.between = lambda: lose(world)
     else:
         lose(world)
-    _, item = await world.get("ada", f"/v1/presence/places/{place['subject']}")
-    assert item["outcome"] == "nothing_found"
-    world.between = None
-    assert await world.names("ada") == []
-    _, tried = await world.do("ada", alter("remove_place", place["subject"], place["revision"]))
-    assert tried["payload"]["reason"] == "no_such_place"
+    assert await world.names("ada") == ["Climbing hall"]
     after = await world.places.audience.reach("ada")
-    assert before is not None and after is not None
-    assert after.lost_since(before)
+    assert before is not None and after is not None and after.lost_since(before)
+
+
+async def test_a_unit_place_goes_with_the_unit_even_during_the_read(world: World) -> None:
+    place = await world.saved()
+    before = await world.places.audience.reach("cleo")
+    of_units = world.places.reads._store.of_units
+
+    async def left_meanwhile(units: frozenset[str]) -> Any:
+        rows = await of_units(units)
+        world.members[UNIT].discard("cleo")
+        return rows
+
+    world.places.reads._store.of_units = left_meanwhile  # type: ignore[method-assign]
+    assert await world.names("cleo") == []
+    _, item = await world.get("cleo", f"/v1/presence/places/{place['subject']}")
+    assert item["outcome"] == "nothing_found"
+    after = await world.places.audience.reach("cleo")
+    assert before is not None and after is not None and after.lost_since(before)
 
 
 async def test_circles_that_cannot_be_read_are_unavailable_and_end_no_stream(
-    world: World,
+    world: World, caplog: pytest.LogCaptureFixture,
 ) -> None:
-    await world.saved()
+    await world.provider_lists(provided("Library", "p-1"))
     before = await world.places.audience.reach("ada")
     world.unreadable = True
     for path in ("/v1/presence/places", f"/v1/presence/places/{GONE}"):
         status, body = await world.get("ada", path)
         assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None)
-    status, body = await world.do("ada", save())
-    assert (status, body["outcome"]) == (503, "unavailable")
+    caplog.clear()
     after = await world.places.audience.reach("ada")
     assert after is not None and before is not None and after.lost_since(before)
+    assert caplog.records == []  # a look every ten seconds says it once nowhere
+    # A unit's place needs no circle, and where no room has location on nobody asks for one.
+    assert (await world.do("ada", save()))[1]["outcome"] == "complete"
+    world.units[ROOM] = None
+    assert await world.names("ada") == ["Climbing hall"]
 
 
 async def test_access_gained_during_a_read_makes_it_unavailable_not_short(world: World) -> None:
-    await world.saved()
+    await world.provider_lists(provided("Library", "p-1"))
     await world.provider_lists(provided("Studio", "p-9", OTHER), circle=OTHER)
     world.between = lambda: world.circles[OTHER].add("ada")
     status, body = await world.get("ada", "/v1/presence/places")
@@ -359,22 +397,68 @@ async def test_one_operation_saves_once_and_its_identity_takes_no_other_effect(
 
 async def test_only_who_saved_a_place_changes_it_and_only_as_they_saw_it(world: World) -> None:
     place = await world.saved()
-    await world.provider_lists(provided("Library", "p-1"))
-    _, listed = await world.get("ada", "/v1/presence/places")
-    library = next(i for i in listed["payload"]["items"] if i["name"] == "Library")
-    assert library["revision"] is None and library["saved_by"] is None
-
-    for person, subject in (("ben", place["subject"]), ("ada", library["id"])):
-        for body in (alter("rename_place", subject, place["revision"], name="Mine"),
-                     alter("remove_place", subject, place["revision"])):
-            _, answer = await world.do(person, body)
-            assert (answer["outcome"], answer["payload"]["reason"]) == ("denied", "not_yours")
-            assert answer["payload"]["revision"] is None
-    _, stale = await world.do("ada", alter(
-        "remove_place", place["subject"], place["revision"] - 1))
+    for body in (alter("rename_place", place["subject"], 1, name="Mine"),
+                 alter("remove_place", place["subject"], 1)):
+        _, answer = await world.do("ben", body)
+        assert (answer["outcome"], answer["payload"]["reason"]) == ("denied", "not_yours")
+        assert answer["payload"]["revision"] is None
+    _, stale = await world.do("ada", alter("remove_place", place["subject"], 2))
     assert (stale["outcome"], stale["payload"]["reason"]) == ("rejected", "stale_revision")
-    assert stale["payload"]["revision"] == place["revision"]
-    assert await world.names("ben") == ["Climbing hall", "Library"]
+    assert stale["payload"]["revision"] == 1
+    assert await world.names("ben") == ["Climbing hall"]
+
+
+async def _leave_the_unit(world: World) -> None:
+    world.members[UNIT].discard("ada")
+
+
+async def _suspended(world: World) -> None:
+    held = world.bindings.people["ada"]
+    world.bindings.people["ada"] = replace(held, lifecycle=PersonLifecycle.SUSPENDED)
+
+
+@pytest.mark.parametrize("go", [_leave_the_unit, _suspended])
+async def test_anybody_in_the_unit_may_remove_the_place_of_who_left_it_and_nobody_rename_it(
+    world: World, go: Callable[[World], Any],
+) -> None:
+    place = await world.saved()
+    await go(world)
+    _, seen = await world.get("ben", f"/v1/presence/places/{place['subject']}")
+    assert (seen["payload"]["saved_by"], seen["payload"]["revision"]) == (None, 1)
+    _, renamed = await world.do("ben", alter("rename_place", place["subject"], 1, name="Mine"))
+    assert (renamed["outcome"], renamed["payload"]["reason"]) == ("denied", "not_yours")
+    _, outside = await world.do("dan", alter("remove_place", place["subject"], 1))
+    assert outside["payload"]["reason"] == "no_such_place"
+    _, removed = await world.do("ben", alter("remove_place", place["subject"], 1))
+    assert removed["outcome"] == "complete"
+    assert await world.names("cleo") == []
+
+
+async def test_a_name_somebody_of_the_unit_already_gave_is_refused_as_nora_would_mix_them_up(
+    world: World,
+) -> None:
+    await world.saved(name="Studio")
+    _, taken = await world.do("ben", save(name="sTUDIO"))
+    assert (taken["outcome"], taken["payload"]["reason"]) == ("rejected", "name_taken")
+    assert taken["payload"]["subject"] is None
+    other = await world.saved("ben", "Gym")
+    _, renamed = await world.do("ben", alter(
+        "rename_place", other["subject"], 1, name="STUDIO"))
+    assert (renamed["payload"]["reason"], renamed["payload"]["revision"]) == ("name_taken", 1)
+    assert await world.names("cleo") == ["Gym", "Studio"]
+    # The same place may be written another way, and another unit has its own names.
+    assert (await world.do("ben", alter(
+        "rename_place", other["subject"], 1, name="GYM")))[1]["outcome"] == "complete"
+    assert (await world.do("dan", save(name="Studio", unit=ELSEWHERE)))[1][
+        "outcome"] == "complete"
+
+
+async def test_of_two_people_who_give_one_name_at_once_one_is_refused(world: World) -> None:
+    answers = await asyncio.gather(*(
+        world.do(person, save(name="Studio")) for person in ("ada", "ben", "cleo")))
+    assert sorted(str(body["payload"]["reason"]) for _, body in answers) == [
+        "None", "name_taken", "name_taken"]
+    assert await world.names("ada") == ["Studio"]
 
 
 async def test_of_two_changes_to_what_was_seen_one_applies_and_the_other_is_stale(
@@ -410,57 +494,51 @@ async def test_a_home_names_only_who_lives_there_and_shares_with_the_viewer_now(
     await _shares(world, "ben", "sharing_off", 2)
     assert await shown() == ("saved", [])
     await _shares(world, "ben", "live", 3)
+    before = await world.places.audience.reach("ada")
     world.between = lambda: world.circles[CIRCLE].discard("ben")
     assert await shown() == ("saved", [])  # he left the circle while it was read
     world.between = None
     assert await shown() == ("saved", [])
+    after = await world.places.audience.reach("ada")
+    assert before is not None and after is not None and after.lost_since(before)
 
 
-async def test_a_place_a_person_saves_takes_over_neither_a_stay_nor_a_known_name(
-    world: World,
-) -> None:
-    await world.provider_lists(provided("Home", "p-home"))
-    await world.saved(name="Home")
-    await world.saved(name="A place")
-    tags = await SqlMobilityStore(world.engine).tagged_places()
-    assert [tag.place_id for tag in tags] == ["p-home"]
-    # The provider's comes first, so its name is the one a lookup reaches.
-    places = await world.store.places_for(circle_id=CIRCLE, unit=UNIT)
-    assert [(p.name, p.saved_by) for p in places] == [
-        ("Home", None), ("A place", "ada"), ("Home", "ada")]
+async def test_a_home_is_told_over_every_copy_the_viewer_may_see(world: World) -> None:
+    """The circle is held by two units, and the home was learned in the second."""
+    scopes = frozenset({(CIRCLE, UNIT), (CIRCLE, "zz-unit")})
+    world.rooms[SECOND] = {"ada", "ben"}
+    world.units[SECOND] = "zz-unit"
+    for person in ("ada", "ben"):
+        await world.bindings.set_membership(
+            person_id=person, scope=Scope(ScopeKind.ROOM, scope_id(*SECOND)), member=True,
+            source="authored")
+    store = world.places.reads._store
+    copies = tuple(ProvidedPlace(CIRCLE, unit, "p-home", "Home", 22.3, 114.2, 100.0)
+                   for _, unit in sorted(scopes))
+
+    async def provided_copies(asked: frozenset[tuple[str, str]]) -> Any:
+        assert asked == scopes
+        return copies
+
+    async def homes_of(_residents: Any) -> Any:
+        return {((CIRCLE, "zz-unit"), "p-home"): frozenset({"ben"})}
+
+    store.provided, store.homes_of = provided_copies, homes_of  # type: ignore[method-assign]
+    _, body = await world.get("ada", "/v1/presence/places")
+    (item,) = body["payload"]["items"]
+    assert (item["kind"], [person["id"] for person in item["people"]]) == ("home", ["ben"])
 
 
-async def test_a_room_that_stands_for_two_circles_alike_takes_no_place(world: World) -> None:
-    world.circles[OTHER] = {"ada", "ben"}
-    _, unclear = await world.do("ada", save())
-    assert (unclear["outcome"], unclear["payload"]["reason"]) == ("rejected", "circle_unclear")
-    world.circles[OTHER] = {"ada"}
+async def test_a_place_a_person_saves_is_none_of_the_provider_s(world: World) -> None:
+    """It takes no stay, no snapshot removes it and the old portal's read never has it."""
+    await world.provider_lists(provided("Library", "p-1"))
     await world.saved()
-    assert await world.names("ben") == ["Climbing hall"]
-
-
-async def test_a_room_says_it_takes_a_place_only_when_saving_there_would_work(
-    world: World,
-) -> None:
-    rooms = [ROOM, SECOND]
-
-    async def takes(person: str) -> list[bool | None]:
-        said = await world.places.reads.rooms_that_share(person, rooms)
-        for room in rooms:
-            if said[room] is not None:
-                _, answer = await world.do(person, save(room=room))
-                assert (answer["outcome"] == "complete") is said[room]
-        return [said[room] for room in rooms]
-
-    assert await takes("ada") == [True, False]  # she is not in the second room
-    assert await takes("dan") == [False, False]
-    world.circles[OTHER] = {"ada", "ben"}
-    assert await takes("ada") == [False, False]  # which circle would see it is not clear
-    world.circles[OTHER] = {"cleo"}
-    world.units[SECOND], world.unreadable = None, True
-    assert await takes("ada") == [None, False]
-    world.units[ROOM] = None
-    assert await takes("ada") == [False, False]
+    await world.provider_lists()
+    assert await world.names("ada") == ["Climbing hall"]
+    assert await SqlMobilityStore(world.engine).tagged_places() == []
+    circle = Circle(CIRCLE, frozenset({"ada", "ben"}))
+    assert await build_presence_places_payload(
+        presence=world.store, circles=(circle,), units=(UNIT,)) == []
 
 
 async def test_the_list_is_paged_by_id_without_loss(world: World) -> None:
@@ -480,6 +558,7 @@ async def test_the_list_is_paged_by_id_without_loss(world: World) -> None:
 
 @pytest.mark.parametrize("wrong", [
     {"name": "two\nlines"}, {"name": " "}, {"name": "x" * 81}, {"note": "a\x00b"},
+    {"name": "Ho\u200bme"}, {"name": "Home\u202e"}, {"note": "\u2066a"}, {"unit": "u" * 129},
     {"coordinate": {"latitude": 91.0, "longitude": 0.0}}, {"radius_m": 5000.0},
     {"saved_by": "ben"},
 ])
@@ -488,7 +567,7 @@ async def test_a_malformed_place_is_a_bad_request(world: World, wrong: dict[str,
     assert await world.names("ada") == []
 
 
-async def test_a_change_to_a_place_is_told_to_its_circle_alone_and_only_when_there_is_one(
+async def test_a_change_to_a_place_is_told_to_who_sees_it_and_only_when_there_is_one(
     world: World, clean_pg_url: str,
 ) -> None:
     heard: list[str] = []
@@ -510,10 +589,10 @@ async def test_a_change_to_a_place_is_told_to_its_circle_alone_and_only_when_the
 
     try:
         library = provided("Library", "p-1")
-        assert await told(world.saved()) == ["ada", "ben"]
+        assert await told(world.saved()) == ["ada", "ben", "cleo"]
         assert await told(world.provider_lists(library)) == ["ada", "ben"]
         assert await told(world.provider_lists(library)) == []
         assert await told(world.provider_lists()) == ["ada", "ben"]
-        assert await told(world.do("ben", save(name="bad\nname"))) == []
+        assert await told(world.do("ben", save())) == []  # the name is taken
     finally:
         await listener.close()

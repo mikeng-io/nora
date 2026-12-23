@@ -1,5 +1,6 @@
-"""Location's append-only record of each saved, renamed or removed place, keyed per actor. It
-names a place by its id and keeps none of its words."""
+"""The places people save for their unit, and location's append-only record of each place saved,
+renamed or removed, keyed per actor. A record names a place by its id and keeps none of its words.
+"""
 
 from __future__ import annotations
 
@@ -10,12 +11,32 @@ from nora.infra.sql.metadata import METADATA
 
 # The vocabularies of `nora.location.domain.saved_places`, which this module may not import.
 _KINDS = ("save_place", "rename_place", "remove_place")
-_REASONS = ("no_such_room", "circle_unclear", "no_such_place", "not_yours", "stale_revision")
+_REASONS = ("no_such_unit", "no_such_place", "name_taken", "not_yours", "stale_revision")
 
 
 def _sql_in(values: tuple[str, ...]) -> str:
     return ", ".join(f"'{v}'" for v in values)
 
+
+UNIT_PLACE = sa.Table(
+    "unit_place",
+    METADATA,
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column("unit", sa.Text, nullable=False),
+    sa.Column("name", sa.Text, nullable=False),
+    # What the place is looked up by, so a unit never holds two places under one name.
+    sa.Column("name_key", sa.Text, nullable=False),
+    sa.Column("lat", sa.Float, nullable=False),
+    sa.Column("lng", sa.Float, nullable=False),
+    sa.Column("radius_m", sa.Float, nullable=False),
+    sa.Column("note", sa.Text),
+    sa.Column("saved_by", sa.Text, nullable=False),
+    sa.Column("saved_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("revision", sa.BigInteger, nullable=False, server_default="1"),
+    sa.UniqueConstraint("unit", "name_key", name="uq_unit_place_name"),
+    sa.CheckConstraint("length(unit) > 0 AND length(name_key) > 0 AND length(saved_by) > 0",
+                       name="ck_unit_place_named"),
+)
 
 PLACE_OPERATION = sa.Table(
     "place_operation",

@@ -126,6 +126,8 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # Keep build versions because a historical read needs the Rollup that was current at that
     # instant.
     "presence_places": ("circle_id", "place_id", "unit"),
+    # A place a person saved for their unit: renamed in place, deleted when it is removed.
+    "unit_place": ("id",),
     "presence_stays": ("id",),
     "activity_event": ("id",),
     "activity_session": ("id",),

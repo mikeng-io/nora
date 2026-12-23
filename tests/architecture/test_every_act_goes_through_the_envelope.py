@@ -400,8 +400,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'memory/adapters/stored_row_registration.py': {'SqlStoredRows._register_aggregates PRESENCE_PLACES.delete': 1},
  'music/adapters/sound.py': {'SourceSounds._encode asyncio.create_subprocess_exec': 1,
                               'SourceSounds._plays_as_is asyncio.create_subprocess_exec': 1},
- # A person's saved place: its change notice is queued on the operation's own transaction.
- 'location/adapters/place_store.py': {'SqlPlaceStore._alter publish': 1,
+ # A person's place: the change and its notice are the operation's own transaction.
+ 'location/adapters/place_store.py': {'SqlPlaceStore._altered sa.delete UNIT_PLACE': 1,
+                                      'SqlPlaceStore.alter publish': 1,
                                       'SqlPlaceStore.save publish': 1},
  'music/adapters/store.py': {'_forget_unheard sa.delete MUSIC_SONGS': 1,
                              'SqlMusicStore.finish sa.delete MUSIC_WORK': 1,

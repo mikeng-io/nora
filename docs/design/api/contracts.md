@@ -97,10 +97,11 @@ one's exact name and shape.
   whose words stay in that room, and the answer says so, apart from words not sent.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
-- A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
-- *Places* are the saved places of the circles the caller shares now. One of any other
-  circle does not exist for them: not in the list, not by its id, and not in what an
-  operation on it answers.
+- A person's position is returned by one read only, the
+  [map read](../location/README.md#the-map-read). A saved place's own point is returned with it.
+- *Places* are those people saved for the units the caller belongs to, and the provider's of
+  the circles the caller shares now. Any other does not exist for them: not in the list, not by
+  its id, and not in what an operation on it answers.
 - In `system`, a person's *health* is what Nora [recorded of each of her
   parts](../web/status.md) that is switched on: whether it works, since when it does not, and
   what was interrupted before. It is told from readings of the source itself and never from
@@ -110,8 +111,7 @@ one's exact name and shape.
   [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
   a part they are not shown is one that does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
-- In `management`, *rooms* are the group rooms the caller may view, each saying whether they
-  may [save a place](../location/README.md#place-resolution) there now. *Resources* are
+- In `management`, *rooms* are the group rooms the caller may view. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,

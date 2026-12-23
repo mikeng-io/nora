@@ -236,14 +236,12 @@ class PresenceStore:
         inputs: Sequence[Mapping[str, Any]] = (),
         observed_persons: Sequence[str] | None = None,
     ) -> None:
-        """Apply the provider's snapshot of one circle's saved places in each observing unit;
-        what a person saved is not in it and stays."""
+        """Apply one circle's saved-place snapshot in each observing unit."""
         scope = self._registration.scope if self._registration else None
         placements = await scope.circle_placements(
             circle_id, observed_persons=observed_persons,
         ) if scope else {None: ()}
         by_id = {place.place_id: place for place in places}
-        # Read before the write: the collector alone writes the provider's places.
         told = [unit for unit in placements or () if unit is not None and await self._moves(
             circle_id, unit, by_id, partial)]
         async with self._engine.begin() as conn:
@@ -268,9 +266,13 @@ class PresenceStore:
     async def _moves(
         self, circle_id: str, unit: str, by_id: Mapping[str, SavedPlace], partial: bool,
     ) -> bool:
-        """Whether a snapshot changes what a person sees of the provider's places."""
-        held = {place.place_id: place for place in await self.places_for(
-            circle_id=circle_id, unit=unit) if place.saved_by is None}
+        """Whether a snapshot changes what a person sees; one that cannot be compared does."""
+        try:
+            held = {place.place_id: place
+                    for place in await self.places_for(circle_id=circle_id, unit=unit)}
+        except Exception as exc:  # noqa: BLE001 — the snapshot is written all the same
+            log.warning("saved places not compared: %s", type(exc).__name__)
+            return True
         return (not partial and bool(held.keys() - by_id.keys())) or any(
             key not in held or any(
                 getattr(held[key], name) != getattr(place, name) for name in _SHOWN)
@@ -288,8 +290,6 @@ class PresenceStore:
                 *scope, table.c.state == "live", table.c.place_id.not_in(by_id),
             ).with_for_update())).mappings().all()
             for prior in gone:
-                if prior["saved_by"] is not None:
-                    continue  # A person's place is in no snapshot.
                 if prior["graph_id"] is not None and self._aggregate_graph is not None:
                     payload = json.dumps(dict(prior), default=str, sort_keys=True)
                     await self._aggregate_graph.tombstone_in(
@@ -301,37 +301,12 @@ class PresenceStore:
                         *scope, table.c.place_id == prior["place_id"],
                     ))
         for place in by_id.values():
-            await self.write_place(conn, circle_id, unit, place, inputs, persons)
+            await self._write_place_head(conn, circle_id, unit, place, inputs, persons)
 
-    async def alter_place(
-        self, conn: AsyncConnection, unit: str, place: SavedPlace, *, name: str | None,
-        updated_ms: int,
-    ) -> bool:
-        """Rename a person's place, or remove it when `name` is None, in the caller's
-        transaction; False, changing nothing, when it no longer stands as `place` has it."""
-        table = PRESENCE_PLACES
-        held = await conn.execute(sa.update(table).where(
-            table.c.circle_id == place.circle_id, table.c.place_id == place.place_id,
-            table.c.unit == unit, table.c.state == "live",
-            table.c.saved_by == place.saved_by, table.c.updated_ms == place.updated_ms,
-        ).values(name=place.name if name is None else name, updated_ms=updated_ms,
-                 asserted_at=epoch_ms(updated_ms)))
-        if held.rowcount != 1:
-            return False
-        if name is None:
-            if self._aggregate_graph is None:
-                raise RuntimeError("a person's place is removed only with its registration")
-            await self._aggregate_graph.tombstone_in(
-                conn, table, unit=unit, row_id=aggregate_graph_id(
-                    table.name, (place.circle_id, place.place_id, unit), None),
-                content_hash=hashlib.sha256(repr(place).encode()).hexdigest())
-        return True
-
-    async def write_place(
+    async def _write_place_head(
         self, conn: AsyncConnection, circle_id: str, unit: str | None, place: SavedPlace,
         inputs: Sequence[Mapping[str, Any]], persons: tuple[str, ...],
     ) -> None:
-        """Write one unit's copy of a place, registered, in the caller's transaction."""
         planes: dict[str, Any] = {}
         registration = self._registration
         if registration is not None and self._aggregate_graph is not None:
@@ -347,8 +322,7 @@ class PresenceStore:
             "circle_id": circle_id, "place_id": place.place_id,
             "name": place.name, "lat": place.lat, "lng": place.lng,
             "radius_m": place.radius_m, "address": place.address,
-            "updated_ms": place.updated_ms, "saved_by": place.saved_by,
-            "saved_at": place.saved_at, "note": place.note, **planes,
+            "updated_ms": place.updated_ms, **planes,
         }
         await conn.execute(pg_insert(PRESENCE_PLACES).values(**values).on_conflict_do_update(
             constraint="uq_presence_places_unit",
@@ -356,8 +330,7 @@ class PresenceStore:
         ))
 
     async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
-        """Read the named unit's copy of each saved place, the provider's before a person's, so
-        nobody can save a name in front of one the household already has."""
+        """Read the named unit's copy of each saved place."""
         if not unit:
             return []
         places = PRESENCE_PLACES
@@ -392,12 +365,8 @@ class PresenceStore:
                 radius_m=r["radius_m"],
                 address=r["address"],
                 updated_ms=r["updated_ms"],
-                saved_by=r["saved_by"],
-                saved_at=r["saved_at"],
-                note=r["note"],
             )
-            for r in sorted(rows, key=lambda row: (
-                row["saved_by"] is not None, row["name"], row["place_id"]))
+            for r in sorted(rows, key=lambda row: (row["name"], row["place_id"]))
             if r["unit"] == unit or r["place_id"] in legacy
         ]
 

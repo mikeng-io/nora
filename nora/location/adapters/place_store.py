@@ -1,48 +1,51 @@
-"""Saved places in Postgres, in the table the collector keeps the provider's in: one a person
-saves is found by Nora's own place resolution as soon as it is committed. A change, its record and
-its notice commit together."""
+"""Saved places in Postgres: those people saved for their unit, and the provider's as the collector
+keeps them. A change to a unit's place, its record and its notice commit together."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.presence import SavedPlace, WireState
+from nora.domain.presence import WireState
 from nora.domain.rollup import NoRollupBuildError
 from nora.infra.sql.changes import publish
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore, read_member_states
-from nora.infra.sql.schema_place_operation import PLACE_OPERATION
+from nora.infra.sql.schema_unit_place import PLACE_OPERATION, UNIT_PLACE
 from nora.location.domain.places import place_handle
 from nora.location.domain.positions import SHARING_STATES
 from nora.location.domain.saved_places import (
     RADIUS_M,
-    PlaceChange,
+    CircleScope,
+    PlaceAsk,
     PlaceCommitUncertainError,
+    PlaceReason,
     PlaceRecord,
-    PlaceScope,
+    ProvidedPlace,
     Resident,
-    StoredPlace,
-    may_alter,
-    place_change,
+    UnitPlace,
+    name_key,
+    unit_place_change,
 )
 
-_O = PLACE_OPERATION.c
-#: How often a change starts over when its place moved between the read and the write.
-_TRIES = 3
+_O, _U = PLACE_OPERATION.c, UNIT_PLACE.c
 
 
-class _MovedError(Exception):
-    """The place no longer stands as it was read, so the change is rolled back."""
+class _RepeatedError(Exception):
+    """The operation was already recorded, so what this attempt wrote is rolled back."""
+
+    def __init__(self, earlier: PlaceRecord) -> None:
+        super().__init__("repeated")
+        self.earlier = earlier
 
 
 def _uuid(raw: str) -> UUID | None:
@@ -52,19 +55,21 @@ def _uuid(raw: str) -> UUID | None:
         return None
 
 
-def _place(place: SavedPlace, unit: str) -> StoredPlace:
-    return StoredPlace(
-        circle_id=place.circle_id, unit=unit, place_id=place.place_id, name=place.name,
-        lat=place.lat, lng=place.lng, radius_m=place.radius_m, revision=place.updated_ms,
-        saved_by=place.saved_by, saved_at=place.saved_at, note=place.note)
+def _utc(at: datetime) -> datetime:
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def _place(row: Any) -> UnitPlace:
+    return UnitPlace(
+        id=row.id, unit=row.unit, name=row.name, lat=row.lat, lng=row.lng, radius_m=row.radius_m,
+        note=row.note, saved_by=row.saved_by, saved_at=_utc(row.saved_at), revision=row.revision)
 
 
 def _record(row: Any) -> PlaceRecord:
-    at = row.recorded_at
     return PlaceRecord(
         actor=row.actor, id=str(row.id), kind=row.kind, digest=row.digest, outcome=row.outcome,
         reason=row.reason, subject=row.subject, revision=row.revision,
-        recorded_at=at if at.tzinfo is not None else at.replace(tzinfo=UTC))
+        recorded_at=_utc(row.recorded_at))
 
 
 async def _recorded(
@@ -78,32 +83,42 @@ async def _recorded(
     return None if row is None else _record(row)
 
 
-async def _keep(conn: AsyncConnection, record: PlaceRecord) -> PlaceRecord | None:
-    """Keep `record`, or return the one already under its identity, waiting for a rival's."""
+async def _keep(conn: AsyncConnection, record: PlaceRecord) -> None:
+    """Keep `record`; one already under its identity, waiting for a rival's, stands instead."""
     kept = await conn.execute(pg_insert(PLACE_OPERATION).values(
         actor=record.actor, id=UUID(record.id), kind=record.kind, subject=record.subject,
         revision=record.revision, digest=record.digest, outcome=record.outcome,
         reason=record.reason, recorded_at=record.recorded_at,
     ).on_conflict_do_nothing(index_elements=["actor", "id"]).returning(_O.id))
     if kept.first() is not None:
-        return None
+        return
     earlier = await _recorded(conn, record.actor, record.id)
     if earlier is None:
         raise RuntimeError("an operation record is neither kept nor there")
-    return earlier
+    raise _RepeatedError(earlier)
+
+
+def _done(
+    actor: str, ask: PlaceAsk, *, subject: str | None, revision: int | None,
+) -> PlaceRecord:
+    return PlaceRecord(
+        actor=actor, id=ask.id, kind=ask.kind, digest=ask.digest(), outcome="complete",
+        subject=subject, revision=revision, recorded_at=datetime.now(UTC))
+
+
+def _not_done(record: PlaceRecord, reason: PlaceReason, revision: int | None) -> PlaceRecord:
+    return replace(record, outcome="rejected", reason=reason, revision=revision)
 
 
 class SqlPlaceStore:
     """Satisfies `nora.location.domain.saved_places.PlaceStore`."""
 
-    def __init__(self, engine: AsyncEngine, registration: SqlItemRegistration) -> None:
+    def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
-        # Without the registration a read is the unit's own rows alone and asks nobody's access,
+        # Without a registration a read is the unit's own rows alone and asks nobody's access,
         # which could wait for a writer.
-        self._held = PresenceStore(engine)
+        self._presence = PresenceStore(engine)
         self._mobility = SqlMobilityStore(engine)
-        self._presence = PresenceStore(
-            engine, registration=registration, aggregate_graph=SqlCognitiveGraph(engine))
 
     @asynccontextmanager
     async def _change(self) -> AsyncGenerator[AsyncConnection, None]:
@@ -119,34 +134,40 @@ class SqlPlaceStore:
             except Exception as exc:
                 raise PlaceCommitUncertainError("place commit outcome unknown") from exc
 
-    async def places(self, scopes: frozenset[PlaceScope]) -> tuple[StoredPlace, ...]:
-        return tuple([place for _, place in await self._read(scopes)])
-
-    async def _read(
-        self, scopes: Iterable[PlaceScope],
-    ) -> list[tuple[SavedPlace, StoredPlace]]:
+    async def provided(self, scopes: frozenset[CircleScope]) -> tuple[ProvidedPlace, ...]:
         # Nora's own read, once for each circle: what she resolves a name among is what is shown.
-        return [(place, _place(place, unit)) for circle, unit in sorted(scopes)
-                for place in await self._held.places_for(circle_id=circle, unit=unit)]
+        return tuple([
+            ProvidedPlace(circle_id=circle, unit=unit, place_id=place.place_id, name=place.name,
+                          lat=place.lat, lng=place.lng, radius_m=place.radius_m)
+            for circle, unit in sorted(scopes)
+            for place in await self._presence.places_for(circle_id=circle, unit=unit)])
+
+    async def of_units(self, units: frozenset[str]) -> tuple[UnitPlace, ...]:
+        if not units:
+            return ()
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                sa.select(UNIT_PLACE).where(_U.unit.in_(sorted(units))).order_by(_U.id))
+        return tuple(_place(row) for row in rows)
 
     async def homes_of(
-        self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
-    ) -> Mapping[tuple[PlaceScope, str], frozenset[str]]:
-        sharing = await self._sharing(residents)
+        self, residents: Mapping[CircleScope, tuple[Resident, ...]],
+    ) -> Mapping[tuple[CircleScope, str], frozenset[str]]:
         learned: dict[tuple[str, str], frozenset[str]] = {}
-        homes: dict[tuple[PlaceScope, str], set[str]] = {}
+        homes: dict[tuple[CircleScope, str], set[str]] = {}
         try:
-            for scope, people in residents.items():
-                for person in people:
-                    if (person.person_id, scope[0]) not in sharing:
-                        continue
-                    key = (scope[1], person.person_id)
-                    if key not in learned:
-                        learned[key] = await self._homes_of(scope[1], person)
-                    for place_id in learned[key]:
-                        homes.setdefault((scope, place_id), set()).add(person.person_id)
+            for unit, person in {(scope[1], person) for scope, people in residents.items()
+                                 for person in people}:
+                learned[(unit, person.person_id)] = await self._homes_of(unit, person)
         except NoRollupBuildError:
             return {}  # Nothing is learned yet, so no place is anybody's home.
+        # Asked last: somebody who stopped sharing while homes were read is told of by nobody.
+        sharing = await self._sharing(residents)
+        for scope, people in residents.items():
+            for person in people:
+                if (person.person_id, scope[0]) in sharing:
+                    for place_id in learned[(scope[1], person.person_id)]:
+                        homes.setdefault((scope, place_id), set()).add(person.person_id)
         return {key: frozenset(people) for key, people in homes.items()}
 
     async def _homes_of(self, unit: str, person: Resident) -> frozenset[str]:
@@ -157,7 +178,7 @@ class SqlPlaceStore:
             if place.kind == "home" and place.saved_place_id is not None])
 
     async def _sharing(
-        self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
+        self, residents: Mapping[CircleScope, tuple[Resident, ...]],
     ) -> frozenset[tuple[str, str]]:
         """Who shares their location in which circle now, by their newest recorded state."""
         keys = sorted({(person.person_id, circle, known)
@@ -170,66 +191,70 @@ class SqlPlaceStore:
         return frozenset((person, circle) for person, by_circle in states.items()
                          for circle, state in by_circle.items() if state in SHARING_STATES)
 
-    async def operation(self, actor: str, operation_id: str) -> PlaceRecord | None:
+    async def recorded(self, actor: str, operation_id: str) -> PlaceRecord | None:
         async with self._engine.connect() as conn:
             return await _recorded(conn, actor, operation_id)
 
     async def reject(self, record: PlaceRecord) -> PlaceRecord:
-        async with self._change() as conn:
-            return await _keep(conn, record) or record
-
-    async def save(self, change: PlaceChange, scope: PlaceScope) -> PlaceRecord:
-        circle, unit = scope
-        now, ask = datetime.now(UTC), change.ask
-        place = SavedPlace(
-            circle_id=circle, place_id=str(uuid4()), name=ask.name or "", lat=ask.lat or 0.0,
-            lng=ask.lng or 0.0, radius_m=ask.radius_m or RADIUS_M, note=ask.note,
-            saved_by=change.actor, saved_at=now, updated_ms=int(now.timestamp() * 1000))
-        record = PlaceRecord(
-            actor=change.actor, id=ask.id, kind=ask.kind, digest=change.digest,
-            outcome="complete", subject=place_handle(circle, place.place_id),
-            revision=place.updated_ms, recorded_at=now)
-        async with self._change() as conn:
-            if (earlier := await _keep(conn, record)) is not None:
-                return earlier
-            await self._presence.write_place(
-                conn, circle, unit, place, (), tuple(sorted(change.reach[scope])))
-            await publish(conn, place_change(circle, unit))
-        return record
-
-    async def alter(self, change: PlaceChange) -> PlaceRecord:
-        for _ in range(_TRIES):
-            record = await self._alter(change)
-            if record is not None:
-                return record
-        raise RuntimeError("the place kept changing while it was altered")
-
-    async def _alter(self, change: PlaceChange) -> PlaceRecord | None:
-        """The record, or None, with nothing kept, when the place moved since it was read."""
-        ask, now = change.ask, datetime.now(UTC)
-        named = [pair for pair in await self._read(change.reach) if pair[1].id == ask.subject]
-        held, found = min(named, key=lambda pair: pair[1].unit) if named else (None, None)
-        outcome, reason = may_alter(change, found)
-        revision = None if found is None or reason == "not_yours" else found.revision
-        after = max(int(now.timestamp() * 1000), (revision or 0) + 1)
-        if outcome == "complete":
-            revision = after if ask.kind == "rename_place" else None
-        record = PlaceRecord(
-            actor=change.actor, id=ask.id, kind=ask.kind, digest=change.digest,
-            outcome=outcome, reason=reason, subject=ask.subject, revision=revision,
-            recorded_at=now)
         try:
             async with self._change() as conn:
-                if (earlier := await _keep(conn, record)) is not None:
-                    return earlier
-                if outcome != "complete" or held is None or found is None:
-                    return record
-                if not await self._presence.alter_place(
-                    conn, found.unit, held, updated_ms=after,
-                    name=ask.name if ask.kind == "rename_place" else None,
-                ):
-                    raise _MovedError
-                await publish(conn, place_change(*found.scope))
-        except _MovedError:
-            return None
+                await _keep(conn, record)
+        except _RepeatedError as repeated:
+            return repeated.earlier
         return record
+
+    async def save(self, actor: str, ask: PlaceAsk) -> PlaceRecord:
+        unit, name = ask.unit or "", ask.name or ""
+        place = place_handle(unit, str(uuid4()))
+        record = _done(actor, ask, subject=place, revision=1)
+        try:
+            async with self._change() as conn:
+                saved = await conn.execute(pg_insert(UNIT_PLACE).values(
+                    id=place, unit=unit, name=name, name_key=name_key(name), lat=ask.lat,
+                    lng=ask.lng, radius_m=ask.radius_m or RADIUS_M, note=ask.note,
+                    saved_by=actor, saved_at=record.recorded_at, revision=1,
+                ).on_conflict_do_nothing(constraint="uq_unit_place_name").returning(_U.id))
+                if saved.first() is None:
+                    record = replace(_not_done(record, "name_taken", None), subject=None)
+                else:
+                    await publish(conn, unit_place_change(unit))
+                await _keep(conn, record)
+        except _RepeatedError as repeated:
+            return repeated.earlier
+        return record
+
+    async def alter(self, actor: str, ask: PlaceAsk, unit: str) -> PlaceRecord:
+        try:
+            async with self._change() as conn:
+                record = await self._altered(conn, actor, ask, unit)
+                if record.outcome == "complete":
+                    await publish(conn, unit_place_change(unit))
+                await _keep(conn, record)
+        except _RepeatedError as repeated:
+            return repeated.earlier
+        return record
+
+    async def _altered(
+        self, conn: AsyncConnection, actor: str, ask: PlaceAsk, unit: str,
+    ) -> PlaceRecord:
+        """Apply the change to the place as the actor saw it, and say how that ended."""
+        record = _done(actor, ask, subject=ask.subject, revision=None)
+        this = (_U.id == ask.subject, _U.unit == unit)
+        revision = await conn.scalar(sa.select(_U.revision).where(*this).with_for_update())
+        if revision is None:
+            return _not_done(record, "no_such_place", None)
+        if revision != ask.revision:
+            return _not_done(record, "stale_revision", revision)
+        if ask.kind == "remove_place":
+            await conn.execute(sa.delete(UNIT_PLACE).where(*this))
+            return record
+        name = ask.name or ""
+        try:
+            async with conn.begin_nested():
+                await conn.execute(sa.update(UNIT_PLACE).where(*this).values(
+                    name=name, name_key=name_key(name), revision=revision + 1))
+        except IntegrityError as exc:
+            if "uq_unit_place_name" not in str(exc.orig):
+                raise
+            return _not_done(record, "name_taken", revision)
+        return replace(record, revision=revision + 1)

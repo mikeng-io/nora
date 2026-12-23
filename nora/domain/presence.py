@@ -8,7 +8,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
@@ -45,7 +44,7 @@ class WireState(StrEnum):
 @dataclass(frozen=True)
 class SavedPlace:
     """A household-defined landmark with geofence radius in metres. Keep named places distinct
-    from inferred stays. `saved_by` is nobody for one the provider holds.
+    from inferred stays.
     """
 
     circle_id: str
@@ -56,9 +55,6 @@ class SavedPlace:
     updated_ms: int               # when Nora last saw this place on the wire
     address: str | None = None    # Life360 wire address1/address2, when present
     radius_m: float | None = None
-    saved_by: str | None = None
-    saved_at: datetime | None = None
-    note: str | None = None
 
 
 @dataclass(frozen=True)

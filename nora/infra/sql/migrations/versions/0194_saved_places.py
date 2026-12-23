@@ -1,5 +1,5 @@
-"""Let a person save a place: who saved it, when and their words on `presence_places`, empty for
-the provider's own, and `place_operation`, one record per saved, renamed or removed place."""
+"""Let a person save a place for their unit: `unit_place`, whose history is kept, and
+`place_operation`, one record per place saved, renamed or removed."""
 
 from __future__ import annotations
 
@@ -14,11 +14,27 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("presence_places", sa.Column("saved_by", sa.Text))
-    op.add_column("presence_places", sa.Column("saved_at", sa.DateTime(timezone=True)))
-    op.add_column("presence_places", sa.Column("note", sa.Text))
-    op.create_check_constraint("ck_presence_places_saved", "presence_places",
-                               "(saved_by IS NULL) = (saved_at IS NULL)")
+    op.create_table(
+        "unit_place",
+        sa.Column("id", sa.Text, primary_key=True),
+        sa.Column("unit", sa.Text, nullable=False),
+        sa.Column("name", sa.Text, nullable=False),
+        sa.Column("name_key", sa.Text, nullable=False),
+        sa.Column("lat", sa.Float, nullable=False),
+        sa.Column("lng", sa.Float, nullable=False),
+        sa.Column("radius_m", sa.Float, nullable=False),
+        sa.Column("note", sa.Text),
+        sa.Column("saved_by", sa.Text, nullable=False),
+        sa.Column("saved_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("revision", sa.BigInteger, nullable=False, server_default="1"),
+        sa.UniqueConstraint("unit", "name_key", name="uq_unit_place_name"),
+        sa.CheckConstraint("length(unit) > 0 AND length(name_key) > 0 AND length(saved_by) > 0",
+                           name="ck_unit_place_named"),
+    )
+    op.execute("CREATE TRIGGER nora_row_history AFTER INSERT OR UPDATE OR DELETE "
+               "ON unit_place FOR EACH ROW EXECUTE FUNCTION nora_row_history('id')")
+    op.execute("CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON unit_place "
+               "FOR EACH STATEMENT EXECUTE FUNCTION nora_row_history_refuse_truncate()")
     op.create_table(
         "place_operation",
         sa.Column("actor", sa.Text, nullable=False),
@@ -39,8 +55,7 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "(outcome = 'complete' AND reason IS NULL AND subject IS NOT NULL) "
             "OR (outcome IN ('denied', 'rejected') AND reason IS NOT NULL AND reason IN "
-            "('no_such_room', 'circle_unclear', 'no_such_place', 'not_yours', "
-            "'stale_revision'))",
+            "('no_such_unit', 'no_such_place', 'name_taken', 'not_yours', 'stale_revision'))",
             name="ck_place_operation_outcome",
         ),
     )
@@ -48,9 +63,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("place_operation")
-    # A provider's snapshot would take a person's place for one it no longer lists.
-    op.execute("DELETE FROM presence_places WHERE saved_by IS NOT NULL")
-    op.drop_constraint("ck_presence_places_saved", "presence_places")
-    op.drop_column("presence_places", "note")
-    op.drop_column("presence_places", "saved_at")
-    op.drop_column("presence_places", "saved_by")
+    op.drop_table("unit_place")
+    op.execute("DELETE FROM row_history WHERE table_name = 'unit_place'")

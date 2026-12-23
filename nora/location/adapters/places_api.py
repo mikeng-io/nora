@@ -51,12 +51,15 @@ U = TypeVar("U")
 
 RoomLabel = Callable[[str, str], str]
 
-#: One line of words: no blank ends and no control characters.
-_LINE = r"^[^\s\x00-\x1f\x7f-\x9f\u2028\u2029](?:[^\x00-\x1f\x7f-\x9f\u2028\u2029]*" \
-        r"[^\s\x00-\x1f\x7f-\x9f\u2028\u2029])?$"
+#: One line of words: no blank ends, and no character that is not seen, such as one of no width or
+#: one that turns the direction of the text.
+_UNSEEN = r"\p{Cc}\p{Cf}\p{Zl}\p{Zp}"
+_LINE = rf"^[^\s{_UNSEEN}](?:[^{_UNSEEN}]*[^\s{_UNSEEN}])?$"
 Name = Annotated[str, StringConstraints(min_length=1, max_length=NAME_MAX, pattern=_LINE)]
 Note = Annotated[str, StringConstraints(min_length=1, max_length=NOTE_MAX, pattern=_LINE)]
-Ref = Annotated[str, StringConstraints(pattern=r"^[a-z]+:[0-9a-f]{12}$")]
+Ref = Annotated[str, StringConstraints(max_length=128, pattern=r"^[a-z]+:[0-9a-f]{12}$")]
+Unit = Annotated[str, StringConstraints(min_length=1, max_length=128,
+                                        pattern=r"^[^\s\x00](?:[^\x00]*[^\s\x00])?$")]
 
 
 class PlaceCoordinate(BaseModel):
@@ -69,15 +72,16 @@ class PlaceCoordinate(BaseModel):
 
 
 class PlaceItem(BaseModel):
-    """A place kept in the location circle of `room`. `people` are those whose home it is.
-    `saved_at` and `note` are null for a place the provider holds, and so is `saved_by`, also when
-    the caller no longer shares with who saved it. `revision` is there for its saver alone."""
+    """A place somebody saved lies in `unit`; one the provider holds has a `room` that stands for
+    its location circle, and `people` whose home it is. `saved_by` is null for the provider's and
+    once whoever saved it left the unit. `revision` is there for whoever may remove it."""
 
     id: str
     name: str
     kind: PlaceKind
     people: list[PersonRef]
-    room: RoomRef
+    unit: str | None = None
+    room: RoomRef | None = None
     coordinate: PlaceCoordinate
     radius_m: float | None = None
     note: str | None = None
@@ -94,10 +98,10 @@ class _Op(BaseModel):
 
 
 class SavePlaceOperation(_Op):
-    """Saves a place into the location circle of `room`, one of the caller's by its id."""
+    """Saves a place for `unit`, one the caller belongs to; everybody in it sees the place."""
 
     kind: Literal["save_place"]
-    room: Ref
+    unit: Unit
     name: Name
     note: Note | None = None
     coordinate: PlaceCoordinate
@@ -114,7 +118,8 @@ class RenamePlaceOperation(_Op):
 
 
 class RemovePlaceOperation(_Op):
-    """Removes a place the caller saved, for everyone and for Nora."""
+    """Removes a place, for everyone and for Nora: one the caller saved, or one of their unit
+    whose saver no longer belongs to it."""
 
     kind: Literal["remove_place"]
     subject: Ref
@@ -123,7 +128,7 @@ class RemovePlaceOperation(_Op):
 
 class PlaceOperationItem(BaseModel):
     """How an operation on a place ended. `subject` is the place, the new one after a save, and
-    `revision` the place's own as it stands, when the caller may change it."""
+    `revision` the place's own as it stands, for a caller who may change it."""
 
     id: str
     kind: PlaceOperationKind
@@ -141,15 +146,16 @@ _KINDS: tuple[tuple[str, type[_Op]], ...] = (
 
 
 def _item(shown: ShownPlace, room_label: RoomLabel) -> PlaceItem:
-    place, saver = shown.place, shown.saved_by
+    room, saver = shown.room, shown.saved_by
     return PlaceItem(
-        id=place.id, name=place.name, kind=shown.kind,
+        id=shown.id, name=shown.name, kind=shown.kind, unit=shown.unit,
         people=[PersonRef(id=person, name=name) for person, name in shown.people],
-        room=RoomRef(id=room_handle(room_key(*shown.room)), name=room_label(*shown.room) or None),
-        coordinate=PlaceCoordinate(latitude=place.lat, longitude=place.lng),
-        radius_m=place.radius_m, note=place.note,
+        room=None if room is None else RoomRef(
+            id=room_handle(room_key(*room)), name=room_label(*room) or None),
+        coordinate=PlaceCoordinate(latitude=shown.lat, longitude=shown.lng),
+        radius_m=shown.radius_m, note=shown.note,
         saved_by=None if saver is None else PersonRef(id=saver[0], name=saver[1]),
-        saved_at=place.saved_at, revision=shown.revision,
+        saved_at=shown.saved_at, revision=shown.revision,
     )
 
 
@@ -172,7 +178,7 @@ def _person_id(caller: Caller) -> str:
 
 def _ask(body: Any) -> PlaceAsk:
     if isinstance(body, SavePlaceOperation):
-        return PlaceAsk(id=str(body.id), kind=body.kind, room=body.room, name=body.name,
+        return PlaceAsk(id=str(body.id), kind=body.kind, unit=body.unit, name=body.name,
                         note=body.note, lat=body.coordinate.latitude, lng=body.coordinate.longitude,
                         radius_m=body.radius_m)
     if isinstance(body, RenamePlaceOperation):
@@ -206,9 +212,9 @@ def places_route(reads: PlaceReads, room_label: RoomLabel) -> CollectionRoute[Pl
         item_type=PlaceItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         item_handler=_get, paged=True,
         description=(
-            "Homes and saved places of the location circles the caller shares now, by id. A "
-            "home is a saved place where somebody who shares with the caller lives. A place of "
-            "any other circle is nothing found."),
+            "The places people saved for the units the caller belongs to, and the provider's in "
+            "the location circles they share now, by id. A home is a provider's place where "
+            "somebody who shares with the caller lives. Any other place is nothing found."),
     )
 
 

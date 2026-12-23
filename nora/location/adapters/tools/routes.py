@@ -14,8 +14,10 @@ from nora.agent.whereis import (
 )
 from nora.domain.presence_circles import CircleUnavailableError
 from nora.location.adapters.tools.shared import _MAPS_TRAVELMODE, _PLACE_READ_UNAVAILABLE
+from nora.location.adapters.tools.unit_places import unit_places_here
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
+from nora.location.domain.saved_places import name_key
 
 log = logging.getLogger("nora.tools")
 
@@ -98,7 +100,7 @@ def _make_route_search(deps):
             metrics=deps.metrics,
             presence_circles=deps.presence_circles, circle_reader=reader_for(deps),
             presence_source=deps.presence_source,
-            unit=deps.read_unit(),
+            unit=deps.read_unit(), unit_places=lambda: unit_places_here(deps),
             room=deps.room,
             route_source=deps.route_source,
             _bound_places=deps._bound_places,
@@ -258,14 +260,15 @@ def _make_place_list(deps):
         Returns `status`: ok or unavailable, with a `note` on how to report it.
         """
         circles = await reader_for(deps).read()
-        if presence_source is None or not circles:
+        saved = await unit_places_here(deps)
+        if not saved and (presence_source is None or not circles):
             _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't see any saved places in this conversation. Say "
                 "so and ask where they mean; don't invent one.",
             }
-        places = await resolvable_places(
+        places = () if presence_source is None or not circles else await resolvable_places(
             room=room,
             circles=circles,
             presence=presence_source,
@@ -274,7 +277,7 @@ def _make_place_list(deps):
             content_checks=content_checks,
         )
         # None means a failed read. An empty success would falsely imply no saved places.
-        if places is None:
+        if places is None or saved is None:
             _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",
@@ -287,9 +290,11 @@ def _make_place_list(deps):
         # place question («我返工嗰度個地址係咩») needs the street address
         # (SavedPlace.address). Never a coordinate; address only.
         addresses = {p.name: p.address for p in places if p.address}
-        _record(metrics, "place_list", "ok", count=len(names))
+        held = {name_key(name) for name in names}
+        by_people = sorted(p.name for p in saved if name_key(p.name) not in held)
+        _record(metrics, "place_list", "ok", count=len(names) + len(by_people))
         # Attach guidance for the fields actually returned.
-        if names:
+        if names or by_people:
             note = (
                 "Match their words to one of these names and pass that name "
                 "to route_search or place_read, which uses the exact saved spot. If "
@@ -307,7 +312,14 @@ def _make_place_list(deps):
                 "an address question from it."
             )
         note += " Use these names only in this conversation."
-        return {"status": "ok", "names": names, "addresses": addresses or None, "note": note}
+        told = {"names": names, "addresses": addresses or None}
+        if by_people:
+            told["saved_by_people"] = by_people
+            note += (
+                " saved_by_people are places somebody here saved and named, not the household's "
+                "own; pass one of those names to route_search the same way."
+            )
+        return {"status": "ok", **told, "note": note}
 
     return place_list
 
@@ -442,16 +454,31 @@ async def _route__bind_places(c):
     return (False, None, None)
 
 
+async def _route__unit_places(c):
+    """Let a place saved for the unit fill a name nothing else holds; none when that is unread."""
+    if c.saved is None:
+        return
+    open_names = {name_key(str(place)) for place in (c.origin, c.destination)} - {*c.ref_places}
+    own = {
+        name_key(p.name): c.Place(
+            place_id=f"saved:{p.id}", name=p.name, address=p.name, lat=p.lat, lng=p.lng)
+        for p in await c.unit_places() or () if name_key(p.name) in open_names
+    }
+    if own:
+        c.local_places = {**own, **(c.local_places or {})}
+
+
 async def _route__resolve_places(c):
+    c.saved = ()
     if c.circle_reader.managed:
         try:
             c.presence_circles = await c.circle_reader.read(track=False)
         except CircleUnavailableError:
-            c.presence_circles = ()
-    if c.presence_source is not None and c.presence_circles:
-        from nora.infra.routes.places import Place
+            c.presence_circles, c.saved = (), None
+    from nora.infra.routes.places import Place
 
-        c.Place = Place
+    c.Place = Place
+    if c.presence_source is not None and c.presence_circles:
         c.saved = await resolvable_places(
             room=c.room,
             circles=c.presence_circles,
@@ -476,6 +503,7 @@ async def _route__resolve_places(c):
                 )
                 for p in c.saved
             }
+    await _route__unit_places(c)
     c.ref_places = {k: v for k, v in c.ref_places.items() if k not in (c.local_places or {})}
     if c.ref_places:
         c.local_places = {**(c.local_places or {}), **c.ref_places}

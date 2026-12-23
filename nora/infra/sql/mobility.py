@@ -537,8 +537,8 @@ class SqlMobilityStore(MobilityWrites):
         return _place_from_row(row)
 
     async def tagged_places(self) -> list[TaggedPlace]:
-        """Every live Life360 saved place across every circle; each one is its own place, never
-        merged with another. One a person saved takes no stay, so it moves nobody's home."""
+        """Every live Life360 saved place across every circle; each one is its
+        own place, never merged with another."""
         places = PRESENCE_PLACES.c
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
@@ -552,7 +552,7 @@ class SqlMobilityStore(MobilityWrites):
                 circle_id=r.circle_id, place_id=r.place_id, name=r.name,
                 lat=r.lat, lng=r.lng, radius_m=r.radius_m,
             )
-            for r in rows if r.saved_by is None
+            for r in rows
         ]
 
     async def corridors_for_subject(self, *, subject_id: str) -> list[StoredCorridor]:

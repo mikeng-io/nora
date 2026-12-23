@@ -2969,7 +2969,7 @@
       "to": "excused",
       "reason": "A placed copy still blocks legacy fallback when revoked. Only unit, circle and native place key are compared.",
       "proof_kind": "structural-statement",
-      "owner": "cdea2de84f7c5197959e"
+      "owner": "3bd9eff72bbafb34e682"
     }
   },
   {

@@ -70,13 +70,13 @@ opened by a link, so an answer of Nora's can open the map at what it says.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
 - A coordinate reaches only a signed-in viewer's own client, through the
-  [map read](../location/README.md#the-map-read): the current position and the line of a
-  trip. The portal keeps it only while the page is open. Nora's words and her context
+  [map read](../location/README.md#the-map-read): the current position, the line of a
+  trip and the point of a saved place. The portal keeps it only while the page is open. Nora's words and her context
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
-- A saved place is shown to the people of its circle and to nobody else, a home
-  included. What an event says of a place outside the viewer's reach is its name, as
+- A place somebody saved is shown to everybody in its unit. One the provider holds, and
+  whose home it is, is shown to the people of its circle. Neither is shown to anybody else. What an event says of a place outside the viewer's reach is its name, as
   the thread already does.
 
 ## Answering and adding
@@ -90,9 +90,9 @@ The map is where some things are easiest to say. It adds no way of recording the
   intention and puts the invitation to the people named, so the event is a thread like
   any other and she follows it up.
 - **Saving a place is the person's own act.** Code records it as a
-  [saved place](../location/README.md#place-resolution) with its name, its circle and who
-  saved it. The person sees who will see it before they save it, and only they can rename
-  or remove it.
+  [saved place](../location/README.md#place-resolution) with its name, its unit and who
+  saved it. The page says that everybody in the unit sees it before they save it. Only they
+  can rename it, and only they can remove it while they belong to the unit.
 
 ## Live movement
 

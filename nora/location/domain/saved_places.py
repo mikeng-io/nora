@@ -1,9 +1,11 @@
-"""Rules of saved places: where a viewer finds them, whose they are, who may change one."""
+"""Rules of saved places. One a person saves belongs to a unit, and everybody in the unit sees it.
+One the provider holds belongs to a location circle, and only those who share there see it or
+whose home it is."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
 
@@ -16,11 +18,11 @@ PlaceKind = Literal["home", "saved"]
 PlaceOperationKind = Literal["save_place", "rename_place", "remove_place"]
 PlaceOutcome = Literal["complete", "denied", "rejected"]
 PlaceReason = Literal[
-    "no_such_room", "circle_unclear", "no_such_place", "not_yours", "stale_revision",
+    "no_such_unit", "no_such_place", "name_taken", "not_yours", "stale_revision",
     "operation_conflict",
 ]
-#: A location circle as one unit holds it: where a saved place is kept and who may see it.
-PlaceScope = tuple[str, str]
+#: A location circle as one unit holds it: where a provider's place is kept and who may see it.
+CircleScope = tuple[str, str]
 
 NAME_MAX = 80
 NOTE_MAX = 300
@@ -34,39 +36,32 @@ class PlaceCommitUncertainError(Exception):
     """A change to a place may or may not have been committed."""
 
 
+def name_key(name: str) -> str:
+    """What a place is looked up by: two names with one key are one name to Nora."""
+    return name.strip().casefold()
+
+
 @dataclass(frozen=True, slots=True)
-class PlaceReach:
+class CircleReach:
     """The circles one viewer shares now, each in the units whose rooms admit it, with the people
     of it the viewer may see and the rooms they are in."""
 
-    viewer: str
-    people: Mapping[PlaceScope, frozenset[str]]
-    rooms: Mapping[RoomKey, Mapping[PlaceScope, int]]
+    people: Mapping[CircleScope, frozenset[str]]
+    rooms: Mapping[RoomKey, Mapping[CircleScope, int]]
 
-    @property
-    def scopes(self) -> frozenset[PlaceScope]:
-        return frozenset(self.people)
-
-    def room_of(self, scope: PlaceScope) -> RoomKey:
+    def room_of(self, scope: CircleScope) -> RoomKey:
         """The room that stands for a circle: the one holding most of it, then the first."""
         return min((room for room, held in self.rooms.items() if scope in held),
                    key=lambda room: (-self.rooms[room][scope], room))
 
-    def circles_of(self, room: RoomKey) -> tuple[PlaceScope, ...]:
-        """The circle a room stands for: the one holding most of the room; several when tied."""
-        held = self.rooms.get(room, {})
-        most = max(held.values(), default=0)
-        return tuple(sorted(scope for scope, count in held.items() if count == most))
 
-
-def place_reach(
-    viewer: str, admitted: Mapping[str, AdmittedPerson],
-    location_unit: Callable[[str, str], str | None],
-) -> PlaceReach:
-    """`viewer`'s reach, from the people the map read admits for them. A room whose location was
+def circle_reach(
+    admitted: Mapping[str, AdmittedPerson], location_unit: Callable[[str, str], str | None],
+) -> CircleReach:
+    """A viewer's circles, from the people the map read admits for them. A room whose location was
     switched off since then reaches nothing."""
-    people: dict[PlaceScope, set[str]] = {}
-    rooms: dict[RoomKey, dict[PlaceScope, int]] = {}
+    people: dict[CircleScope, set[str]] = {}
+    rooms: dict[RoomKey, dict[CircleScope, int]] = {}
     for person_id, person in admitted.items():
         for room in person.rooms:
             unit = location_unit(*room)
@@ -77,12 +72,12 @@ def place_reach(
                 scope = (circle, unit)
                 people.setdefault(scope, set()).add(person_id)
                 held[scope] = held.get(scope, 0) + 1
-    return PlaceReach(viewer, {scope: frozenset(who) for scope, who in people.items()}, rooms)
+    return CircleReach({scope: frozenset(who) for scope, who in people.items()}, rooms)
 
 
 @dataclass(frozen=True, slots=True)
-class StoredPlace:
-    """One unit's copy of a saved place. `saved_by` is nobody for one the provider holds."""
+class ProvidedPlace:
+    """One unit's copy of a place the provider holds for a circle."""
 
     circle_id: str
     unit: str
@@ -91,13 +86,9 @@ class StoredPlace:
     lat: float
     lng: float
     radius_m: float | None
-    revision: int
-    saved_by: str | None = None
-    saved_at: datetime | None = None
-    note: str | None = None
 
     @property
-    def scope(self) -> PlaceScope:
+    def scope(self) -> CircleScope:
         return (self.circle_id, self.unit)
 
     @property
@@ -106,16 +97,49 @@ class StoredPlace:
 
 
 @dataclass(frozen=True, slots=True)
-class ShownPlace:
-    """A place as its viewer sees it: who lives there, and who saved it. `revision` is there only
-    when they may change it."""
+class UnitPlace:
+    """A place a person saved for their unit."""
 
-    place: StoredPlace
-    kind: PlaceKind
-    people: tuple[tuple[str, str], ...]
-    saved_by: tuple[str, str] | None
-    room: RoomKey
-    revision: int | None
+    id: str
+    unit: str
+    name: str
+    lat: float
+    lng: float
+    radius_m: float
+    note: str | None
+    saved_by: str
+    saved_at: datetime
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class ShownPlace:
+    """A place as its viewer sees it. It lies in a `unit`, or in the circle `room` stands for.
+    `revision` is there only when the viewer may remove it."""
+
+    id: str
+    name: str
+    lat: float
+    lng: float
+    radius_m: float | None
+    kind: PlaceKind = "saved"
+    #: Who lives there, each with a name: a provider's place alone can be a home.
+    people: tuple[tuple[str, str], ...] = ()
+    unit: str | None = None
+    room: RoomKey | None = None
+    note: str | None = None
+    saved_by: tuple[str, str] | None = None
+    saved_at: datetime | None = None
+    revision: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Saver:
+    """Who saved a place, as they are now: their id and name, and the units they belong to."""
+
+    person_id: str
+    name: str
+    units: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +156,7 @@ class PlaceAsk:
 
     id: str
     kind: PlaceOperationKind
-    room: str | None = None
+    unit: str | None = None
     subject: str | None = None
     revision: int | None = None
     name: str | None = None
@@ -143,7 +167,7 @@ class PlaceAsk:
 
     def digest(self) -> str:
         """What one actor's repeat of this identity must match."""
-        fields = ("kind", "room", "subject", "revision", "name", "note", "lat", "lng", "radius_m")
+        fields = ("kind", "unit", "subject", "revision", "name", "note", "lat", "lng", "radius_m")
         return operation_digest({
             name: value for name in fields if (value := getattr(self, name)) is not None})
 
@@ -163,33 +187,24 @@ class PlaceRecord:
     revision: int | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class PlaceChange:
-    """A change to a place someone saved, as the store applies it."""
-
-    actor: str
-    ask: PlaceAsk
-    digest: str
-    #: Every id the actor's records may carry: what a place's `saved_by` is compared with.
-    own_ids: frozenset[str]
-    #: Where the actor may see places now, with the people of each circle they may see.
-    reach: Mapping[PlaceScope, frozenset[str]] = field(default_factory=dict)
-
-
 class PlaceStore(Protocol):
     """Where saved places, whose home one is and the records of changes are kept."""
 
-    async def places(self, scopes: frozenset[PlaceScope]) -> tuple[StoredPlace, ...]:
-        """Every live place of `scopes`."""
+    async def provided(self, scopes: frozenset[CircleScope]) -> tuple[ProvidedPlace, ...]:
+        """Every place the provider holds for `scopes`."""
+        ...
+
+    async def of_units(self, units: frozenset[str]) -> tuple[UnitPlace, ...]:
+        """Every place a person saved for one of `units`."""
         ...
 
     async def homes_of(
-        self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
-    ) -> Mapping[tuple[PlaceScope, str], frozenset[str]]:
-        """Which of `residents`, sharing their location now, live at which saved place."""
+        self, residents: Mapping[CircleScope, tuple[Resident, ...]],
+    ) -> Mapping[tuple[CircleScope, str], frozenset[str]]:
+        """Which of `residents`, sharing their location now, live at which provider's place."""
         ...
 
-    async def operation(self, actor: str, operation_id: str) -> PlaceRecord | None:
+    async def recorded(self, actor: str, operation_id: str) -> PlaceRecord | None:
         """The actor's own record."""
         ...
 
@@ -197,46 +212,62 @@ class PlaceStore(Protocol):
         """Keep how an operation that applied nothing ended; an earlier record of it stands."""
         ...
 
-    async def save(self, change: PlaceChange, scope: PlaceScope) -> PlaceRecord:
-        """Save a new place in `scope` and its record together, or answer the earlier record."""
+    async def save(self, actor: str, ask: PlaceAsk) -> PlaceRecord:
+        """Save a new place in `ask.unit` and its record together, or answer the earlier record."""
         ...
 
-    async def alter(self, change: PlaceChange) -> PlaceRecord:
-        """Rename or remove a place of the actor's within their reach, with its record."""
+    async def alter(self, actor: str, ask: PlaceAsk, unit: str) -> PlaceRecord:
+        """Rename or remove a place of `unit` that stands as the actor saw it, with its record."""
         ...
 
 
-def may_alter(
-    change: PlaceChange, found: StoredPlace | None,
-) -> tuple[PlaceOutcome, PlaceReason | None]:
-    """Whether the actor may change the place that was found: only who saved it, as they saw it."""
-    if found is None:
-        return "rejected", "no_such_place"
-    if found.saved_by is None or found.saved_by not in change.own_ids:
-        return "denied", "not_yours"
-    if found.revision != change.ask.revision:
-        return "rejected", "stale_revision"
-    return "complete", None
+def may_alter(kind: PlaceOperationKind, actor: str, place: UnitPlace, saver: Saver | None) -> bool:
+    """Whoever saved a place renames and removes it. Once they no longer belong to its unit,
+    anybody in the unit may remove it and nobody may rename it."""
+    if saver is not None and place.unit in saver.units:
+        return saver.person_id == actor
+    return kind == "remove_place"
 
 
-def place_change(circle_id: str, unit: str) -> Change:
-    """The change a saved place publishes; its scope never leaves the installation."""
-    return Change(ContractName.PRESENCE, ("places",), (circle_id, unit))
+def shown_to(viewer: str, place: UnitPlace, saver: Saver | None) -> ShownPlace:
+    """A person's place as somebody of its unit sees it. It says nothing of who lives there, to
+    anybody: what is worked out from positions stays behind the circles."""
+    here = saver if saver is not None and place.unit in saver.units else None
+    return ShownPlace(
+        id=place.id, name=place.name, lat=place.lat, lng=place.lng, radius_m=place.radius_m,
+        unit=place.unit, note=place.note, saved_at=place.saved_at,
+        saved_by=None if here is None else (here.person_id, here.name),
+        revision=place.revision if may_alter("remove_place", viewer, place, saver) else None)
+
+
+def unit_place_change(unit: str) -> Change:
+    """What a person's place publishes; its scope never leaves the installation."""
+    return Change(ContractName.PRESENCE, ("places",), (unit,))
 
 
 @dataclass(frozen=True)
 class PlacesView:
-    """The circles one person sees places of, as one answer gave them."""
+    """Where one person sees places, as one answer gave it: the units they belong to, and each
+    circle they share with the people of it they may see."""
 
-    scopes: frozenset[PlaceScope]
+    units: frozenset[str]
+    circles: Mapping[CircleScope, frozenset[str]]
 
     def sees(self, change: Change) -> bool:
-        """Only a change to places in a circle this person sees."""
-        return (change.contract is ContractName.PRESENCE and len(change.scope) == 2
-                and (change.scope[0], change.scope[1]) in self.scopes)
+        """Only a change to places in a unit or a circle this person sees."""
+        if change.contract is not ContractName.PRESENCE:
+            return False
+        if len(change.scope) == 1:
+            return change.scope[0] in self.units
+        return len(change.scope) == 2 and (change.scope[0], change.scope[1]) in self.circles
+
+    def _holds(self, other: PlacesView) -> bool:
+        return other.units <= self.units and all(
+            people <= self.circles.get(scope, frozenset()) and scope in self.circles
+            for scope, people in other.circles.items())
 
     def lost_since(self, earlier: ChangeView) -> bool:
-        return not isinstance(earlier, PlacesView) or not earlier.scopes <= self.scopes
+        return not isinstance(earlier, PlacesView) or not self._holds(earlier)
 
     def gained_since(self, earlier: ChangeView) -> bool:
-        return isinstance(earlier, PlacesView) and not self.scopes <= earlier.scopes
+        return isinstance(earlier, PlacesView) and not earlier._holds(self)

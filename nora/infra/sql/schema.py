@@ -105,10 +105,11 @@ from nora.infra.sql.schema_otp import (
 from nora.infra.sql.schema_otp import (
     UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
 )
-from nora.infra.sql.schema_place_operation import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
+from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
+from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -380,15 +381,8 @@ PRESENCE_PLACES = sa.Table(
     sa.Column("radius_m", sa.Float),
     # Life360 wire address (address1/address2 joined) — falls back to null, never fabricated.
     sa.Column("address", sa.Text),
-    # Epoch MILLISECONDS: when Nora last saw this place on the wire, or its saver changed it.
+    # Epoch MILLISECONDS: when Nora last saw this place on the wire.
     sa.Column("updated_ms", sa.BigInteger, nullable=False),
-    # Who saved it, when and their words; empty for a place the provider holds, which alone its
-    # snapshots replace and stays are matched with.
-    sa.Column("saved_by", sa.Text),
-    sa.Column("saved_at", sa.DateTime(timezone=True)),
-    sa.Column("note", sa.Text),
-    sa.CheckConstraint("(saved_by IS NULL) = (saved_at IS NULL)",
-                       name="ck_presence_places_saved"),
 )
 
 

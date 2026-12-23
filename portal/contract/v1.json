@@ -3039,7 +3039,7 @@
     "type": "object"
    },
    "PlaceItem": {
-    "description": "A place kept in the location circle of `room`. `people` are those whose home it is.\n`saved_at` and `note` are null for a place the provider holds, and so is `saved_by`, also when\nthe caller no longer shares with who saved it. `revision` is there for its saver alone.",
+    "description": "A place somebody saved lies in `unit`; one the provider holds has a `room` that stands for\nits location circle, and `people` whose home it is. `saved_by` is null for the provider's and\nonce whoever saved it left the unit. `revision` is there for whoever may remove it.",
     "properties": {
      "coordinate": {
       "$ref": "#/components/schemas/PlaceCoordinate"
@@ -3104,7 +3104,15 @@
       "title": "Revision"
      },
      "room": {
-      "$ref": "#/components/schemas/RoomRef"
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "saved_at": {
       "anyOf": [
@@ -3129,6 +3137,18 @@
        }
       ],
       "default": null
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Unit"
      }
     },
     "required": [
@@ -3136,14 +3156,13 @@
      "name",
      "kind",
      "people",
-     "room",
      "coordinate"
     ],
     "title": "PlaceItem",
     "type": "object"
    },
    "PlaceOperationItem": {
-    "description": "How an operation on a place ended. `subject` is the place, the new one after a save, and\n`revision` the place's own as it stands, when the caller may change it.",
+    "description": "How an operation on a place ended. `subject` is the place, the new one after a save, and\n`revision` the place's own as it stands, for a caller who may change it.",
     "properties": {
      "id": {
       "title": "Id",
@@ -3171,9 +3190,9 @@
       "anyOf": [
        {
         "enum": [
-         "no_such_room",
-         "circle_unclear",
+         "no_such_unit",
          "no_such_place",
+         "name_taken",
          "not_yours",
          "stale_revision",
          "operation_conflict"
@@ -3700,19 +3719,6 @@
      "platform": {
       "title": "Platform",
       "type": "string"
-     },
-     "shares_location": {
-      "anyOf": [
-       {
-        "type": "boolean"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "Whether the caller may save a place there now: location is enabled in the room and it stands for one location circle of theirs. Null when that cannot be told.",
-      "title": "Shares Location"
      },
      "unit": {
       "title": "Unit",
@@ -7259,7 +7265,7 @@
    },
    "place_operations.remove_place": {
     "additionalProperties": false,
-    "description": "Removes a place the caller saved, for everyone and for Nora.",
+    "description": "Removes a place, for everyone and for Nora: one the caller saved, or one of their unit\nwhose saver no longer belongs to it.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -7276,6 +7282,7 @@
       "type": "integer"
      },
      "subject": {
+      "maxLength": 128,
       "pattern": "^[a-z]+:[0-9a-f]{12}$",
       "title": "Subject",
       "type": "string"
@@ -7307,7 +7314,7 @@
      "name": {
       "maxLength": 80,
       "minLength": 1,
-      "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029](?:[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*[^\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029])?$",
+      "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
       "title": "Name",
       "type": "string"
      },
@@ -7316,6 +7323,7 @@
       "type": "integer"
      },
      "subject": {
+      "maxLength": 128,
       "pattern": "^[a-z]+:[0-9a-f]{12}$",
       "title": "Subject",
       "type": "string"
@@ -7333,7 +7341,7 @@
    },
    "place_operations.save_place": {
     "additionalProperties": false,
-    "description": "Saves a place into the location circle of `room`, one of the caller's by its id.",
+    "description": "Saves a place for `unit`, one the caller belongs to; everybody in it sees the place.",
     "properties": {
      "coordinate": {
       "$ref": "#/components/schemas/PlaceCoordinate"
@@ -7351,7 +7359,7 @@
      "name": {
       "maxLength": 80,
       "minLength": 1,
-      "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029](?:[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*[^\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029])?$",
+      "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
       "title": "Name",
       "type": "string"
      },
@@ -7360,7 +7368,7 @@
        {
         "maxLength": 300,
         "minLength": 1,
-        "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029](?:[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]*[^\\s\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029])?$",
+        "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
         "type": "string"
        },
        {
@@ -7384,16 +7392,18 @@
       "default": null,
       "title": "Radius M"
      },
-     "room": {
-      "pattern": "^[a-z]+:[0-9a-f]{12}$",
-      "title": "Room",
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
       "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "room",
+     "unit",
      "name",
      "coordinate"
     ],
@@ -13707,7 +13717,7 @@
   },
   "/v1/presence/places": {
    "get": {
-    "description": "Homes and saved places of the location circles the caller shares now, by id. A home is a saved place where somebody who shares with the caller lives. A place of any other circle is nothing found.",
+    "description": "The places people saved for the units the caller belongs to, and the provider's in the location circles they share now, by id. A home is a provider's place where somebody who shares with the caller lives. Any other place is nothing found.",
     "operationId": "list_places",
     "parameters": [
      {
