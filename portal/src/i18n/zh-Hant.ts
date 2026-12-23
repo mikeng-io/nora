@@ -246,6 +246,7 @@ export const hant: Catalogue = {
   "graph.search": "搜尋字詞或名字",
   "graph.listPart": "這裏找得到 Nora 相信的和打算做的，其他說話要在這裏讀取過才找得到，並非全部。",
   "graph.older": "再看早一些的",
+  "graph.readingOlder": "正在讀更早的部分⋯⋯",
   "graph.nothingFound": "沒有相符的內容。",
   "graph.nothing": "過去一年沒有內容。你們聊天室裏說的話，以及 Nora 從中得出的，都會在這裏出現。",
   "graph.nothingLately": "最近幾個月沒有內容，正在讀取更早的部分。",

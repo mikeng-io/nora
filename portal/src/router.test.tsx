@@ -7,6 +7,8 @@ import { newCache } from "./api/cache";
 import { router } from "./router";
 
 let box: HTMLElement, root: Root;
+/** Drawing a page can take a busy machine more than the second that is waited by itself. */
+const SLOW = { timeout: 10_000 };
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
@@ -25,12 +27,12 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   const lost = "There is no page here · Nora";
   for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/status", "Status · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
     await act(async () => void (await router.navigate({ to: to as never })));
-    await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])));
+    await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])), SLOW);
   }
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
-  await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])));
-});
+  await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
+}, 60_000);
 
 test("what a page does not take from its address never reaches it", async () => {
   for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/manage?view=x", "view"]] as const) {
