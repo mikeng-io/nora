@@ -124,7 +124,7 @@ async def test_whoever_manages_anything_gets_the_same_answer(door: Door) -> None
 
 def _shown(part: str, state: str, since: str | None = None) -> dict[str, Any]:
     return {"id": part, "state": state, "reason": None, "since": since, "last_event_at": None,
-            "recorded_since": None}
+            "first_recorded_at": None}
 
 
 async def test_everyone_else_signed_in_is_shown_how_she_is_and_nothing_of_a_person(
@@ -264,10 +264,10 @@ async def test_interruptions_say_which_time_they_speak_for(door: Door) -> None:
     listed = json.loads((await door.get(HEALTH, "spaceadmin"))[1])["payload"]["items"]
     bridge = next(item for item in listed if item["id"] == "platform.signal")
     (item,) = payload["items"]
-    assert set(item) == {"state", "reason", "from", "until"}
-    assert (item["state"], item["from"]) == ("unavailable", bridge["since"])
+    assert set(item) == {"state", "reason", "since", "until"}
+    assert (item["state"], item["since"]) == ("unavailable", bridge["since"])
     assert payload["complete"] is True and payload["next_cursor"] is None
-    assert payload["covers"]["since"] == bridge["recorded_since"]
+    assert payload["covers"]["since"] == bridge["first_recorded_at"]
 
     raw = await door.client.get(PAST, headers=_h("spaceadmin"))
     answer = await raw.json()
@@ -327,4 +327,4 @@ async def test_a_part_that_is_on_and_was_never_recorded_is_unknown(door: Door) -
     body = json.loads((await door.get(f"{HEALTH}/positions", "spaceadmin"))[1])
     assert body["payload"] == {
         "id": "positions", "state": "unknown", "reason": None, "since": None,
-        "last_event_at": None, "recorded_since": None}
+        "last_event_at": None, "first_recorded_at": None}
