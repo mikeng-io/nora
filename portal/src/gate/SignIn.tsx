@@ -50,7 +50,7 @@ export function SignIn() {
             <button className="b" onClick={enter}><Brand of="telegram" />{t("signin.telegram")}</button>
           </>
         )}
-        {byCode && <CodeSteps done={enter} leave={() => setByCode(false)} go={t("signin.go")} />}
+        {byCode && <CodeSteps done={enter} leave={() => setByCode(false)} go={t("signin.go")} other={t("signin.otherWay")} />}
         <p className="small soft" style={{ marginTop: 16, textAlign: "center" }}>
           <Link to="/privacy">{t("legal.privacy")}</Link> · <Link to="/terms">{t("legal.terms")}</Link>
         </p>

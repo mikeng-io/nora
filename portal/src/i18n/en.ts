@@ -896,6 +896,7 @@ export const en = {
   "proof.go": "Use your passkey",
   "proof.waits": "Waiting for your device",
   "proof.code": "It's me",
+  "proof.leave": "Leave it as it is",
   "proof.notYet": "Your account is confirmed with a passkey or a second factor, and that can't be done here yet. Nothing changed.",
 
   "signin.story": "She keeps the thread, so nobody has to.",

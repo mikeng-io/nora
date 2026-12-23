@@ -158,8 +158,10 @@ function Recognition() {
   const { act, busy, failure } = useAct();
   const turn = async (to: "on" | "off") => {
     const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
-    await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
+    const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
     setAsked(false);
+    // Nora said it is done, so that stands even when she cannot be read right after.
+    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
     await client.invalidateQueries({ queryKey: q.recognition.queryKey });
   };
   return (

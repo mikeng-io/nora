@@ -14,6 +14,8 @@ vi.mock("glisse", () => ({
 let root: Root | undefined, box: HTMLElement;
 type Recognition = { state: string; since: string | null } | null;
 type Reply = { status: number; body: unknown };
+/** While set, the code is not answered until it resolves. */
+let checking: Promise<void> | null = null;
 
 /** The page over the sample, whose own identity and operations answer as told. */
 async function open(first: Recognition, replies: Reply[] = []) {
@@ -21,12 +23,13 @@ async function open(first: Recognition, replies: Reply[] = []) {
   const { YouPage } = await import("./YouPage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
-  const held = { recognition: first }, sent: { id: string; kind: string }[] = [];
+  const held = { recognition: first, who: "person-you", silent: false }, sent: { id: string; kind: string }[] = [];
   const get = api.GET.bind(api), post = api.POST.bind(api);
   vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/identities"
-    ? Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: "person-you", display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
+    ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
     : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
   vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: { id: string; kind: string } }) => {
+    if (path === "/v1/sign-in/session" && checking) return checking.then(() => (post as (...a: unknown[]) => unknown)(path, init));
     if (path !== "/v1/management/operations") return (post as (...a: unknown[]) => unknown)(path, init);
     sent.push(init.body);
     const { status, body } = replies.shift()!, response = new Response(null, { status });
@@ -40,7 +43,7 @@ async function open(first: Recognition, replies: Reply[] = []) {
   await sees(() => expect(["success", "error"]).toContain(client.getQueryState(["recognition"])?.status));
   // An answer is told to the page a moment after it came.
   await act(async () => { await new Promise((told) => setTimeout(told)); });
-  return { held, sent };
+  return { held, sent, session };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
@@ -55,7 +58,7 @@ const send = () => act(async () => { box.querySelector("[role=dialog] form")!.di
 const done: Reply = { status: 200, body: { outcome: "complete" } };
 
 beforeEach(() => { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; });
-afterEach(async () => { await act(async () => root?.unmount()); box.remove(); vi.restoreAllMocks(); });
+afterEach(async () => { await act(async () => root?.unmount()); box.remove(); vi.restoreAllMocks(); checking = null; });
 
 test("turning recognition off is asked once more, with what is deleted, before anything is sent", async () => {
   const { held, sent } = await open({ state: "on", since: null }, [done]);
@@ -91,8 +94,60 @@ test("turning it on asks for a new sign-in, and then the same operation goes on 
   expect(new Set(sent.map((s) => s.id)).size).toBe(1);
 });
 
+const asks: Reply = { status: 403, body: { error: "fresh_proof_required", step: "sign_in" } };
+/** Goes as far as the code, written but not sent. */
+async function toCode() {
+  await press(lever());
+  await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
+  await write("acct", "+85200000000");
+  await send();
+  await sees(() => expect(box.querySelector("#code")).not.toBeNull());
+  await write("code", "246810");
+}
+
+test("somebody else who signs in for the proof ends the page, and nothing is sent for them", async () => {
+  const { held, sent, session } = await open({ state: "off", since: null }, [asks]);
+  await toCode();
+  held.who = "person-other";
+  await send();
+  await sees(() => expect(session.get()).toMatchObject({ person: null, sure: false }));
+  expect(sent).toHaveLength(1);
+});
+
+test("the page ends for somebody else also when the window was closed while the code was looked at", async () => {
+  const { held, sent, session } = await open({ state: "off", since: null }, [asks]);
+  let answered = () => {};
+  checking = new Promise((go) => { answered = go; });
+  await toCode();
+  await send();
+  await press(button("close"));
+  expect(session.get().person).toBe("person-you");
+  held.who = "person-other";
+  answered();
+  await sees(() => expect(session.get()).toMatchObject({ person: null, sure: false }));
+  expect(sent).toHaveLength(1);
+});
+
+test("where Nora cannot say who signed in the page is nobody's", async () => {
+  const { held, sent, session } = await open({ state: "off", since: null }, [asks]);
+  await toCode();
+  held.silent = true;
+  await send();
+  await sees(() => expect(session.get().person).toBeNull());
+  expect(sent).toHaveLength(1);
+});
+
+test("an off that is done shows as off, also when it cannot be read right after", async () => {
+  const { held } = await open({ state: "on", since: null }, [done]);
+  await press(lever());
+  held.recognition = null;
+  await press(button("Turn it off"));
+  await sees(() => expect(box.textContent).toContain("can't be read right now"));
+  expect(lever()?.getAttribute("aria-checked")).toBe("false");
+});
+
 test("leaving the proof changes nothing", async () => {
-  const { sent } = await open({ state: "off", since: null }, [{ status: 403, body: { error: "fresh_proof_required", step: "sign_in" } }]);
+  const { sent } = await open({ state: "off", since: null }, [asks]);
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   await press(button("close"));

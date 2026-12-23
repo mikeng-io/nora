@@ -879,6 +879,7 @@ export const hant: Catalogue = {
   "proof.go": "使用通行密鑰",
   "proof.waits": "正在等待你的裝置",
   "proof.code": "是我本人",
+  "proof.leave": "不作更改",
   "proof.notYet": "你的帳戶要用通行密鑰或第二重驗證確認，但這裏暫時未能做到。沒有作出任何更改。",
 
   "signin.story": "有她記住來龍去脈，誰都不必費神。",

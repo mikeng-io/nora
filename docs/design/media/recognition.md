@@ -102,8 +102,8 @@ tags anyone for her to begin. She already holds the evidence:
 recognition on, for everyone who belongs to the unit. A person who does not want it says so to
 Nora in chat, or turns it off under [You](../web/gallery.md). In chat it covers only whoever sent
 the message, never someone they name, and it can only be turned off there. Turning it on again
-needs fresh proof of who they are, under You. Where identities come from files nobody can sign in
-to give it, so there the operator turns it on at the host for the person who asks.
+needs fresh proof of who they are, under You. Where nobody can [sign in](../identity/identity.md#social-consent)
+yet, the operator turns it on at the host for the person who asks.
 
 The choice to be off is the person's, across every unit. Learning and matching always ask about
 the unit a picture belongs to. Whether recognition is on or off, the whole picture still goes to

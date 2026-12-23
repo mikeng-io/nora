@@ -22,7 +22,7 @@ async function recognised(): Promise<Read<Schemas["RecognitionItem"]>> {
 }
 
 /** Who is signed in. Nora names one person, the one who asks; anything else says nobody. */
-async function own(): Promise<Read<Me>> {
+export async function own(): Promise<Read<Me>> {
   const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
   const [person, ...others] = payload?.items ?? [];
   if (!person || others.length) throw new Unavailable(when);

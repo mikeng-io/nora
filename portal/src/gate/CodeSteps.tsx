@@ -7,7 +7,11 @@ import { t } from "../i18n";
 type Platform = "signal" | "whatsapp";
 
 /** Signs in with a code that Nora writes to an account she knows: which account, then the code. */
-export function CodeSteps({ done, leave, go }: { done: () => void; leave: () => void; go: string }) {
+export function CodeSteps({ done, leave, go, other }: {
+  /** Called once a session was opened, even if the form has been closed by then. */
+  done: () => void;
+  leave: () => void; go: string; other: string;
+}) {
   const [sent, setSent] = useState<{ challenge: string; platform: Platform } | null>(null);
   const [platform, setPlatform] = useState<Platform>("signal");
   const [account, setAccount] = useState("");
@@ -42,7 +46,7 @@ export function CodeSteps({ done, leave, go }: { done: () => void; leave: () => 
       </div>
       {error && <p className="note bad" role="alert">{error}</p>}
       <button className="b pri" disabled={busy}>{t("signin.sendCode")}</button>
-      <button type="button" className="b q" onClick={leave}>{t("signin.otherWay")}</button>
+      <button type="button" className="b q" onClick={leave}>{other}</button>
     </form>
   );
   return (

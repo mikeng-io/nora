@@ -879,6 +879,7 @@ export const hans: Catalogue = {
   "proof.go": "使用通行密钥",
   "proof.waits": "正在等待你的设备",
   "proof.code": "是我本人",
+  "proof.leave": "不作更改",
   "proof.notYet": "你的账户要用通行密钥或第二重验证确认，但这里暂时还做不到。没有作出任何更改。",
 
   "signin.story": "有她记住来龙去脉，谁都不必费神。",

@@ -40,8 +40,10 @@ PEOPLE = Persons(
 )
 
 
-def _cfg(backend: str) -> Any:
-    return SimpleNamespace(identity=SimpleNamespace(backend=backend))
+def _cfg(backend: str, *, recognising: bool = True) -> Any:
+    return SimpleNamespace(
+        identity=SimpleNamespace(backend=backend),
+        media=SimpleNamespace(recognition=SimpleNamespace(enabled=recognising)))
 
 
 async def _off(engine: AsyncEngine, *ids: str) -> None:
@@ -58,6 +60,7 @@ async def test_it_brings_back_the_person_named_under_every_id_and_nobody_else(
     said = await turn_on_again(_cfg("file"), clean_pg_url, PEOPLE, "ada-old")
 
     assert said.startswith("ada may be recognised again")
+    assert "learns their face afresh" in said
     assert await _states(engine, "ada", "ada-old", "bea") == {
         "ada": ("on", "operator"), "ada-old": ("on", "operator"), "bea": ("off", "bea")}
 
@@ -81,3 +84,22 @@ async def test_it_refuses_where_people_sign_in_and_for_an_unknown_person(
         await turn_on_again(_cfg(backend), clean_pg_url, PEOPLE, person_id)
 
     assert await _states(engine, "ada") == {"ada": ("off", "ada")}
+
+
+async def test_it_does_not_promise_learning_while_nobody_is_recognised(
+    engine: AsyncEngine, clean_pg_url: str,
+) -> None:
+    await _off(engine, "ada")
+
+    said = await turn_on_again(_cfg("file", recognising=False), clean_pg_url, PEOPLE, "ada")
+
+    assert "nothing is learned while [media.recognition] is off" in said
+
+
+async def test_a_database_that_is_away_is_said_in_one_line() -> None:
+    away = "postgresql+asyncpg://nora:private@127.0.0.1:1/nora"
+
+    with pytest.raises(RecognitionCliError, match="could not be used") as failed:
+        await turn_on_again(_cfg("file"), away, PEOPLE, "ada")
+
+    assert "private" not in str(failed.value)
