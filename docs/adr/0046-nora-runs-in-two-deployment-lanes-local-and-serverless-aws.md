@@ -10,7 +10,8 @@ owns: []
   held `proposed` pending verification probes; amended 2026-12-22: the database is the
   deployer's choice, and where the lane lives and what its first version leaves out; amended
   2026-12-23: the operator agreed what starts Nora's work on AWS, how functions reach the two
-  tasks, the first version's extent, models from any provider, and a monthly spending limit)
+  tasks, the first version's extent, models from any provider, a monthly spending limit, and CDK
+  in place of Terraform)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -47,8 +48,10 @@ scales on demand.
    `app/` packages and satisfy the same behavioral and contract suites. Cloud bindings live
    strictly in optional adapters, slim runtime entrypoints, and deployment infrastructure (with
    operational topology documented under `docs/operations/` when built). AWS is a deployment
-   option in this repository, and its Terraform lives here (operator, 2026-12-22), proposed under
-   `deploy/aws/`. The operator's own running Nora never moves to AWS (operator, 2026-12-22).
+   option in this repository, and its CDK app lives here, under `deploy/aws/` (operator,
+   2026-12-22; CDK in place of Terraform 2026-12-23, because the operator wants a one-click deploy:
+   AWS's button starts a CloudFormation template, which CDK writes and Terraform does not). The operator's own
+   running Nora never moves to AWS (operator, 2026-12-22).
 2. **Multi-process safety becomes a core prerequisite.** Before any horizontal AWS lane runs:
    - The room conversation slot (`docs/design/cognition/execution.md`) moves from process memory
      into PostgreSQL, as a lease with an owner and an expiry time, because a frozen function keeps

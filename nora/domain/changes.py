@@ -86,10 +86,9 @@ class ChangeShape:
                 and len(change.scope) in self.scope_parts and change.kind in self.kinds)
 
 
-# Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
-# files (platform, conversation id); lines, the person whose direct line changed; music, a unit;
-# places, a unit, or a circle and a unit; holdings, a unit and each row's member inputs
-# (`holding_notices`).
+# Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes: a
+# room for files, a person for lines, a unit for music, a unit or a circle and a unit for places,
+# and for holdings a unit and each row's member inputs (`holding_notices`).
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),

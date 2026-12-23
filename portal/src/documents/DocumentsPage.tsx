@@ -60,7 +60,7 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
     <li className="leaf">
       <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{read.isPending && <Waiting what={d.title} like="words" many={5} />}{!read.isPending && !whole && <div className="nocopy"><Cut /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
-      <span className="small soft">{[d.room ?? t("documents.yours"), clock(d.updated_at)].join(" · ")}</span>
+      <span className="small soft">{[d.room ? d.room.name ?? t("room.unnamed") : t("documents.yours"), clock(d.changed_at)].join(" · ")}</span>
     </li>
   );
 }

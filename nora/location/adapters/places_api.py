@@ -16,14 +16,13 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
+    NamedRoom,
     OperationAnswer,
     OperationRequest,
     Page,
     Read,
     ReadRequest,
 )
-from nora.domain.identity import room_handle
-from nora.domain.lineage import room_key
 from nora.location.app.places import PlaceOperations, PlaceReads
 from nora.location.domain.saved_places import (
     NAME_MAX,
@@ -50,6 +49,7 @@ T = TypeVar("T")
 U = TypeVar("U")
 
 RoomLabel = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 
 #: One line of words: no blank ends, and no character that is not seen, such as one of no width or
 #: one that turns the direction of the text.
@@ -145,13 +145,15 @@ _KINDS: tuple[tuple[str, type[_Op]], ...] = (
 )
 
 
-def _item(shown: ShownPlace, room_label: RoomLabel) -> PlaceItem:
-    room, saver = shown.room, shown.saved_by
+def _item(
+    shown: ShownPlace, room_label: RoomLabel | None, primary_room: PrimaryRoom | None,
+) -> PlaceItem:
+    room = None if shown.room is None else NamedRoom.of(shown.room, room_label, primary_room)
+    saver = shown.saved_by
     return PlaceItem(
         id=shown.id, name=shown.name, kind=shown.kind, unit=shown.unit,
         people=[PersonRef(id=person, name=name) for person, name in shown.people],
-        room=None if room is None else RoomRef(
-            id=room_handle(room_key(*room)), name=room_label(*room) or None),
+        room=None if room is None else RoomRef(id=room.id, name=room.name),
         coordinate=PlaceCoordinate(latitude=shown.lat, longitude=shown.lng),
         radius_m=shown.radius_m, note=shown.note,
         saved_by=None if saver is None else PersonRef(id=saver[0], name=saver[1]),
@@ -190,11 +192,14 @@ def _ask(body: Any) -> PlaceAsk:
     raise TypeError("unexpected place operation payload")
 
 
-def places_route(reads: PlaceReads, room_label: RoomLabel) -> CollectionRoute[PlaceItem]:
+def places_route(
+    reads: PlaceReads, room_label: RoomLabel | None = None,
+    primary_room: PrimaryRoom | None = None,
+) -> CollectionRoute[PlaceItem]:
     """Declare `GET /v1/presence/places` and its one item, for a signed-in person."""
 
     def _shown(place: ShownPlace) -> PlaceItem:
-        return _item(place, room_label)
+        return _item(place, room_label, primary_room)
 
     async def _list(request: ReadRequest) -> Read[Page[PlaceItem]]:
         read = await reads.list(_person_id(request.caller), cursor=request.cursor,

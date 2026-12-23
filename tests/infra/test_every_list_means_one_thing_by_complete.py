@@ -13,6 +13,8 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import private_routes, public_routes
+from nora.location.app.places import PlaceReads
+from nora.location.domain.saved_places import UnitPlace
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
@@ -182,6 +184,36 @@ async def _songs(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+class _Saved:
+    """A unit's three saved places, their saver, and nobody who shares a circle."""
+
+    async def of_units(self, _units: frozenset[str]) -> tuple[UnitPlace, ...]:
+        return tuple(UnitPlace(
+            id=f"place:{n}", unit=UNIT, name=f"Place {n}", lat=1.0, lng=1.0, radius_m=75.0,
+            note=None, saved_by="alice", saved_at=ago(hours=n), revision=1) for n in (1, 2, 3))
+
+    async def canonical_person(self, _person: str) -> None:
+        return None
+
+    async def snapshot_access(self, _viewer: str) -> dict[str, Any]:
+        return {}
+
+
+async def _places(_env: dict[str, Any]) -> list[Page]:
+    async def units(_person: str) -> tuple[str, ...]:
+        return (UNIT,)
+
+    saved: Any = _Saved()
+    reads = PlaceReads(store=saved, positions=saved, bindings=saved, member_units=units,
+                       location_unit=lambda _platform, _room: None)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list("alice", cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -190,6 +222,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("music", "songs"): _songs,
+    ("presence", "places"): _places,
     ("management", "resources"): _resources,
     ("management", "statements"): _statements,
     ("management", "subjects"): _subjects,

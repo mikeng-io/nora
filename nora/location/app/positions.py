@@ -90,7 +90,7 @@ class PositionReads:
             room_rosters[(platform, conv_id)] = (unit, frozenset(roster))
         return admitted_people(viewer, circles=circles, room_rosters=room_rosters)
 
-    async def resolve_targets(
+    async def position_targets(
         self,
         ordered_ids: list[str],
         admitted: Mapping[str, AdmittedPerson],
@@ -126,7 +126,7 @@ class PositionReads:
         try:
             before = await self.snapshot_access(viewer)
             ordered_before = sorted(before)[:MAX_PAGE_LIMIT]
-            names, targets = await self.resolve_targets(ordered_before, before)
+            names, targets = await self.position_targets(ordered_before, before)
             fetched = await self._store.read_positions(targets)
             after = await self.snapshot_access(viewer)
             if set(after) - set(before):

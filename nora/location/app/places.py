@@ -133,7 +133,7 @@ class PlaceReads:
         if not before.people:
             return []
         found = await self._store.provided(frozenset(before.people))
-        names, targets = await self._positions.resolve_targets(sorted(admitted), admitted)
+        names, targets = await self._positions.position_targets(sorted(admitted), admitted)
         ids = {target.person_id: target.identity_ids for target in targets}
         after = await self.circles(viewer)
         if not after.people.keys() <= before.people.keys():

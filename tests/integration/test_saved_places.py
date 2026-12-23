@@ -147,6 +147,10 @@ def _registration() -> SqlItemRegistration:
     return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions())
 
 
+def _primary(_platform: str, room: str) -> str:
+    return "room-1" if room == "room-1-before" else room
+
+
 def _identify(authorization: str | None) -> Caller | None:
     name = (authorization or "").removeprefix("Bearer ")
     return Caller(kind=CallerKind.PERSON, person_id=name) if name else None
@@ -180,7 +184,8 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
         named_rooms=made.named_rooms, current_circles=made.current_circles,
         location_unit=lambda platform, room: made.units.get((platform, room)))
     app: web.Application = build_door(
-        routes=(places_route(made.places.reads, lambda _p, _r: "Family"),), identify=_identify,
+        routes=(places_route(made.places.reads, lambda _p, _r: "Family", _primary),),
+        identify=_identify,
         record=lambda *_a: None, trace_id=lambda: None,
         operations=(place_operations_route(made.places.operations),))
     made.client = await aiohttp_client(app)
@@ -287,6 +292,20 @@ async def test_that_somebody_lives_at_a_place_never_shows_to_who_does_not_share_
         real = await world.do("cleo", alter(kind, items["Home"]["id"], 1, **more))
         assert said(real) == said(await world.do("cleo", alter(kind, GONE, 1, **more)))
     assert (await world.do("cleo", save(name="Home")))[1]["outcome"] == "complete"
+
+
+async def test_a_room_with_several_ids_is_told_under_the_one_it_is_listed_by(
+    world: World,
+) -> None:
+    former = ("signal", "room-1-before")
+    world.rooms, world.units = {former: world.rooms[ROOM]}, {former: UNIT}
+    for person in ("ada", "ben"):
+        await world.bindings.set_membership(
+            person_id=person, scope=Scope(ScopeKind.ROOM, scope_id(*former)), member=True,
+            source="authored")
+    await world.provider_lists(provided("Library", "p-1"))
+    _, listed = await world.get("ada", "/v1/presence/places")
+    assert [item["room"]["id"] for item in listed["payload"]["items"]] == [handle(ROOM)]
 
 
 async def test_a_provider_place_is_of_its_circle_and_nobodys_to_change(world: World) -> None:
@@ -539,6 +558,18 @@ async def test_a_place_a_person_saves_is_none_of_the_provider_s(world: World) ->
     circle = Circle(CIRCLE, frozenset({"ada", "ben"}))
     assert await build_presence_places_payload(
         presence=world.store, circles=(circle,), units=(UNIT,)) == []
+
+
+async def test_a_snapshot_that_cannot_be_compared_is_written_and_told_all_the_same(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unread(**_asked: Any) -> list[SavedPlace]:
+        raise RuntimeError("unread")
+
+    with monkeypatch.context() as during:
+        during.setattr(world.store, "places_for", unread)
+        await world.provider_lists(provided("Library", "p-1"))
+    assert await world.names("ada") == ["Library"]
 
 
 async def test_the_list_is_paged_by_id_without_loss(world: World) -> None:
