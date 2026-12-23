@@ -140,18 +140,16 @@ class SqlStatementReads:
         )
         return None if rows is None else tuple(_known(row) for row in rows)
 
-    async def changes_on(
-        self, resource: ResourceAddress, actions: frozenset[Action], *,
-        before: datetime | None, skip: int, limit: int,
+    async def changes_of(
+        self, asked: SubjectsAsked, *, before: datetime | None, skip: int, limit: int,
     ) -> tuple[StatementChange, ...]:
-        rows = await statement_changes.changes_on(
-            self._engine, resource.kind.value, resource.key,
-            tuple(sorted(action.value for action in actions)),
-            before=before, skip=skip, limit=limit,
-        )
+        rows = await statement_changes.changes_of(
+            self._engine, _filter(asked), before=before, skip=skip, limit=limit)
         return tuple(
             StatementChange(
                 holder=ANYONE if row.holder is None else Identity(row.holder), name=row.name,
-                statement=_statement(row.holder, row, resource), given=row.given, at=row.at)
+                statement=_statement(
+                    row.holder, row, ResourceAddress(ResourceKind(row.kind), row.key)),
+                given=row.given, at=row.at)
             for row in rows
         )

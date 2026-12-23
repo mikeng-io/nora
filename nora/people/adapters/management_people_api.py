@@ -10,8 +10,9 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from nora.domain.access_contract import ANYONE, Identity, Subject
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -25,7 +26,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.managed import OutcomeStatus
-from nora.domain.managed_ports import StatementChange, StatementReads, TopologySource
+from nora.domain.managed_ports import StatementReads, TopologySource
 from nora.people.adapters.management_reach_api import (
     _DISCOVERY_SOURCE,
     _SELF_SCOPE,
@@ -42,9 +43,8 @@ from nora.people.adapters.management_reach_api import (
     _unavailable,
 )
 from nora.people.app.managed_authority import AuthorityService
-from nora.people.app.management_changes import list_changes
+from nora.people.app.management_changes import ShownChange, list_changes
 from nora.people.app.management_people import ShownPerson, list_people
-from nora.people.app.management_reach import ShownSource
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import CollectionRoute, PersonRef
 
@@ -66,8 +66,9 @@ class PersonAccountItem(BaseModel):
 
 class PersonItem(BaseModel):
     """Somebody within the asked resource. `ready` is whether they have a passkey or a second
-    factor, which a management action needs; it is null for a caller who does not hold
-    `delegate` there, and when it could not be read, which `from.failed` then says."""
+    factor, which a management action needs. It is told of oneself, and of everyone to a caller
+    who holds `delegate` within the resource; else null, as when `from.failed` has
+    `people.proofs`: it could not be read."""
 
     id: str
     name: str | None
@@ -77,10 +78,11 @@ class PersonItem(BaseModel):
 
 
 class ChangeItem(BaseModel):
-    """One statement given or taken back on the asked resource, through one source: another
+    """One statement given or taken back on `resource`, through one source: another
     source may still hold it. `changed_by` is null where who did it is not recorded."""
 
     kind: Literal["given", "taken_back"]
+    resource: str
     subject: SubjectItem | Literal["anyone"]
     action: _ActionName
     effect: _EffectName
@@ -104,11 +106,20 @@ class PeopleSearch(PeopleQuery):
 
 
 class ChangesQuery(BaseModel):
-    """Changes are read one resource at a time; the filter is required."""
+    """Exactly one of `resource`, that one alone, and `within`, with what the caller manages
+    below it; `person` an identity id or `anyone`."""
 
     model_config = ConfigDict(extra="forbid")
 
-    resource: _Id
+    resource: _Id | None = None
+    within: _Id | None = None
+    person: _Id | None = None
+
+    @model_validator(mode="after")
+    def _one_place(self) -> ChangesQuery:
+        if (self.resource is None) == (self.within is None):
+            raise ValueError("name one of resource and within")
+        return self
 
 
 def _digest(*asked: str | None) -> str:
@@ -156,8 +167,10 @@ def _project_person(item: ShownPerson) -> PersonItem:
     )
 
 
-def _project_change(change: StatementChange, source: ShownSource) -> ChangeItem:
+def _project_change(item: ShownChange) -> ChangeItem:
+    change, source = item.change, item.source
     return ChangeItem.model_validate({
+        "resource": item.resource,
         "subject": _subject(change.holder, change.name),
         "action": change.statement.action.value, "effect": change.statement.effect.value,
         "kind": "given" if change.given else "taken_back", "changed_at": change.at,
@@ -226,16 +239,20 @@ def access_changes_route(
     services: Mapping[str, frozenset[str]] | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[ChangeItem]:
-    """Declare the `management` `changes` collection, read one resource at a time."""
+    """Declare the `management` `changes` collection, read on one resource or within it."""
 
     async def _list(request: ReadRequest) -> Read[Page[ChangeItem]]:
         observed_at = clock()
-        resource = request.params.resource
-        digest = _digest(resource)
+        params: ChangesQuery = request.params
+        digest = _digest(params.resource, params.within, params.person)
+        person: Subject | None = None
+        if params.person is not None:
+            person = ANYONE if params.person == "anyone" else Identity(params.person)
         before, skip = _changes_after(request.cursor, digest)
         try:
             outcome, page = await list_changes(
-                request.caller, resource, before=before, skip=skip,
+                request.caller, params.resource or params.within or "",
+                deep=params.within is not None, person=person, before=before, skip=skip,
                 limit=request.limit or DEFAULT_PAGE_LIMIT, topology=topology,
                 authority=authority, reads=reads, services=services or {},
             )
@@ -248,21 +265,22 @@ def access_changes_route(
             return _nothing_found(_CHANGES_SOURCE, observed_at)
         cursor = None
         if page.more:
-            last = page.changes[-1][0].at
-            given = sum(change.at == last for change, _ in page.changes)
+            last = page.changes[-1].change.at
+            given = sum(item.change.at == last for item in page.changes)
             cursor = encode_cursor({
                 "v": 1, "f": digest, "at": last.isoformat(),
                 "skip": given + (skip if last == before else 0),
             })
-        items = tuple(_project_change(change, source) for change, source in page.changes)
+        items = tuple(_project_change(item) for item in page.changes)
         return _ok(
             _CHANGES_SOURCE, observed_at,
-            Page(items=items, order="changed_at desc", next_cursor=cursor), partial=False)
+            Page(items=items, order="changed_at desc", next_cursor=cursor,
+                 complete=not page.partial), partial=page.partial)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="changes", stable_name="access_changes",
         item_type=ChangeItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=ChangesQuery, paged=True,
-        description="What was given and taken back on one resource, newest first, for whoever "
-        "may read the statements that stand there.",
+        description="What was given and taken back on one resource, or within it, newest first, "
+        "for whoever may read the statements that stand there.",
     )

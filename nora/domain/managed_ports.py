@@ -545,11 +545,10 @@ class StatementReads(Protocol):
         `subject_place` order past `after`'s place among them; None when `after` is not."""
         ...
 
-    async def changes_on(
-        self, resource: ResourceAddress, actions: frozenset[Action], *,
-        before: datetime | None, skip: int, limit: int,
+    async def changes_of(
+        self, asked: SubjectsAsked, *, before: datetime | None, skip: int, limit: int,
     ) -> tuple[StatementChange, ...]:
-        """At most `limit` changes of statements of `actions` on `resource` itself, newest
-        first, at `before` or earlier and past the first `skip`. Identities that became one
-        read as if they always were: joining them is no change."""
+        """At most `limit` changes of the statements `asked` names, newest first, at `before`
+        or earlier and past the first `skip`. Identities that became one read as if they
+        always were: joining them is no change."""
         ...

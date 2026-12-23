@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 
 from nora.domain.access_contract import (
     ANYONE,
-    Action,
     Identity,
     ResourceAddress,
     Statement,
@@ -140,9 +139,8 @@ class FakeStatementReads:
             found = found[place + 1:]
         return tuple(found[:limit])
 
-    async def changes_on(
-        self, resource: ResourceAddress, actions: frozenset[Action], *,
-        before: datetime | None, skip: int, limit: int,
+    async def changes_of(
+        self, asked: SubjectsAsked, *, before: datetime | None, skip: int, limit: int,
     ) -> tuple[StatementChange, ...]:
         if self.down:
             raise RuntimeError("fake statement reads are down")
@@ -159,7 +157,8 @@ class FakeStatementReads:
             stood = (stood - released) | added
             now = await now_is(stood)
             for statement in was ^ now:
-                if statement.resource == resource and statement.action in actions:
+                if statement.action in asked.places.get(statement.resource, frozenset()) and (
+                        asked.person is None or statement.subject == asked.person):
                     held = await self._held(statement)
                     found.append(StatementChange(
                         held.holder, held.name, statement, statement in now, at))

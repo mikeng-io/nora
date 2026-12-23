@@ -110,9 +110,12 @@ async def statements_on(engine: AsyncEngine, kind: str, key: str) -> tuple[State
     )
 
 
-def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
-    """The rows `asked` names: its places with their actions, then its person and its text."""
-    triples = [(p.kind, p.key, action) for p in asked.places for action in p.actions]
+def placed(
+    places: tuple[Place, ...], kind: sa.ColumnElement[str], key: sa.ColumnElement[str],
+    action: sa.ColumnElement[str],
+) -> sa.ColumnElement[bool]:
+    """Whether a row's own columns name one of `places` and an action read there."""
+    triples = [(p.kind, p.key, act) for p in places for act in p.actions]
     scope = sa.select(
         sa.func.unnest(
             sa.literal([t[0] for t in triples], ARRAY(sa.Text)),
@@ -120,10 +123,13 @@ def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
             sa.literal([t[2] for t in triples], ARRAY(sa.Text)),
         ).table_valued("kind", "key", "action").render_derived()
     ).subquery("scope")
+    return sa.tuple_(kind, key, action).in_(sa.select(scope.c.kind, scope.c.key, scope.c.action))
+
+
+def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
+    """The rows `asked` names: its places with their actions, then its person and its text."""
     where: list[sa.ColumnElement[bool]] = [
-        sa.tuple_(_STMT.c.resource_kind, _STMT.c.resource_key, _STMT.c.action).in_(
-            sa.select(scope.c.kind, scope.c.key, scope.c.action)),
-    ]
+        placed(asked.places, _STMT.c.resource_kind, _STMT.c.resource_key, _STMT.c.action)]
     if asked.person == "":
         where.append(_STMT.c.subject_id.is_(None))
     elif asked.person is not None:

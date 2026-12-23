@@ -33,7 +33,7 @@
     "type": "object"
    },
    "ChangeItem": {
-    "description": "One statement given or taken back on the asked resource, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
+    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
     "properties": {
      "action": {
       "enum": [
@@ -78,6 +78,10 @@
       "title": "Kind",
       "type": "string"
      },
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
      "source": {
       "$ref": "#/components/schemas/SourceItem"
      },
@@ -96,6 +100,7 @@
     },
     "required": [
      "kind",
+     "resource",
      "subject",
      "action",
      "effect",
@@ -3140,7 +3145,7 @@
     "type": "object"
    },
    "PersonItem": {
-    "description": "Somebody within the asked resource. `ready` is whether they have a passkey or a second\nfactor, which a management action needs; it is null for a caller who does not hold\n`delegate` there, and when it could not be read, which `from.failed` then says.",
+    "description": "Somebody within the asked resource. `ready` is whether they have a passkey or a second\nfactor, which a management action needs. It is told of oneself, and of everyone to a caller\nwho holds `delegate` within the resource; else null, as when `from.failed` has\n`people.proofs`: it could not be read.",
     "properties": {
      "accounts": {
       "items": {
@@ -11034,18 +11039,64 @@
   },
   "/v1/management/changes": {
    "get": {
-    "description": "What was given and taken back on one resource, newest first, for whoever may read the statements that stand there.",
+    "description": "What was given and taken back on one resource, or within it, newest first, for whoever may read the statements that stand there.",
     "operationId": "list_access_changes",
     "parameters": [
      {
       "in": "query",
       "name": "resource",
-      "required": true,
+      "required": false,
       "schema": {
-       "maxLength": 128,
-       "minLength": 1,
-       "title": "Resource",
-       "type": "string"
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Resource"
+      }
+     },
+     {
+      "in": "query",
+      "name": "within",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Within"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
       }
      },
      {

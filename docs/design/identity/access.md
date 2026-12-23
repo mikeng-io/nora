@@ -149,8 +149,9 @@ allow.
   platform a member list or a room within the resource sees them on, by the label and never
   by an identifier; without a label, by the last four digits of its phone. When they hold
   several on one platform, nothing says which was seen, so only the platform is told.
-- **Whether somebody could be given a management action**, one yes or no about their
-  [proof](../web/sign-in.md#fresh-proof), is told to a holder of delegate there.
+- **Whether somebody could be given a management action** is one yes or no about their
+  [proof](../web/sign-in.md#fresh-proof). A holder of delegate anywhere within the resource is
+  told it of the people there, and everyone of themselves.
 - **What changed is read as what stands.** Whoever reads the statements of an action on a
   resource reads when one was given and taken back there, through which source, and by whom
   where that is recorded. That two identities became one is never such a change: what

@@ -1,4 +1,4 @@
-"""What changed in the statements on one resource, from the history the database keeps of every
+"""What changed in the statements on some resources, from the history the database keeps of every
 row, with each subject as the identity it now is."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.schema import ROW_HISTORY
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_ALIAS, MANAGED_PERSON
+from nora.infra.sql.statement_reads import SubjectsWhere, placed
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,8 @@ class ChangeRow:
 
     holder: str | None
     name: str
+    kind: str
+    key: str
     action: str
     effect: str
     source: str
@@ -31,7 +34,7 @@ _OWN = MANAGED_PERSON.alias("own")
 _NAMED = MANAGED_PERSON.alias("named")
 
 
-def _held(kind: str, key: str, actions: tuple[str, ...]) -> sa.CTE:
+def _held(asked: SubjectsWhere) -> sa.CTE:
     """Each stretch of time a row stood, under the identity its subject now is."""
     # `since` is when the transaction that wrote the row began, as the statement itself says.
     image = _H.c.image
@@ -40,9 +43,19 @@ def _held(kind: str, key: str, actions: tuple[str, ...]) -> sa.CTE:
         (_OWN.c.person_id.is_not(None), subject),
         else_=sa.func.coalesce(MANAGED_ALIAS.c.person_id, subject),
     )
+    where = [
+        _H.c.table_name == ACCESS_STATEMENT.name, _H.c.op != "delete",
+        placed(asked.places, image["resource_kind"].astext, image["resource_key"].astext,
+               image["action"].astext),
+    ]
+    if asked.person == "":
+        where.append(subject.is_(None))
+    elif asked.person is not None:
+        where.append(holder == asked.person)
     return (
         sa.select(
-            holder.label("holder"), image["action"].astext.label("action"),
+            holder.label("holder"), image["resource_kind"].astext.label("kind"),
+            image["resource_key"].astext.label("key"), image["action"].astext.label("action"),
             image["effect"].astext.label("effect"), image["source"].astext.label("source"),
             sa.cast(image["created_at"].astext, sa.DateTime(timezone=True)).label("since"),
             sa.func.coalesce(_H.c.superseded_at, sa.literal_column("'infinity'::timestamptz"))
@@ -51,64 +64,57 @@ def _held(kind: str, key: str, actions: tuple[str, ...]) -> sa.CTE:
         .select_from(
             _H.outerjoin(_OWN, _OWN.c.person_id == subject)
             .outerjoin(MANAGED_ALIAS, MANAGED_ALIAS.c.former_person_id == subject))
-        .where(
-            _H.c.table_name == ACCESS_STATEMENT.name, _H.c.op != "delete",
-            image["resource_kind"].astext == kind, image["resource_key"].astext == key,
-            image["action"].astext.in_(actions),
-        )
+        .where(*where)
         .cte("held")
     )
 
 
-async def changes_on(
-    engine: AsyncEngine, kind: str, key: str, actions: tuple[str, ...], *,
-    before: datetime | None, skip: int, limit: int,
+async def changes_of(
+    engine: AsyncEngine, asked: SubjectsWhere, *, before: datetime | None, skip: int, limit: int,
 ) -> tuple[ChangeRow, ...]:
     """One query: the stretches that touch are one, so a row moved from an identity to the one
-    it became, in one transaction, neither ends nor begins anything."""
-    held = _held(kind, key, actions)
-    same = (held.c.holder, held.c.action, held.c.effect, held.c.source)
-    order = (held.c.since, held.c.until)
+    it became, in one transaction, neither ends nor begins anything. `asked.text` is not read."""
+    held = _held(asked)
+    names = ("holder", "kind", "key", "action", "effect", "source")
+
+    def same(table: sa.FromClause) -> list[sa.ColumnElement[str]]:
+        return [table.c[name] for name in names]
+
     reached = sa.func.max(held.c.until).over(
-        partition_by=same, order_by=order, rows=(None, -1))
+        partition_by=same(held), order_by=(held.c.since, held.c.until), rows=(None, -1))
     marked = sa.select(
-        held, sa.case((held.c.since <= reached, 0), else_=1).label("starts")).cte("marked")
-    m = marked.c
+        *same(held), held.c.since, held.c.until,
+        sa.case((held.c.since <= reached, 0), else_=1).label("starts")).cte("marked")
     numbered = sa.select(
-        m.holder, m.action, m.effect, m.source, m.since, m.until,
-        sa.func.sum(m.starts).over(
-            partition_by=(m.holder, m.action, m.effect, m.source),
-            order_by=(m.since, m.until), rows=(None, 0)).label("stretch"),
+        *same(marked), marked.c.since, marked.c.until,
+        sa.func.sum(marked.c.starts).over(
+            partition_by=same(marked), order_by=(marked.c.since, marked.c.until),
+            rows=(None, 0)).label("stretch"),
     ).cte("numbered")
-    n = numbered.c
     stretch = (
-        sa.select(
-            n.holder, n.action, n.effect, n.source,
-            sa.func.min(n.since).label("since"), sa.func.max(n.until).label("until"))
-        .group_by(n.holder, n.action, n.effect, n.source, n.stretch).cte("stretch")
+        sa.select(*same(numbered), sa.func.min(numbered.c.since).label("since"),
+                  sa.func.max(numbered.c.until).label("until"))
+        .group_by(*same(numbered), numbered.c.stretch).cte("stretch")
     )
-    s = stretch.c
-    columns = (s.holder, s.action, s.effect, s.source)
     change = sa.union_all(
-        sa.select(*columns, sa.true().label("given"), s.since.label("at")),
-        sa.select(*columns, sa.false().label("given"), s.until.label("at"))
-        .where(sa.func.isfinite(s.until)),
+        sa.select(*same(stretch), sa.true().label("given"), stretch.c.since.label("at")),
+        sa.select(*same(stretch), sa.false().label("given"), stretch.c.until.label("at"))
+        .where(sa.func.isfinite(stretch.c.until)),
     ).subquery("change")
-    c = change.c
     query = (
-        sa.select(
-            c.holder, c.action, c.effect, c.source, c.given, c.at,
-            sa.func.coalesce(_NAMED.c.display_name, "").label("name"))
-        .select_from(change.outerjoin(_NAMED, _NAMED.c.person_id == c.holder))
+        sa.select(*same(change), change.c.given, change.c.at,
+                  sa.func.coalesce(_NAMED.c.display_name, "").label("name"))
+        .select_from(change.outerjoin(_NAMED, _NAMED.c.person_id == change.c.holder))
         .order_by(
-            c.at.desc(), sa.collate(sa.func.coalesce(c.holder, ""), "C"),
-            sa.collate(c.action, "C"), sa.collate(c.effect, "C"), sa.collate(c.source, "C"),
-            c.given)
+            change.c.at.desc(),
+            *(sa.collate(sa.func.coalesce(column, ""), "C") for column in same(change)),
+            change.c.given)
         .offset(skip).limit(limit)
     )
     if before is not None:
-        query = query.where(c.at <= before)
+        query = query.where(change.c.at <= before)
     async with engine.connect() as conn:
         rows = (await conn.execute(query)).all()
     return tuple(
-        ChangeRow(r.holder, r.name, r.action, r.effect, r.source, r.given, r.at) for r in rows)
+        ChangeRow(r.holder, r.name, r.kind, r.key, r.action, r.effect, r.source, r.given, r.at)
+        for r in rows)

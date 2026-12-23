@@ -45,7 +45,7 @@ class ShownAccount:
 
 @dataclass(frozen=True)
 class ShownPerson:
-    """`ready` is None for a caller who may not delegate there, or when it could not be read."""
+    """`ready` is None when it is not the caller's to know, or when it could not be read."""
 
     id: str
     name: str
@@ -154,8 +154,9 @@ async def list_people(
     if found is None:
         raise InvalidCursorError("invalid people cursor")
     page = found[:limit]
-    delegates = Action.DELEGATE in top.actions
-    ready = await _ready(page, sessions) if delegates else [None] * len(page)
+    delegates = any(Action.DELEGATE in place.actions for place in scope)
+    told = tuple(p for p in page if delegates or p.person_id == caller.person_id)
+    ready = dict(zip((p.person_id for p in told), await _ready(told, sessions), strict=True))
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     partial = any(not place.listed for place in scope)
@@ -163,10 +164,10 @@ async def list_people(
         return complete(), None
     return complete(), PeoplePage(
         people=tuple(
-            ShownPerson(person.person_id, person.name, person.suspended, proof,
-                        _accounts(person, services))
-            for person, proof in zip(page, ready, strict=True)
+            ShownPerson(person.person_id, person.name, person.suspended,
+                        ready.get(person.person_id), _accounts(person, services))
+            for person in page
         ),
         after=page[-1].person_id if len(found) > len(page) else None,
-        partial=partial, proofs_failed=delegates and None in ready,
+        partial=partial, proofs_failed=None in ready.values(),
     )

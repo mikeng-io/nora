@@ -340,14 +340,18 @@ async def test_a_persons_bound_accounts_come_whole_and_a_revoked_one_never(
         ("signal", "home", frozenset({ids["phone"], ids["uuid"]}))]
 
 
-async def _changes(stores: Stores, limit: int = 50) -> list[StatementChange]:
-    """Every change of a view on ROOM, a page at a time, as the route's cursor walks them."""
+VIEWS_HERE = SubjectsAsked(places={ROOM: frozenset({Action.VIEW})})
+
+
+async def _changes(
+    stores: Stores, limit: int = 50, asked: SubjectsAsked = VIEWS_HERE,
+) -> list[StatementChange]:
+    """Every change `asked` names, a page at a time, as the route's cursor walks them."""
     found: list[StatementChange] = []
     while True:
         before = found[-1].at if found else None
-        page = await stores.reads.changes_on(
-            ROOM, frozenset({Action.VIEW}), before=before,
-            skip=sum(change.at == before for change in found), limit=limit)
+        page = await stores.reads.changes_of(
+            asked, before=before, skip=sum(change.at == before for change in found), limit=limit)
         found += page
         if len(page) < limit:
             return found
@@ -383,6 +387,33 @@ async def test_changes_on_a_resource_come_newest_first_each_source_for_itself(
     assert all(c.at.utcoffset() is not None and c.by is None for c in changes)
     assert [c.at for c in changes] == sorted((c.at for c in changes), reverse=True)
     assert await _changes(stores, limit=1) == changes == await _changes(stores, limit=2)
+
+
+async def test_changes_on_several_resources_name_each_and_keep_to_the_person_asked_for(
+    stores: Stores,
+) -> None:
+    for person, name in (("ada", "Ada"), ("ada-before", "Ada too"), ("bo", "Bo")):
+        await _person(stores.bindings, person, name)
+    deny = Statement(Identity("ada"), Action.SPEAK, UNIT, Effect.DENY, authored())
+    anyone = Statement(ANYONE, Action.VIEW, ROOM, Effect.ALLOW, authored())
+    for n, add in enumerate((
+        _allow("ada-before", ROOM), _allow("ada", OTHER), _allow("ada", UNIT), deny,
+        _allow("bo", ROOM), anyone,
+    )):
+        await stores.record.change(add=(add,), operation_id=f"op-{n}")
+    await stores.bindings.consolidate(survivor="ada", former="ada-before")
+    places = {ROOM: EVERY, UNIT: frozenset({Action.SPEAK})}
+
+    async def told(person: Any = None) -> list[Any]:
+        found = await _changes(stores, asked=SubjectsAsked(places=places, person=person))
+        return [(c.holder, c.statement.resource, c.statement.action) for c in found]
+
+    ada = [(Identity("ada"), UNIT, Action.SPEAK), (Identity("ada"), ROOM, Action.VIEW)]
+    others = [(ANYONE, ROOM, Action.VIEW), (Identity("bo"), ROOM, Action.VIEW)]
+    assert await told() == others + ada
+    assert await told(Identity("ada")) == ada
+    assert await told(ANYONE) == others[:1]
+    assert await told(Identity("ada-before")) == []
 
 
 async def test_identities_that_became_one_change_nothing_and_read_as_one_always(

@@ -115,7 +115,7 @@ one's exact name and shape.
   statement of theirs there that the same rule shows: a page counts holders and never
   cuts one. *People* are those within one resource and what *resources* shows beneath
   it, whether they hold anything or not. *Changes* are the statements given and taken
-  back on one resource, newest first, for whoever reads its statements. [Reading
+  back on one resource, or within it, newest first, for whoever reads its statements. [Reading
   access](../identity/access.md#reading-access) says who is among them and what is told.
 
 ## Telling Nora something

@@ -195,7 +195,7 @@ async def _both(aiohttp_client: Any, tmp: Any, person: str, change: Change) -> N
     answered = 0
     for rid in [*ids, UNKNOWN]:
         for path in (_people(rid), _people(rid, "&limit=1"), _changes(rid),
-                     _changes(rid, "&limit=1")):
+                     _changes(rid, "&limit=1"), f"/v1/management/changes?within={rid}"):
             answer = await _raw(first, path, person)
             answered += b'"ok"' in answer[1]
             assert answer == await _raw(second, path, person), (person, path)
@@ -303,22 +303,30 @@ async def test_a_member_list_of_a_whole_unit_says_on_which_platform_they_are_see
         {"platform": "discord", "label": "fay dc", "phone_ends": None}]
 
 
-async def test_only_who_may_delegate_there_reads_whether_somebody_has_the_proof(
+async def test_only_who_may_delegate_within_it_reads_whether_somebody_else_has_the_proof(
     aiohttp_client: Any, tmp_path: Any,
 ) -> None:
     world = await _world(tmp_path)
-    world.sessions.second_factors.add("dora")
+    world.sessions.second_factors |= {"dora", "unitadmin"}
+    # Grants for the whole unit, and delegate in one room of it alone.
+    await world.person("both", "Both")
+    await world.add(_allow("both", Action.MANAGE_GRANTS, FAMILY),
+                    _allow("both", Action.DELEGATE, HALL))
     client = await aiohttp_client(world.door())
     rid = await ids_of(_getter(client))
 
-    async def ready(person: str) -> dict[str, bool | None]:
-        items = (await _getter(client)(_people(rid[HALL]), person))["payload"]["items"]
+    async def ready(person: str, where: ResourceAddress = HALL) -> dict[str, bool | None]:
+        items = (await _getter(client)(_people(rid[where]), person))["payload"]["items"]
         return {item["id"]: item["ready"] for item in items}
 
     assert await ready("spaceadmin") == {
-        "bob": False, "dora": True, "roomadmin": False}
-    for person in ("roomadmin", "unitadmin", "members"):
-        assert set((await ready(person)).values()) == {None}, person
+        "bob": False, "both": False, "dora": True, "roomadmin": False}
+    assert (await ready("both", FAMILY))["dora"] is True
+    assert set((await ready("both", NORTH)).values()) == {None}
+    assert set((await ready("members")).values()) == {None}
+    # One's own is told to everybody, and nobody else's with it.
+    await _join(world, "unitadmin", HALL)
+    assert await ready("unitadmin") == {"bob": None, "dora": None, "unitadmin": True}
 
 
 class _NoProofs(FakeSessionAuthority):
@@ -486,6 +494,45 @@ async def test_changes_say_what_was_given_and_taken_back_newest_first(
             break
         cursor = f"&cursor={page['next_cursor']}"
     assert walked == items
+
+
+async def test_changes_within_a_place_are_those_of_each_place_in_it_and_of_one_person(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    client = await aiohttp_client(world.door())
+    get = _getter(client)
+    rid = await ids_of(get)
+
+    async def told(person: str, query: str) -> list[str]:
+        payload = (await get(f"/v1/management/changes?{query}&limit=50", person))["payload"]
+        return sorted(json.dumps(item) for item in payload["items"]) if payload else []
+
+    for person in (*ADMINS, "members"):
+        reached = {i["id"]: i for i in (await get(
+            "/v1/management/resources?limit=50", person))["payload"]["items"]}
+        top = next(i for i, item in reached.items() if item["parent"] is None)
+        each = [line for place in reached for line in await told(person, f"resource={place}")]
+        assert await told(person, f"within={top}") == sorted(each), person
+        if each:
+            assert {json.loads(line)["resource"] for line in each} <= set(reached)
+    bobs = await told("unitadmin", f"within={rid[FAMILY]}&person=bob")
+    assert {json.loads(line)["subject"]["id"] for line in bobs} == {"bob"}
+    assert {json.loads(line)["resource"] for line in bobs} == {rid[NORTH], rid[HALL]}
+    anyone = await told("unitadmin", f"within={rid[FAMILY]}&person=anyone")
+    assert [json.loads(line)["subject"] for line in anyone] == ["anyone"]
+    unknown = await _raw(client, _changes(UNKNOWN), "roomadmin")
+    for query in (f"within={rid[FAMILY]}", f"within={rid[HALL]}&person=erin",
+                  f"within={rid[HALL]}&person=nobody-known", f"resource={rid[HALL]}&person=erin"):
+        path = f"/v1/management/changes?{query}"
+        assert await _raw(client, path, "roomadmin") == unknown, query
+    for query in ("", f"resource={rid[HALL]}&within={rid[HALL]}", "person=bob"):
+        response = await client.get(f"/v1/management/changes?{query}", headers=_h("roomadmin"))
+        assert response.status == 400, query
+    world.directory.failing.add(GUILD)
+    body = await get(f"/v1/management/changes?within={rid[FAMILY]}", "unitadmin")
+    assert body["payload"]["complete"] is False
+    assert body["from"]["failed"] == ["people.discovery"]
 
 
 async def test_changes_are_read_by_the_rule_that_shows_a_statement(
