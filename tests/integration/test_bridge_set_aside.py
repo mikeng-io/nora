@@ -121,9 +121,11 @@ async def test_a_store_that_is_away_sets_nothing_aside(
     fields, _reason, error = BAD[kind]
     harness = await _answering(harness_factory)
     store, redis, stream = bridge
-    after = _envelope("nora after", 3000)
+    before, after = _envelope("nora before", 1000), _envelope("nora after", 3000)
     async with _running(bridge, harness) as (runtime, _, _):
-        await _until(lambda: _well(runtime), "it runs")
+        # Health is well before the reader has begun, so a message shows that it reads.
+        await _produce(redis, stream, before)
+        await _until(lambda: _finished(store, before.event_id), "the message before is worked")
         await database.refuse()
         await redis.xadd(stream, fields)
         await _produce(redis, stream, after)
@@ -138,7 +140,7 @@ async def test_a_store_that_is_away_sets_nothing_aside(
         await database.admit()
         await _until(lambda: _finished(store, after.event_id), "the message after is worked")
         await _until(lambda: _well(runtime), "health is well again")
-    assert harness.sink.texts == ["answer"]
+    assert harness.sink.texts == ["answer", "answer"]
     assert [row["result"]["error"] for row in await _kept(store)] == [error]
     assert await _pending(redis, stream) == 0
 

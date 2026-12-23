@@ -43,6 +43,7 @@ async function open(to: string, signedIn = false) {
   return { router, demo, api };
 }
 async function signIn() {
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
   await write("acct", "+85200000000");
   await send();

@@ -168,6 +168,7 @@ class ThreadItem(BaseModel):
     next_delivery_at: datetime | None = None
     next: list[ThreadNext]
     changed_at: datetime
+    changed_by: PersonRef | None = None
     ending: str | None = None
     ended_at: datetime | None = None
     #: Whether the caller may `stop` it: it is open, and owed to them alone or an alert about them.
@@ -211,6 +212,7 @@ def _header(shown: ShownThread) -> dict[str, Any]:
         "asserted_at": shown.asserted_at, "items_since": shown.items_since,
         "people": [person_ref(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,
+        "changed_by": person_ref(shown.changed_by) if shown.changed_by else None,
         "next": [ThreadNext(id=n.id, text=n.text, people=[person_ref(p) for p in n.people],
                             next_delivery_at=n.next_delivery_at) for n in shown.next],
         "ending": shown.ending, "ended_at": shown.ended_at,

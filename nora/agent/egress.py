@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr
-from ..memory import corpus_kept_from, internal_corpus
+from ..memory import corpus_kept_from, internal_corpus, portal_corpus
 from .markdown import strip_markdown
 from .punctuation import undash
 
@@ -216,6 +216,11 @@ def kept_from(text: str, *, location: bool, asked: str) -> str | None:
     """Recognize a verbatim span of what this pass read and another group room, with location
     enabled or not, may not hear. Words of the message that `asked` are the asker's to pass on."""
     return _exposed(text, corpus_kept_from(location=location), own=asked)
+
+
+def kept_in_portal(text: str, *, but: str) -> str | None:
+    """Recognize a verbatim span of what this portal pass was shown, the words of `but` aside."""
+    return _exposed(text, portal_corpus(), own=but)
 
 
 def _exposed(

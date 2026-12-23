@@ -60,7 +60,7 @@ class RetrievalAccess:
                 refs[alias].add(key)
             if room.ids & addresses[room.platform]:
                 direct.add(key)
-        portals = await self._portal_rooms(unit)
+        portals = await self._lineage.portal_rooms(unit)
         for room in portals:
             key = room_key(PORTAL, room.primary_id)
             refs.update({alias: {key} for alias in _rooms(room)})
@@ -68,19 +68,6 @@ class RetrievalAccess:
         rooms = (*rooms, *portals)
         keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
-
-    async def _portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
-        """Every known person's portal room in the primary unit, former ids as its other ids."""
-        # Any id names a room of the primary unit, so this asks which unit that is. The former
-        # ids are read from what `person_refs` cached: no question per person.
-        held = self._lineage.portal_room(unit)
-        if held is None or held.unit != unit:
-            return ()
-        return tuple(
-            replace(room, ids=room.ids | frozenset(self.access.former_ids_for(person.person_id)))
-            for person in await self.access.person_refs()
-            if (room := self._lineage.portal_room(person.person_id)) is not None
-        )
 
     async def _unit_play_audience(
         self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,

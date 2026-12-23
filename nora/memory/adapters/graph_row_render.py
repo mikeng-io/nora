@@ -8,13 +8,14 @@ from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragment
 from nora.domain.external_files import render_file_links
 from nora.domain.graph_registration import may_disclose
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.lineage import PORTAL, RoomFacts, room_key
 from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.memory.app.act_scope import (
     graph_handles,
     mark_pass_do_not_share,
     remember_deed_revision,
+    remember_in_portal,
     remember_internal,
     remember_kept_here,
 )
@@ -398,6 +399,12 @@ def _keep_here(fragments: Iterable[str], exposure: str, *, direct: bool) -> None
             remember_kept_here(mask_coordinates(fragment), location=not direct)
 
 
+def _keep_in_portal(room: RoomFacts, fragments: Iterable[str]) -> None:
+    if room.platform == PORTAL:
+        for fragment in fragments:
+            remember_in_portal(mask_coordinates(fragment))
+
+
 def _line(
     row: RetrievedRow, now: datetime, room: RoomFacts, dm_rooms: Set[str],
     due: Set[str], handles: Mapping[str, str],
@@ -412,6 +419,7 @@ def _line(
     else:
         main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
                 "item": _item}[row.kind](row, now)
+    _keep_in_portal(room, (*text_fragments(row.content), render_graph_content(row.content), main))
     private = origin_marker(row, room, dm_rooms)
     internal = bool(private) or not may_disclose(row.exposure, room.location)
     parts = [private, "Do not share" if internal else ""]
@@ -453,6 +461,7 @@ def _line(
         else:
             value = render_graph_content(ref.content, now)
             private_ref = _other_dm(ref.source_rooms, room, dm_rooms)
+            _keep_in_portal(room, (*text_fragments(ref.content), value))
             if value and (private_ref or not may_disclose(ref.exposure, room.location)):
                 mark_pass_do_not_share()
                 for fragment in (*text_fragments(ref.content), value):

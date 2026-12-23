@@ -41,7 +41,7 @@ class ActivePerson:
     """An active person named on an answer, by canonical id and screened display name."""
 
     id: str
-    name: str
+    name: str | None
 
 
 def now_utc() -> datetime:
@@ -146,8 +146,8 @@ class ReleaseGuard:
                 continue
             if await self._bindings.identity_held(canonical) is not False:
                 continue
-            name = self.safe_text(person.display_name or canonical)
-            if name is None:
+            name = self.safe_text(person.display_name) if person.display_name else None
+            if name is None and person.display_name:
                 continue
             people[raw_id] = ActivePerson(id=canonical, name=name)
         return people

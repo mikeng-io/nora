@@ -174,6 +174,8 @@ class ShownThread:
     people: tuple[ActivePerson, ...]
     next_delivery_at: datetime | None
     changed_at: datetime
+    #: Whose request the matter's current revision answers, when somebody asked for it.
+    changed_by: ActivePerson | None
     ending: str | None
     ended_at: datetime | None
     rests_on: tuple[ShownRow, ...]
@@ -203,6 +205,7 @@ class _Draft:
     key: ThreadKey
     names: tuple[str, ...]
     event: Event | None
+    asker: str | None
     #: The rooms whose name may be shown; none when the anchor was said in a direct room.
     rooms: Collection[RoomKey]
     stoppable: bool
@@ -423,6 +426,7 @@ class ThreadReads:
             people=row_people(anchor, people),
             next_delivery_at=due_at(anchor, now) if is_open_intention(anchor) else None,
             changed_at=draft.key.changed_at,
+            changed_by=people.get(draft.asker) if draft.asker is not None else None,
             rests_on=tuple(self._row(row, people, draft.counts) for row in rests),
             next=tuple(ShownNext(k.graph_id, self._text(k), row_people(k, people), due_at(k, now))
                        for k in kids if is_open_intention(k)),
@@ -504,6 +508,8 @@ async def _assemble(
     )).items() if _shows(read, row)}
     served = tuple(dict.fromkeys((*every, *(k.graph_id for ks in kids.values() for k in ks))))
     deeds = walk.take(await read.deed_accounts(served, projection=projection))
+    askers = dict(walk.take(await read.changed_by(
+        tuple(a.graph_id for a in anchors if a.kind == "intention" and a.replaces))))
     kid_owner = {k.graph_id: a for a, ks in kids.items() for k in ks}
     shown_rests = {a: [reached[k] for k in dict.fromkeys(keys) if k in reached
                        and _shows(read, reached[k])] for a, keys in rests.items()}
@@ -536,8 +542,9 @@ async def _assemble(
                                    changed, address),
             names=(*(person for row in named for person in row_identities(row)),
                    *named_people(anchor),
-                   *((event.created_by,) if event and event.created_by else ())),
-            event=event,
+                   *((event.created_by,) if event and event.created_by else ()),
+                   *((askers[key],) if key in askers else ())),
+            event=event, asker=askers.get(key),
             rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
             stoppable=stop_refusal(anchor, read.scope.viewer_ids) is None,
         ))

@@ -26,6 +26,7 @@ from nora.domain.ports import (
     ImageSize,
     OutboundAttachment,
 )
+from nora.memory import remember_tool_words
 
 log = logging.getLogger("nora.tools")
 
@@ -69,6 +70,7 @@ def _make__serve_media(deps):
                 "note": f"{withheld} {_COVER_NOTE}" if cover else withheld,
             }
         _record_media(metrics, "ok", cached=cached, chars=len(description))
+        remember_tool_words(description)
         # Vision descriptions are private impressions of someone else's media. Frame them as such to
         # prevent quoting them back as facts.
         served: dict[str, object] = {

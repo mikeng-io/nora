@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api } from "../api/client";
+import { api, needsProof } from "../api/client";
 import type { Done, ProofWay } from "../api/proposed";
 import { leaving } from "../gate/Provider";
 import { ProofAsked, withProof } from "./proof";
@@ -41,7 +41,7 @@ const sees = (is: () => void) => vi.waitFor(is, { timeout: 8_000 });
 /** Something that is done once it is proved, and how it ended. */
 async function ask(steps: ProofWay[] = ["passkey"], more: Partial<Done> = {}) {
   const asked = { times: 0, end: null as Done | null };
-  await act(async () => { void withProof(async (): Promise<Done> => (asked.times++ ? { outcome: "complete" } : { outcome: "denied", reason: "needs_proof", steps, ...more })).then((end) => { asked.end = end; }); });
+  await act(async () => { void withProof(async (): Promise<Done> => (asked.times++ ? { outcome: "complete" } : { outcome: "denied", reason: "needs_proof", step: steps.includes("code") ? "sign_in" : "second_factor", steps, ...more })).then((end) => { asked.end = end; }); });
   return asked;
 }
 const buttons = () => [...box.querySelectorAll("button")].map((b) => b.textContent);
@@ -135,6 +135,19 @@ test("somebody who has only Discord signs in with it again: back to the same pag
   expect([asked.times, asked.end, shown]).toEqual([1, null, []]);
   sessionStorage.clear();
   history.replaceState(null, "", was);
+});
+
+const DISCORD = "Sign in with Discord", LEAVE = "Leave it as it is", NO_WAY = "There is no way to confirm here that it's you.";
+test.each([
+  ["codes are off and there is Discord", { step: "sign_in", steps: [] }, { code_platforms: [], passkey: false, providers: ["discord"] }, [DISCORD, LEAVE], "Show that it is you."],
+  ["she names no code, whatever the ways say", { step: "sign_in", steps: [] }, { code_platforms: ["signal"], passkey: true, providers: ["discord"] }, [DISCORD, LEAVE], "Show that it is you."],
+  ["codes are off and there is nothing else", { step: "sign_in", steps: [] }, { code_platforms: [], passkey: true, providers: [] }, [LEAVE], NO_WAY],
+  ["they need something stronger and have none", { step: "second_factor", steps: [], reason: "set_up_at_host" }, { code_platforms: ["signal"], passkey: true, providers: ["discord"] }, [LEAVE], "has to set up the first one with you"],
+])("as Nora words it where %s", async (_, refusal, there, offered, words) => {
+  ways = there;
+  await ask([], needsProof({ error: "fresh_proof_required", ...refusal })!);
+  await sees(() => expect([buttons(), box.textContent]).toEqual([offered, expect.stringContaining(words)]));
+  expect([box.querySelector("#acct"), box.textContent!.includes(NO_WAY)]).toEqual([null, words === NO_WAY]);
 });
 
 test("Discord stands beside the code where both would do, and is not offered to somebody who has something stronger", async () => {

@@ -803,6 +803,10 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
 # keto_key_env = ""
+
+# region = ""   # e.g. "ap-southeast-1" when the addresses here are an AWS API Gateway's of that region:
+# each call is signed as this machine's role, and neither key above may be set beside it.
+
 # timeout_seconds = 5.0
 
 # hydra_admin_url = "http://hydra:4445"   # the issuer of client sign-ins; unset: there are none

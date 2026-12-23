@@ -13,8 +13,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-import aiohttp
-
 from nora.domain.authentication import (
     HELD_BY_ANOTHER,
     PROVIDER_NOT_CONFIGURED,
@@ -25,7 +23,7 @@ from nora.domain.authentication import (
     SessionCodes,
 )
 from nora.domain.managed import Outcome, complete, denied, unavailable
-from nora.infra.ory.http import HttpResult, HttpStatus, request
+from nora.infra.ory.http import HttpResult, HttpStatus, OrySession, request
 from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
 
 log = logging.getLogger("nora.infra.ory.kratos_providers")
@@ -85,7 +83,7 @@ class KratosProviderClient:
     """The login flow on the public listener, and the accounts that sign people in on the admin
     one."""
 
-    session: aiohttp.ClientSession
+    session: OrySession
     public_url: str
     admin_url: str
     timeout_seconds: float = 5.0

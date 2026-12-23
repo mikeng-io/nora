@@ -118,7 +118,7 @@ class PlaceReads:
         person = None if person_id is None else await self._bindings.person(person_id)
         if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
             return None
-        return Saver(person.person_id, person.display_name or person.person_id,
+        return Saver(person.person_id, person.display_name or None,
                      await self.units(person.person_id))
 
     async def shown(self, viewer: str) -> list[ShownPlace]:

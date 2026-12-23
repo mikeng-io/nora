@@ -16,12 +16,12 @@ import { askAgain } from "./session";
 import { Waiting } from "./states";
 import { store } from "./store";
 
-/** Each way that would do for this person. `atHost`: they have none yet, and may not set up the first one here. */
-type Wanted = { ways: ProofWay[]; atHost: boolean };
+/** Each way that Nora names for this person. `signIn`: signing in once more does as well, though she may name no way, as where she sends no codes. `atHost`: they have none yet, and may not set up the first one here. */
+type Wanted = { ways: ProofWay[]; signIn?: boolean; atHost: boolean };
 /** Who waits for proof, told whether it came, and how Nora wants it. */
 const asking = store<(Wanted & { answer: (given: boolean) => void }) | null>(null);
 
-const wanted = ({ steps, step, atHost }: Act): Wanted => ({ ways: steps ?? [step === "sign_in" ? "code" : "passkey"], atHost: !!atHost });
+const wanted = ({ steps, step, atHost }: Act): Wanted => ({ ways: steps ?? [step === "sign_in" ? "code" : "passkey"], signIn: step === "sign_in", atHost: !!atHost });
 
 /** Asks for proof and says whether it was given. */
 export async function askProof(want: Wanted): Promise<boolean> {
@@ -70,26 +70,27 @@ export function ProofAsked() {
   );
 }
 
-function Ways({ ways, atHost, done }: Wanted & { done: () => void }) {
+function Ways({ ways, signIn, atHost, done }: Wanted & { done: () => void }) {
   const passkey = ways.includes("passkey"), here = ways.filter((w) => w !== "passkey" || canPasskey());
+  if (signIn) return <BySignIn codes={ways.includes("code")} done={done} />;
   if (!here.length) return <p role="status">{t(atHost ? "proof.atHost" : passkey ? "proof.oldBrowser" : "proof.noWay")}</p>;
   return (
     <>
       <p>{t("proof.why")}</p>
       {here.includes("passkey") && <Passkey go="proof.go" check={(shown) => prove({ kind: "passkey", ...shown })} done={done} />}
       {here.includes("second_factor") && <AppCode go={t("proof.code")} check={(code) => prove({ kind: "second_factor", code })} done={done} />}
-      {here.includes("code") && <BySignIn done={done} />}
     </>
   );
 }
 
 /** Signing in once more, with a code or at a platform. The platform's page takes the place of this one, so what waits here ends and is done only once it is asked for again. */
-function BySignIn({ done }: { done: () => void }) {
-  const ways = useQuery(q.ways), to = codesTo(ways.data?.code_platforms ?? []), providers = providersOf(ways.data?.providers), note = useId();
+function BySignIn({ codes, done }: { codes: boolean; done: () => void }) {
+  const ways = useQuery(q.ways), to = codes ? codesTo(ways.data?.code_platforms ?? []) : [], providers = providersOf(ways.data?.providers), note = useId();
   if (!ways.data) return ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />;
-  if (!to.length && !providers.length) return <p className="soft">{t("proof.noWay")}</p>;
+  if (!to.length && !providers.length) return <p role="status">{t("proof.noWay")}</p>;
   return (
     <>
+      <p>{t("proof.why")}</p>
       {to.length > 0 && <CodeSteps to={to} check={(shown) => prove({ kind: "code", ...shown })} done={done} go={t("proof.code")} />}
       {providers.length > 0 && <p id={note} className="small soft">{[t("provider.whose"), t("proof.again")].join(t("join.sentences"))}</p>}
       {providers.map((p) => <Provider key={p} of={p} go={`proof.${p}`} next={location.pathname + location.search + location.hash} inside again about={note} />)}

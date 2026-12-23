@@ -2,7 +2,8 @@
 
 The signed-in web app: a static app that calls Nora's API on its own origin
 ([design](../docs/design/web/README.md), [ADR 0044](../docs/adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)).
-The old portal in `../app/` stays until this one replaces it.
+The old portal in `../app/` stays until this one replaces it. [`../deploy/portal/`](../deploy/portal/README.md)
+serves the built files.
 
 ```bash
 npm ci

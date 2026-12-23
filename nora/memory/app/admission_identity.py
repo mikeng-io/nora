@@ -6,10 +6,13 @@ from dataclasses import replace
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
+from nora.domain.access_contract import Action
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
+    PORTAL,
     LiveRoom,
     RenderRoom,
+    RoomFacts,
     room_key,
     social_subjects,
     split_room,
@@ -69,8 +72,10 @@ class AdmissionIdentity:
     ) -> RoomReference | None:
         named_platform, room_id = split_room(ref)
         platform = named_platform or platform
+        # The portal's rooms are listed nowhere: they are the ones a read knows.
+        rooms = self._rooms if platform != PORTAL else await self._portal_rooms(unit)
         if ref.startswith("room:"):
-            matches = [room for room in self._rooms if room.unit == unit
+            matches = [room for room in rooms if room.unit == unit
                        and (platform is None or room.platform == platform)
                        and room_handle(room_key(room.platform, room.primary_id)) == ref]
             if len(matches) != 1:
@@ -78,7 +83,7 @@ class AdmissionIdentity:
         elif platform is None and not bare:
             matches = []
         else:
-            matches = [room for room in self._rooms if room_id in room.ids
+            matches = [room for room in rooms if room_id in room.ids
                        and (platform is None or room.platform == platform)]
         local = [room for room in matches if room.unit == unit]
         if not matches and named_platform is None:  # Legacy labels within this unit.
@@ -98,6 +103,12 @@ class AdmissionIdentity:
             selected.location,
         )
 
+    async def _portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
+        try:
+            return await self._lineage.portal_rooms(unit)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
     async def identity(self, ref: str) -> str | None:
         try:
             person = await self._access.person(ref)
@@ -109,7 +120,8 @@ class AdmissionIdentity:
         """Whether this identity may speak in the room now; raises when it cannot be told."""
         try:
             verdict = (await self._access.permitted(
-                platform=platform, conversation_id=conversation_id, person_id=person)).verdict
+                platform=platform, conversation_id=conversation_id, person_id=person,
+                permit=Action.SPEAK)).verdict
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         if verdict is Verdict.UNAVAILABLE:

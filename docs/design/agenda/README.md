@@ -149,9 +149,11 @@ the part of it; and where: one place, or several while the choice is open.
   it, and moving the event does not change who asked.
 - **A place is what it was called.** When one saved place that the intention's room may be
   told of has that name ([place resolution](../location/README.md#place-resolution)), code
-  keeps which it is beside the name. With none, or two alike, it keeps the name alone; and so
-  with a place somebody [lives at](../location/README.md#place-resolution), and with every
-  place of the provider's while it is not known who lives where.
+  keeps which it is beside the name. With none, or two alike, it keeps the name alone. So it
+  does with a place of the location provider's that somebody
+  [lives at](../location/README.md#place-resolution), and with every one of the provider's
+  while it is not known who lives where. A place a person saved for the unit is linked by its
+  name, whatever the name is, because they chose to show it to the unit.
 - **It decides nothing.** An event makes nothing due and ends nothing: the trigger, the
   deadline and the conditions do. One that has passed is no longer coming, and its
   intention stays open until its own ending.

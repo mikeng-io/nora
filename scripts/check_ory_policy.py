@@ -41,6 +41,9 @@ async def check_policy(read_url: str, write_url: str) -> int:
                     raise AssertionError((case.name, case.expected, answer))
         finally:
             await store.rebuild(RegistryDescription(()), ())
+            left = await client.all_tuples()  # the stamp of that last write, so it goes too
+            if isinstance(left, frozenset) and left:
+                await client.patch_tuples(deletes=tuple(left))
     return len(VERDICT_CASES)
 
 

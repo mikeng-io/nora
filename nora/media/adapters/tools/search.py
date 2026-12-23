@@ -27,6 +27,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     OutboundAttachment,
 )
+from nora.memory import remember_tool_words
 
 log = logging.getLogger("nora.tools")
 
@@ -265,6 +266,7 @@ def _make__room_result(deps):
             text = obj.description or obj.content[:_ROOM_EXCERPT_CHARS]
             if text:
                 entry["description"] = text
+            remember_tool_words(obj.title, text)
         return entry
 
     return _room_result

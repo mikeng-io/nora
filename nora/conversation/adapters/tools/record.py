@@ -27,6 +27,7 @@ from nora.domain.observations import (
     SourceScope,
 )
 from nora.domain.turn_record import DisclosureRequirement
+from nora.memory import remember_tool_words
 from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.tools")
@@ -223,6 +224,7 @@ async def _transcript_read__window(c):
     record_requirement(DisclosureRequirement(c.origin, (message_lineage(c.origin),)))
     if c.media_join is not None:
         c.rows = list(await c.media_join.enrich(c.rows, path="transcript_read"))
+        remember_tool_words(*(row.body for row in c.rows))
     c.this_events: tuple[SourceEvent, ...] | None = None
     c.this_events_more = 0
     if c.observations is not None and c.rows:

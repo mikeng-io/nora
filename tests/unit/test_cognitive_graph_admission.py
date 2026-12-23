@@ -776,4 +776,5 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "unknown_tool",
         "shadows_authored_skill",
         "skill_exists",
+        "not_a_speaker", "private_words", "no_later_delivery",
     }
