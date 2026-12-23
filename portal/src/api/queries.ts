@@ -94,9 +94,14 @@ export const q = {
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
-  tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
-  skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
-  lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
+  /** What she can do. This list and the next come whole in one page, and their routes take no cursor. */
+  tools: queryOptions({ queryKey: ["tools"], queryFn: () => read(api.GET("/v1/system/tools")) }),
+  /** What was written for her, and with a unit also what she learned there. No notice tells that she learned something, so it is read again now and then. */
+  skills: (unit?: string) => queryOptions({
+    queryKey: unit ? ["skills", "learned", unit] : ["skills", "authored"],
+    queryFn: () => read(api.GET("/v1/system/skills", { params: { query: unit ? { unit } : {} } })),
+    ...(unit && { refetchInterval: 5 * 60_000 }),
+  }),
   /** What Nora made and sent, newest first. */
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
