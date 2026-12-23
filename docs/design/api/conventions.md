@@ -157,7 +157,9 @@ revoked caller learns nothing from a connection it already held.
 - **Losing access is itself a change.** When something a caller could see stops being
   visible to them, because someone stopped sharing, a roster changed or access ended, the
   caller is sent an *access changed* notice for that collection. It hides what it shows
-  from that collection at once and shows again only what the next read returns. What
+  from that collection at once and shows again only what the next read returns. In the portal
+  the beliefs about a person are read again first and go after two seconds without an answer, or at
+  once when the device is offline, because that person's own forgetting sends the same notice. What
   happens there afterwards is silent.
 - A connection whose own session, client sign-in or MCP grant ends is closed.
 

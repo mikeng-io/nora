@@ -25,10 +25,12 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
   const { YouPage } = await import("./YouPage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
-  const held = { recognition: first, who: "person-you", silent: false, beliefs, devices }, sent: Sent[] = [];
+  const held = { recognition: first, who: "person-you", silent: false, beliefs, devices, /** While set, the rooms are not answered until it resolves. */ rooms: null as Promise<void> | null }, sent: Sent[] = [];
   const get = api.GET.bind(api), post = api.POST.bind(api);
   const device = (id: string) => ({ id, current: id === "here", method: "code", opened_at: "2026-12-01T00:00:00Z" });
-  vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/sessions" && held.devices
+  vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/rooms" && held.rooms
+    ? held.rooms.then(() => (get as (...a: unknown[]) => unknown)(path, ...rest))
+    : path === "/v1/management/sessions" && held.devices
     ? Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: held.devices.map(device), complete: true, next_cursor: null } }, response: new Response() })
     : path === "/v1/management/identities"
     ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
@@ -443,4 +445,50 @@ test("a belief that Nora refuses to speak about is not kept", async () => {
   await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")).not.toBeNull());
   await press(inSlip(TEA.text!, "That's wrong"));
   await sees(() => expect(slips()).toEqual([RUN.text]));
+});
+
+/** The page with Nora's notices, and what sends the one that comes when something may no longer be seen. */
+async function noticed(client: QueryClient) {
+  const { listen } = await import("../api/changes");
+  let stream: { onmessage?: (e: { data: string }) => void } = {};
+  vi.stubGlobal("EventSource", class { static CLOSED = 2; onmessage = (_: { data: string }) => {}; constructor() { stream = this; } close() {} });
+  const stop = listen(client);
+  return { lose: () => stream.onmessage!({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' }), stop: () => { stop(); vi.unstubAllGlobals(); } };
+}
+
+test("one's own forgetting leaves the page and the keyboard where they are, though its notice lets go of the rooms", async () => {
+  const { held, client } = await open(off, [done, done], [TEA, RUN, CAT]);
+  const { lose, stop } = await noticed(client);
+  held.beliefs = [TEA, CAT];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  await press(inSlip(TEA.text!, "Forget"));
+  held.beliefs = [CAT];
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([RUN.text, CAT.text]));
+  const stands = slip(RUN.text!), at = document.activeElement;
+  expect(stands.contains(at)).toBe(true);
+  let answer = () => {};
+  held.rooms = new Promise((go) => { answer = go; });
+  await act(async () => { lose(); await new Promise((drawn) => setTimeout(drawn, 50)); });
+  expect([client.getQueryData(["rooms"]), slip(RUN.text!)]).toEqual([undefined, stands]);
+  answer();
+  await sees(() => expect([client.isFetching(), !!client.getQueryData(["rooms"])]).toEqual([0, true]));
+  expect([slip(RUN.text!), document.activeElement, slips()]).toEqual([stands, at, [RUN.text, CAT.text]]);
+  stop();
+});
+
+test("what the page kept for the visit goes with the beliefs when no answer comes", async () => {
+  const { held, client } = await open(off, [done], [TEA, RUN]);
+  const { lose, stop } = await noticed(client);
+  held.beliefs = [TEA];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  held.beliefs = undefined;
+  await act(async () => lose());
+  await sees(() => expect(slips()).toEqual([]));
+  held.beliefs = [TEA];
+  await act(async () => void client.invalidateQueries({ queryKey: ["claims"] }));
+  await sees(() => expect(slips()).toEqual([TEA.text]));
+  stop();
 });

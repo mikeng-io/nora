@@ -6,7 +6,7 @@ import { sampled } from "../api/demo";
 import type { Act, Read } from "../api/proposed";
 import { sampleSound } from "../api/sample/music";
 import { samplePicture } from "../api/sample/pictures";
-import { submit, type Asked } from "../api/submit";
+import { settled, submit, type Asked } from "../api/submit";
 import { session } from "../shell/session";
 import type { Loudness } from "./levels";
 
@@ -20,9 +20,15 @@ type Operation = paths["/v1/music/operations"]["post"]["requestBody"]["content"]
 /** What can be asked. `id` is chosen by whoever asks, so the same thing asked twice is done once. */
 export type Do = Operation extends infer O ? (O extends Operation ? Omit<O, "unit"> : never) : never;
 
+/** A song that stands on the list was added, whether or not that was answered. */
+const seen = (unit: string, list: Music | null) => {
+  const { person } = session.get();
+  if (person) for (const { song } of [...(list?.now ? [list.now.song] : []), ...(list?.next ?? [])]) settled("/v1/music/operations", person, { kind: "add", song, unit });
+  return list;
+};
 const listOf = async (unit: string): Promise<Read<Music>> => {
   const { outcome, when, payload } = await read(api.GET("/v1/music/lists", { params: { query: { unit } } }));
-  return { outcome, when, payload: payload?.items[0] ?? null };
+  return { outcome, when, payload: seen(unit, payload?.items[0] ?? null) };
 };
 export const loudnessOf = async (song: string): Promise<Read<Loudness>> => {
   const { outcome, when, payload } = await read(api.GET("/v1/music/songs/{id}", { params: { path: { id: song } } }));
@@ -49,7 +55,7 @@ export async function change(unit: string, d: Do | Ask): Promise<Act & { list: M
   const { person } = session.get();
   if (!person) throw new SignedOut();
   const { payload, ...done } = await ("id" in d ? acted(api.POST("/v1/music/operations", { params: { header: { "Nora-Person": person } }, body: { ...d, unit } as Operation })) : submit("/v1/music/operations", person, { ...d, unit } as Asked<"/v1/music/operations">));
-  return { ...done, list: payload?.list ?? null };
+  return { ...done, list: seen(unit, payload?.list ?? null) };
 }
 
 /** Where a song's sound is. It is known at once, because the next song must start in the moment the last one ends. */

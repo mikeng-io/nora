@@ -90,7 +90,7 @@ export const hans: Catalogue = {
   "read.options": "选项",
   "read.words": "内容",
   "read.this": "这部分",
-  "read.extra": "你可以在这里回答的问题",
+  "read.extra": "回答的方式",
   "read.partly": "还有一些内容未能在这里显示。",
   "read.room": "这个聊天室",
   "read.nora": "Nora 的状态",
