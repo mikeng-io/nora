@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Look, MapEvent, MapPlace,
-  Offer, Passkey, Read, ThreadExtra, Whole,
+  Act, Answer, LngLat, Person, ClientGrant, Draft, Look, MapEvent, MapPlace,
+  Offer, Read, ThreadExtra, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, LineCard, SaidLine } from "../messages";
@@ -306,22 +306,6 @@ export const sampleProposed = {
   },
   async endClient(id: string): Promise<Act> {
     sampleState.endedGrants.add(id);
-    announce("you");
-    return complete;
-  },
-  async passkeys(): Promise<Read<Passkey[]>> {
-    return read([{ id: "pk-phone", label: "This phone", added_at: ago(24 * 30) }].filter((p) => !sampleState.removedPasskeys.has(p.id)));
-  },
-  async removePasskey(id: string): Promise<Act> {
-    sampleState.removedPasskeys.add(id);
-    announce("you");
-    return complete;
-  },
-  async choices(): Promise<Read<Choices>> {
-    return read({ social_reading: sampleState.socialReading });
-  },
-  async setSocialReading(on: boolean): Promise<Act> {
-    sampleState.socialReading = on;
     announce("you");
     return complete;
   },

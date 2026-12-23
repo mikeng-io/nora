@@ -60,6 +60,11 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
   still gives every account it could have been to that person, unchanged since the sign-in.
 - **Kratos names the platform, not the account.** For a person with several accounts there,
   Nora cannot tell which one it was, so she records none and the session proves no exact one.
+- **The way back leaves nothing.** What fits the answer stays in the one tab that went, and is taken out
+  once, by the next page that the tab loads. The app reads the answer out of the address before it draws or
+  asks for anything, and lets no address go with a request until then. It keeps the answer nowhere, and
+  the app's worker never touches that page. Whoever did not go on, came
+  back to a tab that began nothing, or loads the page again is told so and finds the ways in again.
 - An unknown account, somebody suspended and an old, used or foreign answer are refused in the
   same words. A platform or a Kratos that does not answer is unavailable.
 - **It is a first way in, as a sign-in code is.** Signing in with it again is
@@ -153,6 +158,9 @@ not open, and is itself replaced once somebody is in, so Back leads to neither.
 Whoever comes after somebody who left on purpose begins at the first page. A session that ended by
 itself while a page was open says so on every open page of the device, and leads each back to where it was.
 
+The page offers the ways that this installation names and the browser can do. Where that is a code alone,
+it begins with it. When the ways cannot be read it says so, and offers none.
+
 While somebody looks for a code in their chat, the tab keeps which one was asked for, never the
 account. It goes once it is used.
 
@@ -186,9 +194,12 @@ asked is not recorded until then, so the same request is sent again after the pr
 to change somebody's access and has neither a passkey nor a second factor is told so before any
 proof is asked for.
 
-Every way of proving it opens a session, which may be somebody else's. So the page goes on only once
-Nora says that it is still the same person. When she names another, or keeps silent, the page is
-nobody's and nothing is done. Where she kept silent, the person is told so once the page is theirs again.
+The page asks over what the person was doing, offers each step that was named and no other, and then
+goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the
+person it is for: where somebody else is signed in on that browser by then, it is refused and the page is
+nobody's. A browser's own passkey window that is closed changes nothing, and is no fault. Where the step is
+a sign-in, a platform's own does as well, and only that leaves the page: the person comes back to it, and
+nothing goes on until they ask for it again.
 
 **An administrator's proof is never a code sent to a chat account**, because whoever holds
 the phone receives it.

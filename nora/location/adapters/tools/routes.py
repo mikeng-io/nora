@@ -185,8 +185,9 @@ def _make__place_by_name(deps):
         if own is not None:  # A name people saved never goes to a public search.
             _record(metrics, "place_read", "ok")
             return {"status": "ok", "name": own.name, "note": (
-                "Somebody here saved this place under that name, and nothing public is known of "
-                "it. For the way there, pass the name to route_search.")}
+                "Somebody here saved this place under that name. A saved name is not looked up in "
+                "public, so its hours and rating are not known here. For the way there, pass the "
+                "name to route_search.")}
         # Screen identifiers, coordinates and people before the call and Google's name and address
         # on return.
         result = await _screen_and_resolve_place(

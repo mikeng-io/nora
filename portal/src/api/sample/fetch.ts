@@ -5,7 +5,7 @@ import { sampleDay } from "./days";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { changeList, holderList, peopleList, resourceList, statementList } from "./manage";
+import { changeList, holderList, peopleList, resourceList, sampleManage, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
@@ -13,6 +13,7 @@ import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
 import { samplePlaces } from "./days";
 import type { components } from "../contract.gen";
+import { nowMs } from "../../now";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -35,6 +36,71 @@ async function named({ kind, id }: components["schemas"]["About"]): Promise<stri
   }
 }
 
+/** She wants fresh proof first, with what this person has set up, or with a code where that is nothing. */
+function unproven(): Response {
+  const kinds = [...new Set(sampleState.proofs.map((p) => p.kind))];
+  return json({ error: "fresh_proof_required", ...(kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
+}
+
+const CODE = "246810";
+type S = components["schemas"];
+type Managed = S["management_operations.add_proof"] | S["management_operations.approve_link"] | S["management_operations.end_session"] | S["management_operations.link"] | S["management_operations.link_code"] | S["management_operations.refuse_link"]
+  | S["management_operations.remove_proof"] | S["management_operations.unlink"] | S["management_operations.turn_off_recognition"] | S["management_operations.turn_on_recognition"] | S["management_operations.turn_off_social_reading"] | S["management_operations.turn_on_social_reading"];
+
+function manage(op: Managed): Response {
+  if (!["end_session", "turn_off_recognition", "turn_off_social_reading"].includes(op.kind) && !sampleState.signedInAgain) return unproven();
+  const ended = (more: Partial<S["ManagementOperationItem"]> = {}) => {
+    const outcome = more.reason ? "rejected" as const : "complete" as const;
+    announce("you");
+    return json({ ...ok({ id: op.id, kind: op.kind, subject: "subject" in op ? op.subject : null, outcome, reason: null, ...more }), outcome });
+  };
+  switch (op.kind) {
+    case "turn_on_recognition": case "turn_off_recognition":
+      sampleState.recognition = { state: op.kind === "turn_on_recognition" ? "on" : "off", since: new Date().toISOString() };
+      return ended();
+    case "turn_on_social_reading": case "turn_off_social_reading":
+      sampleState.socialReading = op.kind === "turn_on_social_reading";
+      return ended();
+    case "end_session":
+      sampleState.endedSessions.add(op.subject);
+      if (op.subject === "session-here") demo.signedIn.set(false);
+      return ended();
+    case "link_code": return ended({ code: "7K2M-9QXD-4TBH", until: new Date(nowMs() + 3 * 3_600_000).toISOString() });
+    case "link":
+      sampleState.link = { id: "link-sample", from: "brought", approved: false, opened: nowMs() };
+      return ended({ link: "link-sample" });
+    case "approve_link":
+      if (!sampleState.link) return ended({ reason: "no_such_link" });
+      sampleState.link = { ...sampleState.link, approved: true };
+      return ended({ state: "waiting" });
+    case "refuse_link":
+      sampleState.link = null;
+      return ended();
+    case "unlink":
+      sampleState.unlinked.add(op.subject);
+      demo.signedIn.set(false);
+      return ended();
+    case "add_proof":
+      if (op.code && op.code !== CODE) return ended({ reason: "proof_refused" });
+      sampleState.proofs = [...sampleState.proofs, { id: `${op.code ? "totp" : "passkey"}:${op.id.slice(-12)}`, kind: op.code ? "second_factor" : "passkey", label: op.label ?? null, daysAgo: 0 }];
+      return ended();
+    case "remove_proof":
+      sampleState.proofs = sampleState.proofs.filter((p) => p.id !== op.subject);
+      return ended();
+  }
+}
+
+/** WebAuthn's own JSON, for the host the page is at, so that a real device could answer it too. */
+const CHALLENGE = "c2FtcGxlLWNoYWxsZW5nZS1vZi1ub3Rob3VnaHQ";
+const asks = () => ({ challenge: CHALLENGE, rpId: location.hostname, userVerification: "required", timeout: 60_000 });
+const makes = () => ({
+  challenge: CHALLENGE, rp: { id: location.hostname, name: "Nora" }, user: { id: "cGVyc29uLXlvdQ", name: people.you.name, displayName: people.you.name },
+  pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], excludeCredentials: [], timeout: 60_000,
+  authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" }, attestation: "none",
+});
+/** A picture of squares, which no app reads: what it stands for is invented. */
+const SQUARES = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25"><path fill="#fff" d="M0 0h25v25H0z"/><path d="${Array.from({ length: 625 }, (_, i) => ((i * 7919 + (i % 25) * 104_729) % 11 < 5 ? `M${i % 25} ${Math.floor(i / 25)}h1v1h-1z` : "")).join("")}"/></svg>`)}`;
+
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
 /** What the sample answers, by the paths of the contract. */
@@ -44,6 +110,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
+  ["GET", /^\/v1\/management\/proofs$/, () => json(merged.proofs())],
+  ["GET", /^\/v1\/management\/links$/, () => json(merged.links())],
   ["GET", /^\/v1\/management\/resources$/, () => json(resourceList())],
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
@@ -86,25 +154,12 @@ export const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
   ["GET", /^\/v1\/files\/exports$/, () => json(files())],
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
-  ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
-    if (op.kind !== "end_session") {
-      const on = op.kind === "turn_on_recognition";
-      if (on && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
-      sampleState.recognition = { state: on ? "on" : "off", since: new Date().toISOString() };
-      announce("you");
-      return json({ ...ok({ id: op.id, kind: op.kind, subject: null, outcome: "complete", reason: null }), outcome: "complete" });
-    }
-    sampleState.endedSessions.add(op.subject);
-    if (op.subject === "session-here") demo.signedIn.set(false);
-    announce("you");
-    return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, outcome: "complete", reason: null }), outcome: "complete" });
-  }],
+  ["POST", /^\/v1\/management\/operations$/, async (_m, r) => manage((await r.json()) as Managed)],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
     const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
     if ("subject" in said) {
-      if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
+      if (kind === "forget" && !sampleState.signedInAgain) return unproven();
       const { id, unit, subject } = said;
       const known = merged.held().some((c) => c.id === subject) && !(kind === "dispute" && sampleState.hidden.has(subject));
       const done = sampleState.intake.get(id) ?? { outcome: known ? "complete" as const : "rejected" as const, reason: known ? null : "no_such_claim" as const };
@@ -134,10 +189,34 @@ export const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/sign-in\/code$/, () => json({ challenge_id: "challenge-sample" })],
   ["POST", /^\/v1\/sign-in\/session$/, async (_m, r) => {
     const body = (await r.json()) as { code: string };
-    if (body.code.trim() !== "246810") return json({ error: "That code is not right, or it has expired." }, 401);
+    if (body.code.trim() !== CODE) return json({ error: "That code is not right, or it has expired." }, 401);
     demo.signedIn.set(true);
     sampleState.signedInAgain = true;
     return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
+  }],
+  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], passkey: true, providers: ["discord"] } satisfies S["sign_in.ways.response"])],
+  ["POST", /^\/v1\/sign-in\/passkey$/, () => json({ ceremony: "ceremony-sample", options: asks() })],
+  // It comes back at once, without going to the platform.
+  ["POST", /^\/v1\/sign-in\/provider$/, () => json({ ceremony: "ceremony-provider", url: `${location.origin}/self-service/methods/oidc/callback?code=sample&state=sample` })],
+  ["POST", /^\/v1\/sign-in\/(?:passkey|provider)-session$/, () => {
+    demo.signedIn.set(true);
+    sampleState.signedInAgain = true;
+    return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
+  }],
+  ["POST", /^\/v1\/sign-in\/proof$/, async (_m, r) => {
+    if (!demo.signedIn.get()) return json({ error: "unauthorized" }, 401);
+    const shown = (await r.json()) as S["sign_in.proof.request"];
+    if (shown.kind !== "passkey" && shown.code !== CODE) return json({ error: "refused" }, 403);
+    sampleState.signedInAgain = true;
+    // Manage keeps its own proof until its operations have a route.
+    await sampleManage.prove();
+    return json({ until: new Date(Date.now() + 5 * 60_000).toISOString() });
+  }],
+  ["POST", /^\/v1\/sign-in\/new-proof$/, async (_m, r) => {
+    if (!demo.signedIn.get()) return json({ error: "unauthorized" }, 401);
+    if (!sampleState.signedInAgain) return unproven();
+    const { kind } = (await r.json()) as S["sign_in.new-proof.request"], none = { options: null, secret: null, qr: null };
+    return json({ ceremony: "ceremony-new", ...none, ...(kind === "passkey" ? { options: makes() } : { secret: "SAMPLENOTAREALSECRETSAMPLENOTARE", qr: SQUARES }) });
   }],
 ];
 

@@ -23,7 +23,7 @@ test("a belief called wrong or forgotten is gone from what is read, and the same
     expect(ids()).toEqual(before.filter((id) => id !== "claim-knee"));
     expect(await tell("one", "dispute", "claim-knee")).toEqual([200, "complete", null]);
     expect(await tell("two", "dispute", "claim-knee")).toEqual([200, "rejected", "no_such_claim"]);
-    expect(await tell("three", "forget", "claim-knee")).toEqual([403, "sign_in", undefined]);
+    expect(await tell("three", "forget", "claim-knee")).toEqual([403, "second_factor", undefined]);
     sampleState.signedInAgain = true;
     expect(await tell("three", "forget", "claim-knee")).toEqual([200, "complete", null]);
     expect(await tell("four", "forget", "claim-none")).toEqual([200, "rejected", "no_such_claim"]);
