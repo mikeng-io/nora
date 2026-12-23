@@ -251,6 +251,7 @@ export const hans: Catalogue = {
   "draft.guard": "Nora 不可以在那里这样说，所以没有发送。",
   "draft.unreachable": "联系不到这个聊天室，所以没有发送。",
   "card.gone": "这里有些内容你现在看不到。",
+  "card.over": "已结束",
   "talk.earlier": "更早的消息",
   "talk.toEnd": "前往最新消息",
   "talk.copy": "复制",

@@ -252,6 +252,7 @@ export const en = {
   "draft.guard": "Nora may not say this there, so it was not sent.",
   "draft.unreachable": "The room could not be reached, so it was not sent.",
   "card.gone": "Something here is not available to you now.",
+  "card.over": "No longer open",
   "talk.earlier": "Earlier",
   "talk.toEnd": "Go to the latest",
   "talk.copy": "Copy",

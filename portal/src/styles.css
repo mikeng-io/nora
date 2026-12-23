@@ -773,7 +773,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .card .to { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -8px -4px; padding: 0 8px; border-radius: 10px; }
 .card .to:hover { background: var(--p4); }
 .card .to > span:nth-child(2) { flex: 1; min-width: 0; }
-.card .to > .i { color: var(--soft); }
+.card .to > .i { color: var(--soft); } .card .to small { display: block; font-size: 12px; }
 /* With nothing beside it the way to a record needs no frame, and a card with nothing at all is not there. */
 .card:has(> .to:only-child) { padding: 0; border: 0; border-radius: 10px; background: none; } .card:has(> .to:only-child) > .to { margin: 0 -8px; }
 .card:empty { display: none; }

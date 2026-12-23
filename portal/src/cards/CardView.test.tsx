@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as merged from "../api/sample/merged";
+import * as threads from "../api/sample/threads";
 import { Unavailable, Unserved } from "../api/client";
 import { proposed } from "../api/proposed";
 import { people } from "../api/sample/common";
@@ -82,4 +84,33 @@ test("of what no route gives yet a card says nothing, and what could not be read
   offer.mockRejectedValue(new Unavailable("w"));
   await open(card);
   await shows(() => expect(box.querySelector(".card .note")?.textContent).toContain("The options can't be read right now."));
+});
+
+vi.mock("@tanstack/react-router", async (whole) => ({ ...(await whole<object>()), Link: ({ to, params, children }: { to: string; params?: { id: string }; children: ReactNode }) => <a href={to.replace("$id", params?.id ?? "")}>{children}</a> }));
+const way = (kind: string, id: string) => ({ blocks: 1, root: { type: "Card", props: {}, children: [{ type: "Open", props: { kind, id } }, { type: "Note", props: { title: "Bring water" } }] } });
+test("a card leads to a record by its own read, also to one that the lists have let go of, and says so", async () => {
+  const [some] = threads.sampleThreads();
+  vi.spyOn(threads, "sampleThreads").mockReturnValue([{ ...some!, id: "gone-by", text: "The boiler", state: "settled" }]);
+  await open(way("thread", "gone-by"));
+  await shows(() => expect(box.querySelector("a")?.textContent).toBe("The boilerNo longer open"));
+  expect(box.querySelector("a")!.getAttribute("href")).toBe("/threads/gone-by");
+  await act(async () => root.unmount());
+  await open(way("document", "doc-rota"));
+  await shows(() => expect(box.querySelector("a")?.textContent).toBe("Who cleans whatArchived"));
+});
+
+test("a record that is not there for the reader is said to be so, without its id, and one that cannot be read is no such record; the rest of the card stands", async () => {
+  await open(way("document", "doc-secret"));
+  await shows(() => expect(box.textContent).toContain("Something here is not available to you now."));
+  expect([box.textContent!.includes("doc-secret"), box.textContent!.includes("Bring water"), box.querySelector("a")]).toEqual([false, true, null]);
+  await act(async () => root.unmount());
+  vi.spyOn(merged, "documentItem").mockImplementation(() => { throw new Error("away"); });
+  await open(way("document", "doc-hill"));
+  await shows(() => expect(box.querySelector(".note.bad")).not.toBeNull());
+  expect([box.textContent!.includes("not available to you"), box.textContent!.includes("Bring water")]).toEqual([false, true]);
+});
+
+test("a card in blocks of a later kind is left out, for her words say it all", async () => {
+  await open({ ...way("document", "doc-hill"), blocks: 2 });
+  expect(box.childElementCount).toBe(0);
 });

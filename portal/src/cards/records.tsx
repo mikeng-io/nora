@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CircleAlert, CircleHelp, Clock, Send } from "lucide-react";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { ArrowRight, Check, CircleAlert, CircleHelp, Clock, FileText, Send } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { proposed, type Draft as DraftItem, type MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
@@ -17,7 +17,10 @@ import { legName } from "../circle/words";
 import { t } from "../i18n";
 import { useNow } from "../now";
 import { useAct } from "../shell/act";
-import { useRecord } from "../shell/records";
+import { PlaceIcon } from "../circle/parts";
+import { Spool } from "../shell/icons";
+import { Avatar, useNames } from "../shell/people";
+import { threadQuery } from "../threads/data";
 import { clock } from "../time";
 import { Missing, OfferChips, useOffer } from "./OfferChips";
 
@@ -107,13 +110,30 @@ export function Draft({ props: { id } }: { props: Props<"Draft"> }) {
   );
 }
 
+type Way = { name: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search">; /** What became of it since. */ now?: string | false };
+/** The way to a record by its own read, so that one which no list holds any more, such as a thread that is over, is still found. */
+function useWay(kind: Props<"Open">["kind"], id: string): { way: Way | null | undefined; error: unknown; answered: boolean } {
+  const names = useNames(), at = { id };
+  const thread = useQuery({ ...threadQuery(id), enabled: kind === "thread" }), paper = useQuery({ ...q.document(id), enabled: kind === "document" });
+  const person = useQuery({ ...q.person(id), enabled: kind === "person" }), places = useQuery({ ...q.mapPlaces, enabled: kind === "place" });
+  const th = thread.data?.payload, d = paper.data?.payload, p = person.data?.payload, place = places.data?.payload?.items.find((one) => one.id === id);
+  const way = {
+    thread: th && { name: th.text ?? t("threads.untitled"), mark: <Spool />, to: { to: "/threads/$id", params: at }, now: th.state === "settled" && t("card.over") },
+    document: d && d.state !== "deleted" && { name: d.title, mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: at }, now: d.state === "archived" && t("documents.archived") },
+    person: p && { name: names([p]), mark: <Avatar person={p} />, to: { to: "/people/$id", params: at } },
+    place: place && { name: place.name, mark: <PlaceIcon place={place} />, to: { to: "/circle", search: { place: id } } },
+  } satisfies Record<typeof kind, Way | null | undefined | false>;
+  const { error, data } = { thread, document: paper, person, place: places }[kind];
+  return { way: way[kind] || null, error, answered: !!data };
+}
+
 export function Open({ props: { kind, id } }: { props: Props<"Open"> }) {
-  const { record, ...read } = useRecord(kind, id);
-  if (!record) return <Missing {...read} what={t("read.this")} />;
+  const { way, ...read } = useWay(kind, id);
+  if (!way) return <Missing {...read} what={t("read.this")} />;
   return (
-    <Link className="to" {...record.to} viewTransition>
-      <span className="jm">{record.mark}</span>
-      <span>{record.name}</span>
+    <Link className="to" {...way.to} viewTransition>
+      <span className="jm">{way.mark}</span>
+      <span>{way.name}{way.now && <small className="soft">{way.now}</small>}</span>
       <ArrowRight className="i" aria-hidden="true" />
     </Link>
   );

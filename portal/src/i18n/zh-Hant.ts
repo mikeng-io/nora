@@ -251,6 +251,7 @@ export const hant: Catalogue = {
   "draft.guard": "Nora 不可以在那裏這樣說，所以沒有送出。",
   "draft.unreachable": "聯絡不到這個聊天室，所以沒有送出。",
   "card.gone": "這裏有些內容你現在看不到。",
+  "card.over": "已完結",
   "talk.earlier": "較早的訊息",
   "talk.toEnd": "前往最新訊息",
   "talk.copy": "複製",
