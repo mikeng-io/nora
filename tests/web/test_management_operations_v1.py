@@ -194,8 +194,26 @@ async def test_ending_the_asking_session_answers_then_refuses_it(aiohttp_client:
     resp = await client.post(
         OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers=_bearer(TOKEN_A1))
     assert resp.status == 200 and (await resp.json())["outcome"] == "complete"
-    assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A1))).status == 401
-    assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 200
+    assert SESSION_COOKIE_NAME not in resp.cookies  # it came without one
+    gone = await client.get(SESSIONS, headers=_bearer(TOKEN_A1))
+    live = await client.get(SESSIONS, headers=_bearer(TOKEN_A2))
+    assert (gone.status, live.status) == (401, 200)
+    assert {r.headers["Cache-Control"] for r in (resp, gone, live)} == {"no-store"}
+
+
+async def test_only_signing_out_tells_the_browser_to_drop_its_cookie(aiohttp_client: Any) -> None:
+    client, _, _ = await _door(aiohttp_client)
+    headers = {"Cookie": f"{SESSION_COOKIE_NAME}={TOKEN_A1}", "Origin": PORTAL_ORIGIN}
+
+    other = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=headers)
+    own = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers=headers)
+
+    assert (await other.json())["outcome"] == (await own.json())["outcome"] == "complete"
+    assert "Set-Cookie" not in other.headers
+    dropped = own.cookies[SESSION_COOKIE_NAME]
+    # Without Secure and the root path a browser refuses to touch a `__Host-` cookie.
+    assert dropped.value == "" and dropped["max-age"] == "0"
+    assert dropped["path"] == "/" and dropped["secure"] and not dropped["domain"]
 
 
 async def test_another_persons_session_and_an_invented_id_get_one_answer_and_end_nothing(
@@ -334,9 +352,10 @@ async def test_kratos_saying_ended_while_the_session_reads_back_live_is_uncertai
 ) -> None:
     client, bindings, sessions = await _door(aiohttp_client)
     sessions.end_claims_only = True
-    resp = await client.post(
-        OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+    resp = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers={
+        "Cookie": f"{SESSION_COOKIE_NAME}={TOKEN_A1}", "Origin": PORTAL_ORIGIN})
     assert resp.status == 503 and (await resp.json())["outcome"] == "uncertain"
+    assert "Set-Cookie" not in resp.headers  # it may still be the way back in
     assert [r.outcome for r in _journal(bindings)] == [""]
 
 

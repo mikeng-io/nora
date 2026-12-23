@@ -819,6 +819,11 @@ the span's own trace/span id. Proven in-memory in
 `tests/unit/test_sentry_otel_correlation.py`; tracing stays with
 `nora.obs.tracing` and lands in the OTLP backend.
 
+An event has no exception text and no value: a log line's arguments show as `…`, except the
+name of a kind of error, and a library's line shows only its logger. To read what was
+said, look up the event's trace id in the logs. An error outside a span carries
+an id that matches no line: use its time.
+
 ### A broken page of the web app
 
 The [portal](../design/web/README.md#when-a-page-breaks) tells Nora that a page broke, and she passes it on to the

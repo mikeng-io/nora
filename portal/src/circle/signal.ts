@@ -8,8 +8,10 @@ import { DAYS, q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { nameOf } from "../shell/people";
 import { store } from "../shell/store";
+import { still } from "../thread/pace";
 import { dateOf, startOf } from "./moment";
-import { FIX, liveAt, placeAt, point, type Heard, type Live, type Track } from "./movement";
+import { placeAt, point, type Heard, type Live, type Track } from "./movement";
+import { amid, playing, start, step, take, usually, type Play } from "./play";
 
 type Signal = {
   /** Since when nobody's position could be read. */
@@ -25,22 +27,23 @@ type Sharing = "sharing" | "not_sharing" | "unavailable";
 const QUIET: Signal = { down: null, heard: new Map(), sharing: null, complete: true };
 export const signal = store(QUIET);
 
-/** Three positions missed in a row: what was last heard no longer says where anyone is. */
-const LATE = 3 * FIX;
+/** How often positions are asked for, whether or not Nora has told of a new one. */
+const ASK = 30_000;
+/** Three answers missed in a row: what was last heard no longer says where anyone is. */
+const LATE = 3 * ASK;
 /** The sample's clock runs fast; a busy page is still given this long to hear. */
 const LEAST = 10_000;
-/** How long after a position nothing new is remarkable. */
+/** How long after an answer nothing new is remarkable. */
 export const patience = () => Math.max(LATE, LEAST * pace());
 
 /** The newest position of somebody who shares, with the stay it is in. That read says once for everyone that a stay could not be told. */
-export type Newest = Pick<Heard, "at" | "place" | "stale" | "driving" | "stay">;
-function newestOf({ sharing, position, place, since }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Newest | null {
+function newestOf({ sharing, position, place, since }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Heard | null {
   if (sharing !== "sharing" || !position) return null;
   const stay = since ? { since: Date.parse(since), place: place?.id ?? null, name: place?.name ?? null } : from.failed?.includes("presence.stays") ? undefined : null;
   return { at: Date.parse(position.taken_at), place: point(position.coordinate), stale: position.stale, driving: position.driving === true, stay };
 }
 
-export type Sharer = { person: Person; newest: Newest | null };
+export type Sharer = { person: Person; newest: Heard | null };
 /** Everyone in the read of positions, with what their sharing is and a word for a name that Nora cannot tell. Null until the first answer. */
 export function usePeople() {
   const { data, error, isPending } = useQuery(q.positions);
@@ -48,27 +51,17 @@ export function usePeople() {
   return { people, error, isPending, complete: data?.payload?.complete !== false };
 }
 
-/** Asks as often as a position can arrive. Mounted once, beside every page. */
+/** Asks for positions. Mounted once, beside every page. */
 export function useSignalRead() {
-  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, refetchInterval: () => FIX / pace() });
+  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, refetchInterval: () => ASK / pace() });
   const late = useLate(dataUpdatedAt);
   // While a first answer is asked for again, the last failure still stands.
   const failed = isError || (!data && errorUpdateCount > 0);
-  const before = useRef<ReadonlyMap<string, Heard>>(new Map());
   useEffect(() => {
     const items = data?.payload?.items ?? [];
-    const heard = new Map(items.flatMap((p) => {
-      const newest = newestOf(p, data!);
-      if (!newest) return [];
-      const last = before.current.get(p.person.id);
-      // The picture sets out from the position before, unless a stretch between them went unseen.
-      const way = last?.at === newest.at ? { from: last.from, since: last.since } : { from: last && newest.at - last.at <= 2 * FIX ? { at: last.at, place: last.place } : newest, since: nowMs() };
-      return [[p.person.id, { ...newest, ...way }] as const];
-    }));
-    before.current = heard;
     signal.set({
       down: failed || late ? (data ? Date.parse(data.when) : nowMs()) : null,
-      heard,
+      heard: new Map(items.flatMap((p) => { const newest = newestOf(p, data!); return newest ? [[p.person.id, newest] as const] : []; })),
       sharing: data ? new Map(items.map((p) => [p.person.id, p.sharing])) : null,
       complete: data?.payload?.complete !== false,
     });
@@ -155,11 +148,25 @@ export function allPlaced(ms: number): boolean {
   return !!sharing && complete && [...sharing].every(([person, how]) => how === "not_sharing" || (how === "sharing" && placed(person, ms)));
 }
 
-/** Where to draw someone now: resting at their last position once their signal has gone, and nowhere without one. */
+/** What is played of each person, for every page alike, and how old a position had become when the next was there, the last times that somebody moved. */
+const plays = new Map<string, Play>();
+let waits: number[] = [];
+const LEARNED = 12;
+// Of whoever shares no more nothing is kept.
+signal.subscribe(() => { for (const id of plays.keys()) if (!signal.get().heard.has(id)) plays.delete(id); });
+/** So many metres are more than a position wavers. */
+const MOVED = 40;
+
+/** Where to draw someone now: on their way to their newest position, or at it where nothing is to move or their signal has gone. Nowhere without one. */
 export function whereNow(track: Track, now: number): Live | null {
-  const { down, heard } = signal.get();
-  const last = heard.get(track.person.id);
-  return down === null && last ? liveAt(now, last) : null;
+  const { down, heard } = signal.get(), id = track.person.id, last = heard.get(id);
+  if (down !== null || !last) return null;
+  if (last.stale || still()) return (plays.delete(id), { at: last.place, moment: last.at, ahead: null });
+  const was = plays.get(id) ?? start(last, now), next = take(was, last, now), { run } = next.way;
+  if (next !== was && run.length > 1 && run.at(-1)! - run.at(-2)! > MOVED) waits = [...waits, now - was.way.at.at(-1)!].slice(-LEARNED);
+  const play = step(next, now, amid(next, plays.values(), usually(waits)));
+  plays.set(id, play);
+  return playing(play);
 }
 
 /** Where someone was at a moment, as far as it is known. */
