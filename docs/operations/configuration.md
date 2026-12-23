@@ -427,6 +427,8 @@ keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the use
 - **On an EC2 instance,** name `169.254.169.254` in `NO_PROXY` when `HTTP_PROXY` is set. The
   library asks for the instance's role through that proxy otherwise.
 
+[A CloudFormation stack](../../deploy/aws/README.md) makes the bucket and both sets of rights described here.
+
 What the role needs, and nothing else:
 
 - `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on
