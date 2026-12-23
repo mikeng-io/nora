@@ -1,11 +1,8 @@
-"""Group exceptions without capturing locals. Leave tracing to Langfuse because a second pipeline
-would assign incompatible IDs. Sentry needs a release to identify new errors since deployment.
-Failures returned as unavailable remain visible through counters. Never load-bearing: a missing
-DSN, unreachable Sentry or failed import costs only error reporting.
+"""Group exceptions; tracing stays with OTel, since a second pipeline would assign other IDs. Never
+load-bearing: a missing DSN, unreachable Sentry or failed import costs only error reporting.
 
-An error leaves as its kind, its place in the code and the log line's own wording. The values put
-into that wording and an exception's own text stay here, in the log under the same trace id: they
-can hold what somebody wrote, as when Postgres quotes the row it refused."""
+An error leaves as its kind, its place and the log line's own wording. Its text and the line's
+values stay in the log: they can hold what somebody wrote, as when Postgres quotes a row."""
 
 from __future__ import annotations
 
