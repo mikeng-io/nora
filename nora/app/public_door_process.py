@@ -33,7 +33,9 @@ from nora.domain.resource_registry import DiscoveredRooms
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
 from nora.infra.sql.resource_registry import StoredChannelDirectory
+from nora.infra.sql.work_nudges import send_after_commit
 from nora.infra.version import VersionManifest
+from nora.infra.work_queue import work_queue
 from nora.obs import bootstrap
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -281,6 +283,8 @@ class PublicDoorProcess:
                               "application_name": "nora_public_door_ready"},
         )
         engines = (engine.dispose, probe_engine.dispose)
+        if (queue := work_queue(cfg.work_queue)) is not None:
+            send_after_commit(engine, queue)
         try:
             self.reload = self._load_files(engine)
             parts = await open_door_parts(cfg, engine, policy=self.reload.policy,

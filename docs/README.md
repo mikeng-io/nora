@@ -174,6 +174,7 @@
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
+| operations | [operations/work-door.md](operations/work-door.md) | how to run Nora so that she waits for nothing and works only when asked |
 | engineering | [engineering/blender-mcp.md](engineering/blender-mcp.md) | how the Blender MCP server is launched for Mini Nora postproduction |
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |
 | engineering | [engineering/code-standards.md](engineering/code-standards.md) | the code standards every change follows |

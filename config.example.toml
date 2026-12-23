@@ -739,6 +739,13 @@ enabled = false
 # tz_name = "Asia/Hong_Kong"
 # metrics_port = 9103
 
+# [work_queue] — on AWS, what starts a Nora who runs without loops of her own (`nora work-door`) and
+# what the public API door sends beside her. Both keys or neither; the queue's ARN names its region.
+# At home leave it out: `nora run` never reads it.
+[work_queue]
+queue = ""                 # e.g. "arn:aws:sqs:ap-southeast-1:123456789012:nora-work.fifo"; FIFO only
+schedule_role = ""         # the role a schedule sends with, e.g. "arn:aws:iam::123456789012:role/nora-schedule"
+
 [otp]
 enabled = false
 # secret_env = "NORA_OTP_SECRET"        # HMAC key codes are hashed under; required when enabled

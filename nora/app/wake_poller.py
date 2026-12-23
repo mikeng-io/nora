@@ -67,6 +67,9 @@ class WakeClaimStore(Protocol):
         ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
         claim_until: datetime | None = None,
     ) -> WindowStep: ...
+    async def next_look(
+        self, unit: str, now: datetime, policy: WakePolicy, bound: timedelta,
+    ) -> datetime | None: ...
 
 
 class ScheduledReview(Protocol):
@@ -127,11 +130,15 @@ class WakePoller:
                     log.exception("Wake poll failed")
                 await self._pause.sleep(self._tick_seconds)
         finally:
-            if self._review is not None:
-                self._review.cancel()
-            for task in self._running.values():
-                task.cancel()
-            await self.drain()
+            await self.stop()
+
+    async def stop(self) -> None:
+        """End the passes under way, which settles what they hold for a later one."""
+        if self._review is not None:
+            self._review.cancel()
+        for task in self._running.values():
+            task.cancel()
+        await self.drain()
 
     async def drain(self) -> None:
         await asyncio.gather(*self._running.values(), return_exceptions=True)
@@ -168,6 +175,17 @@ class WakePoller:
         step: tuple[datetime, str] | None = await fn(unit, now, until)
         return step
 
+    async def left(self, unit: str) -> datetime | None:
+        """When what `unit` still waits for can be taken; None when it waits for nothing. A review
+        is not told: `review` is asked for by whoever keeps a clock."""
+        now = self._clock()
+        at = await self._store.next_look(
+            unit, now, self._admission, timedelta(seconds=self._timeout))
+        if at is None:
+            return None
+        # Due already and not taken: a place, the unit's hold or a retry is awaited at this pace.
+        return at if at > now else now + timedelta(seconds=self._tick_seconds)
+
     def wrap_store(self, wrap: Callable[[WakeClaimStore], _S]) -> _S:
         """Let a non-production driver decorate how claims settle; production never calls it."""
         wrapped = wrap(self._store)
@@ -181,11 +199,16 @@ class WakePoller:
         await self._store.recover(
             now, timedelta(seconds=self._timeout), frozenset(self._passes.values()), unit)
 
-    async def poll(self, unit: str | None = None) -> None:
+    def review(self, unit: str | None = None) -> None:
+        """Start the reviews that are due, of one unit or of all."""
+        if self._review is not None:
+            self._review.poll(self._clock(), unit)
+
+    async def poll(self, unit: str | None = None, *, reviews: bool = True) -> None:
         """Claim and start due wakes; `unit` limits it to one unit's groups and reviews."""
         now = self._clock()
-        if self._review is not None:
-            self._review.poll(now, unit)
+        if reviews:
+            self.review(unit)
         await self._recover_at(now, unit)
         groups, unplaced = await self._store.groups(now, self._admission)
         groups = tuple(g for g in groups if unit is None or g.unit == unit)

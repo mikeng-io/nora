@@ -589,6 +589,47 @@ What it shows to others:
 
 Moving to a bucket does not copy the files already held elsewhere.
 
+## The queue that starts her work on AWS
+
+Where Nora runs as [`nora work-door`](work-door.md), nothing of hers looks for work. With this
+table, `work-door` and `nora public-door` tell an Amazon SQS queue of each piece of work they
+record; the queue then starts the function that asks the work door. `nora run` never uses it, and
+without it nothing is sent.
+
+```toml
+[work_queue]
+queue = "arn:aws:sqs:ap-southeast-1:123456789012:nora-work.fifo"
+schedule_role = "arn:aws:iam::123456789012:role/nora-schedule"
+```
+
+Both or neither. The queue is a FIFO queue in one of AWS's ordinary regions, and its ARN names the
+region. The schedules are made in that region, in the group `default`.
+
+- **Work due now** is one message, `{"kind": …, "key": …}`, which is what `POST /work` takes. Its
+  group is `kind:key`, and each has an id of its own, so the queue needs no content-based
+  deduplication.
+- **Work due later** is a one-time schedule that puts the same message on the queue and deletes
+  itself. It runs at the next full minute, and AWS may take up to a minute more.
+- **AWS gets 2 seconds** for all that one write sends. A nudge that fails is logged and dropped,
+  and the write stands. Have something ask for `{"kind": "sweep"}` at intervals to find that work.
+- The queue hands over one message at a time (batch size 1); the work door refuses more.
+
+What the role of `work-door`, and that of `public-door`, needs for it:
+
+| action | on |
+|---|---|
+| `sqs:SendMessage` | the queue |
+| `scheduler:CreateSchedule` | `arn:aws:scheduler:<region>:<account>:schedule/default/*` |
+| `iam:PassRole`, where `iam:PassedToService` is `scheduler.amazonaws.com` | `schedule_role` |
+
+What `schedule_role` needs: `sqs:SendMessage` on the queue, and a trust policy that lets
+`scheduler.amazonaws.com` assume it where `aws:SourceAccount` is your account. A queue encrypted
+with a key of your own also needs `kms:GenerateDataKey` and `kms:Decrypt` on that key for all
+three roles; SQS's own encryption needs nothing.
+
+Nora signs in as she does for [files](#files-in-amazon-s3). A room's id and a unit's name stand in
+the message, and a schedule's name holds only a hash of them.
+
 ## Video reads and message reactions
 
 Video reads default to 30-second windows, at most 30 windows (15 minutes), in

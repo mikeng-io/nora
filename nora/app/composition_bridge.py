@@ -31,7 +31,7 @@ async def runtime(
     observation_store: Any, onboarding: Any,
     persons: Any, registry: Any, slots: Any,
     access: Any = None, room_command: Any = None, owner: Any = None, audit: Any = None,
-    hold_files: Any = None,
+    hold_files: Any = None, loops: bool = True,
 ) -> RuntimeWiring:
 
     # ---- platform bridges (docs/design/platform/README.md) ------------------------- Any platform
@@ -40,7 +40,7 @@ async def runtime(
     bridged = bridge_platforms(cfg.platforms)
     bridge_store = SqlBridgeStore(engine)
     bridge_redis: aioredis.Redis | None = None
-    if bridged:
+    if bridged and loops:
         # Present by construction: `composition_platforms.adapters` refused
         # startup before the registry was built if it was not.
         bridge_redis = aioredis.from_url(

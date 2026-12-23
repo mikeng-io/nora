@@ -132,6 +132,10 @@ class ComputeJobStore(Protocol):
         First adopts each pending job of `adopt_kinds` whose lease is free or expired."""
         ...
 
+    async def job_open(self, backend_job_id: str = "") -> bool:
+        """Whether this job, or any job when none is named, has not ended."""
+        ...
+
     async def renew(self, job_ids: Collection[UUID] | None = None) -> set[UUID]:
         """Extend this process's leases on open jobs, all or only `job_ids`, and return the ids
         it still holds. A job missing from the answer is no longer this process's to act on."""

@@ -7,6 +7,7 @@ owns:
   - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
   - nudge: "the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends"
+  - work door: "the way to ask Nora for one piece of recorded work when she runs without intervals of her own"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -53,7 +54,20 @@ later, says that work of this kind waits under this key, due at this time
   whoever recorded it.
 - Failed work is never retried sooner because of a nudge.
 - It reaches the executors of the process that sent it. Work another process
-  recorded waits for the interval.
+  recorded waits for the interval. Where no executor has an interval, a queue
+  outside Nora takes the nudge and asks her [work door](#asked-instead-of-waiting).
+
+## Asked instead of waiting
+
+Nora can also run without intervals, where something outside holds the clock.
+Her **work door** (`nora.app.work_door`) then does one piece of recorded work
+for each request, which names a kind and a key as a nudge does.
+
+- It is no new launcher: each kind runs its own executor's single look, under
+  the same leases and holds, so a repeated request finds nothing to do.
+- It answers only when everything it started has ended, and it says what is
+  left: nothing, something at a named time, or that this is not known.
+- It never says that nothing is left when it could not look.
 
 ## Tool calls
 

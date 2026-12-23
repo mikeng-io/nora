@@ -13,7 +13,7 @@ from nora.domain.models import ConversationTarget
 from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
-from nora.memory import DueIntention, ProactiveClaim
+from nora.memory import DueIntention, OpenClaim, ProactiveClaim
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 class ClaimStore(Protocol):
     async def recover(self, now: datetime, bound: timedelta) -> None: ...
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]: ...
+    async def open_claims(self, unit: str) -> tuple[OpenClaim, ...]: ...
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None: ...
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
@@ -104,7 +105,30 @@ class ProactivePoller:
                 log.exception("Proactive poll failed")
             await self._pause.sleep(self._tick_seconds)
 
-    async def poll(self, *, intention: str | None = None, paced: bool = False) -> None:
+    async def left(self, unit: str) -> datetime | None:
+        """When what `unit` still owes can be tried: at this loop's pace, or once a claim whose
+        pass ended without settling it is free again. None when it owes nothing."""
+        now, tick = self._clock(), timedelta(seconds=self._tick_seconds)
+        claims = await self._store.open_claims(unit)
+        tried = {(claim.intention, claim.occurrence): claim.released for claim in claims}
+        times = [claim.claimed + self._bound for claim in claims if claim.released is None]
+        times += [(tried.get((due.intention, due.occurrence)) or now) + tick
+                  for due in await self._store.due_intentions(now) if due.unit == unit]
+        return min(times, default=None)
+
+    async def look(self, unit: str) -> None:
+        """One look for `unit` by a process that may have made none before: what any process tried
+        within the last tick rests, as it does in this loop."""
+        now, mono = self._clock(), self._mono()
+        for claim in await self._store.open_claims(unit):
+            if claim.released is not None:
+                self._tried[unit, claim.intention, claim.occurrence] = (
+                    mono - (now - claim.released).total_seconds())
+        await self.poll(unit=unit, paced=True)
+
+    async def poll(
+        self, *, intention: str | None = None, unit: str | None = None, paced: bool = False,
+    ) -> None:
         """Fire what is due. A `paced` look leaves an occurrence tried within the last tick."""
         now = self._clock()
         since = self._mono() - self._tick_seconds
@@ -113,6 +137,8 @@ class ProactivePoller:
         waiting = await self._store.due_intentions(now)
         for due in waiting:
             if intention is not None and due.intention != intention:
+                continue
+            if unit is not None and due.unit != unit:
                 continue
             if paced and (due.unit, due.intention, due.occurrence) in self._tried:
                 continue

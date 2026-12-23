@@ -1,0 +1,52 @@
+__main__.py: activity.run if activity is not None and (not self.driven)
+__main__.py: beside.run if deps.social_poller is not None and (not self.driven) for each of (deps.social_perception, deps.recognition_loop) if beside is not None
+__main__.py: bridge.inspect_forever unless bridge is None
+__main__.py: bridge.run unless bridge is None
+__main__.py: deps.computer_lifecycle.start if deps.computer_lifecycle is not None
+__main__.py: deps.drafts.send_forever if deps.drafts is not None and (not self.driven)
+__main__.py: deps.graph_observe.run if deps.graph_observe is not None and (not self.driven)
+__main__.py: deps.managed_services.run_reconciliation if self.cfg.identity.backend == 'managed'
+__main__.py: deps.oauth_keepalive.start if deps.oauth_keepalive is not None
+__main__.py: deps.onboarding.run if deps.onboarding is not None
+__main__.py: deps.otp.send_forever if deps.otp is not None and (not self.driven)
+__main__.py: deps.owed_readings.run if deps.owed_readings is not None and (not self.driven)
+__main__.py: deps.proactive_poller.run if self.cfg.heartbeat.enabled and (not self.driven)
+__main__.py: deps.social_poller.run if deps.social_poller is not None and (not self.driven)
+__main__.py: deps.story_expiry.run if deps.story_expiry is not None and (not self.driven)
+__main__.py: deps.wake_poller.run if deps.wake_poller is not None and (not self.driven)
+__main__.py: heartbeat
+__main__.py: loop.run for each of () if self.driven else deps.area_loops
+__main__.py: notice_sender().send_forever if self.cfg.identity.backend == 'managed' and (not self.driven)
+__main__.py: record_messages_forever unless bridge is None if deps.health_recorder is not None
+__main__.py: record_model_forever if deps.health_recorder is not None
+__main__.py: runtime.computer_probe_loop if deps.computer_probe is not None
+__main__.py: runtime.computer_sweep_loop if deps.computer_sweeper is not None and deps.computer_lifecycle is None
+__main__.py: runtime.debounce_sweep_loop
+__main__.py: runtime.event_loop_lag_loop
+__main__.py: runtime.graph_embed_loop if deps.memory_embed is not None
+__main__.py: runtime.prune_loop if deps.drafts is not None and (not self.driven)
+__main__.py: runtime.prune_loop if deps.lapsed_files is not None and (not self.driven)
+__main__.py: runtime.prune_loop if keeps_horizons(self.cfg)
+__main__.py: runtime.start_adapters
+__main__.py: self._adopt_pending
+__main__.py: self._record_revisions
+__main__.py: self._update_last_event_age
+__main__.py: self.deps.registry.recover_forever
+app/composition_fire.py: _path_lost_jobs
+app/composition_fire.py: _path_lost_jobs
+app/composition_fire.py: _tell_about_lost_jobs if lost_jobs and fire_path is not None
+app/composition_fire.py: compute_poller.run if cfg.compute.enabled and fire_path is not None and compute_backends
+app/composition_fire.py: keep_leases
+app/composition_platforms.py: _presence_preflight if presence_store is not None and content_checks
+app/composition_runtime.py: _persist_discovered_rooms if reload_files.discovered_rooms is not None
+app/composition_runtime.py: channel_directory.run if isinstance(channel_directory, BridgeChannelDirectory)
+app/composition_runtime.py: owner.own_background if owner is not None
+app/composition_runtime.py: reload_files.run
+app/composition_social.py: summons_consumer.run if summons_wired and summons_runner is not None and (social_subjects is not None)
+app/dispatch.py: self._engagement.run unless result.message is None or result.decision is None if self._room_command is not None and self._room_command(result.message)
+app/dispatch.py: self._engagement.run unless result.message is None or result.decision is None unless self._room_command is not None and self._room_command(result.message) unless not result.decision.engage
+app/oauth_keepalive.py: self.run for each of self._lanes
+app/runtime.py: computer_browser_sweep_loop unless self._spawned or self._closed if self._manager is not None
+app/runtime.py: computer_queue_loop unless self._spawned or self._closed if self._runner is not None
+app/runtime.py: computer_sweep_loop unless self._spawned or self._closed if self._sessions is not None
+app/runtime.py: supervise_adapter

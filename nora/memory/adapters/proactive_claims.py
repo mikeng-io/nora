@@ -17,7 +17,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.act_store import LostRecords, publish_pass, queue_recovery
 from nora.memory.adapters.ended_parents import held_intentions
-from nora.memory.domain.proactive import RECHECK_UNAVAILABLE, DueIntention, ProactiveClaim
+from nora.memory.domain.proactive import (
+    RECHECK_UNAVAILABLE,
+    DueIntention,
+    OpenClaim,
+    ProactiveClaim,
+)
 
 S = GRAPH_STIMULUS.c
 C = GRAPH_STIMULUS_CLAIM.c
@@ -89,6 +94,15 @@ class SqlProactiveClaims:
             waiting = await held_intentions(conn)
             return tuple(DueIntention(*row) for row in rows
                          if (row.unit, row.graph_id) not in waiting)
+
+    async def open_claims(self, unit: str) -> tuple[OpenClaim, ...]:
+        """The unit's claims that are held now, or that a pass gave back unfinished."""
+        async with self._engine.connect() as conn:
+            return tuple(OpenClaim(*row) for row in await conn.execute(sa.select(
+                C.graph_id, C.occurrence, C.claimed,
+                sa.case((C.state == "released", C.settled)),
+            ).where(C.unit == unit, C.kind == "intention_due", C.claimant == "proactive",
+                    C.state.in_(("claimed", "released")))))
 
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None:
         async with self._engine.begin() as conn:

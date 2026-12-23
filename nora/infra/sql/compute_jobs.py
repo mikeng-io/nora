@@ -167,6 +167,12 @@ class SqlComputeJobStore:
             where=_LEASE.leased_until < sa.func.now(),
         )
 
+    async def job_open(self, backend_job_id: str = "") -> bool:
+        named = COMPUTE_JOBS.c.backend_job_id == backend_job_id if backend_job_id else sa.true()
+        async with self._engine.connect() as conn:
+            return bool(await conn.scalar(sa.select(sa.exists().where(
+                COMPUTE_JOBS.c.state.in_(_OPEN), named))))
+
     async def renew(self, job_ids: Collection[UUID] | None = None) -> set[UUID]:
         where = [_LEASE.job_id == COMPUTE_JOBS.c.id, COMPUTE_JOBS.c.state.in_(_OPEN)]
         if job_ids is not None:
