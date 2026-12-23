@@ -345,9 +345,10 @@ async def test_kratos_saying_ended_while_the_session_reads_back_live_is_uncertai
 ) -> None:
     client, bindings, sessions = await _door(aiohttp_client)
     sessions.end_claims_only = True
-    resp = await client.post(
-        OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+    resp = await client.post(OPERATIONS, json=_end(str(uuid4()), "sess-a1"), headers={
+        "Cookie": f"{SESSION_COOKIE_NAME}={TOKEN_A1}", "Origin": PORTAL_ORIGIN})
     assert resp.status == 503 and (await resp.json())["outcome"] == "uncertain"
+    assert "Set-Cookie" not in resp.headers  # it may still be the way back in
     assert [r.outcome for r in _journal(bindings)] == [""]
 
 

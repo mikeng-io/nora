@@ -223,6 +223,8 @@ def test_a_librarys_own_line_leaves_as_its_loggers_name(sent):
     """asyncio writes the lost task, and with it the exception's text, into the line itself."""
     logging.getLogger("asyncio").error("Task exception was never retrieved " + WORDS)
     logging.getLogger("nora.test.errors").error("%d of %s", 3, WORDS)
+    logging.getLogger("nora.test.errors").error("said %(text)s", {"text": WORDS})
 
-    assert [event["logentry"]["message"] for event in sent] == ["a line of asyncio", "%d of %s"]
+    assert [event["logentry"]["message"] for event in sent] == [
+        "a line of asyncio", "%d of %s", "said %(text)s"]
     assert WORDS not in json.dumps(sent)

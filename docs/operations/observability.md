@@ -796,7 +796,8 @@ the span's own trace/span id. Proven in-memory in
 
 An event has no exception text and no value: a log line's arguments show as `…`, except the
 name of a kind of error, and a library's line shows only its logger. To read what was
-said, look up the event's trace id in the logs. An error outside a span has none: use its time.
+said, look up the event's trace id in the logs. An error outside a span carries
+an id that matches no line: use its time.
 
 ### A broken page of the web app
 
