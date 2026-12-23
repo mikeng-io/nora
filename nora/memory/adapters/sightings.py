@@ -4,6 +4,7 @@ a reference. A sighting is hidden, never deleted, as any claim a person withdraw
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -39,6 +40,10 @@ def _of_item(*which: sa.ColumnElement[bool]) -> sa.ColumnElement[bool]:
     ))).where(
         edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites", *which,
     ).correlate(CLAIM))
+
+
+def _shows(picture: str) -> sa.ColumnElement[bool]:
+    return sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture
 
 
 async def hold_nameable(
@@ -89,9 +94,54 @@ class SightingErasure:
         self, conn: AsyncConnection, person_ids: tuple[str, ...], picture: str,
     ) -> None:
         """Hide the sightings that came nearest to `picture`, or that name the person in it."""
-        shown = _of_item(
-            sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture)
-        await self._hide(conn, person_ids, sa.or_(_C.trace == nearest_key(picture), shown))
+        await self._hide(conn, person_ids, sa.or_(
+            _C.trace == nearest_key(picture), _of_item(_shows(picture))))
+
+    async def erase_resting(
+        self, conn: AsyncConnection, person_ids: tuple[str, ...], unit: str, reference: str,
+    ) -> None:
+        """Hide the unit's sightings of the person that came nearest to `reference`."""
+        await self._hide(conn, person_ids, _C.unit == unit, _C.trace == nearest_key(reference))
+
+    async def rested_on(
+        self, conn: AsyncConnection, person_ids: tuple[str, ...], picture: str,
+    ) -> frozenset[tuple[str, str]]:
+        """The unit and the nearest reference of each standing sighting of them in `picture`."""
+        rows = await conn.execute(sa.select(_C.unit, _C.trace).where(
+            _C.part == SIGHTING_PART, _C.identities.overlap(list(person_ids)),
+            _C.state.in_(_STANDING), _of_item(_shows(picture))))
+        return frozenset((row.unit, nearest_picture(row.trace)) for row in rows)
+
+    async def taken_back(
+        self, conn: AsyncConnection, person_ids: tuple[str, ...],
+    ) -> frozenset[str]:
+        """The pictures of the posts where they disputed or forgot a sighting of themselves and
+        have not said since, in any post, that one of those pictures shows them."""
+        ids, edge, item = list(person_ids), EDGE.alias("sighting_cites"), SOCIAL_ITEM
+        d, f = DISPUTE.c, FORGET_REQUEST.c
+        disputed = sa.select(sa.func.max(d.asserted_at)).where(
+            d.unit == _C.unit, d.claim_id == _C.id, d.author.in_(ids)).scalar_subquery()
+        forgot = sa.select(sa.func.max(f.asserted_at)).where(
+            f.unit == _C.unit, f.targets.contains(array([_C.id])), f.author.in_(ids),
+        ).scalar_subquery()
+        said = sa.case(
+            (sa.and_(_C.reasoning == "told", _C.state.in_(_STANDING)), _C.asserted_at))
+        rows = (await conn.execute(sa.select(
+            item.c.media_ref, sa.func.greatest(disputed, forgot).label("back"),
+            said.label("said"),
+        ).select_from(CLAIM.join(edge, sa.and_(
+            edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites",
+        )).join(item, sa.and_(
+            item.c.unit == edge.c.unit, item.c.graph_id == edge.c.dst_id,
+        ))).where(_C.part == SIGHTING_PART, _C.identities.overlap(ids)))).all()
+        word: dict[str, datetime] = {}
+        back: dict[str, datetime] = {}
+        for row in rows:
+            for picture in (row.media_ref or "").split(","):
+                for at, latest in ((row.said, word), (row.back, back)):
+                    if at is not None and (picture not in latest or latest[picture] < at):
+                        latest[picture] = at
+        return frozenset(p for p, at in back.items() if p not in word or word[p] < at)
 
     @staticmethod
     async def _hide(
@@ -112,11 +162,12 @@ class SqlSightings:
         self._engine = engine
 
     async def of(self, unit: str, person_id: str) -> tuple[HeldSighting, ...]:
-        """The unit's standing sightings of one person."""
+        """The unit's standing sightings of one person that Nora found herself: one they told
+        her stands on their word, whatever she learns."""
         async with self._engine.connect() as conn:
             rows = await conn.execute(sa.select(_C.id, _C.trace).where(
                 _C.unit == unit, _C.part == SIGHTING_PART, _C.state.in_(_STANDING),
-                _C.identities.contains([person_id]),
+                _C.identities.contains([person_id]), _C.reasoning != "told",
             ).order_by(_C.id))
             return tuple(HeldSighting(row.id, nearest_picture(row.trace)) for row in rows)
 

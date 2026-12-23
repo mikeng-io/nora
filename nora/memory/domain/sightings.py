@@ -5,7 +5,9 @@ nothing more, and it is never part of a profile."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, Literal, Protocol
 from uuid import uuid4
 
@@ -63,6 +65,12 @@ def nearest_picture(key: str | None) -> str:
     return (key or "").removeprefix(_NEAREST)
 
 
+def is_sighting(data: object) -> bool:
+    """Whether a proposal is one. Its person tells it by the operation that writes it, so it cites
+    no message of theirs."""
+    return isinstance(data, CreateClaim) and data.part == SIGHTING_PART
+
+
 def misplaced_sighting(
     proposal: Proposal, context: PassContext, base: RowFacts | None,
 ) -> bool:
@@ -74,9 +82,24 @@ def misplaced_sighting(
     return part == SIGHTING_PART
 
 
-def sighting_claim(unit: str, sighting: Sighting) -> CreateClaim:
+def recognition_context(
+    unit: str, revisions: Mapping[str, str | None], *, matcher: str = "",
+    at: datetime | None = None,
+) -> PassContext:
+    """The occasion a sighting is written or ended on."""
+    known = {key: value or "" for key, value in revisions.items()}
+    return PassContext(
+        unit, None, False, RECOGNITION, RECOGNITION, f"{RECOGNITION}:{uuid4()}", "", matcher,
+        known.get("rev_code", ""), "", "", known.get("rev_config", ""),
+        known.get("rev_identity", ""), known.get("rev_policy", ""), clock=at,
+    )
+
+
+def sighting_claim(unit: str, sighting: Sighting, *, told: bool = False) -> CreateClaim:
+    """`told`: the person it names said so. Its words are the same, so they tell nobody."""
     return CreateClaim(
-        id=f"claim:{uuid4().hex}", basis="inferred", reasoning="abduced", confidence="high",
+        id=f"claim:{uuid4().hex}", basis="inferred", reasoning="told" if told else "abduced",
+        confidence="high",
         scope=Scope(unit, identities=(sighting.person_id,), exposure=None),
         citations=(sighting.item,), part=SIGHTING_PART,
         content=f"Nora recognised {sighting.person_id} in this picture",

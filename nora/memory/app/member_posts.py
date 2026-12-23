@@ -66,12 +66,14 @@ class PostPeople:
 @dataclass(frozen=True)
 class SeenPosts(Generic[T]):
     """What was loaded, and by graph id the posts of it the member may see. `named` is false when
-    nobody could be named at all, `complete` also when only somebody could not."""
+    nobody could be named at all, `complete` also when only somebody could not. `access` is what
+    the member could read then, for `MemberPosts.still`."""
 
     loaded: T
     posts: Mapping[str, PostPeople]
     named: bool
     complete: bool
+    access: object = None
 
 
 class MemberPosts:
@@ -148,7 +150,16 @@ class MemberPosts:
             after = await self._viewer_access(viewer)
         if isinstance(after, CheckResult) or access_key(after) != access_key(read.snapshot):
             raise Unsettled
-        return SeenPosts(loaded, posts, named=naming, complete=complete)
+        return SeenPosts(loaded, posts, named=naming, complete=complete, access=access_key(after))
+
+    async def still(self, viewer: str, access: object) -> bool:
+        """Whether the member may read exactly what they could when `read` gave that `access`:
+        asked last before a write that rests on it. Raises when nobody can say."""
+        async with asyncio.timeout(self._timeout):
+            now = await self._viewer_access(viewer)
+        if isinstance(now, CheckResult):
+            raise Unsettled
+        return access_key(now) == access
 
     async def _people(
         self, unit: str, by: Mapping[str, str], sighted: Mapping[str, tuple[str, ...]],
