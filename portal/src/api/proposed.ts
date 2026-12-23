@@ -113,8 +113,8 @@ export type Choices = { social_reading: boolean };
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
 export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
-/** The same; `still` is what is allowed after a statement was taken back. */
-export type Done = Act & { still?: Action[] };
+/** The same; `still` is what is allowed after a statement was taken back, or null where that could not be told. */
+export type Done = Act & { still?: Action[] | null };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

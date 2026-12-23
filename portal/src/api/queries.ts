@@ -98,5 +98,7 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   }),
+  /** What was given to somebody and taken back within a place, newest first. */
+  managedChanges: (within: string, person: string) => queryOptions({ queryKey: ["managed", "changes", within, person], queryFn: () => proposal(proposed.managedChanges(within, person)) }),
   managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
 };
