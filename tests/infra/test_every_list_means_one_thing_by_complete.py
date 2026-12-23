@@ -33,7 +33,7 @@ from tests.web.test_documents_api_v1 import SHA_1, SHA_2, _rev
 from tests.web.test_documents_blobs_api_v1 import HEADERS_A, ROOM_A, _setup_world
 from tests.web.test_graph_messages_api_v1 import HEADERS as MESSAGES_HEADERS
 from tests.web.test_graph_messages_api_v1 import _door as messages_door
-from tests.web.test_management_reach_api import HALL, _getter, _h, _seeded, ids_of
+from tests.web.test_management_reach_api import HALL, SPACE, _getter, _h, _seeded, ids_of
 from tests.web.test_portal_contract import _every_route
 
 Key = tuple[str, ...]
@@ -137,6 +137,16 @@ async def _statements(env: dict[str, Any]) -> list[Page]:
 async def _subjects(env: dict[str, Any]) -> list[Page]:
     return await _management(
         env, lambda ids: f"/v1/management/subjects?within={ids[HALL]}&limit=1")
+
+
+async def _people(env: dict[str, Any]) -> list[Page]:
+    return await _management(
+        env, lambda ids: f"/v1/management/people?within={ids[SPACE]}&limit=1")
+
+
+async def _access_changes(env: dict[str, Any]) -> list[Page]:
+    return await _management(
+        env, lambda ids: f"/v1/management/changes?resource={ids[HALL]}&limit=1")
 
 
 async def _threads(env: dict[str, Any]) -> list[Page]:
@@ -251,6 +261,8 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("management", "resources"): _resources,
     ("management", "statements"): _statements,
     ("management", "subjects"): _subjects,
+    ("management", "people"): _people,
+    ("management", "changes"): _access_changes,
 }
 
 

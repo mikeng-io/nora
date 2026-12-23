@@ -24,7 +24,6 @@ from nora.conversation.domain.drafts import (
 )
 from nora.domain.changes import draft_change
 from nora.infra.sql.changes import publish
-from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_drafts import DRAFTS
@@ -34,11 +33,9 @@ _D = DRAFTS.c
 
 def _stands() -> sa.ColumnElement[bool]:
     """A waiting draft rests on the message that asked for it: without that, it is not there."""
-    # A message without a graph id is in no unit's memory, so nobody can ask to forget it there.
-    readable = sa.or_(MESSAGES.c.graph_id.is_(None), visible_to_reads(MESSAGES))
     return sa.or_(
         _D.state != "waiting", _D.message_id.is_(None),
-        sa.exists().where(MESSAGES.c.id == _D.message_id, visible_message_parent(), readable))
+        sa.exists().where(MESSAGES.c.id == _D.message_id, visible_message_parent()))
 
 
 def _draft(row: Any) -> Draft:
@@ -124,10 +121,11 @@ class SqlDrafts:
 
     async def said(
         self, askers: frozenset[str], platform: str, conversation_id: str, text: str, *,
-        now: datetime | None = None,
+        known: bool = True, now: datetime | None = None,
     ) -> None:
-        """`text` went to a room for one of `askers` another way. Their draft of the same words
-        that has not left ends with it, so that they are not said twice."""
+        """`text` went to a room for one of `askers` another way, or may have when that is not
+        `known`. Their draft of the same words that has not left ends with it, so that they are
+        not said twice."""
         now = now or datetime.now(UTC)
         here = (_D.asker.in_(sorted(askers)), _D.platform == platform,
                 _D.conversation_id == conversation_id)
@@ -135,6 +133,9 @@ class SqlDrafts:
             open_ = (await conn.execute(sa.select(_D.id, _D.body).where(
                 *here, _D.state.in_(("waiting", "approved"))).with_for_update())).all()
             these = _D.id.in_([row.id for row in open_ if same_words(row.body, text)])
+            if not known:
+                await _change(conn, these, state="uncertain", claimed_at=now, settled_at=now)
+                return
             await _change(conn, these, _D.state == "waiting",
                           state="lapsed", reason="said", settled_at=now)
             await _change(conn, these, _D.state == "approved",

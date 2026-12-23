@@ -109,6 +109,85 @@
     "title": "ApprovalOperationItem",
     "type": "object"
    },
+   "ChangeItem": {
+    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
+    "properties": {
+     "action": {
+      "enum": [
+       "speak",
+       "view",
+       "direct",
+       "manage_members",
+       "manage_grants",
+       "delegate"
+      ],
+      "title": "Action",
+      "type": "string"
+     },
+     "changed_at": {
+      "format": "date-time",
+      "title": "Changed At",
+      "type": "string"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "given",
+       "taken_back"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
+     "source": {
+      "$ref": "#/components/schemas/SourceItem"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "const": "anyone",
+        "type": "string"
+       }
+      ],
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "kind",
+     "resource",
+     "subject",
+     "action",
+     "effect",
+     "source",
+     "changed_at",
+     "changed_by"
+    ],
+    "title": "ChangeItem",
+    "type": "object"
+   },
    "ClaimItem": {
     "description": "One external claim Nora holds about the signed-in viewer in a unit.",
     "properties": {
@@ -2457,7 +2536,7 @@
       ],
       "title": "Question"
      },
-     "replaced_by": {
+     "replacement": {
       "anyOf": [
        {
         "type": "string"
@@ -2467,7 +2546,7 @@
        }
       ],
       "default": null,
-      "title": "Replaced By"
+      "title": "Replacement"
      },
      "room": {
       "$ref": "#/components/schemas/RoomRef"
@@ -2510,7 +2589,7 @@
     "type": "object"
    },
    "OfferOption": {
-    "description": "One option and who picked it. `label` is null where Nora may not say it.",
+    "description": "One option and the `people` who picked it. `label` is null where Nora may not say it.",
     "properties": {
      "id": {
       "title": "Id",
@@ -2527,18 +2606,18 @@
       ],
       "title": "Label"
      },
-     "picked_by": {
+     "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
-      "title": "Picked By",
+      "title": "People",
       "type": "array"
      }
     },
     "required": [
      "id",
      "label",
-     "picked_by"
+     "people"
     ],
     "title": "OfferOption",
     "type": "object"
@@ -2595,6 +2674,45 @@
      "complete"
     ],
     "title": "PagePayload[AccountItem]",
+    "type": "object"
+   },
+   "PagePayload_ChangeItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ChangeItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ChangeItem]",
     "type": "object"
    },
    "PagePayload_ClaimItem_": {
@@ -3104,6 +3222,45 @@
     "title": "PagePayload[OfferItem]",
     "type": "object"
    },
+   "PagePayload_PersonItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PersonItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PersonItem]",
+    "type": "object"
+   },
    "PagePayload_PositionItem_": {
     "properties": {
      "complete": {
@@ -3453,6 +3610,95 @@
      "complete"
     ],
     "title": "PagePayload[ThreadItem]",
+    "type": "object"
+   },
+   "PersonAccountItem": {
+    "description": "An account on a platform the person is seen on there: its label, or without one the last\nfour digits of its phone. Neither is given when it cannot be told which account it is.",
+    "properties": {
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "phone_ends": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phone Ends"
+     },
+     "platform": {
+      "title": "Platform",
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "label",
+     "phone_ends"
+    ],
+    "title": "PersonAccountItem",
+    "type": "object"
+   },
+   "PersonItem": {
+    "description": "Somebody within the asked resource. `ready`: whether they have the passkey or second factor\na management action needs; told of oneself, and of all to who holds `delegate` within; else\nnull, as when it could not be read and `from.failed` has `people.proofs`.",
+    "properties": {
+     "accounts": {
+      "items": {
+       "$ref": "#/components/schemas/PersonAccountItem"
+      },
+      "title": "Accounts",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "ready": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ready"
+     },
+     "suspended": {
+      "title": "Suspended",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "suspended",
+     "ready",
+     "accounts"
+    ],
+    "title": "PersonItem",
     "type": "object"
    },
    "PersonRef": {
@@ -5056,6 +5302,62 @@
      "id"
     ],
     "title": "ThreadRow",
+    "type": "object"
+   },
+   "access_changes.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ChangeItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ChangeItem]]",
     "type": "object"
    },
    "accounts.item": {
@@ -7974,6 +8276,106 @@
     "title": "ReadEnvelope[PagePayload[OfferItem]]",
     "type": "object"
    },
+   "people.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PersonItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PersonItem]]",
+    "type": "object"
+   },
+   "people.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "people",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "within": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Within",
+      "type": "string"
+     },
+     "words": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Words",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection",
+     "within",
+     "words"
+    ],
+    "type": "object"
+   },
    "pick_operations.pick": {
     "additionalProperties": false,
     "description": "Typed request body for `pick`: the caller chooses `option` of the offer `subject`. A later\npick takes the place of an earlier one while the offer is open.",
@@ -7995,7 +8397,7 @@
       "type": "string"
      },
      "subject": {
-      "maxLength": 512,
+      "maxLength": 128,
       "minLength": 1,
       "title": "Subject",
       "type": "string"
@@ -11349,6 +11751,25 @@
        "title": "Unit",
        "type": "string"
       }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
      }
     ],
     "responses": {
@@ -12251,6 +12672,175 @@
     ]
    }
   },
+  "/v1/management/changes": {
+   "get": {
+    "description": "What was given and taken back on one resource, or within it, newest first, for whoever may read the statements that stand there.",
+    "operationId": "list_access_changes",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "resource",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Resource"
+      }
+     },
+     {
+      "in": "query",
+      "name": "within",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Within"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/access_changes.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/access_changes.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "changes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "access_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/identities": {
    "get": {
     "operationId": "list_identities",
@@ -12731,6 +13321,129 @@
     ]
    }
   },
+  "/v1/management/people": {
+   "get": {
+    "description": "The people Nora knows within a resource the caller manages, suspended ones too. They come in the order of `subjects`, and everybody on record who is in `subjects` of a resource is in its `people`, so the two join page by page. A name is searched for through queries.",
+    "operationId": "list_people",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "within",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Within",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/people.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/people.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "people",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "people",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/queries": {
    "post": {
     "operationId": "query_management",
@@ -12738,7 +13451,14 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/subjects.query"
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/subjects.query"
+         },
+         {
+          "$ref": "#/components/schemas/people.query"
+         }
+        ]
        }
       }
      },
@@ -12749,7 +13469,14 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/subjects.list"
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/subjects.list"
+          },
+          {
+           "$ref": "#/components/schemas/people.list"
+          }
+         ]
         }
        }
       },
@@ -12815,7 +13542,14 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/subjects.list"
+           "oneOf": [
+            {
+             "$ref": "#/components/schemas/subjects.list"
+            },
+            {
+             "$ref": "#/components/schemas/people.list"
+            }
+           ]
           },
           {
            "properties": {
@@ -12839,6 +13573,7 @@
      "person"
     ],
     "x-nora-collections": [
+     "people",
      "subjects"
     ],
     "x-nora-contract": "management",
@@ -13565,6 +14300,7 @@
   },
   "/v1/management/subjects": {
    "get": {
+    "description": "Who holds what within a resource the caller manages, `anyone` first and then in the order of `people`: by name with case ignored, the nameless last, then by id.",
     "operationId": "list_subjects",
     "parameters": [
      {

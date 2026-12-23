@@ -1725,7 +1725,7 @@ CONSTRAINT ck_document_revision_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_document_revision_spec_size CHECK ((octet_length((spec)::text) <= 1048576))
 CONSTRAINT ck_document_state_set_by CHECK ((length(set_by) > 0)),
 CONSTRAINT ck_document_state_state CHECK ((state = ANY (ARRAY['active'::text, 'archived'::text, 'deleted'::text])))
-CONSTRAINT ck_drafts_approval CHECK ((((approval_id IS NULL) = (approved_at IS NULL)) AND ((approval_id IS NULL) = (state = ANY (ARRAY['waiting'::text, 'lapsed'::text]))) AND ((claimed_at IS NOT NULL) OR (state <> ALL (ARRAY['sending'::text, 'sent'::text, 'uncertain'::text]))))),
+CONSTRAINT ck_drafts_approval CHECK ((((approval_id IS NULL) = (approved_at IS NULL)) AND ((approval_id IS NULL) OR (state <> ALL (ARRAY['waiting'::text, 'lapsed'::text]))) AND ((approval_id IS NOT NULL) OR (state = ANY (ARRAY['waiting'::text, 'lapsed'::text, 'uncertain'::text]))) AND ((claimed_at IS NOT NULL) OR (state <> ALL (ARRAY['sending'::text, 'sent'::text, 'uncertain'::text]))))),
 CONSTRAINT ck_drafts_open CHECK ((open_until > made_at)),
 CONSTRAINT ck_drafts_said CHECK (((length(asker) > 0) AND (length(said_as) > 0) AND (length(body) > 0))),
 CONSTRAINT ck_drafts_state CHECK ((((state = ANY (ARRAY['waiting'::text, 'approved'::text, 'sending'::text, 'sent'::text, 'uncertain'::text])) AND (reason IS NULL)) OR ((state = 'lapsed'::text) AND (reason = ANY (ARRAY['expired'::text, 'replaced'::text, 'said'::text]))) OR ((state = 'refused'::text) AND (reason = ANY (ARRAY['not_allowed'::text, 'guard'::text, 'unreachable'::text])))))

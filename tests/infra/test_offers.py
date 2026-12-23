@@ -209,7 +209,7 @@ async def test_everyone_asked_picks_and_the_intention_ends_with_the_offer_as_its
     assert (ended["state"], ended["ending"]) == ("ended", "achieved")
     shown = (await offers.one(offer["id"]))["payload"]
     assert shown["state"] == "closed" and shown["mine"] == "1"
-    assert [[p["id"] for p in option["picked_by"]] for option in shown["options"]] == [[A], [B]]
+    assert [[p["id"] for p in option["people"]] for option in shown["options"]] == [[A], [B]]
     assert await offers.listed() == []
 
 
@@ -355,7 +355,7 @@ async def test_picks_made_at_once_all_count(offers):
         offers.pick(offer["id"], "1"), offers.pick(offer["id"], "2", B))
     assert [answer["outcome"] for answer in answers] == ["complete"] * 4
     shown = (await offers.one(offer["id"]))["payload"]
-    assert [[p["id"] for p in option["picked_by"]] for option in shown["options"]] == [[A], [B]]
+    assert [[p["id"] for p in option["people"]] for option in shown["options"]] == [[A], [B]]
     await offers.close()
     assert (await offers.intention(made["intention"]))["state"] == "ended"
 

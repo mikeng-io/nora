@@ -385,8 +385,8 @@ DRAFT_SITES: dict[Site, tuple[str, str]] = {
         "Pages a person's own drafts under the same test of each asking message; returns "
         "drafts, never a message.",
     ),
-    Site(_DRAFTS, "_stands", "928aa3ab25dafc15da58"): (
-        "0384919fd13b357e5f04",
+    Site(_DRAFTS, "_stands", "4a07b6ad930da2c683ed"): (
+        "bf5f03ca9943e0a3a0af",
         "Tests that the asking message, found by its id, is live, visible and not forgotten; "
         "one yes or no inside a draft's own statement.",
     ),

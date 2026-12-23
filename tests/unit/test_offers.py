@@ -30,7 +30,8 @@ def _seen(payload: OfferPayload, actor: str = "", at: int = 1_000) -> Observatio
 
 
 def _pick(actor: str, option: str, label: str) -> Observation:
-    return _seen(OfferPayload(asked=(actor,), picked=option, label=label), actor)
+    return _seen(OfferPayload(
+        question="Where to?", asked=(actor,), picked=option, label=label), actor)
 
 
 def _folded(*observations: Observation) -> ObservationHead:
@@ -50,7 +51,8 @@ def test_the_latest_pick_stands_and_everyone_asked_answers_it():
 
 
 def test_a_pass_reads_who_picked_what_in_words():
-    assert observation_summary(_pick(ADA, "2", "Garden")) == f"{ADA} picked “Garden”"
+    assert observation_summary(_pick(ADA, "2", "Garden")) == (
+        f"{ADA} picked “Garden” for “Where to?”")
     assert "Harbour" in observation_summary(_seen(OFFER))
 
 

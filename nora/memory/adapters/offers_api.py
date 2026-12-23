@@ -26,11 +26,11 @@ class OfferListParams(ClaimListParams):
 
 
 class OfferOption(BaseModel):
-    """One option and who picked it. `label` is null where Nora may not say it."""
+    """One option and the `people` who picked it. `label` is null where Nora may not say it."""
 
     id: str
     label: str | None
-    picked_by: list[PersonRef]
+    people: list[PersonRef]
 
 
 class OfferItem(BaseModel):
@@ -62,7 +62,7 @@ def offer_item(shown: ShownOffer) -> OfferItem:
         people=[person_ref(person) for person in shown.people], mine=shown.mine,
         options=[OfferOption(
             id=option.id, label=option.label,
-            picked_by=[person_ref(person) for person in option.picked_by],
+            people=[person_ref(person) for person in option.picked_by],
         ) for option in shown.options],
         room=RoomRef(id=shown.room.id, name=shown.room.name),
         kind=cast("Any", shown.kind), state=shown.state, replacement=shown.replacement,
