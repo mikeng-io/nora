@@ -22,11 +22,11 @@ export type Week = {
   read: { places: MapPlace[]; rail: Rail | null; guess: Guess | null };
   places: Part;
   coming: Part;
-  /** Why parts of it cannot be read, by what is missing. */
-  failed: { what: "places" | "events" | "day"; error: unknown }[];
+  /** Why parts of it cannot be read, by what is missing: of a day, whether all of it or some, and which day. */
+  failed: { what: "places" | "events" | "day" | "dayPart"; day?: number; error: unknown }[];
   placeOf: (id: string) => MapPlace | undefined;
-  /** A place's name; one that was never saved is named by its area. */
-  nameOf: (id: string) => string;
+  /** A place's name, and none until the places are read. One the viewer may not see is given by its name alone. */
+  nameOf: (id: string) => string | null;
   /** The place kept whose ground a point lies on. */
   placeAt: (at: LngLat) => MapPlace | undefined;
   day: (day: number) => Day;
@@ -72,7 +72,7 @@ export function weekOf(read: Reads, sharers: Person[] | null, parts: Pick<Week, 
     ...parts,
     read: { places: read.places, rail: read.rail, guess: read.guess },
     placeOf,
-    nameOf: (id) => places.get(id)?.name ?? id,
+    nameOf: (id) => places.get(id)?.name ?? (parts.places === "whole" ? id : null),
     placeAt: (at) => read.places.map((p) => ({ p, away: metres(p.at, at) })).filter(({ p, away }) => away <= (p.radius_m ?? REACH)).sort((a, b) => a.away - b.away)[0]?.p,
     day: (n) => days.get(dateOf(n)) ?? NO_DAY,
     tracks: (n) => (n === 0 ? everyone(dateOf(0)) : days.get(dateOf(n))?.tracks ?? []),
@@ -102,10 +102,12 @@ export function useWeek(...others: number[]): Week {
   return useMemo(() => {
     const days = key.split(",").map((date, i) => {
       const [stays, trips, together] = read.slice(i * 3, i * 3 + 3) as DayRead;
-      return { date, part: dayPart(partOf(stays), partOf(trips)), stays: items(stays), trips: items(trips), together: items(together), error: stays.error ?? trips.error ?? together.error };
+      return { date, part: dayPart(partOf(stays), partOf(trips)), stays: items(stays), trips: items(trips), together: items(together), error: [stays, trips, together].find((r) => !r.data && r.error && !(r.error instanceof Unserved))?.error };
     });
-    const failed = ([["places", places.error], ["events", events.error], ...days.map((d) => ["day", d.error])] as [Week["failed"][number]["what"], unknown][])
-      .filter(([, error]) => error && !(error instanceof Unserved)).map(([what, error]) => ({ what, error }));
+    const failed = [
+      { what: "places" as const, error: places.error }, { what: "events" as const, error: events.error },
+      ...days.map((d) => ({ what: d.part === "unread" ? "day" as const : "dayPart" as const, day: dayOfDate(d.date), error: d.error })),
+    ].filter(({ error }) => error && !(error instanceof Unserved));
     return weekOf(
       { places: items(places), events: items(events), rail: rail.data?.payload ?? null, guess: guess.data?.payload ?? null, days },
       people?.filter((p) => p.sharing === "sharing").map((p) => p.person) ?? null,

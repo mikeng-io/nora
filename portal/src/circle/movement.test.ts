@@ -62,6 +62,13 @@ test("a rider is worked out to the next station and no further", () => {
   expect(drawn(1700).run).toBeCloseTo(l.stops[1]!.run, 0);
 });
 
+test("a ride that the position does not lie on is withdrawn, and the picture goes to the position", () => {
+  const tr = track("train"), newest = heard(tr, 700);
+  const beside = (m: number): LngLat => [newest.place[0], newest.place[1] + m / 111_320];
+  expect(liveAt(tr, at(900), { ...newest, place: beside(150) }).guess).toBe(true);
+  expect(liveAt(tr, at(900), { ...newest, place: beside(260) })).toMatchObject({ guess: false, run: null, at: beside(260) });
+});
+
 test("a train waits at the next station until its time there is over", () => {
   const l = legAt(track("train"), at(900))!;
   const middle = l.stops[1]!.run;

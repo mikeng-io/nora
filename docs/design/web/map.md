@@ -51,8 +51,11 @@ follows the same moment.
 **What was not observed stays empty.** Before the first record of a day, and between two
 that nothing joins, nobody stands anywhere, and the list says that they were not seen. Where
 somebody is now is told from their position alone, because the record of a day runs behind
-it: a place is named only while the position lies on its ground. The stay a record ends on
-goes on only while the newest position is still there.
+it: a place is named only while the position lies on its ground, and where the two differ the
+position decides. The stay a record ends on goes on only while the newest position is still
+there, and only over a silence no longer than the hour the record usually runs behind; of a
+longer one the page says that they were not seen. Wherever the portal says where somebody is,
+it says how old that is.
 
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
@@ -103,7 +106,7 @@ The map is where some things are easiest to say. It adds no way of recording the
 - **Adding an event is asking Nora.** The person moves the city under a pin, says what
   and when and whom to ask, and that goes to her as their message. She reads words and no
   pin, so a spot without a known place is told by what the person calls it and how far it is
-  from a place she knows. Her answer comes in the conversation, and the page promises nothing
+  from a place she knows: a public one, or one that the circle of the room asked in keeps. Her answer comes in the conversation, and the page promises nothing
   beyond it. She holds the event as an intention and puts the invitation to the people named,
   so it is a thread like any other and she follows it up.
 - **Saving a place is the person's own act.** Code records it as a
@@ -162,7 +165,8 @@ on no day at all.
 
 If positions cannot be read, or stop coming for whatever reason, the people leave the map,
 each row says it cannot be checked, and past days and plans stay as far as they can be
-read. That nobody is at a place is said only when everyone who shares can be placed. An
+read. That nobody is at a place is said only when everyone who shares can be placed at the
+moment shown. An
 unreadable map is never an empty one, and a day read only in part says so. A link to somebody
 or something that is not on the viewer's map says that, alike for what is gone and for what
 they may not see.

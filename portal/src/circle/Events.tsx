@@ -10,6 +10,8 @@ import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { Avatar, Avatars, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
+import { Waiting } from "../shell/states";
+import { ReadNotice } from "../threads/ReadNotice";
 import { hourMinute, weekdayOf } from "../time";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { pickEvent, pickPlace, startOf } from "./moment";
@@ -27,8 +29,10 @@ export function eventTime({ event, day }: Coming): string {
 }
 
 function where(week: Week, event: MapEvent): string {
-  const [a, b] = event.places.map(week.nameOf);
-  return b ? t("circle.unsettled", { places: t("circle.or", { a: a!, b }) }) : a ?? "";
+  const names = event.places.map(week.nameOf), [a, b] = names;
+  // One of two alone would read as settled.
+  if (!a || names.includes(null)) return "";
+  return b ? t("circle.unsettled", { places: t("circle.or", { a, b }) }) : a;
 }
 
 /** Someone's own place in an event: they made it, they were invited, and whether an answer is still owed. */
@@ -128,17 +132,19 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
         </Block>
       )}
       <Block title={t(event.places.length > 1 ? "event.whereOpen" : "event.where")}>
+        {week.places === "waits" && <Waiting what={t("read.places")} many={1} />}
+        <ReadNotice error={week.failed.find((f) => f.what === "places")?.error} what={t("read.places")} />
         <ul className="list">
           {event.places.map((id) => {
-            const place = week.placeOf(id);
-            return (
+            const place = week.placeOf(id), name = week.nameOf(id);
+            return name && (
               <li key={id}>
                 {place ? (
                   <button className="li" onClick={() => pickPlace(id)}>
                     <PlaceMark place={place} />
                     <div><b>{place.name}</b></div>
                   </button>
-                ) : <div className="li"><div><b>{week.nameOf(id)}</b></div></div>}
+                ) : <div className="li"><div><b>{name}</b></div></div>}
               </li>
             );
           })}

@@ -64,6 +64,11 @@ function Days({ week, past, ahead }: { week: Week; past: boolean; ahead: boolean
   const [back, setBack] = useState(() => weekOf(chosen));
   // A link may open a day long gone, and "now" is always in the first week.
   useEffect(() => setBack(weekOf(chosen)), [chosen, first]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The arrow goes with the last week it leads to, so the keyboard is handed to the one beside it.
+  const later = (row: HTMLElement) => {
+    if (back === 1) row.querySelector<HTMLElement>("button")!.focus();
+    setBack(back - 1);
+  };
   const days = Array.from({ length: last - first + 1 }, (_, i) => first + i - back * WEEK);
   return (
     <div className="dayrow">
@@ -76,7 +81,7 @@ function Days({ week, past, ahead }: { week: Week; past: boolean; ahead: boolean
           </button>
         ))}
       </div>
-      {past && back > 0 && <button className="ib" aria-label={t("circle.later")} onClick={() => setBack(back - 1)}><ChevronRight className="i" aria-hidden="true" /></button>}
+      {past && back > 0 && <button className="ib" aria-label={t("circle.later")} onClick={(e) => later(e.currentTarget.parentElement!)}><ChevronRight className="i" aria-hidden="true" /></button>}
     </div>
   );
 }

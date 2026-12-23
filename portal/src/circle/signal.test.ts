@@ -1,9 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LngLat, MapEvent, MapPlace, Person, Stay, Together } from "../api/proposed";
-import { known, knownTogether, weekOf } from "./data";
+import { known, knownTogether, weekOf, type Part } from "./data";
 import { placeAt, tracksOf, type Heard, type Track } from "./movement";
-import { allPlaced, lived, lostSince, placed, signal, whereAt, whereNow } from "./signal";
-import { legName, spanOf, whereabouts } from "./words";
+import { allPlaced, goesOn, lived, lostSince, placed, signal, whereAt, whereNow } from "./signal";
+import { legName, spanOf, told, whereabouts } from "./words";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");
 const at = (s: number) => T0 + s * 1000;
@@ -23,7 +23,9 @@ const dayOf = (end = 3600) => tracksOf([stay("p", "home", 0, 600, line[0]), stay
 const track = dayOf();
 const kept = (id: string, point: LngLat): MapPlace => ({ id, name: `The ${id}`, kind: "saved", use: null, by: [], note: null, circle: "Room", at: point, radius_m: 60, revision: null });
 const NONE = { places: [] as MapPlace[], events: [] as MapEvent[], rail: null, guess: null, days: [] };
-const week = weekOf(NONE, null);
+const local = (s: number) => { const d = new Date(at(s)); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
+const today = (part: Part) => weekOf({ ...NONE, days: [{ date: local(0), part, stays: [], trips: [], together: [] }] }, null);
+const week = today("whole");
 const fix = (s: number) => ({ at: at(s), place: placeAt(track, at(s))! });
 const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), from: fix(s), since: at(s), stale: false, driving: false, ...more });
 const heard = (s: number, more: Partial<Heard> = {}) => signal.set({ down: null, heard: new Map([["p", one(s, more)]]), sharing: new Map([["p", "sharing"]]), complete: true });
@@ -67,6 +69,44 @@ test("the stay a record ends on goes on only while the newest position is still 
   const DAY = 86_400, before = tracksOf([stay("p", "away", 1800 - DAY, 2400 - DAY, line[1])], [], () => undefined)[0]!;
   heard(2990);
   expect(lived(before)).toBe(before);
+});
+
+test("a silence longer than the record runs behind is one nobody saw, though they are at the same point after it", () => {
+  const behind = dayOf(2400);
+  clock.ms = at(2400 + 3601);
+  heard(2400 + 3600, { place: line[1]! });
+  expect(lived(behind).legs.at(-1)!.to).toBe(at(6000) + 1);
+  heard(2400 + 3601, { place: line[1]! });
+  expect(lived(behind)).toBe(behind);
+  const say = (s: number) => whereabouts(week, behind, at(s), false).line;
+  expect([whereAt(behind, at(2401)), say(2401), say(2402)]).toEqual([null, "Not seen at this time", "Not worked out yet"]);
+});
+
+test("the newest position decides over what the record says of the same moment", () => {
+  expect([whereabouts(week, track, NOW, true).line, goesOn("p", track.legs[2]!)]).toEqual(["away", true]);
+  // Some 600 m from the place the record still has them at.
+  heard(2990, { place: [0.0154, 0] });
+  expect([whereabouts(week, track, NOW, true), goesOn("p", track.legs[2]!)]).toEqual([{ line: "Seen just now", age: "" }, false]);
+  expect(whereabouts(week, track, NOW, false).age).toMatch(/^From .*, last seen /);
+});
+
+test("the age is told wherever the position is", () => {
+  heard(600, { driving: true });
+  expect(told(whereabouts(week, { person: person("p"), legs: [] }, NOW, true))).toBe("Driving · 40 min ago");
+  heard(2990, { place: [0.03, 0] });
+  expect(told(whereabouts(week, track, NOW, true))).toBe("Seen just now");
+});
+
+test("of a day that was not read whole nothing is said to be unseen", () => {
+  const none: Track = { person: person("p"), legs: [] };
+  const say = (part: Part) => whereabouts(today(part), none, at(1200), false).line;
+  expect((["unread", "partly", "waits", "unserved", "whole"] as const).map(say)).toEqual(["Can't check right now", "Can't check right now", "", "", "Not worked out yet"]);
+});
+
+test("a place has no name until the places are read, and one that is not among them is given by its own", () => {
+  const read = (places: Part) => weekOf({ ...NONE, places: [kept("pier", [0, 0])] }, null, { places, coming: "whole", failed: [] });
+  expect((["waits", "unread", "partly", "whole"] as const).map((p) => read(p).nameOf("place-2"))).toEqual([null, null, null, "place-2"]);
+  expect(read("partly").nameOf("pier")).toBe("The pier");
 });
 
 test("in a gap nobody is said to be anywhere, and the record leaves it empty", () => {
@@ -122,7 +162,6 @@ test("the day is followed no further than the newest position, even while the si
   expect(placed("p", NOW + 1)).toBe(false);
 });
 
-const local = (s: number) => { const d = new Date(at(s)); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const met = (ids: string[], from: number, to: number): Together => ({ id: ids.join(), people: ids.map(person), place: { id: "home", name: "home" }, since: iso(from), until: iso(to) });
 const day = (s: number) => ({ date: local(s), part: "whole" as const, stays: ["p", "o", "r"].map((id) => stay(id, "home", s, s + 60)), trips: [], together: [met(["p", "o"], s, s + 60), met(["p", "o", "r"], s, s + 60)] });
 

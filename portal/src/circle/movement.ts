@@ -8,6 +8,8 @@ export const FIX = 30_000;
 const STAND = 0.28;
 /** How far from its point a place still goes, in metres, where it does not say so itself. */
 export const REACH = 75;
+/** How far from its track a ride still goes: a position may be a hundred metres out, and the track is only drawn. */
+const BESIDE = 200;
 
 export type Leg = {
   kind: "stay" | "trip";
@@ -54,7 +56,7 @@ function trip(s: Trip): Leg {
     return { name: st.name, run: run[best]! };
   });
   return {
-    kind: "trip", from: Date.parse(s.since), to: Date.parse(s.until), place: null, name: null, at: null, reach: 0,
+    kind: "trip", from: Date.parse(s.since), to: Date.parse(s.until), place: null, name: null, at: null, reach: s.kind === "train" ? BESIDE : Infinity,
     ends: [s.from_place?.name ?? null, s.to_place?.name ?? null], by: s.kind === "unknown" ? null : s.kind, line, run, stops,
   };
 }
@@ -75,6 +77,25 @@ export function tracksOf(stays: Stay[], trips: Trip[], placeOf: PlaceOf): Track[
 
 /** The leg a moment falls in. None before the first, after the last or in a gap: that time was not observed. */
 export const legAt = (track: Track, t: number): Leg | undefined => track.legs.find((l) => t >= l.from && t < l.to);
+
+/** How far a point lies from the nearest stretch of a line, in metres. */
+function aside(p: LngLat, line: LngLat[]): number {
+  const flat = (o: LngLat) => [(o[0] - p[0]) * LAT_M * Math.cos((p[1] * Math.PI) / 180), (o[1] - p[1]) * LAT_M] as const;
+  return Math.min(...line.map((end, i) => {
+    const [ax, ay] = flat(line[i - 1] ?? end), [bx, by] = flat(end), [dx, dy] = [bx - ax, by - ay];
+    const u = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(ax + dx * u, ay + dy * u);
+  }));
+}
+
+/** Whether a position bears a leg out: at the point of a stay, or beside the track of a ride. A road is not known well enough to say. */
+export const bears = (l: Leg, place: LngLat): boolean => (l.kind === "stay" ? !!l.at && metres(l.at, place) <= l.reach : l.by !== "train" || aside(place, l.line) <= l.reach);
+
+/** The leg the record has for the moment of a position, unless the position says otherwise: it decides over the record. */
+export function legOf(track: Track, { at, place }: Fix): Leg | undefined {
+  const l = legAt(track, at);
+  return l && bears(l, place) ? l : undefined;
+}
 
 /** The point some metres along a line. */
 function along(l: Leg, m: number): LngLat {
@@ -137,7 +158,7 @@ export type Live = { at: LngLat; moment: number; run: number | null; ahead: LngL
  * the signal has gone they only rest. A train alone is worked out further, to the next station.
  */
 export function liveAt(track: Track, now: number, { at, place, from, since, stale }: Heard): Live {
-  const l = legAt(track, at);
+  const l = legOf(track, { at, place });
   if (!stale && l?.by === "train" && l.stops.length > 1) {
     const next = l.stops[hop(l, at).i + 1]!.run;
     const run = (t: number) => Math.min(next, runAt(l, t));

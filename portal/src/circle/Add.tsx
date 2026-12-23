@@ -17,6 +17,8 @@ import { change, dateOf, pickPlace, showEveryone, spot as pin, startOf } from ".
 import { metres } from "./movement";
 import { NAME, NOTE } from "./parts";
 
+/** Whether a place may be named to a room: it is public, or the room's own circle keeps it. */
+const knownTo = (room: { name: string | null } | undefined) => (p: MapPlace) => p.kind === "public" || (p.circle !== null && p.circle === room?.name);
 /** How near the pin a known place must be for an event to be at that place. */
 const NEAR = 70;
 
@@ -39,7 +41,8 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [left, setLeft] = useState<string[]>([]);
   const [told, setTold] = useState(false);
   const { act, busy, failure } = useAct();
-  const near = at && nearest(week, at);
+  // What is asked for in a room names no place that only another circle knows.
+  const near = at && nearest(kind === "event" ? week.read.places.filter(knownTo(room)) : week.read.places, at);
   const known = near && near.away < NEAR ? near.place : null;
 
   const save = async () => {
@@ -154,8 +157,8 @@ const busyOn = (week: Week, day: number) => week.events.filter((c) => c.day === 
 /** What else falls in the time chosen. */
 const met = (week: Week, day: number, [from, to]: Minutes) => busyOn(week, day).find((b) => b.from < to && (b.to ?? b.from + 1) > from)?.name ?? null;
 
-function nearest(week: Week, at: [number, number]): { place: MapPlace; away: number } | null {
-  const all = week.read.places.map((place) => ({ place, away: metres(place.at, at) }));
+function nearest(places: MapPlace[], at: [number, number]): { place: MapPlace; away: number } | null {
+  const all = places.map((place) => ({ place, away: metres(place.at, at) }));
   return all.sort((a, b) => a.away - b.away)[0] ?? null;
 }
 

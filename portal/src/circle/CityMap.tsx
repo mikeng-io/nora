@@ -146,7 +146,7 @@ function Marks({ week, together, adding }: { week: Week; together: string[][]; a
       {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.filter((id) => week.placeOf(id)).map((id) => (
         <button
           key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
-          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.nameOf(id)}`} onClick={() => pickEvent(c.event.thread)}
+          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
         >
           <u />
           <span><i><EventIcon event={c.event} /></i><b>{c.event.title}</b>{flagTime(c)}</span>

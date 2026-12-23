@@ -6,8 +6,8 @@ import type { LngLat, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { store } from "../shell/store";
-import { startOf } from "./moment";
-import { FIX, liveAt, metres, placeAt, type Heard, type Live, type Track } from "./movement";
+import { MINUTE, startOf } from "./moment";
+import { bears, FIX, liveAt, metres, placeAt, type Heard, type Leg, type Live, type Track } from "./movement";
 
 type Signal = {
   /** Since when nobody's position could be read. */
@@ -27,6 +27,8 @@ export const signal = store(QUIET);
 const LATE = 3 * FIX;
 /** The sample's clock runs fast; a busy page is still given this long to hear. */
 const LEAST = 10_000;
+/** How far the record of today usually runs behind: a phone at rest reports every half hour, and the day is worked out after that. */
+export const LAG = 60 * MINUTE;
 /** How long after a position nothing new is remarkable. */
 export const patience = () => Math.max(LATE, LEAST * pace());
 
@@ -93,6 +95,12 @@ export function placed(person: string, ms = nowMs()): boolean {
   return down === null && ms <= nowMs() && heard.get(person)?.stale === false;
 }
 
+/** Whether someone may still be on a leg whose end is not known: their newest position is fresh, and bears it out. */
+export function goesOn(person: string, l: Leg): boolean {
+  const newest = signal.get().heard.get(person);
+  return placed(person) && !!newest && bears(l, newest.place);
+}
+
 /** When someone was last seen, once their signal has gone. */
 export function lostSince(person: string): number | null {
   const heard = signal.get().heard.get(person);
@@ -113,12 +121,12 @@ export function whereNow(track: Track, now: number): Live | null {
 }
 
 /**
- * A day as far as it can be told. The record of today runs behind, so the stay it ends on goes on for as
- * long as the newest position is still at its point.
+ * A day as far as it can be told. The record of today runs behind, so the stay it ends on goes on to the
+ * newest position, if that is still at its point. A silence longer than the record's lag is one nobody saw.
  */
 export function lived(track: Track): Track {
   const last = track.legs.at(-1), newest = signal.get().heard.get(track.person.id);
-  if (last?.kind !== "stay" || !last.at || !newest || last.to <= startOf(0) || last.to > newest.at || metres(last.at, newest.place) > last.reach) return track;
+  if (last?.kind !== "stay" || !last.at || !newest || last.to <= startOf(0) || last.to > newest.at || newest.at - last.to > LAG || metres(last.at, newest.place) > last.reach) return track;
   return { ...track, legs: [...track.legs.slice(0, -1), { ...last, to: newest.at + 1 }] };
 }
 
