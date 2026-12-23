@@ -1,8 +1,9 @@
 // What the sample says that Nora can do and has learned, in the shape and with the ids that she serves.
-import type { Page, Skill, Tool } from "../proposed";
-import { ago, page, UNIT } from "./common";
+import type { Schemas } from "../client";
+import { ago, nothing, ok, page, UNIT } from "./common";
 
-type Row = [id: string, group: Tool["group"], title: string, description: string | null];
+type Skill = Schemas["SystemSkill"];
+type Row = [id: string, group: Schemas["SystemTool"]["group"], title: string, description: string | null];
 const TOOLS: Row[] = [
   ["activity_query", "people", "What somebody played", "Looks back at what somebody in the room played, and when."],
   ["activity_read", "people", "Who is online", "Sees who in the room is online, playing or in a voice channel now."],
@@ -66,16 +67,16 @@ const TOOLS: Row[] = [
   ["web_fetch", "web", "Read a web page", "Opens a web page and reads it."],
   ["web_search", "web", "Search the web", "Looks something up on the web."],
 ];
-export const sampleTools = (): Page<Tool> => page(TOOLS.map(([id, group, title, description]) => ({ id, title, group, description })), "id");
+export const toolList = (): Schemas["tools.list"] => ok(page(TOOLS.map(([id, group, title, description]) => ({ id, title, group, description })), "id"));
 
 const authored = (id: string, title: string, when: string): Skill => ({ id, title, kind: "authored", when, unit: null, learned_at: null, rests_on: null, state: null });
 const learned = (id: string, when: string | null, days: number, rests_on: number, state: Skill["state"]): Skill =>
   ({ id, title: id.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase()), kind: "learned", when, unit: UNIT, learned_at: ago(24 * days), rests_on, state });
 
-/** What was written for her, and with a unit what she learned there; null for a unit that is not the reader's. */
-export function sampleSkills(unit?: string): Page<Skill> | null {
-  if (unit && unit !== UNIT) return null;
-  return page([
+/** What was written for her, and with a unit what she learned there; nothing for a unit that is not the reader's. */
+export function skillList(unit: string | null): Schemas["skills.list"] {
+  if (unit && unit !== UNIT) return nothing();
+  return ok(page([
     authored("computer-use", "Working on her computer", "When a task needs code, files or a browser on a computer of her own."),
     authored("document-creation", "Making a document", "When something is worth keeping as a document, or a document has to change."),
     authored("image-generation", "Making a picture", "When she draws a picture, or changes one."),
@@ -87,5 +88,5 @@ export function sampleSkills(unit?: string): Page<Skill> | null {
       learned("ferry-times-to-islands", "When somebody asks how to get to an island.", 3, 2, "new"),
       learned("split-shared-bill", null, 40, 4, "weakened"),
     ] : []),
-  ], "kind,id");
+  ], "kind,id"));
 }

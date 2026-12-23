@@ -114,6 +114,8 @@ p.danger { color: var(--bad); }
 .about-her .blk { margin-top: 72px; }
 .about-her .blk > h2 { font-size: clamp(28px, 4.6cqi, 40px); font-weight: 650; line-height: 1.08; letter-spacing: calc(-.03em * var(--tight)); }
 .about-her .blk > h2 + p.soft { margin: 0; max-width: 56ch; } .about-her .blk > .note { margin-top: 12px; }
+/* That there is more. Under what hangs on the thread it keeps clear of where that comes back. */
+.about-her .blk p.small { margin: 24px 0 0; } .about-her .blk .hung + p.small { margin: 0; padding-bottom: 28px; }
 .hung { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; column-gap: 24px; margin-top: 36px; }
 .hung > li { display: contents; }
 .hung button { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; align-content: start; justify-items: start; gap: 2px; padding: 18px 0 36px; border-radius: 16px; }

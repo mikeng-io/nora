@@ -4,10 +4,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
-import { Unavailable, Unserved } from "../api/client";
-import { proposed, type Page, type Skill, type Tool } from "../api/proposed";
+import { Unavailable, type Schemas } from "../api/client";
 import { q } from "../api/queries";
-import { ago, ok, page, people, rooms } from "../api/sample/common";
+import { ago, nothing, ok, page, people, rooms } from "../api/sample/common";
+import { routes } from "../api/sample/fetch";
 import { askAgain, present } from "../shell/session";
 import { stirred } from "../thread/mood";
 import { NoraPage } from "./NoraPage";
@@ -16,6 +16,9 @@ vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
 const health = vi.hoisted(() => ({ of: undefined as unknown }));
 vi.mock("../api/sample/health", async (real) => { const its = await real<typeof import("../api/sample/health")>(); return { ...its, healthList: () => health.of ?? its.healthList() }; });
 
+type Tool = Schemas["SystemTool"];
+type Skill = Schemas["SystemSkill"];
+const sample = routes.length;
 let box: HTMLElement, root: Root, client: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -25,7 +28,7 @@ beforeEach(() => {
   client = newCache();
   document.body.append((box = document.createElement("div")));
 });
-afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.restoreAllMocks(); health.of = undefined; stirred.set(null); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.restoreAllMocks(); health.of = undefined; stirred.set(null); routes.splice(0, routes.length - sample); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function show() {
   const top = createRootRoute({ staticData: { called: "Nora" } }), at = createRoute({ getParentRoute: () => top, path: "/", staticData: { called: "Nora" }, component: NoraPage });
@@ -34,11 +37,18 @@ async function show() {
   await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r)); }); expect(client.isFetching()).toBe(0); });
 }
 const said = (what: string) => [...box.querySelectorAll(what)].map((e) => e.textContent);
-const answer = <T,>(items: T[] | null, more: Partial<Page<T>> = {}) => ({ outcome: items ? "ok" as const : "nothing_found" as const, when: ago(0), payload: items && { ...page(items), ...more } });
-const can = (tools: Partial<Tool>[]) => vi.spyOn(proposed, "tools").mockResolvedValue(answer(tools.map((tool) => ({ id: "some_tool", title: "Some tool", group: "other", description: "Does something.", ...tool }))));
+/** From now on Nora answers a read of hers so. What it returns are the addresses that were asked for. */
+function serves(what: "tools" | "skills", give: (unit: string | null) => object | null, status = 200) {
+  const asked: string[] = [];
+  routes.unshift(["GET", new RegExp(`^/v1/system/${what}$`), (_m, _r, url) => { asked.push(url.pathname + url.search); return new Response(JSON.stringify(give(url.searchParams.get("unit")) ?? nothing()), { status }); }]);
+  return asked;
+}
+const some = <T,>(items: T[]) => ok({ ...page(items), complete: false }), away = () => ({ outcome: "unavailable", when: ago(0), payload: null });
+const tool = (more: Partial<Tool> = {}): Tool => ({ id: "some_tool", title: "Some tool", group: "other", description: "Does something.", ...more });
+const can = (tools: Partial<Tool>[]) => serves("tools", () => ok(page(tools.map(tool))));
 const skill = (id: string, more: Partial<Skill> = {}): Skill => ({ id, title: id.replaceAll("-", " "), kind: "learned", when: `When ${id}.`, unit: "a", learned_at: ago(24 * 3), rests_on: 2, state: "new", ...more });
 /** What she has in each unit, and what was written for her under no unit. */
-const knows = (by: Record<string, Skill[] | null>) => vi.spyOn(proposed, "skills").mockImplementation(async (unit) => answer(by[unit ?? "written"] ?? null));
+const knows = (by: Record<string, Skill[] | null>) => serves("skills", (unit) => { const all = by[unit ?? "written"]; return all ? ok(page(all, "kind,id")) : null; });
 const inRooms = (...of: [unit: string, name: string][]) => client.setQueryData(q.rooms.queryKey, ok(page(of.map(([unit, name], i) => ({ ...rooms.flat, id: `room-${i}`, unit, name })), "id")));
 
 test("what she can do is told in a few groups, each with a line only where she has what it speaks of", async () => {
@@ -98,7 +108,7 @@ test("that she learned nothing is said once for all rooms, and only when each ha
   await act(async () => root.unmount());
   client = newCache();
   inRooms(["a", "Hikers"], ["b", "Flat"]);
-  vi.spyOn(proposed, "skills").mockImplementation(async (unit) => (unit === "b" ? { outcome: "unavailable", when: ago(0), payload: null } : answer(unit ? [] : [skill("navigation", { kind: "authored" })])));
+  serves("skills", (unit) => (unit === "b" ? away() : ok(page(unit ? [] : [skill("navigation", { kind: "authored" })]))));
   await show();
   expect([said(".nothing"), said(".note.bad")]).toEqual([[], ["What she learned here can't be read right now.Try again"]]);
   // What was written for her is another read, so it stands.
@@ -106,11 +116,64 @@ test("that she learned nothing is said once for all rooms, and only when each ha
 });
 
 test("where Nora serves none of it yet, she herself and the ways on are there, with one quiet line", async () => {
-  vi.spyOn(proposed, "tools").mockRejectedValue(new Unserved());
-  vi.spyOn(proposed, "skills").mockRejectedValue(new Unserved());
+  for (const what of ["tools", "skills"] as const) serves(what, () => ({ error: "not_found" }), 404);
   await show();
   expect([said("h1"), said("h2"), said(".note, .nothing, .tacked"), said(".unserved")]).toEqual([["Nora"], [], [], ["What she can do and what she has learned can't be shown here yet."]]);
   expect([...box.querySelectorAll(".onward a")].map((a) => a.getAttribute("href"))).toEqual(["/you", "/status"]);
+});
+
+test("each read is made as Nora takes it: the tools with nothing more, and her skills once for everyone and once for each unit", async () => {
+  inRooms(["a", "Hikers"], ["b", "Flat"], ["b", "Garden"]);
+  const asked = [can([{}]), knows({ a: [], b: [], written: [] })];
+  await show();
+  expect(asked.map((a) => a.sort())).toEqual([["/v1/system/tools"], ["/v1/system/skills", "/v1/system/skills?unit=a", "/v1/system/skills?unit=b"]]);
+});
+
+test("what she can do and her skills fail each for itself, and can be asked for again", async () => {
+  serves("tools", away);
+  const skills = knows({ "unit-sample": [skill("ferry-times")], written: [skill("navigation", { kind: "authored" })] });
+  await show();
+  expect([said(".note.bad"), said(".hung button"), said(".knotted p")]).toEqual([["What she can do can't be read right now.Try again"], [], ["When ferry-times."]]);
+  const tools = can([{ id: "math_run" }]), before = skills.length;
+  await act(async () => box.querySelector<HTMLButtonElement>(".note.bad button")!.click());
+  await vi.waitFor(() => act(async () => expect([said(".note.bad"), said(".hung b")]).toEqual([[], ["Works things out"]])));
+  expect([tools.length, skills.length - before]).toEqual([1, 0]);
+});
+
+const MORE = "There is more than could be shown here.";
+test("where only some could be told it is said so, and never that there is nothing", async () => {
+  inRooms(["a", "Hikers"]);
+  serves("tools", () => some([tool()]));
+  serves("skills", () => some([skill("ferry-times")]));
+  await show();
+  const parts = () => [...box.querySelectorAll(".blk")].map((part) => [part.querySelector("h2")!.textContent, part.textContent!.includes(MORE), !!part.querySelector(".nothing")]);
+  expect(parts()).toEqual([["What she can do", true, false], ["What she learned here", true, false], ["What she came with", true, false]]);
+  // Where nothing of it came through, that is still not to say that there is none.
+  await act(async () => root.unmount());
+  client = newCache();
+  inRooms(["a", "Hikers"]);
+  for (const what of ["tools", "skills"] as const) serves(what, () => some([]));
+  await show();
+  expect(parts()).toEqual([["What she can do", true, false], ["What she learned here", true, false], ["What she came with", true, false]]);
+  // A group of rooms that is missing may hold skills of hers as well.
+  await act(async () => root.unmount());
+  client = newCache();
+  client.setQueryData(q.rooms.queryKey, { ...ok(page([{ ...rooms.flat, unit: "a" }], "id")), payload: { ...page([{ ...rooms.flat, unit: "a" }], "id"), complete: false } });
+  can([{}]);
+  knows({ a: [], written: [] });
+  await show();
+  expect(parts()).toEqual([["What she can do", false, false], ["What she learned here", true, false]]);
+});
+
+test("what she learns while the page is open comes to it by itself", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  inRooms(["a", "Hikers"]);
+  knows({ a: [], written: [] });
+  await show();
+  expect(said(".knotted p")).toEqual([]);
+  knows({ a: [skill("ferry-times")], written: [] });
+  await act(async () => void vi.advanceTimersByTime(5 * 60_000));
+  await vi.waitFor(() => act(async () => expect(said(".knotted p")).toEqual(["When ferry-times."])));
 });
 
 test("the thread is drawn anew in the very picture in which the page grows, so that it never leaves its knots", async () => {

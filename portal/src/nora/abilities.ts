@@ -1,7 +1,9 @@
 import { FileText, Globe, Image, MapPin, MessageCircle, Monitor, Music2, UsersRound } from "lucide-react";
 import type { ComponentType } from "react";
-import type { Tool } from "../api/proposed";
+import type { Schemas } from "../api/client";
 import { Arches } from "../shell/icons";
+
+type Tool = Schemas["SystemTool"];
 
 /** What she can do, as people think of it. Each gathers the tools of one or more groups. Its name holds for any of them; its line is said only where she has every tool that it speaks of. */
 const ABILITIES = [

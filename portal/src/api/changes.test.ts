@@ -67,6 +67,15 @@ test("the graph is read again on a notice of what is held, and is let go of when
   expect(client.getQueryData(["graph"])).toBeUndefined();
 });
 
+test("a skill she learned is read again on a notice of what is held, and is let go of when less may be seen, but not those written for her", () => {
+  const learned = ["skills", "learned", "unit"], authored = ["skills", "authored"];
+  for (const key of [learned, authored]) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect([stale(learned), stale(authored), client.getQueryData(learned)]).toEqual([true, false, "held"]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect([client.getQueryData(learned), client.getQueryData(authored)]).toEqual([undefined, "held"]);
+});
+
 test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
   const all = [["threads", "unit"], ["thread", "a"], ["graph"]];
   for (const key of all) client.setQueryData(key, "held");

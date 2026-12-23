@@ -69,6 +69,11 @@ A group and a skill that comes with Nora have the portal's own words. What a gro
 plugin's skill, are told in the words Nora serves, never by the name the code has for them. Nobody
 reads her [doctrine](../agent/doctrine.md) here.
 
+What she can do and what she learned are read apart, and each says for itself that it cannot be read or
+that there is more than could be shown. What she learned is let go of with the rest of the graph when
+less of it may be seen. No [notice](../api/conventions.md#live-changes) tells that she learned something
+new, so a page that stays open reads it again now and then.
+
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
 and knows which one it was opened from. [Documents](../documents/README.md) are
 found from a thread, a room, a search or her message.

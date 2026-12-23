@@ -26,7 +26,7 @@ test("nobody, several people or no answer is never taken for somebody", async ()
 test("with Nora herself asked, what she does not serve yet is unavailable and never the sample", async () => {
   const { proposed } = await asked([person("a")]);
   await expect(proposed.people()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
-  await expect(proposed.tools()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
+  await expect(proposed.looks()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
   await expect(proposed.stop("thread-passport")).resolves.toMatchObject({ outcome: "unavailable" });
 });
 

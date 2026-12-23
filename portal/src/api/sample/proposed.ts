@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
   Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
-  Offer, Page, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
+  Offer, Passkey, Progress, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { Extras, SaidLine } from "../messages";
@@ -10,7 +10,6 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, sampleEvents, sampleGuess, samplePlace, samplePlaces, sampleRail, sampleStays, sampleTogether, sampleTrips } from "./days";
-import { sampleSkills, sampleTools } from "./herself";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -319,12 +318,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async tools(): Promise<Read<Page<Tool>>> {
-    return read(sampleTools());
-  },
-  async skills(unit?: string): Promise<Read<Page<Skill>>> {
-    return read(sampleSkills(unit));
   },
 
   async clients(): Promise<Read<ClientGrant[]>> {
