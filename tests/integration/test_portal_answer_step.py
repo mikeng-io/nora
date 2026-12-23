@@ -341,7 +341,7 @@ async def test_somebody_elses_turn_never_says_its_step_to_another(world, door, n
     async with world.engine.begin() as conn:  # their turn names the person's line as its own
         await conn.execute(sa.update(BRIDGE_WORK).where(
             BRIDGE_WORK.c.conversation_id == OTHER).values(payload=BRIDGE_WORK.c.payload.concat(
-                sa.cast({"message_row_id": int(asked["payload"]["message_id"])},
+                sa.cast({"message_row_id": int(asked["payload"]["subject"])},
                         BRIDGE_WORK.c.payload.type))))
         await conn.execute(sa.update(BRIDGE_WORK).where(
             BRIDGE_WORK.c.conversation_id == PERSON).values(
