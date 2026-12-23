@@ -16,6 +16,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from aiohttp import web
 from pydantic import BaseModel, Field
@@ -77,12 +78,14 @@ class BlobRef(BaseModel):
 @dataclass(frozen=True)
 class BlobPayload:
     """A checked file and its sniffed media type. `attachment` is for a type a browser must
-    download and never render; it needs the `filename` it is saved under."""
+    download and never render; it needs the `filename` it is saved under. `name` is the file's own
+    name in any script, which a browser prefers to `filename`."""
 
     media_type: str
     content: CheckedBlob
     filename: str | None = None
     attachment: bool = False
+    name: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.media_type, str) or not self.media_type.strip():
@@ -91,12 +94,19 @@ class BlobPayload:
             raise ValueError("BlobPayload.filename must be plain ASCII without quotes or paths")
         if self.attachment and self.filename is None:
             raise ValueError("BlobPayload.attachment needs a filename")
+        if self.name is not None and self.filename is None:
+            raise ValueError("BlobPayload.name needs a filename beside it")
 
     @property
     def disposition(self) -> str:
         """The `Content-Disposition` these bytes are served with."""
         kind = "attachment" if self.attachment else "inline"
-        return kind if self.filename is None else f'{kind}; filename="{self.filename}"'
+        if self.filename is None:
+            return kind
+        plain = f'{kind}; filename="{self.filename}"'
+        if self.name is None or self.name == self.filename:
+            return plain
+        return f"{plain}; filename*=UTF-8''{quote(self.name, safe='', errors='replace')}"
 
 
 BlobHandler = Callable[[Caller, str], Awaitable[Read[BlobPayload]]]
@@ -174,6 +184,10 @@ def _responses(blob: BlobRoute, env_ref: dict[str, Any]) -> dict[str, Any]:
     """Every answer of a blob route, as its OpenAPI entry says it."""
     etag_hdr = {"description": "Quoted content hash.", "schema": {"type": "string"}}
     cache_hdr = {"description": "private, no-store", "schema": {"type": "string"}}
+    name_hdr = {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {"type": "string"},
+    }
     ranges_hdr = {"description": "bytes", "schema": {"type": "string"}}
     return {
         "200": {
@@ -182,6 +196,7 @@ def _responses(blob: BlobRoute, env_ref: dict[str, Any]) -> dict[str, Any]:
                 "ETag": etag_hdr,
                 "Cache-Control": cache_hdr,
                 "Accept-Ranges": ranges_hdr,
+                "Content-Disposition": name_hdr,
             },
             "content": {
                 mt: {"schema": {"type": "string", "format": "binary"}}
@@ -194,6 +209,7 @@ def _responses(blob: BlobRoute, env_ref: dict[str, Any]) -> dict[str, Any]:
                 "ETag": etag_hdr,
                 "Cache-Control": cache_hdr,
                 "Accept-Ranges": ranges_hdr,
+                "Content-Disposition": name_hdr,
                 "Content-Range": {
                     "description": "`bytes first-last/size`.",
                     "schema": {"type": "string"},

@@ -41,9 +41,12 @@ from tests.unit.test_live_change_streams import (
 )
 
 ACCESS = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.ACCESS_CHANGED)
-                  for c in WRITTEN_COLLECTIONS)
+                  for c in ("documents", "exports", "revisions"))
 CONTENT = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.CONTENT_CHANGED)
                    for c in WRITTEN_COLLECTIONS)
+#: A room gained brings all that the feed tells of it.
+GAINED = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.CONTENT_CHANGED)
+                  for c in ("documents", "exports", "revisions"))
 CHECK = TIMINGS.check
 Event = Callable[[World], Awaitable[None]]
 
@@ -125,7 +128,7 @@ async def test_a_lost_room_is_access_changed_and_a_new_one_content_changed_at_th
     await world.clock.advance_to(40.0)
     await _alice_gains_b(world)
     await world.clock.advance_to(2 * CHECK + 1)
-    assert _data(world) == [(CHECK, ACCESS), (2 * CHECK, CONTENT)]
+    assert _data(world) == [(CHECK, ACCESS), (2 * CHECK, GAINED)]
     await world.clock.advance_to(3 * CHECK + 1)  # the same answer again sends nothing
     assert len(_data(world)) == 2 and not task.done()
 
