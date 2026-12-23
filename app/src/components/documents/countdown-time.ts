@@ -32,10 +32,9 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
- * Calendar days when the event is on a later day (tomorrow is "1 day", whatever
- * the hour); hours and minutes later the same day; "today" on the event's own day once it has
- * started (a date with no time starts at 00:00, so it reads "today" all day); "passed" from
- * the next day. null when the target cannot be read.
+ * Calendar days to a later day (tomorrow is "1 day" at any hour); hours and minutes on the day
+ * itself; "today" once it has started, which without a time is at 00:00; "passed" from the next
+ * day. null when the target cannot be read.
  */
 export function remaining(date: string, time: string | undefined, now: number, calendar = HONG_KONG): Remaining | null {
   const target = calendar.instant(date, time);
