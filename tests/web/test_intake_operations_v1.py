@@ -41,7 +41,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MEMORY_OPERATION
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.wire import memory_intake, subject_claims
+from nora.memory.wire import memory_intake, subject_claims, thread_stops
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeClaim, FakeMemoryOperations
@@ -208,6 +208,7 @@ async def make_world(
         operations=public_operations(
             **common, fresh_proof_seconds=300,
             memory_operations=store or intake, claims=claims,
+            thread_stops=thread_stops(engine, _registration()), thread_graph=lambda _access: None,
         ),
         metrics=metrics or Metrics(), bindings=bindings, sessions=sessions,
         portal_origin=PORTAL_ORIGIN,
@@ -373,7 +374,8 @@ async def test_undeclared_kinds_and_malformed_bodies_are_400_and_the_contract_ma
 ) -> None:
     for body in (
         {"id": str(uuid4()), "kind": "message", "unit": _UNIT, "text": "hello"},
-        {"id": str(uuid4()), "kind": "stop", "unit": _UNIT, "subject": "claim-1"},
+        {"id": str(uuid4()), "kind": "stop", "unit": _UNIT, "subject": ""},
+        {"id": str(uuid4()), "kind": "stop", "unit": _UNIT, "subject": "t", "person": "bob"},
         {"id": str(uuid4()), "kind": "dispute", "unit": _UNIT, "subject": " claim-1"},
         {"id": str(uuid4()), "kind": "dispute", "unit": _UNIT, "subject": "claim-1",
          "delete_now": True},
@@ -413,6 +415,7 @@ def test_intake_without_people_s_fresh_proof_does_not_build() -> None:
         public_operations(
             topology=FakeTopologySource(), authority=object(),  # type: ignore[arg-type]
             memory_operations=FakeMemoryOperations(), claims=FakeMemoryOperations(),
+            thread_stops=object(), thread_graph=lambda _access: None,  # type: ignore[arg-type]
         )
 
 

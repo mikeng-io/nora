@@ -280,6 +280,28 @@ def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
 
 
 @pytest.mark.fresh_database
+def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
+    cfg = alembic_config(clean_pg_url)
+    engine = sa.create_engine(sync_url_for(clean_pg_url))
+    record = (
+        "INSERT INTO memory_operation (actor, id, kind, unit, subject, digest, outcome) VALUES "
+        "('generated-person', gen_random_uuid(), 'stop', 'u', 'generated-thread', "
+        "repeat('0', 64), 'complete')")
+    try:
+        command.downgrade(cfg, "0193_revoked_one_plan")
+        with (pytest.raises(sa.exc.IntegrityError, match="ck_memory_operation_kind"),
+              engine.begin() as conn):
+            conn.exec_driver_sql(record)
+        command.upgrade(cfg, "head")
+        with engine.begin() as conn:
+            conn.exec_driver_sql(record)
+        with pytest.raises(RuntimeError, match="recorded stops"):
+            command.downgrade(cfg, "0193_revoked_one_plan")
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.fresh_database
 def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
     cfg = alembic_config(clean_pg_url)
     command.downgrade(cfg, "0165_cognitive_graph_cutover")

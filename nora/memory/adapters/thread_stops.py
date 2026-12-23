@@ -47,8 +47,8 @@ async def withdrawn(conn: AsyncConnection, unit: str, intention: str) -> bool:
 
 
 async def _went_out(conn: AsyncConnection, row: Mapping[str, Any]) -> bool:
-    """Whether a delivery of the just ended `row`, or of a step that served it, was first: one
-    reserved by a pass still running, or the one delivery that already fulfilled it."""
+    """Whether a delivery of the just ended `row`, or of a step that served it, was first."""
+    # A running pass's reserved send is on its way; and one delivery may have fulfilled it.
     act, outcome, claim = NORA_ACT.c, NORA_ACT_OUTCOME.c, GRAPH_STIMULUS_CLAIM.c
     steps = held_children(row["unit"])
     latest = sa.func.coalesce(sa.select(outcome.verdict).where(

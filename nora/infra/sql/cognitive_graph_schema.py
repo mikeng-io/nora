@@ -594,8 +594,8 @@ _AGGREGATE_WRITERS = {
 
 _SCOPED_ONLY = frozenset({
     "activity_event", "activity_session", "rollup_coplay",
-    "forget_request", "dispute", "intention_stop", "claim_support", "intention_verdict", "lesson_tally",
-    "graph_deed", "graph_exchange",
+    "forget_request", "dispute", "intention_stop", "claim_support", "intention_verdict",
+    "lesson_tally", "graph_deed", "graph_exchange",
 })
 
 

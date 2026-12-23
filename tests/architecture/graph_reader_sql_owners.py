@@ -96,6 +96,7 @@ ENGINE_SQL_OWNERS = (
             "deed_candidates",
             "open_anchor_ids",
             "deed_ids_serving",
+            "stop_ids",
             "newest_room_items",
             "preceding_verdict_ids",
             "preceding_gathering_ids",
@@ -191,6 +192,12 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.admission_rows", "_document_write"),
     ("nora.memory.adapters.admission_rows", "_finished_job"),
     ("nora.memory.adapters.admission_rows", "_about_nora_only"),
+    # A stop's own transaction: the locked row it ends, and whether a delivery of it was first.
+    # A refusal reason or one boolean leaves SQL; no row reaches a model.
+    ("nora.memory.adapters.thread_stops", "SqlThreadStops._stop_in"),
+    ("nora.memory.adapters.thread_stops", "_went_out"),
+    # Whether a delivery about to be reserved was withdrawn; one boolean.
+    ("nora.memory.adapters.thread_stops", "withdrawn"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
     # A deleting forget reads the ids of the touches it removes, for the support recount.
     ("nora.memory.adapters.memory_intake", "_touches_of"),

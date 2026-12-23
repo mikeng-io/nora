@@ -36,7 +36,7 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.schema import BRIDGE_WORK, MEMORY_OPERATION, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.memory.wire import memory_intake, subject_claims
+from nora.memory.wire import memory_intake, subject_claims, thread_stops
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.persons import Persons
@@ -152,6 +152,7 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
         operations=public_operations(
             **common, fresh_proof_seconds=300, memory_operations=memory_intake(
                 engine, _registration()), claims=reader,
+            thread_stops=thread_stops(engine, _registration()), thread_graph=lambda _access: None,
             portal_lines=lines, direct_access=access,
             primary_unit=lambda: world_box[0].unit[0], portal_answered=answered,
         ),

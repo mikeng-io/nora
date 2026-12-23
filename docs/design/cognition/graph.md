@@ -236,7 +236,8 @@ say yes; then an independent judge confirms the answer before the verdict counts
 **A person may stop what is owed to them.** Whatever its drop-when says, an
 intention owed to one person, achieve or maintain, also drops on that person's explicit
 [stop](../web/threads.md#what-a-person-can-do), an item of theirs that names it.
-Nothing about it is read for meaning, so observe's compute writes the ending.
+Nothing about it is read for meaning, so code writes the ending in the transaction that
+records the stop, and the stop wakes no pass.
 
 **A deadline never achieves.** Time passing is not the promised thing done: a
 deadline may be a drop-when or the end of an intention's window, never its

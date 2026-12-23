@@ -121,8 +121,7 @@ class RecordedOperations:
         self, *, actor: str, operation_id: UUID, kind: MemoryOperationKind, unit: str,
         subject: str, effect: Callable[[MemoryOperationIn, datetime], Awaitable[Answer]],
     ) -> Answer:
-        """The record an id already holds, else what `effect` answers; a failure applied nothing
-        unless its commit's answer was lost."""
+        """The record an id already holds, else what `effect` answers."""
         observed_at = self._clock()
         op = MemoryOperationIn(
             actor=actor, id=operation_id, kind=kind, unit=unit, subject=subject,

@@ -42,6 +42,8 @@ of its own: a person can stop only what they can find.
   revision still reaches it, so the address holds when the anchor is revised. An
   address that reaches no thread the viewer may see is
   [nothing found](../api/conventions.md#answers).
+- **Of one room.** The list may be asked for the threads whose anchor came from one shared room
+  the viewer may view. For any other room, a direct one included, it is nothing found.
 - A thread whose anchor's current revision the viewer may not see does not exist for
   them: an earlier revision is never shown as the current one
   ([boundaries](../cognition/boundaries.md#scope)).
@@ -99,7 +101,8 @@ engine owns that rule. A thread adds these:
   direct room's to its holder alone, and none to an [MCP client](../api/callers.md#mcp).
   One internal while open, closed by something internal, or ended by words said in
   another room stays hidden. Nora's own delivery into its room closes it at its own
-  exposure: that room heard nothing new.
+  exposure: that room heard nothing new. A person's stop is recorded at the intention's own
+  limits, because it says no more than that this was stopped, so the thread can say it was.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted
   by [retention](../cognition/storage.md#retention-and-forgetting) to every
   authority; a thread leaves it out and counts nothing from it, like a row the
@@ -115,8 +118,17 @@ engine owns that rule. A thread adds these:
 | **dispute**, **forget** | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules | the claim is hidden or marked at once |
 
 Stopping needs no judgement, so code does it: a person need not wait for a model
-to be left alone. What is owed to several people is not one person's to end; they
-ask to change it. Anything that needs meaning, such as *a bit later* or *only if
+to be left alone. What is owed to several people is not one person's to end, nor is
+what Nora owes nobody in particular or a situation; they ask to change it. A thread says
+whether its viewer may stop it, and a stop that applies nothing says why.
+
+**A stop and a delivery never both win.** Both take one lock of the unit's deliveries. A
+stop that is first withholds what was about to be sent, a step that serves the matter
+included, even when Nora's runner had already taken it up. A delivery that is first goes
+out: the stop answers that it is being delivered, changes nothing, and may be asked again.
+What that delivery fulfilled then ends as achieved, never as stopped.
+
+Anything that needs meaning, such as *a bit later* or *only if
 Theo comes*, is said to Nora. The portal shows it as asked, never as done, until
 she has revised the intention.
 
