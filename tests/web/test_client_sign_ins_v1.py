@@ -4,6 +4,7 @@ that keeps consents as Hydra answers them; the integration tests ask the real on
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -14,6 +15,7 @@ from aiohttp import web
 
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.domain.authentication import PersonSession
+from nora.domain.changes import ChangeFeed, own_change
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -24,8 +26,11 @@ from nora.domain.managed import (
 from nora.infra.ory import HydraClient
 from nora.infra.ory.hydra import APPROVAL_MARK
 from nora.obs.metrics import Metrics
+from nora.people import OwnChangeAudience
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.web.v1 import ChangeHub, ChangesRoute, ChangeTimings
+from tests.fakes import ManualClock
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 PORTAL = "https://portal.example"
@@ -33,10 +38,12 @@ NORA = "https://nora.example"
 SIGN_INS = "/v1/management/client-sign-ins"
 SESSIONS = "/v1/management/sessions"
 OPERATIONS = "/v1/management/operations"
+STREAMS = ChangeTimings(keepalive=1000.0, decide=1.0, check=30.0, check_timeout=5.0, life=1000.0,
+                        per_person=2, total=3, slow_bound=3)
 ALICE, BOB = "synthetic-session-alice", "synthetic-session-bob"
 
 
-class _Hydra:
+class HydraAnswers:
     """Hydra's admin answers over the consents it holds; each has one token, `ory_at_<id>`."""
 
     def __init__(self) -> None:
@@ -96,10 +103,11 @@ class _Hydra:
 
 
 class _World:
-    def __init__(self, client: Any, hydra: _Hydra, bindings: FakeBindingStore,
-                 sessions: FakeSessionAuthority) -> None:
+    def __init__(self, client: Any, hydra: HydraAnswers, bindings: FakeBindingStore,
+                 sessions: FakeSessionAuthority, hub: ChangeHub, clock: ManualClock) -> None:
         self.client, self.hydra = client, hydra
         self.bindings, self.sessions = bindings, sessions
+        self.hub, self.clock = hub, clock
 
     async def get(self, path: str, token: str) -> tuple[int, dict[str, Any]]:
         async with self.client.get(path, headers={"Authorization": f"Bearer {token}"}) as resp:
@@ -115,9 +123,13 @@ class _World:
         return await self.submit(token, "end_session", subject=subject)
 
 
+async def _nothing() -> None:
+    return None
+
+
 @pytest.fixture
 async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
-    hydra, bindings, sessions = _Hydra(), FakeBindingStore(), FakeSessionAuthority()
+    hydra, bindings, sessions = HydraAnswers(), FakeBindingStore(), FakeSessionAuthority()
     for person, token in (("alice", ALICE), ("bob", BOB)):
         await bindings.register(
             person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name=person),
@@ -130,6 +142,9 @@ async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
     app = web.Application()
     app.router.add_route("*", "/{tail:.*}", hydra.answer)
     server = await aiohttp_server(app)
+    clock = ManualClock()
+    hub = ChangeHub({ChangeFeed.OWN: OwnChangeAudience()}, STREAMS, clock)
+    hub.listening(True)
     async with aiohttp.ClientSession() as http:
         issuer = HydraClient(http, str(server.make_url("")).rstrip("/"))
         door = build_public_door(
@@ -137,8 +152,9 @@ async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
             operations=public_operations(
                 bindings=bindings, sessions=sessions, fresh_proof_seconds=300, issuer=issuer),
             metrics=Metrics(), bindings=bindings, sessions=sessions, portal_origin=PORTAL,
-            issuer=issuer, issuer_url=NORA, resource_url=NORA, fresh_proof_seconds=300)
-        yield _World(await aiohttp_client(door), hydra, bindings, sessions)
+            issuer=issuer, issuer_url=NORA, resource_url=NORA, fresh_proof_seconds=300,
+            changes=ChangesRoute(hub=hub, start=_nothing, stop=_nothing))
+        yield _World(await aiohttp_client(door), hydra, bindings, sessions, hub, clock)
 
 
 async def test_a_person_lists_only_their_own_client_sign_ins_oldest_first(world: _World) -> None:
@@ -348,6 +364,31 @@ async def test_only_an_ending_that_read_back_is_told_to_the_persons_pages(world:
     assert world.bindings.announced == ["alice"]
 
 
+async def test_a_stream_opened_with_a_clients_token_closes_once_nora_ended_it(
+    world: _World,
+) -> None:
+    async def opened(token: str) -> Any:
+        resp = await world.client.get(
+            "/v1/changes", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status == 200
+        return resp
+
+    async def told(stream: Any) -> bytes:
+        world.hub.received(own_change("alice", "client-sign-ins"))
+        await world.clock.advance_to(world.clock.time() + STREAMS.decide)
+        return bytes(await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 5))
+
+    clients, own = await opened(world.hydra.approve("one", "alice")), await opened(ALICE)
+    await world.clock.advance_to(STREAMS.check)
+    assert b"client-sign-ins" in await told(clients)  # a check it passes leaves it open
+    await own.content.readuntil(b"\n\n")
+    await world.bindings.end_client_sign_ins("alice")  # the issuer still holds it
+    await world.clock.advance_to(world.clock.time() + STREAMS.check)
+    assert await asyncio.wait_for(clients.content.read(), 5) == b""
+    assert b"client-sign-ins" in await told(own)
+    own.close()
+
+
 async def test_a_kind_needing_fresh_proof_is_refused_to_a_client_that_may_submit_it(
     world: _World,
 ) -> None:
@@ -376,7 +417,8 @@ async def test_a_door_without_an_issuer_has_no_client_sign_ins_to_tell_of(
         metrics=Metrics(), bindings=world.bindings, sessions=world.sessions,
         portal_origin=PORTAL)
     token = world.hydra.approve("one", "alice")
-    off = _World(await aiohttp_client(door), world.hydra, world.bindings, world.sessions)
+    off = _World(await aiohttp_client(door), world.hydra, world.bindings, world.sessions,
+                 world.hub, world.clock)
     assert (await off.get(SIGN_INS, ALICE))[1]["outcome"] == "unavailable"
     assert (await off.get(SESSIONS, token))[0] == 401
     assert (await off.get("/.well-known/oauth-protected-resource", ALICE))[0] == 404

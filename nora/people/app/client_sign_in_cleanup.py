@@ -4,6 +4,7 @@ refuses them (docs/design/api/callers.md, «Client sign-in»)."""
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from dataclasses import replace
 from types import MappingProxyType
 
@@ -21,15 +22,20 @@ class ClientSignInCleanup:
     def __init__(self, bindings: BindingStore, issuer: Issuer) -> None:
         self._bindings = bindings
         self._issuer = issuer
+        self._misses: Counter[str] = Counter()
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Carry out what the journal still owes; what fails stays owed for the next pass."""
+        """Carry out what the journal still owes, up to the first call the issuer does not answer:
+        the rest stays owed for the next pass, which starts with what failed least often, so one
+        person's unreadable list holds up nobody else's."""
         finished: list[OperationRecord] = []
         owed = [record for record in await self._bindings.incomplete_operations()
                 if record.kind == CLEAR_CLIENT_SIGN_INS]
-        for record in owed:
+        for record in sorted(owed, key=lambda record: self._misses[record.operation_id]):
             if not await self._cleared(record.snapshot["person"]):
-                continue
+                self._misses[record.operation_id] += 1
+                break
+            self._misses.pop(record.operation_id, None)
             done = replace(record, state=OperationJournalState.COMPLETE, outcome="complete",
                            steps=MappingProxyType({"hydra": "done"}))
             if (await self._bindings.update_operation(done)).status is OutcomeStatus.COMPLETE:
@@ -44,6 +50,10 @@ class ClientSignInCleanup:
         if read.status is not OutcomeStatus.COMPLETE or held is None:
             return False
         ended = await self._bindings.client_sign_ins_ended(person_id)
-        outcomes = [await self._issuer.end_client_sign_in(sign_in_id=item.approval.sign_in_id)
-                    for item in held if item.approval.ended != ended]
-        return all(outcome.status is OutcomeStatus.COMPLETE for outcome in outcomes)
+        for item in held:
+            if item.approval.ended == ended:
+                continue
+            outcome = await self._issuer.end_client_sign_in(sign_in_id=item.approval.sign_in_id)
+            if outcome.status is not OutcomeStatus.COMPLETE:
+                return False
+        return True

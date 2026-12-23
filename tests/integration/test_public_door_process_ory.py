@@ -431,6 +431,14 @@ async def test_the_door_takes_its_issuer_from_its_settings_and_stays_ready_witho
             client = {"Authorization": "Bearer ory_at_invented"}
             assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "ok"
             assert (await world.get(listed, headers=client))[0] == 401
+            # An ending is told on the door's own stream, as the door is built.
+            async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
+                assert stream.status == 200
+                await world.process.parts.shared.managed.bindings.end_client_sign_ins(world.person)
+                told = b""
+                while b"data:" not in told:
+                    told = await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 15)
+                assert b'"collection":"client-sign-ins"' in told
             _docker("stop", "-t", "0", hydra.container)
             assert (await world.get(listed, headers=client))[0] == 503
             assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "unavailable"

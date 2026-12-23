@@ -7,11 +7,15 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import aiohttp
 import pytest
+from aiohttp import web
 
+from nora.config_identity import ManagedOryConfig
 from nora.domain.authentication import Approval, ClientSignIn
 from nora.domain.changes import CHANGES_CHANNEL, decode_change, own_change
 from nora.domain.identity import Identifier
@@ -24,16 +28,24 @@ from nora.domain.managed import (
     complete,
     unavailable,
 )
+from nora.domain.managed_ports import BindingStore
 from nora.infra.sql.engine import connect_listener, create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.people import managed_services
 from nora.people.adapters.client_sign_in_endings import client_sign_ins_ended
 from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
+from nora.policy import load_policy
+from tests.unit.test_managed_admission import POLICY
+from tests.web.test_client_sign_ins_v1 import HydraAnswers
 
 
 @dataclass
 class _Issuer:
     held: dict[str, list[ClientSignIn]] = field(default_factory=dict)
     down: bool = False
+    unreadable: str | None = None
+    refuses_ends: bool = False
+    asked: list[str] = field(default_factory=list)
 
     def approve(self, person: str, name: str, ended: int) -> None:
         self.held.setdefault(person, []).append(
@@ -43,14 +55,27 @@ class _Issuer:
         return [item.approval.sign_in_id for item in self.held.get(person, [])]
 
     async def client_sign_ins(self, *, subject: str) -> tuple[Outcome, Any]:
-        if self.down:
+        self.asked.append(subject)
+        if self.down or subject == self.unreadable:
             return unavailable("down"), None
         return complete(), tuple(self.held.get(subject, ()))
 
     async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
+        self.asked.append(sign_in_id)
+        if self.refuses_ends:
+            return unavailable("down")
         for person, items in self.held.items():
             self.held[person] = [i for i in items if i.approval.sign_in_id != sign_in_id]
         return complete()
+
+
+async def _register(store: BindingStore, person: str) -> None:
+    await store.register(
+        person=ManagedPerson(person, PersonLifecycle.ACTIVE),
+        account=ManagedAccount(
+            account_id=str(uuid4()), person_id=person, platform="signal",
+            identifiers=frozenset({Identifier("signal", "uuid", f"sig-{person}")}),
+            state=AccountState.BOUND))
 
 
 @pytest.fixture
@@ -58,12 +83,7 @@ async def store(clean_pg_url: str) -> AsyncIterator[SqlBindingStore]:
     engine = create_sql_engine(clean_pg_url)
     store = SqlBindingStore(engine, sign_ins_ended=client_sign_ins_ended)
     for person in ("alice", "bob"):
-        await store.register(
-            person=ManagedPerson(person, PersonLifecycle.ACTIVE),
-            account=ManagedAccount(
-                account_id=str(uuid4()), person_id=person, platform="signal",
-                identifiers=frozenset({Identifier("signal", "uuid", f"sig-{person}")}),
-                state=AccountState.BOUND))
+        await _register(store, person)
     try:
         yield store
     finally:
@@ -87,6 +107,54 @@ async def test_the_issuer_is_cleared_of_what_was_ended_once_it_answers_and_of_no
     assert len(await cleanup.reconcile()) == 1
     assert issuer.names("alice") == ["new"] and issuer.names("bob") == ["bobs"]
     assert await store.incomplete_operations() == ()
+
+
+async def test_the_clean_up_stops_at_the_first_unanswered_call_and_nobody_blocks_the_rest(
+    store: SqlBindingStore,
+) -> None:
+    issuer = _Issuer(down=True)
+    cleanup = ClientSignInCleanup(store, issuer)  # type: ignore[arg-type]
+    for name in ("one", "two"):
+        issuer.approve("alice", name, 0)
+    issuer.approve("bob", "bobs", 0)
+    await store.end_client_sign_ins("alice")
+    await store.end_client_sign_ins("bob")
+
+    assert await cleanup.reconcile() == () and issuer.asked == ["alice"]
+    issuer.down, issuer.unreadable, issuer.asked = False, "alice", []
+    assert len(await cleanup.reconcile()) == 1 and issuer.asked == ["bob", "bobs", "alice"]
+    issuer.unreadable, issuer.refuses_ends, issuer.asked = None, True, []
+    assert await cleanup.reconcile() == () and issuer.asked == ["alice", "one"]
+    issuer.refuses_ends = False
+    assert len(await cleanup.reconcile()) == 1 and issuer.names("alice") == []
+
+
+async def test_the_services_built_with_an_issuer_clear_it_on_their_own_pass(
+    aiohttp_server: Any, tmp_path: Path, clean_pg_url: str,
+) -> None:
+    hydra = HydraAnswers()
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", hydra.answer)
+    admin = str((await aiohttp_server(app)).make_url("")).rstrip("/")
+    (tmp_path / "policy.toml").write_text(POLICY)
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with aiohttp.ClientSession() as http:
+            unused = "http://127.0.0.1:9"
+            services = managed_services(
+                managed=ManagedOryConfig(
+                    kratos_admin_url=unused, kratos_public_url=unused, keto_read_url=unused,
+                    keto_write_url=unused, hydra_admin_url=admin),
+                session=http, policy=load_policy(tmp_path / "policy.toml"), engine=engine,
+                credentials={})
+            await _register(services.bindings, "carol")
+            hydra.approve("hers", "carol")
+            await services.bindings.set_lifecycle(
+                person_id="carol", lifecycle=PersonLifecycle.SUSPENDED)
+            assert len(await services.reconcile()) == 1
+    finally:
+        await engine.dispose()
+    assert hydra.consents == []
 
 
 async def test_a_merged_identitys_client_sign_ins_are_all_cleared(store: SqlBindingStore) -> None:
