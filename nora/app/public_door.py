@@ -40,7 +40,6 @@ from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
-from nora.infra.blobs.cipher import BlobCipher
 from nora.infra.blocking import BlockingPool
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql import SqlRecordStore
@@ -252,32 +251,23 @@ def _sign_in(
 
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
-    media = cfg.media
-    raw = cfg.credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
-    if not media.enabled or not raw:
-        log.warning("public door: files' bytes unavailable, media custody has no key")
-        return None
-    try:
-        cipher = BlobCipher.from_base64(raw)
-    except ValueError:
-        log.warning("public door: files' bytes unavailable, the media key is not a valid key")
-        return None
-    rustfs = media.rustfs
-    if not rustfs.enabled:
+    rustfs = cfg.media.rustfs
+    if not cfg.media.enabled or not rustfs.enabled:
         # A folder store's first read recovers files it finds set aside, which is a write.
         log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
         return None
-    from nora.app.file_store import files_client
+    from nora.app.file_store import files_client, media_cipher
     from nora.infra.blobs.rustfs import RustfsBlobStore
 
     try:
+        cipher = media_cipher(cfg)
         # A connection for every thread, so a check never takes a piece's.
         s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS)
     except StartupError as exc:
         if rustfs.region:
-            # The library never looks for a sign-in again, so files would stay away for good.
+            # None of it is asked for again, so files would stay away for good.
             raise PublicDoorError(str(exc)) from None
-        log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
+        log.warning("public door: files' bytes unavailable, %s", exc)
         return None
 
     async def _close() -> None:

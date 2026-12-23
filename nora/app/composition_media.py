@@ -9,7 +9,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
-from nora.app.file_store import check_bucket, files_client
+from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
 from nora.app.startup import StartupError
 from nora.config import Config
@@ -298,23 +298,6 @@ def _image_gen_wiring(
     return image_generator, (keeper if keeper.lanes else None)
 
 
-def _media_cipher(cfg: Config) -> BlobCipher:
-    """The cipher of the media key, or `StartupError` in words that hold nothing of the key."""
-    name = cfg.media.encryption_key_env
-    if not name:
-        raise StartupError(
-            "media.enabled is true but media.encryption_key_env is not set to the name of a "
-            "variable holding a base64 32-byte key")
-    raw = cfg.credentials.get(name, "")
-    if not raw:
-        raise StartupError(f"{name} (media.encryption_key_env) is not set in the environment")
-    try:
-        return BlobCipher.from_base64(raw)
-    except ValueError as exc:
-        raise StartupError(
-            f"the key in {name} is not a valid base64 32-byte AES-256 key ({exc})") from None
-
-
 async def _build_media_custody(
     cfg: Config,
 ) -> tuple[MediaSourceRegistry | None, BlobStore | None]:
@@ -323,7 +306,7 @@ async def _build_media_custody(
     if not media.enabled:
         return None, None
     try:
-        cipher = _media_cipher(cfg)
+        cipher = media_cipher(cfg)
     except StartupError as exc:
         if media.rustfs.enabled and media.rustfs.region:
             raise

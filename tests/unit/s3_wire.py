@@ -61,6 +61,8 @@ class Sent:
     url: str
     proxy: str | None
     headers: dict[str, str]
+    trusts: Any
+    timeout: tuple[float, float]
 
 
 @dataclass
@@ -85,7 +87,9 @@ class FakeAws:
             return self._role(request)
         # The library's own reading of the environment, asked as its real `send` asks it.
         proxy = session._proxy_config.proxy_url_for(request.url)
-        self.sent.append(Sent(request.method, request.url, proxy, headers))
+        wait = session._timeout
+        self.sent.append(Sent(request.method, request.url, proxy, headers, session._verify,
+                              (wait.connect_timeout, wait.read_timeout)))
         if any("\n" in value for value in headers.values()):
             # The library's real last step quotes the header it refuses. Plain HTTP checks each
             # one before it connects, so nothing is sent.
@@ -111,6 +115,9 @@ class FakeAws:
             return AWSResponse(request.url, status, sized,
                                _Raw(b"" if request.method == "HEAD" else body))
 
+        asked_in = str(urlsplit(request.url).hostname).partition("s3.")[2].partition(".")[0]
+        if self.exists and asked_in != self.region:
+            return _answer(301, code="PermanentRedirect", **{"x-amz-bucket-region": self.region})
         if self.refuses:
             return _answer(403, code="AccessDenied")
         if not self.exists:
@@ -137,8 +144,8 @@ def made_up_role(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeAws:
     for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
         monkeypatch.delenv(name)
     monkeypatch.setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/role")
-    # One attempt, because the library sleeps between them.
-    monkeypatch.setenv("AWS_MAX_ATTEMPTS", "1")
+    # The library sleeps between its attempts.
+    monkeypatch.setattr("botocore.retryhandler.delay_exponential", lambda **_: 0)
     aws = FakeAws()
     monkeypatch.setattr(URLLib3Session, "send", lambda session, request: aws.send(
         session, request))

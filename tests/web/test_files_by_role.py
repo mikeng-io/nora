@@ -89,5 +89,12 @@ async def test_a_store_that_goes_away_is_unavailable_until_it_is_back(door, aws,
 
 def test_a_door_that_cannot_sign_in_does_not_start(aws, cfg, monkeypatch):
     monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
-    with pytest.raises(public_door.PublicDoorError, match="cannot sign in to AWS"):
+    with pytest.raises(public_door.PublicDoorError, match="give it a role"):
+        public_door._blob_store(cfg, [])
+
+
+@pytest.mark.parametrize("key", ["", "not a key"])
+def test_a_door_without_the_media_key_does_not_start(aws, cfg, monkeypatch, key):
+    monkeypatch.setenv("FILES_KEY_TEST", key)
+    with pytest.raises(public_door.PublicDoorError, match="FILES_KEY_TEST"):
         public_door._blob_store(cfg, [])

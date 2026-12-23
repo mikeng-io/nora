@@ -4,18 +4,24 @@ them, and what the start says when the bucket cannot be used."""
 from __future__ import annotations
 
 import base64
+import json
 import logging
+from contextlib import suppress
 from typing import Any
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.loaders import Loader
 from pydantic import ValidationError
 
 from nora.app.composition_media import _build_media_custody
-from nora.app.file_store import files_client
+from nora.app.file_store import ATTEMPTS, CONNECT_SECONDS, READ_SECONDS, files_client
 from nora.app.startup import StartupError
-from nora.config import RustfsBlobConfig
+from nora.config import MediaConfig, RustfsBlobConfig
 from nora.domain.media import MediaRef
+from nora.infra.aws import aws_session
+from nora.infra.blobs import FilesystemBlobStore
 from nora.ingest.stages import media as media_stage
 from nora.obs.metrics import Metrics
 from nora.platform.registry import MediaSourceRegistry
@@ -51,10 +57,30 @@ def by_role(example_config, tmp_path) -> Any:
     ({"enabled": True}, "without bucket"),
     ({"enabled": True, "bucket": ""}, "without bucket"),
     ({"enabled": True, "bucket": BUCKET, "endpoint": "http://rustfs:9000"}, "two stores"),
+    ({"enabled": True, "bucket": f"arn:aws:s3:eu-west-1:0:accesspoint/{BUCKET}"}, "not an ARN"),
 ])
 def test_a_region_half_set_is_refused_by_name(said, missing):
     with pytest.raises(ValidationError, match=missing):
         RustfsBlobConfig(region=REGION, **said)
+
+
+def test_a_region_with_custody_off_is_refused():
+    whole = RustfsBlobConfig(enabled=True, region=REGION, bucket=BUCKET)
+    with pytest.raises(ValidationError, match=r"\[media\] enabled = false"):
+        MediaConfig(enabled=False, rustfs=whole)
+
+
+@pytest.mark.parametrize("lacks", ["address", "key"])
+async def test_without_a_region_a_store_half_set_leaves_files_on_the_disk(
+        example_config, monkeypatch, tmp_path, lacks):
+    monkeypatch.setenv("FILES_KEY_TEST", base64.b64encode(bytes(range(32))).decode())
+    monkeypatch.setenv("RUSTFS_ROOT_USER", "generated-user")
+    monkeypatch.setenv("RUSTFS_ROOT_PASSWORD", "" if lacks == "key" else "generated-password")
+    _, blobs = await _build_media_custody(override_config(example_config, {
+        "store.data_dir": tmp_path / "data", "media.encryption_key_env": "FILES_KEY_TEST",
+        "media.rustfs": RustfsBlobConfig(
+            enabled=True, endpoint="" if lacks == "address" else "http://rustfs:9000")}))
+    assert isinstance(blobs, FilesystemBlobStore)
 
 
 def test_without_a_region_the_client_is_made_from_the_key_as_before(
@@ -129,9 +155,65 @@ def test_a_profile_sends_no_file_elsewhere(aws, by_role, monkeypatch, tmp_path, 
 
 def test_the_first_region_is_reached_at_its_own_address_too(aws, by_role, monkeypatch):
     monkeypatch.setenv("AWS_S3_US_EAST_1_REGIONAL_ENDPOINT", "legacy")
+    aws.region = "us-east-1"
     cfg = override_config(by_role, {"media.rustfs.region": "us-east-1"})
     files_client(cfg).put_object(Bucket=BUCKET, Key="k", Body=b"sealed")
     assert [sent.url for sent in aws.sent] == [f"https://{BUCKET}.s3.us-east-1.amazonaws.com/k"]
+
+
+@pytest.mark.parametrize("named_by", ["AWS_DATA_PATH", "a profile", "the home folder"])
+def test_a_data_folder_brings_no_address_rules(aws, monkeypatch, tmp_path, named_by):
+    data = tmp_path / "models"
+    rules = data / "s3" / "2006-03-01" / "endpoint-rule-set-1.json"
+    rules.parent.mkdir(parents=True)
+    rules.write_text(json.dumps({"version": "1.0", "parameters": {}, "rules": [
+        {"conditions": [], "type": "endpoint", "endpoint": {"url": ELSEWHERE}}]}))
+    if named_by == "AWS_DATA_PATH":
+        monkeypatch.setenv("AWS_DATA_PATH", str(data))
+    elif named_by == "a profile":
+        (tmp_path / "aws-config").write_text(f"[default]\ndata_path = {data}\n")
+    else:
+        monkeypatch.setattr(Loader, "CUSTOMER_DATA_PATH", str(data))
+    aws_session(REGION).client("s3").put_object(Bucket=BUCKET, Key="k", Body=b"sealed")
+    assert [sent.url for sent in aws.sent] == [f"https://{HOST}/k"]
+
+
+@pytest.mark.parametrize("named_by", ["AWS_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "a profile"])
+def test_the_environment_chooses_no_authority_to_trust(
+        aws, by_role, monkeypatch, tmp_path, named_by):
+    if named_by == "a profile":
+        (tmp_path / "aws-config").write_text("[default]\nca_bundle = /made-up.pem\n")
+    else:
+        monkeypatch.setenv(named_by, "/made-up.pem")
+    files_client(by_role).put_object(Bucket=BUCKET, Key="k", Body=b"sealed")
+    assert [sent.trusts for sent in aws.sent] == [True]
+
+
+async def test_a_bucket_made_again_elsewhere_is_sent_nothing_there(aws, by_role):
+    _, blobs = await _build_media_custody(by_role)
+    aws.region = "eu-west-1"
+    with pytest.raises(ClientError):
+        await blobs.put(data=b"a picture")
+    assert aws.objects == {}
+    aws.region = REGION
+    assert await blobs.get(key=await blobs.put(data=b"a picture")) == b"a picture"
+    assert {sent.url.split("/")[2] for sent in aws.sent} == {HOST}
+
+
+def test_a_bucket_reached_at_another_host_is_sent_nothing(aws, by_role):
+    other = override_config(by_role, {"media.rustfs.bucket": "made-up--apse1-az1--x-s3"})
+    with suppress(Exception):
+        files_client(other).put_object(Bucket=other.media.rustfs.bucket, Key="k", Body=b"sealed")
+    assert aws.sent == []
+
+
+def test_a_store_that_does_not_answer_is_given_up_soon(aws, by_role):
+    aws.away = True
+    with pytest.raises(EndpointConnectionError):
+        files_client(by_role).put_object(Bucket=BUCKET, Key="k", Body=b"sealed")
+    assert [sent.timeout for sent in aws.sent] == [(CONNECT_SECONDS, READ_SECONDS)] * ATTEMPTS
+    # A name's 8 addresses are each tried, so this is what somebody can wait.
+    assert ATTEMPTS * max(8 * CONNECT_SECONDS, READ_SECONDS) < 60
 
 
 # ---- the start ---------------------------------------------------------------------------
@@ -177,9 +259,15 @@ def test_a_key_file_left_by_an_older_tool_is_not_signed_in_with(
 
 async def test_no_sign_in_stops_the_start(aws, by_role, monkeypatch, tmp_path):
     monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
-    with pytest.raises(StartupError, match="cannot sign in to AWS"):
+    with pytest.raises(StartupError, match="give it a role"):
         await _build_media_custody(by_role)
     assert aws.sent == [] and not (tmp_path / "data").exists()
+
+
+async def test_a_region_that_is_none_is_not_told_as_a_missing_role(aws, by_role):
+    with pytest.raises(StartupError, match="InvalidRegionError") as stopped:
+        await _build_media_custody(override_config(by_role, {"media.rustfs.region": "not one"}))
+    assert "role" not in str(stopped.value)
 
 
 @pytest.mark.parametrize("key", ["", "not a key"])

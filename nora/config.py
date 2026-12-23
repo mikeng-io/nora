@@ -363,6 +363,8 @@ class RustfsBlobConfig(BaseModel):
             raise ValueError("[media.rustfs] region is set without bucket")
         if self.region and self.endpoint:
             raise ValueError("[media.rustfs] region and endpoint name two stores: set one")
+        if self.region and ":" in self.bucket:  # an ARN brings a host and a region of its own
+            raise ValueError("[media.rustfs] bucket must be a bucket's name, not an ARN")
         return self
 
 
@@ -439,6 +441,13 @@ class MediaConfig(BaseModel):
     # Accepted for compatibility. Descriptions are rendered separately from the stored body.
     sticker_description_max_chars: int = 200
     recognition: RecognitionConfig = RecognitionConfig()
+
+    @model_validator(mode="after")
+    def _a_region_keeps_files(self) -> MediaConfig:
+        """The region says that files are held; with custody off none would be."""
+        if self.rustfs.region and not self.enabled:
+            raise ValueError("[media.rustfs] region is set while [media] enabled = false")
+        return self
 
     def describer_for(self, modality: str) -> DescriberConfig | None:
         """Resolve a supported modality, preferring an explicit image key over the

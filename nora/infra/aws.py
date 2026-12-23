@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import boto3
 import botocore.session
+from botocore.loaders import Loader
 
 
 def aws_session(region: str) -> boto3.Session:
@@ -14,6 +15,9 @@ def aws_session(region: str) -> boto3.Session:
     core.set_config_variable("ignore_configured_endpoint_urls", True)
     # AWS's client monitoring sends the session token in clear to whatever host it names.
     core.set_config_variable("csm_enabled", False)
+    # A folder that the environment, a profile or `~/.aws/models` names could hold other addresses.
+    core.register_component("data_loader", Loader(
+        extra_search_paths=[Loader.BUILTIN_DATA_PATH], include_default_search_paths=False))
     # Files that AWS's first tools left on a machine would be taken before its own role.
     providers = core.get_component("credential_provider")
     for left_over in ("ec2-credentials-file", "boto-config"):

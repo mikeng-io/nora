@@ -260,7 +260,7 @@ What it does not do:
 - It makes and sends no sign-in code, and answers no message.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder. With
-  [`region`](#files-in-amazon-s3), a door that finds no AWS sign-in does not start.
+  [`region`](#files-in-amazon-s3), a door without the media key or an AWS sign-in does not start.
 - A Discord server in the policy has its channels listed only by a running Nora.
   Reads that need rooms then answer unavailable, and the door logs it when the
   policy first names a server, at start or on a reload.
@@ -354,7 +354,9 @@ max_tokens = 16000
 
 It takes no `base_url` and no `api_key_env`: AWS's own sign-in chain is used (a
 role, a profile, or AWS's environment variables), and Nora refuses to start
-when that chain finds nothing. That sign-in decides which AWS account pays, and
+when that chain finds nothing. The key files of AWS's first tools (`~/.boto`,
+`/etc/boto.cfg` and the one `AWS_CREDENTIAL_FILE` names) are not read. That sign-in
+decides which AWS account pays, and
 the account may keep prompts if it logs model invocations. AWS's proxy and CA
 variables are honoured. Its endpoint overrides are not: requests go only to the
 configured Region's own Bedrock address.
@@ -395,29 +397,54 @@ bucket = "my-nora-files"
 ```
 
 No AWS key is written anywhere: `access_key_env` and `secret_key_env` are not read, and
-Nora signs in the way AWS's library does, renewing credentials that end. That library also
-reads the shared files of the user she runs as (`~/.aws`) and takes what it finds there before
-the machine's role, so leave none there. The older `~/.boto` and `/etc/boto.cfg` are not read.
+Nora signs in the way AWS's library does, renewing credentials that end. That library takes
+keys in the environment (`AWS_ACCESS_KEY_ID`) and in the shared files of the user she runs as
+(`~/.aws`) before the machine's role, so leave none there. The older `~/.boto` and
+`/etc/boto.cfg` are not read.
 
-- **It is all or nothing.** `region` without `enabled` or `bucket`, or beside `endpoint`, is
-  refused. No media key, no sign-in, or a bucket that is missing, refused or in another
-  region stops the start with the reason. Nora never makes the bucket and never writes
-  files to her disk instead.
+- **It is all or nothing.** `region` without `enabled` or `bucket`, beside `endpoint`, with an
+  ARN for a bucket, or while `[media] enabled` is false, is refused. No media key, no sign-in,
+  or a bucket that is missing, refused or in another region stops the start with the reason.
+  Nora never makes the bucket and never writes files to her disk instead.
 - **When the bucket goes away later,** a message is kept without its picture, reading a file is
   unavailable, and both work again when it is back.
-- **Requests go to the region's own address over TLS.** An address, a proxy, acceleration, or a
-  FIPS or dual-stack address set in the environment or an AWS profile changes nothing.
-  A machine that reaches AWS only through a proxy cannot use this.
+- **A store that does not answer is given up within a minute,** at the start and for each file:
+  2 attempts, 3 s to connect to each of the name's addresses (at most 8) and 15 s of silence. A
+  long upload is not cut while it moves.
+- **Requests go only to the region's own address over TLS.** An address, a proxy, acceleration, a
+  FIPS or dual-stack address, a folder of address rules (`AWS_DATA_PATH`) or a certificate
+  authority set in the environment or an AWS profile changes nothing, and a bucket made again in
+  another region is not followed there. A machine that reaches S3 only through a proxy or with
+  a private authority cannot use this.
+- **On an EC2 instance,** name `169.254.169.254` in `NO_PROXY` when `HTTP_PROXY` is set. The
+  library asks for the instance's role through that proxy otherwise.
+
+What the role needs, and nothing else:
+
+- `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on
+  what is in it. Without `ListBucket` the start is refused, and a file that is missing could
+  not be told from one that is refused.
+- The condition `aws:ResourceAccount` with your account's number on each of them, so that a
+  bucket of the same name in somebody else's account is never used.
 
 What the bucket needs:
 
-- The role may `s3:ListBucket` on the bucket, and `s3:GetObject`, `s3:PutObject` and
-  `s3:DeleteObject` on what is in it, and nothing else. Without `ListBucket` the start is
-  refused, and a file that is missing could not be told from one that is refused.
-- All public access blocked. S3's own default encryption is enough, because Nora encrypts
-  each file before it leaves.
+- All public access blocked, and a policy that denies requests where `aws:SecureTransport` is
+  false.
+- S3's own default encryption is enough, because Nora encrypts each file before it leaves.
 - Versioning never turned on, and no Object Lock, replication or backup copy. With any of
   them a file Nora deleted still exists.
+- No lifecycle rule that expires or archives files: Nora would still name what is gone or
+  cannot be read at once.
+
+What it shows to others:
+
+- Whoever may read S3 in the account can fetch the files, but not open them without the media
+  key. Keep that key away from them.
+- A file's name in the bucket is the hash of its content. Whoever can list the bucket can tell
+  that a file they already know is in it, and when it was stored.
+- For a record of who asked for what, turn on S3 access logs or CloudTrail data events, kept in
+  another bucket.
 
 Moving to a bucket does not copy the files already held elsewhere.
 
