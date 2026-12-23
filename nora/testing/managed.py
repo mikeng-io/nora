@@ -646,6 +646,10 @@ class FakeTopologySource(TopologySource):
         self.room_aliases: dict[str, str] = dict(room_aliases or {})
         self.primary_unit: str | None = primary_unit
         self.down = False
+        self.partial = False  # as in a process that cannot list a space's rooms
+
+    async def rooms_known(self) -> bool:
+        return not self.partial
 
     def _room_unit(self, room_id: str) -> str | None:
         canonical = self.room_aliases.get(room_id, room_id)

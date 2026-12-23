@@ -297,6 +297,11 @@ class TopologySource(Protocol):
         """
         ...
 
+    async def rooms_known(self) -> bool:
+        """Whether what this process lists is every room there is. While it is not, a room it
+        does not list may exist, so nothing may be taken away because it is missing."""
+        ...
+
 
 @runtime_checkable
 class IdentityRegistry(Protocol):

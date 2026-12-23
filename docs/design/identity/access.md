@@ -158,6 +158,12 @@ statements in force and the registry's containment.
 - **The grant store can be rebuilt.** Emptied, it is filled again from Nora's record and
   checked against the conformance set below. So it is never repaired by hand, and a
   restored copy of it never brings back a withdrawn grant.
+- **Only a process that knows every room publishes.** A rebuild from half the rooms would
+  withdraw everybody's access to the other half. The running Nora goes by what she last saw of
+  a space's channels, also while its platform is away. Any other process publishes only while
+  it can list every declared space; else it records the change, answers that it is incomplete,
+  and the running Nora finishes it on her next pass. The same holds for what follows from
+  leaving a room.
 - **The grant store holds no provenance.** Nora publishes one grant per statement in
   force, and withdraws a grant only when its last source lets go.
 - **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the

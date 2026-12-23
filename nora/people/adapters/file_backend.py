@@ -251,10 +251,19 @@ class FileBindingStore(BindingStore):
 
 class FileTopologySource(TopologySource):
     """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, spaces, units, and the units' workspaces."""
+    rooms, spaces, units, and the units' workspaces. `keeps_rooms`: this is the running Nora,
+    whose own sightings are the record of a space's rooms, also while its platform is away."""
 
-    def __init__(self, policy: Policy) -> None:
+    def __init__(self, policy: Policy, *, keeps_rooms: bool = False) -> None:
         self._policy = policy
+        self._keeps_rooms = keeps_rooms
+
+    async def rooms_known(self) -> bool:
+        registry = self._policy.registry
+        if self._keeps_rooms or not isinstance(registry, PolicyRegistry):
+            return True
+        registry.refresh()
+        return registry.discovery_complete
 
     async def registry(self) -> ResourceRegistry:
         return self._policy.registry
