@@ -617,4 +617,5 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,
         "date_moves": decision.row.date_moves,
+        "event": decision.row.event.to_json() if decision.row.event is not None else None,
     }

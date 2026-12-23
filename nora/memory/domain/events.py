@@ -22,19 +22,34 @@ MAX_PLACES = 8
 PLACE_NAME_MAX = 120
 
 
-class EventInput(TypedDict, closed=True):
-    """When and where it takes place, only as somebody said; leave out what nobody said. Give
-    since, with until if an end was said, or date with part_of_day when no hour was said.
-    places holds the name of the place, or of each one still open. created_by is the person
-    whose cited message asked for it. Cite who said it. On a revise, leave event out to keep
-    it, give it whole to change it, or null to remove it."""
-
-    since: NotRequired[str]
-    until: NotRequired[str]
-    date: NotRequired[str]
-    part_of_day: NotRequired[PartOfDay]
+class _Said(TypedDict):
     places: NotRequired[list[str]]
     created_by: NotRequired[str]
+
+
+class EventAtInput(_Said, closed=True):
+    """The hour it begins was said; until only if its end was said too."""
+
+    since: str
+    until: NotRequired[str]
+
+
+class EventOnInput(_Said, closed=True):
+    """Only the day was said, and perhaps the part of it. Never make up an hour."""
+
+    date: str
+    part_of_day: NotRequired[PartOfDay]
+
+
+class EventWhereInput(TypedDict, closed=True):
+    """Only where was said, not when."""
+
+    places: list[str]
+    created_by: NotRequired[str]
+
+
+EventInput = EventAtInput | EventOnInput | EventWhereInput
+_KEYS = frozenset(EventAtInput.__annotations__) | frozenset(EventOnInput.__annotations__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +164,7 @@ def parse_event(raw: object) -> SetEvent:
         return SetEvent(None)
     if not isinstance(raw, Mapping):
         raise InvalidFieldError("event")
-    unexpected = next((key for key in raw if key not in EventInput.__annotations__), None)
+    unexpected = next((key for key in raw if key not in _KEYS), None)
     if unexpected is not None:
         raise InvalidFieldError(f"event.{unexpected}")
     since, until = _said_instant(raw, "since"), _said_instant(raw, "until")

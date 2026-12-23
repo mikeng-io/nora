@@ -11,8 +11,10 @@ from uuid import uuid4
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
+from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
+from nora.memory.app.events import IntentionEvents
 from nora.memory.app.lesson_review import LessonReview, SkillReview
 from nora.memory.domain.admission import (
     Admitted,
@@ -93,8 +95,10 @@ class AdmissionService:
         lesson_review: LessonReview | None = None,
         skill_rules: Callable[[], SkillRules] | None = None,
         metrics: Metrics | None = None,
+        events: IntentionEvents | None = None,
     ) -> None:
         self._store = store
+        self._events = events or IntentionEvents(identity, timezone=ZONE)
         self._identity = identity
         self._leak_guard = leak_guard
         self._content_checks = content_checks
@@ -107,6 +111,11 @@ class AdmissionService:
             if lesson_review is not None and skill_rules is not None else None
         )
         self._metrics = metrics
+
+    @property
+    def takes_events(self) -> bool:
+        """Whether an intention may say when and where what it is about takes place."""
+        return self._events.writable
 
     @property
     def rooms(self) -> AdmissionIdentity:
@@ -295,7 +304,7 @@ class AdmissionService:
             not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
         ):
             return Refusal("invalid_field", "rooms"), ()
-        principals = (data.owner, data.owed_to) if isinstance(data, CreateIntention) else ()
+        principals = _principals(data) if isinstance(data, CreateIntention) else ()
         related: tuple[Stored, ...] = ()
         inputs = (data, *(fields(topic) for topic in topics))
         try:
@@ -330,6 +339,9 @@ class AdmissionService:
             choice = await self._choose(
                 proposal, context, shown, rows, ResolvedReferences(rooms, identities), topics,
             )
+            if isinstance(choice, Refusal):
+                return choice, ()
+            choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
             if context.occasion == "wake":
@@ -581,6 +593,12 @@ class AdmissionService:
             if self._content_checks and scan_reply(text, content_checks=True):
                 return Refusal("content", field)
         return None
+
+
+def _principals(data: CreateIntention) -> tuple[str, ...]:
+    said = data.event.event if data.event is not None else None
+    asked_by = said.created_by if said is not None else None
+    return (data.owner, data.owed_to, *((asked_by,) if asked_by is not None else ()))
 
 
 def _in_room(proposal: CreateIntention, room: str, graph_id: str) -> CreateIntention:

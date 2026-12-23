@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
 from nora.domain.lineage import Lineage, split_room
 from nora.memory.domain.graph import Kind
+
+if TYPE_CHECKING:
+    from nora.memory.domain.events import Event, SetEvent
 
 ExposureOrder = EXPOSURE_ORDER
 Occasion = Literal[
@@ -119,6 +122,7 @@ class RowFacts:
     date_moves: int = 0
     finished_job: bool = False
     on_nora_message: bool = False
+    event: Event | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +203,8 @@ class CreateIntention(ProposalFields):
     links: tuple[Link, ...] = ()
     rooms: tuple[str, ...] = ()
     replace_about: bool = False
+    #: None says nothing of the event, so a revision keeps it.
+    event: SetEvent | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

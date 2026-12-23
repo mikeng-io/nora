@@ -128,6 +128,7 @@ def build_graph_admission(
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
+        intention_events=cfg.cognition.intention_events,
     )
 
 

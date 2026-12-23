@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Awaitable, Callable, Collection
+from functools import partial
 from typing import Annotated, Any
 
 from pydantic import PlainSerializer, WrapValidator
@@ -31,6 +32,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.conditions import MATCH_FAMILIES
 from nora.memory.domain.intention_operations import (
+    EventIntentionOperation,
     IntentionOperation,
     IntentionProposal,
     limit_to_delivery,
@@ -171,13 +173,26 @@ _OperationInput = Annotated[
     WrapValidator(lambda raw, _validate: raw),
     PlainSerializer(lambda operation: operation, return_type=Any),
 ]
+_EventOperationInput = Annotated[
+    EventIntentionOperation,
+    WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+
+
+def takes_events(admission: AdmissionService | None) -> bool:
+    """Whether a tool over this admission offers an intention's event."""
+    return isinstance(admission, AdmissionService) and admission.takes_events
 
 
 def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
+    events = takes_events(admission)
+    commits: Any = list[_EventOperationInput if events else _OperationInput]
+    parse = partial(_parse_commit, events=events)
 
     async def graph_commit(
-        operations: list[_OperationInput],
+        operations: commits,
         handoff_note: str | None = None,
     ) -> dict:
         """Commit intentions, with a result per operation. Call this when one needs
@@ -245,7 +260,7 @@ def _make_graph_commit(deps):
                     }
                 note_text = cleaned
         result = await submit_operations(
-            operations, admission, metrics, "graph_commit", _parse_commit,
+            operations, admission, metrics, "graph_commit", parse,
         )
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
@@ -259,10 +274,12 @@ def _make_graph_commit(deps):
     return graph_commit
 
 
-def _parse_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
+def _parse_commit(
+    operations: list, context: PassContext, *, events: bool = False,
+) -> list[Proposal | Refusal]:
     authority = active_act_authority()
     delivery = authority.intention if authority is not None else None
-    parsed = [parse_intention_operation(raw, context) for raw in operations]
+    parsed = [parse_intention_operation(raw, context, events=events) for raw in operations]
     if delivery is not None:
         return [
             entry if isinstance(entry, Refusal) else limit_to_delivery(entry, delivery) or entry
@@ -329,7 +346,7 @@ def resolve_operation_handles(raw: object) -> object:
         else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
               else resolve_operation_handles(item) for item in value]
         if key in lists and isinstance(value, list)
-        else resolve_operation_handles(value) if isinstance(value, dict)
+        else resolve_operation_handles(value) if isinstance(value, dict) and key != "event"
         else value
         for key, value in raw.items()
     }
@@ -474,11 +491,29 @@ def _invalid_field(field: str, raw: dict) -> str:
     return _REFUSALS["invalid_field"]
 
 
+def _event_note(field: str) -> str:
+    return {
+        "event": "Give since, date or places, each only as somebody said it.",
+        "event.since": "Write since as a time with its hour. When no hour was said, give date.",
+        "event.until": "Give until with since, as a time after it.",
+        "event.date": "Write date as one day, such as 2026-10-02, and leave out since.",
+        "event.part_of_day": "Give part_of_day only with date.",
+        "event.places": "Name each place in a few words, at most eight of them.",
+        "event.created_by": "Name the person whose own message you cite, or leave created_by out.",
+    }.get(field, "Use only since, until, date, part_of_day, places and created_by.")
+
+
 def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
     if isinstance(raw, dict) and raw.get("part") == "skill" and (
         note := _SKILL_REFUSALS.get(outcome.reason)
     ):
         return note
+    if outcome.reason == "missing_evidence" and outcome.field == "event":
+        return "Cite the message that says when or where it takes place."
+    if outcome.reason == "invalid_field" and outcome.field.partition(".")[0] == "event" and (
+        isinstance(raw, dict) and raw.get("event")
+    ):
+        return _event_note(outcome.field)
     if outcome.reason == "invalid_field":
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":

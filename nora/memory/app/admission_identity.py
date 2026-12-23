@@ -41,9 +41,11 @@ class AdmissionIdentity:
         self._units = frozenset(policy.unit_workspaces())
         self._rooms = LiveSequence(policy.rooms)  # Re-read: a room's location can turn off.
         self._nora_accounts = frozenset(nora_accounts)
+        self._file_circles = LiveSequence(
+            lambda: circles_from_persons(persons) if persons else ())
         self._lineage = LineagePolicy.from_policy(
             policy, access=access, mode="on", content_checks=content_checks,
-            circles=LiveSequence(lambda: circles_from_persons(persons) if persons else ()),
+            circles=self._file_circles,
         )
 
     def resolve_admission_unit(self, ref: str) -> str | None:
@@ -135,6 +137,24 @@ class AdmissionIdentity:
             people = frozenset({holder})
             target = replace(target, room=replace(target.room, persons=people, present=people))
         return target.with_live(LiveRoom(people) if people is not None else None)
+
+    async def circles_around(self, unit: str, room: str) -> tuple[str, ...]:
+        """The location circles that hold everyone of a room: what may be told there of a saved
+        place. None where location is off, or where the room's people are not known."""
+        destination = await self.stored_room(room, unit)
+        if destination is None or destination.unit != unit or not destination.location:
+            return ()
+        platform, room_id = split_room(destination.id)
+        target = (await self._configured(platform, room_id, unit, destination)
+                  if platform is not None else None)
+        people = target.room.persons if target is not None and target.room is not None else None
+        if not people:
+            return ()
+        if self._access.is_file_backend:
+            circles = {circle.circle_id: circle.person_ids for circle in self._file_circles}
+        else:
+            circles = await self._access.current_circles()
+        return tuple(sorted(circle for circle, held in circles.items() if people <= held))
 
     async def delivery_permits(self, row: RowFacts, destination: RoomReference) -> bool:
         platform, room_id = split_room(destination.id)

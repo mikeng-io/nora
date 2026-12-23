@@ -1466,8 +1466,8 @@ class CognitionConfig(BaseModel):
     # Include room-bound time stimuli for upcoming open events at the floor wake.
     upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
-    #: Agenda items per session; a starting value.
-    max_items: int = Field(default=12, ge=1)
+    intention_events: bool = False  # An intention may say when and where it takes place.
+    max_items: int = Field(default=12, ge=1)  # Agenda items per session; a starting value.
     # The pass timeout must expire before this deadline. An expired wake releases its
     # unit and returns its stimuli to pending.
     session_timeout_seconds: float = Field(default=3900.0, gt=0)

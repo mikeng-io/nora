@@ -32,6 +32,7 @@ from nora.infra.sql.social_item_writes import held_place
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
+from nora.memory.domain.events import Event
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
@@ -205,6 +206,7 @@ class SqlAdmissionRows:
             drop_when_form=row.get("drop_when_form") if table == "intention" else None,
             drop_when=row.get("drop_when") if table == "intention" else None,
             date_moves=row.get("date_moves") or 0,
+            event=Event.from_json(row.get("event")) if table == "intention" else None,
             finished_job=bool(row.get("finished_job")),
             on_nora_message=bool(row.get("on_nora_message")),
         )
@@ -269,7 +271,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         table.c[name]
         for name in ("form", "trigger", "delivery_mode", "pointer_kind", "pointer_ref",
                      "part", "ending", "source_ref_kind", "source_ref_value",
-                     "window_end", "deadline", "drop_when_form", "drop_when", "date_moves")
+                     "window_end", "deadline", "drop_when_form", "drop_when", "date_moves",
+                     *(("event",) if table.name == "intention" else ()))
         if name in table.c
     )
     if current is not None:
