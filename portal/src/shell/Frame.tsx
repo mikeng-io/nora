@@ -19,6 +19,7 @@ import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
 import { doubt, onOthers, present, recall, session, useManages, useMe } from "./session";
 import { useLiveChanges } from "./live";
+import { Waiting } from "./states";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
@@ -207,14 +208,15 @@ function Rail({ inert }: { inert: boolean }) {
   );
 }
 
-function NoraStatus() {
+export function NoraStatus() {
   const nora = useQuery(q.nora);
   const s = nora.data?.payload;
   return (
     <Link to="/nora" className="nstat">
       <Rosette size={40} />
       <div>
-        <b>{s ? t(`nora.state.${s.state}`) : t("nora.state.unknown")}</b>
+        <b>{s ? t(`nora.state.${s.state}`) : !nora.isPending && t("nora.state.unknown")}</b>
+        {nora.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
         <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>
       </div>
     </Link>

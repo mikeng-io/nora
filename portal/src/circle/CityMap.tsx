@@ -8,6 +8,7 @@ import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
 import { looks } from "../shell/looks";
 import { Avatar, hue, useNames } from "../shell/people";
+import { Waiting } from "../shell/states";
 import { hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
@@ -22,7 +23,7 @@ export function CityMap() {
   const week = useWeek();
   const v = view.use();
   const down = signal.use().down !== null;
-  const unread = useQuery(q.week).isError && !week;
+  const { isPending } = useQuery(q.week);
   const root = useRef<HTMLDivElement>(null);
   const floor = useRef<HTMLDivElement>(null);
   const drawn = useRef<ReturnType<typeof drawing> | null>(null);
@@ -78,7 +79,8 @@ export function CityMap() {
   return (
     <div className="map" ref={root} data-live={v.live && !down} data-adding={!!v.adding || undefined}>
       <div className="ground" ref={floor} aria-hidden="true" />
-      {unread && <p className="nomap">{t("read.cantRead", { what: t("read.map") })}</p>}
+      {/* The words beside it say that it is still to come, or that it cannot be read. */}
+      {isPending && <Waiting like="map" many={7} />}
       {failed && <p className="nomap">{t(offline ? "circle.mapOffline" : "circle.mapFailed")}</p>}
       {!failed && week && <Marks week={week} together={together} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}

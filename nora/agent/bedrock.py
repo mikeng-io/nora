@@ -14,8 +14,6 @@ from contextlib import aclosing
 from contextvars import ContextVar
 from typing import Any
 
-import boto3
-import botocore.session
 from botocore.config import Config as BotocoreConfig
 from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
@@ -23,6 +21,7 @@ from strands.models.bedrock import BedrockModel
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
+from nora.infra.aws import aws_session
 
 from .bedrock_models import ModelChoiceError, ModelFacts, facts_for
 from .punctuation import _clean
@@ -279,13 +278,7 @@ class BedrockConnection:
     def __init__(self, *, region: str, timeout_seconds: float) -> None:
         failed, signed_in = "", bool(os.environ.get("AWS_BEARER_TOKEN_BEDROCK"))
         try:
-            core = botocore.session.get_session()
-            # Words and sign-in go to AWS only, whatever address the environment or profile names.
-            # Set on the session so the role exchange obeys it too.
-            core.set_config_variable("ignore_configured_endpoint_urls", True)
-            # AWS's client monitoring sends the session token in clear to whatever host it names.
-            core.set_config_variable("csm_enabled", False)
-            session = boto3.Session(botocore_session=core, region_name=region)
+            session = aws_session(region)
             signed_in = signed_in or session.get_credentials() is not None
             # One attempt: a retry inside botocore would sleep outside the turn's deadline.
             self.client: Any = session.client("bedrock-runtime", config=BotocoreConfig(

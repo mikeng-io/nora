@@ -32,6 +32,9 @@ export class Unavailable extends Error {
   }
 }
 
+/** No route serves it yet, so asking again would not help. */
+export class Unserved extends Unavailable {}
+
 /** Nora refused the question itself, such as a place in a list that is gone. The same again would be refused again. */
 export class Refused extends Unavailable {}
 

@@ -1,7 +1,7 @@
 // What the screens need that Nora's API does not serve yet, typed as the screens use it.
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
-import { demo, sampled } from "./demo";
+import { answered, demo, sampled } from "./demo";
 import type { Action } from "./managed";
 import { sampleProposed } from "./sample/proposed";
 
@@ -139,6 +139,6 @@ export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; st
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {
     const away = async () => ({ outcome: "unavailable", when: new Date().toISOString(), payload: null });
-    return demo.offline.get() || !sampled ? away : calls[name];
+    return demo.offline.get() || !sampled ? away : (...asked: unknown[]) => answered(() => (calls[name] as (...asked: unknown[]) => unknown)(...asked));
   },
 });

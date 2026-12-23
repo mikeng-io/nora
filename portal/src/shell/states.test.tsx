@@ -1,0 +1,319 @@
+import { onlineManager, QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { act, useState, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { newCache } from "../api/cache";
+import { SignedOut, Unavailable, Unserved } from "../api/client";
+import { ANSWERS, demo } from "../api/demo";
+import { people, rooms } from "../api/sample/common";
+import { CityMap } from "../circle/CityMap";
+import { NowMap } from "../circle/Now";
+import { Panel } from "../circle/Panel";
+import Conversation from "../conversation/Conversation";
+import DocumentPage from "../documents/DocumentPage";
+import DocumentsPage from "../documents/DocumentsPage";
+import { ManagePage } from "../manage/ManagePage";
+import MusicPage from "../music/MusicPage";
+import { NoraPage } from "../nora/NoraPage";
+import { PersonPage } from "../people/PersonPage";
+import { RoomPage } from "../rooms/RoomPage";
+import { ReadNotice } from "../threads/ReadNotice";
+import { ThreadPage } from "../threads/ThreadPage";
+import { ThreadsPage } from "../threads/ThreadsPage";
+import { YouPage } from "../you/YouPage";
+import { NoraStatus } from "./Frame";
+import { Jump, jump } from "./Jump";
+import { askAgain, present } from "./session";
+import { Waiting } from "./states";
+
+let box: HTMLElement, root: Root, client: QueryClient;
+async function show(what: () => ReactNode) {
+  const top = createRootRoute({ staticData: { called: "Nora" } }), at = createRoute({ getParentRoute: () => top, path: "/", staticData: { called: "Nora" }, component: what });
+  const router = createRouter({ routeTree: top.addChildren([at]), history: createMemoryHistory() });
+  client = newCache();
+  await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
+}
+const count = (what: string) => box.querySelectorAll(what).length;
+const type = (field: HTMLInputElement, words: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, words); field.dispatchEvent(new Event("input", { bubbles: true })); });
+const again = () => box.querySelector<HTMLButtonElement>(".note.bad button");
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  Object.assign(HTMLElement.prototype, { scrollTo: () => {}, scrollIntoView: () => {} });
+  Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close() {} });
+  askAgain();
+  present({ person: people.you, operator: true });
+  document.body.append((box = document.createElement("div")));
+});
+afterEach(async () => {
+  onlineManager.setOnline(true);
+  await act(async () => { root.unmount(); demo.answers.set("now"); jump.set(false); });
+  vi.useRealTimers();
+  document.body.replaceChildren();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+const YOURS = ["What Nora believes about you", "Your choices", "Your accounts", "Your devices", "Your passkeys", "Your apps"];
+const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = ["The Peak on Sunday", "Boiler repair: what the plumber said", "Kyoto in March"], PAST = Array<string>(13).fill("What happened before");
+type Say = { late: string[][]; nothing: string[]; unread: string[] };
+/** Of each page: what stands for it while it is read, when there is nothing and when it cannot be read; then the same of the parts that come after what `main` reads. */
+const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
+  {
+    page: "threads", draw: () => <ThreadsPage />, main: /^(rooms|threads,)/,
+    whole: { late: [["Threads"]], nothing: ["Nothing is going on that Nora holds open."], unread: ["Threads"] },
+    parts: { late: [], nothing: [], unread: Array(6).fill("What you can answer here") },
+  },
+  {
+    page: "thread", draw: () => <ThreadPage id="thread-dinner" />, main: /^thread,/,
+    whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
+    parts: { late: [], nothing: [], unread: ["What you can answer here"] },
+  },
+  {
+    page: "the map's words", draw: () => <Panel />,
+    whole: { late: [["The map"]], nothing: ["Nobody and nothing is on the map yet."], unread: ["The map"] },
+  },
+  {
+    page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
+    whole: { late: [["People"]], nothing: ["This person is not there for you."], unread: ["People"] },
+    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["Threads", "Your rooms"] },
+  },
+  {
+    page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
+    whole: { late: [["This room"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "Documents", "Files", "People"] },
+  },
+  {
+    page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
+    whole: { late: [["The music"], ["Played"]], nothing: ["Nothing is playing"], unread: ["The music"] },
+    parts: { late: [["Played"]], nothing: [], unread: ["Played"] },
+  },
+  {
+    page: "documents", draw: () => <DocumentsPage tab="documents" />, main: /^documents($|,search)/,
+    whole: { late: [["Documents"], SHEETS], nothing: ["No documents yet."], unread: ["Documents"] },
+    parts: { late: [SHEETS], nothing: [], unread: [] },
+  },
+  { page: "files", draw: () => <DocumentsPage tab="files" />, whole: { late: [["Files"]], nothing: ["No files yet."], unread: ["Files"] } },
+  {
+    page: "document", draw: () => <DocumentPage id="doc-hill" />, main: /^documents,doc-hill$/,
+    whole: { late: [["This document"]], nothing: ["This document is not there for you."], unread: ["This document"] },
+    parts: { late: [["Versions"]], nothing: [], unread: ["Versions"] },
+  },
+  {
+    page: "you", draw: () => <YouPage />,
+    whole: { late: [YOURS], nothing: ["Nora holds nothing about you yet.", "There is nothing here yet.", "There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None."], unread: YOURS },
+  },
+  {
+    page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,
+    whole: { late: [["What you manage"], ["What you manage"]], nothing: ["You look after nothing here."], unread: ["What you manage"] },
+    parts: { late: [["What you manage"]], nothing: [], unread: ["Who looks after it", "What you manage", "People"] },
+  },
+  {
+    page: "status", draw: () => <ManagePage view="status" />, main: /^(health,parts|managed,)/,
+    whole: { late: [["Nora's health"], PAST], nothing: ["Nora has recorded nothing about her parts yet."], unread: ["Nora's health"] },
+    parts: { late: [PAST], nothing: [], unread: PAST },
+  },
+  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: HERS.map(() => "There is nothing here yet."), unread: ["Nora's state", ...HERS] } },
+  // The frame says only what helps on every page.
+  { page: "who is where, beside a page", draw: () => <NowMap map={false} />, whole: { late: [["Where people are"]], nothing: [], unread: ["Where people are"] } },
+  { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
+  {
+    page: "the conversation", draw: () => <Conversation onClose={() => {}} />, main: /^portal-lines/,
+    whole: { late: [["The conversation"], ["The options"]], nothing: ["Nothing was said here yet."], unread: ["The conversation"] },
+    parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This"] },
+  },
+  { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
+];
+const said = (what: string, cut = "") => [...box.querySelectorAll(what)].map((e) => e.textContent!.replace("Still loading: ", "").replace(cut, ""));
+const seen = () => ({ late: said(".tacked"), nothing: said(".nothing"), unread: said(".note.bad", " can't be read right now.Try again") });
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+/** What stands there for each round of answers that are late, one after another. */
+async function rounds() {
+  const all: string[][] = [];
+  for (let now; (now = seen()).late.length && all.length < 5; await pass(4_100)) { expect([now.nothing, now.unread]).toEqual([[], []]); all.push(now.late); }
+  return all;
+}
+test.each(PAGES)("$page: what is still to come, what is nothing and what cannot be read each look like it", async ({ draw, whole, main, parts }) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  jump.set(true);
+  const start = async (how: (typeof ANSWERS)[number]) => { demo.answers.set(how); await show(draw); await pass(100); }, end = () => act(async () => root.unmount());
+  await start("late");
+  expect(await rounds()).toEqual(whole.late);
+  await end();
+  for (const how of ["nothing", "unread"] as const) {
+    await start(how);
+    expect(seen()).toEqual({ late: [], nothing: [], unread: [], [how]: whole[how] });
+    if (how === "nothing") await end();
+  }
+  // One press asks for all of it again, and then it is there.
+  demo.answers.set("now");
+  if (whole.unread.length) await act(async () => again()!.click());
+  await pass(500);
+  expect(seen()).toEqual({ late: [], nothing: [], unread: [] });
+  if (!parts) return;
+  for (const how of ["late", "nothing", "unread"] as const) {
+    demo.answers.set(how);
+    await act(async () => void client.resetQueries({ predicate: (q) => !main!.test(q.queryKey.join()) }));
+    await pass(100);
+    if (how === "late") expect(await rounds()).toEqual(parts.late);
+    else expect(seen()).toEqual({ late: [], nothing: [], unread: [], [how]: parts[how] });
+  }
+});
+
+test("where the rooms themselves are not read yet, what hangs on them is still to come", async () => {
+  const reads = async (draw: () => ReactNode, shapes: string[]) => {
+    onlineManager.setOnline(false);
+    await show(draw);
+    expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] });
+    await act(async () => { onlineManager.setOnline(true); root.unmount(); });
+  };
+  await reads(() => <ThreadsPage />, ["Threads"]);
+  await reads(() => <MusicPage />, ["The music"]);
+  await show(() => <Panel />);
+  await vi.waitFor(() => act(async () => expect(box.textContent).toContain("Sunday hikers")));
+  onlineManager.setOnline(false);
+  await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
+  await vi.waitFor(() => act(async () => expect(seen().late).toEqual(["Your rooms"])));
+});
+
+test("a thread the list has shown keeps its name while the rest of it is read, and the map has its shape beside its words", async () => {
+  await show(() => <ThreadsPage />);
+  await vi.waitFor(() => act(async () => expect(count(".threads .row")).toBe(6)));
+  const listed = client.getQueryData(["threads", "unit-sample"]);
+  await act(async () => root.unmount());
+  demo.answers.set("late");
+  await show(function Opened() { useState(() => client.setQueryData(["threads", "unit-sample"], listed)); return <ThreadPage id="thread-dinner" />; });
+  expect([box.querySelector("h1")?.textContent, seen().late]).toEqual(["Find a place for Wednesday's dinner", ["This thread"]]);
+  await act(async () => root.unmount());
+  await show(() => <CityMap />);
+  expect(count(".map .tacked[data-like=map]")).toBe(1);
+});
+
+test("a search that cannot be made says so, and is not shown as one that found nothing", async () => {
+  await show(() => <DocumentsPage tab="documents" />);
+  const field = box.querySelector<HTMLInputElement>("#doc-search")!;
+  demo.answers.set("unread");
+  await type(field, "peak");
+  await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: [], unread: ["Documents"] })));
+  demo.answers.set("nothing");
+  await type(field, "peaks");
+  await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
+  // That nothing was found for other words is no answer to these.
+  demo.answers.set("late");
+  await type(field, "the peak");
+  expect(seen()).toEqual({ late: ["Documents"], nothing: [], unread: [] });
+  demo.answers.set("now");
+  await type(field, "peak");
+  await vi.waitFor(() => act(async () => expect(count(".leaves > li")).toBeGreaterThan(0)));
+  // What was found stays while somebody types on, so that it does not come and go with every letter.
+  demo.answers.set("late");
+  await type(field, "peaks and");
+  expect([count(".leaves > li"), seen()]).toEqual([1, { late: [], nothing: [], unread: [] }]);
+});
+
+test("a small sheet whose document is not there or cannot be read shows a cut thread, not an empty page", async () => {
+  await show(() => <DocumentsPage tab="documents" />);
+  await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([3, 0])));
+  for (const how of ["nothing", "unread"] as const) {
+    demo.answers.set(how);
+    await act(async () => void client.resetQueries({ predicate: (q) => /^documents,doc/.test(q.queryKey.join()) }));
+    await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([0, 3])));
+  }
+});
+
+test("the jump box says that a name may still come or cannot be read, and that there is none only once all have answered", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  jump.set(true);
+  demo.answers.set("late");
+  await show(() => <Jump />);
+  const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
+  await type(field, "ravi person");
+  expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: ["Some of the names"], nothing: [], unread: [] }]);
+  await pass(4_100);
+  expect([found(), seen()]).toEqual([["Ravi", "Ask Nora: ravi person"], { late: [], nothing: [], unread: [] }]);
+  demo.answers.set("nothing");
+  await act(async () => void client.resetQueries({ queryKey: ["people"] }));
+  await pass(100);
+  expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: [], nothing: ["Nothing matches."], unread: [] }]);
+  demo.answers.set("unread");
+  await act(async () => void client.resetQueries({ queryKey: ["people"] }));
+  await pass(100);
+  expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: [], nothing: [], unread: ["Some of the names"] }]);
+  // Whoever asks again goes on typing.
+  demo.answers.set("now");
+  await act(async () => again()!.click());
+  await pass(100);
+  expect([found(), document.activeElement]).toEqual([["Ravi", "Ask Nora: ravi person"], field]);
+});
+
+test("one press asks again for everything on the page that failed, and nothing is offered where that would not help", async () => {
+  demo.answers.set("unread");
+  await show(() => <YouPage />);
+  await vi.waitFor(() => act(async () => expect(count(".note.bad")).toBeGreaterThan(3)));
+  demo.answers.set("late");
+  await act(async () => again()!.click());
+  await vi.waitFor(() => act(async () => expect([count(".tacked") > 3, count(".note.bad")]).toEqual([true, 0])));
+  for (const [error, offered] of [[new Unavailable(), true], [new Unserved(), false], [new SignedOut(), false]] as const) {
+    await act(async () => root.unmount());
+    await show(() => <ReadNotice error={error} what="This" />);
+    expect([count(".note.bad"), !!again()]).toEqual([1, offered]);
+  }
+  // Without a way to Nora a press would only take the note away.
+  await act(async () => root.unmount());
+  await show(() => <ReadNotice error={new Unavailable()} what="This" />);
+  await act(async () => demo.offline.set(true));
+  expect(again()!.disabled).toBe(true);
+  await act(async () => demo.offline.set(false));
+  expect(again()!.disabled).toBe(false);
+});
+
+test("what no route serves is not asked for again by a press meant for something else", async () => {
+  const asked = { never: 0, once: 0 };
+  await show(function Both() {
+    const never = useQuery({ queryKey: ["never"], queryFn: () => { asked.never++; throw new Unserved("w"); } }), once = useQuery({ queryKey: ["once"], queryFn: () => { asked.once++; throw new Unavailable("w"); } });
+    return <><ReadNotice error={never.error} what="This" /><ReadNotice error={once.error} what="That" /></>;
+  });
+  await vi.waitFor(() => act(async () => expect([count(".note.bad"), count(".note.bad button")]).toEqual([2, 1])));
+  await act(async () => again()!.click());
+  await vi.waitFor(() => act(async () => expect(asked).toEqual({ never: 1, once: 2 })));
+});
+
+test("without the sample, a read that no route serves says so", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
+  await expect((q.doctrine.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+test("what was there before stays with its note, and is not asked for twice at a time", async () => {
+  const answer = vi.fn().mockRejectedValueOnce(new Unavailable("w")).mockReturnValue(new Promise(() => {}));
+  await show(function Kept() { return <ReadNotice error={useQuery({ queryKey: ["kept"], queryFn: answer, initialData: 1, staleTime: 0 }).error} what="This" />; });
+  await vi.waitFor(() => act(async () => expect(again()?.disabled).toBe(false)));
+  await act(async () => again()!.click());
+  await vi.waitFor(() => act(async () => expect(again()!.disabled).toBe(true)));
+  await act(async () => again()!.click());
+  expect([count(".note.bad"), answer.mock.calls.length]).toEqual([1, 2]);
+});
+
+test("what takes the place of a shape goes on in its beat, and one that comes later begins its own", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const since = () => box.querySelector<HTMLElement>(".tacked")!.style.getPropertyValue("--since");
+  let shape: ReactNode = <Waiting key="a" what="This" />;
+  const Shape = () => shape;
+  const put = (next: ReactNode) => act(async () => { shape = next; root.render(<Shape />); });
+  await act(async () => { (root = createRoot(box)).render(<Shape />); });
+  expect(since()).toBe("0ms");
+  vi.advanceTimersByTime(700);
+  await put(<Waiting key="b" what="That" />);
+  expect(since()).toBe("-700ms");
+  await put(null);
+  vi.advanceTimersByTime(700);
+  await put(<Waiting key="c" what="More" />);
+  expect(since()).toBe("0ms");
+  vi.useRealTimers();
+});

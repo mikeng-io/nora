@@ -22,14 +22,21 @@ import asyncio
 import hashlib
 import time
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
+from nora.app.file_store import files_client
+from nora.config import RustfsBlobConfig, load
 from nora.domain.blobs import HEAD_BYTES, PIECE_BYTES, CheckedBlobs
 from nora.domain.ports import BlobStore
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
 from nora.testing import FakeBlobStore
+from tests.builders import copy_example_config, override_config
+from tests.conftest import RUSTFS_TEST_PASSWORD, RUSTFS_TEST_USER
+from tests.unit.bedrock_wire import made_up_sign_in
 
 PAYLOAD = b"\x89PNG\r\n\x1a\n not really a png"
 
@@ -57,7 +64,49 @@ def clock() -> Clock:
     return Clock()
 
 
-@pytest.fixture(params=["filesystem", "fake", "rustfs"])
+#: A name with a dot is addressed in the path, which the server reads without a domain of its own.
+_ROLE_BUCKET = "contract.by.role"
+
+
+@pytest.fixture(scope="module")
+def rustfs_by_role(rustfs_client: Any, tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The client `region` makes, its finished requests carried to the real server: AWS's address,
+    the signature over it and the TLS form of the body are what that server is given."""
+    tmp_path = tmp_path_factory.mktemp("by-role")
+    cfg = override_config(load(copy_example_config(tmp_path), require_secrets=False), {
+        "media.rustfs": RustfsBlobConfig(
+            enabled=True, region="us-east-1", bucket=_ROLE_BUCKET)})
+    with pytest.MonkeyPatch.context() as env:
+        made_up_sign_in(env, tmp_path)
+        env.setenv("AWS_ACCESS_KEY_ID", RUSTFS_TEST_USER)
+        env.setenv("AWS_SECRET_ACCESS_KEY", RUSTFS_TEST_PASSWORD)
+        client = files_client(cfg)
+
+    def _carry(request: Any, **_: Any) -> None:
+        address = urlsplit(request.url)
+        assert (address.scheme, address.hostname) == ("https", "s3.us-east-1.amazonaws.com")
+        request.headers["Host"] = address.netloc  # what the signature covers
+        request.url = request.url.replace(
+            f"https://{address.netloc}", rustfs_client.meta.endpoint_url, 1)
+
+    client.meta.events.register("before-send.s3", _carry)
+    yield client
+    client.close()
+
+
+def _rustfs(request: pytest.FixtureRequest, clock: Clock) -> RustfsBlobStore:
+    """The real server, by the client `request.param` names; no other run starts a container."""
+    by_role = request.param == "rustfs-by-role"
+    store = RustfsBlobStore(
+        s3_client=request.getfixturevalue("rustfs_by_role" if by_role else "rustfs_client"),
+        bucket=_ROLE_BUCKET if by_role else "contract-test",
+        cipher=BlobCipher(bytes(range(32))), clock=clock.now,
+    )
+    store.ensure_bucket()
+    return store
+
+
+@pytest.fixture(params=["filesystem", "fake", "rustfs", "rustfs-by-role"])
 def store(request, tmp_path, clock) -> BlobStore:
     if request.param == "filesystem":
         # The production store encrypts at rest (DEC-47), so the contract fixture
@@ -70,17 +119,8 @@ def store(request, tmp_path, clock) -> BlobStore:
         return FilesystemBlobStore(
             tmp_path / "media", cipher=BlobCipher(bytes(range(32))), clock=clock.seconds,
         )
-    if request.param == "rustfs":
-        # getfixturevalue, not a direct parameter, so rustfs_client's session
-        # container is never started for the "filesystem"/"fake" runs — the
-        # same laziness tests/conftest.py's pg_url docstring calls out.
-        client = request.getfixturevalue("rustfs_client")
-        store = RustfsBlobStore(
-            s3_client=client, bucket="contract-test",
-            cipher=BlobCipher(bytes(range(32))), clock=clock.now,
-        )
-        store.ensure_bucket()
-        return store
+    if request.param != "fake":
+        return _rustfs(request, clock)
     return FakeBlobStore(clock=clock.seconds)
 
 
@@ -184,17 +224,12 @@ async def test_delete_refuses_a_key_that_is_not_a_sha256(store):
             await store.delete(key=bad, idle_seconds=0)
 
 
-@pytest.fixture(params=["fake", "rustfs"])
+@pytest.fixture(params=["fake", "rustfs", "rustfs-by-role"])
 def opening(request, clock) -> CheckedBlobs:
     """The two stores a file is opened from to be sent; a folder store is never one."""
     if request.param == "fake":
         return FakeBlobStore(clock=clock.seconds)
-    store = RustfsBlobStore(
-        s3_client=request.getfixturevalue("rustfs_client"), bucket="contract-test",
-        cipher=BlobCipher(bytes(range(32))), clock=clock.now,
-    )
-    store.ensure_bucket()
-    return store
+    return _rustfs(request, clock)
 
 
 @pytest.mark.parametrize("size", [0, 5, PIECE_BYTES, PIECE_BYTES + 1, 2 * PIECE_BYTES + 9])

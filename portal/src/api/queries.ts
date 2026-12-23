@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, every, read, Unavailable, type Schemas } from "./client";
+import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
 import { sampled } from "./demo";
 import { holders, keepers, places, standing } from "./managed";
 import { portalLines } from "./messages";
@@ -9,7 +9,7 @@ import { proposed, type Me, type Read } from "./proposed";
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   const answer = await call;
-  if (answer.outcome === "unavailable") throw new Unavailable(answer.when);
+  if (answer.outcome === "unavailable") throw new (sampled ? Unavailable : Unserved)(answer.when);
   return answer;
 }
 

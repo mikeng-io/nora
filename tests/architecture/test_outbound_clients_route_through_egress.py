@@ -23,8 +23,8 @@ SEAMS = {
     "socket": "owned and admitted DNS/connect/send only",
     "ssl": "TLS handshakes and writes over the guarded socket",
     "urllib.request": "Life360 collector runs outside the subject; socket guard refuses egress",
-    "boto3": "RustFS config endpoint; subject uses its workdir blob store",
-    "botocore": "RustFS config endpoint; subject uses its workdir blob store",
+    "boto3": "config's S3 endpoint or AWS region; subject uses its workdir blob store",
+    "botocore": "config's S3 endpoint or AWS region; subject uses its workdir blob store",
     "yt_dlp": "Discord music; socket and subprocess guards refuse isolation escapes",
     "opentelemetry.exporter.otlp.proto.http.trace_exporter": (
         "production OTLP is outside the subject; trials capture spans locally"

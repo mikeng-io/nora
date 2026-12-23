@@ -124,7 +124,7 @@ export function useConversation(waits: boolean) {
     return () => off.forEach((stop) => stop());
   }, [runtime]);
 
-  return { runtime, over, unavailable: room.isError };
+  return { runtime, over, room };
 }
 
 /** Sends what waits, one at a time and oldest first, whichever page it was written in. Sent again after no answer or a closed page, it is still one message. */

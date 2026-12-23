@@ -13,6 +13,7 @@ from nora.domain.media import HANDLE_CHARS
 from nora.domain.video import VideoReference, VideoRequest
 from nora.media.adapters.tools.create import (
     _make__held_media,
+    _UnreadableReferenceError,
 )
 from nora.media.adapters.tools.shared import _VIDEO_REF_KINDS, _VIDEO_REF_WORDS
 from nora.obs.logging import current_tag_id
@@ -154,7 +155,15 @@ async def _video_create__prepare(c):
     c.references: list[VideoReference] = []
     c.frame: VideoReference | None = None
     c.codes = [*c.wanted, *([c.first_frame] if c.first_frame is not None else [])]
-    return await _video_create__resolve_references(c)
+    try:
+        return await _video_create__resolve_references(c)
+    except _UnreadableReferenceError:
+        _record(c.metrics, c.tool, "unavailable", reason="reference_unread")
+        return True, None, {
+            "status": "unavailable",
+            "note": "I couldn't check that photo, clip or voice note just now, so I can't say "
+                    "whether I have it. Nothing was started.",
+        }
 
 
 async def _video_create__resolve_references(c):
