@@ -64,13 +64,23 @@ test("a reminder that is due by itself is told in its row, in what comes next an
   await show(() => <ThreadsPage />);
   await sees(() => expect(titles()).toHaveLength(6));
   const row = [...box.querySelectorAll(".threads .row")].find((r) => r.textContent!.includes("passport"))!;
-  expect([row.querySelector(".next")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00 Nora's next step$/), true]);
+  expect([row.querySelector(".will-t")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00$/), true]);
   expect(box.querySelector(".steps")!.textContent).toContain("Remind you to renew your passport before Kyoto");
   expect(box.textContent).not.toContain("Nothing is planned.");
   await act(async () => root.unmount());
   await show(() => <ThreadPage id="thread-passport" />);
   await sees(() => expect(box.querySelectorAll(".line .will")).toHaveLength(2));
   expect(box.querySelector(".line .will")!.textContent).toMatch(/09:00Nora's next step$/);
+});
+
+test("a step's words are said once: on the line of what comes next, or in the row where it has no time", async () => {
+  const boiler = sample("thread-boiler"), step = (text: string, next_delivery_at: string | null) => ({ text, people: [], next_delivery_at });
+  const dinner = { ...sample("thread-dinner"), next: [step("Ask who is in", new Date(nowMs() + 3_600_000).toISOString())] };
+  answers((path) => (path === LIST ? ok(page([dinner, { ...boiler, next_delivery_at: null, next: [step("Call the plumber", null)] }] as never[])) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect(titles()).toHaveLength(2));
+  const said = (words: string) => [".steps", ".threads"].map((part) => box.querySelector(part)!.textContent!.split(words).length - 1);
+  expect([said("Ask who is in"), said("Call the plumber")]).toEqual([[1, 0], [0, 1]]);
 });
 
 test("more threads come at the end of the list, and the keyboard goes on there", async () => {

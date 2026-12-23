@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { hex } from "../map/gl";
 import { isDark, useDark } from "../shell/dark";
 import { DRIFT, onStill, still, watch, type Ease } from "./pace";
-import { poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
+import { poseAfter, poseBeside, poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
 import { far, onward, weaver, type Inks, type Pose } from "./strands";
 
 const INKS: Record<"day" | "night", Inks> = {
@@ -24,6 +24,12 @@ function wanted(path: string): Pose {
   if (flower && clasp?.width) return { ...poseFromClasp([clasp.left + clasp.width * 0.72, clasp.top + scrollY + clasp.height * 0.43], box), on: flower };
   const stitch = document.querySelector(".begins .tie"), tie = stitch?.getBoundingClientRect(), words = document.querySelector(".begins .firstwords")?.getBoundingClientRect();
   if (stitch && tie?.width) return { ...poseFromTie([tie.left + tie.width / 2, tie.top + scrollY + tie.height / 2], words!.bottom + scrollY, box), on: stitch };
+  const ends = (what: string) => { const at = document.querySelector(`.main > .in ${what}`); return at && at.getBoundingClientRect().bottom + scrollY; };
+  if (path === "/") return poseBeside(ends(".next-up") ?? ends(".top") ?? 0, ends("h1") ?? 0, box);
+  if (/^\/(threads|people|rooms)\//.test(path)) {
+    const end = ends("> :last-child") ?? innerHeight, [body, side] = [...document.querySelectorAll(".cols:last-child > *")].map((c) => c.getBoundingClientRect());
+    return innerHeight - end < 220 && side && side.left > body!.right && side.bottom > body!.bottom + 160 ? poseAfter(body!.bottom + scrollY, box, side.left) : poseAfter(end, box);
+  }
   return poseFor(path, box);
 }
 

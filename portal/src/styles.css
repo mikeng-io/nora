@@ -452,6 +452,10 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .av { --h: 200; --face-bg: oklch(var(--hue-bg) var(--h)); --face: oklch(var(--hue-face) var(--h)); --face-ink: #1A2134; width: 28px; height: 28px; border-radius: 99px; display: inline-block; overflow: clip; background: var(--face-bg); flex: none; box-shadow: 0 0 0 2px var(--canvas); }
 .av svg { display: block; width: 100%; height: 100%; }
 .av.lg { width: 56px; height: 56px; }
+.top.of-person { align-items: center; }
+.top.of-person p { text-wrap: balance; }
+.of-person .av.lg { width: clamp(72px, 12cqi, 96px); height: clamp(72px, 12cqi, 96px); }
+.of-person h1 { font-size: clamp(34px, 5.4cqi, 44px); letter-spacing: calc(-.03em * var(--tight)); }
 /* Faces that are looked at one by one blink, and look where their person is going. */
 .av .eyes { transform-box: fill-box; transform-origin: center; translate: var(--gx, 0) var(--gy, 0); }
 .pin .av .eyes, .av.lg .eyes, .faces .av .eyes { animation: blink 4.6s infinite; animation-delay: calc(var(--h) * -37ms); }
@@ -485,6 +489,15 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .cols .scene { margin-top: 0; height: 180px; }
 .cols .scene + .blk { margin-top: 24px; }
 .cols.one { grid-template-columns: minmax(0, 1fr); }
+.cols.of-person { --side: 320px; }
+.cols.of-person .scene { height: 240px; }
+/* One thread with nothing beside it: what it rests on beside what comes next, and the rest below across both. */
+@container (min-width: 640px) {
+  .cols.one > .matter:has(> .rests) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; align-items: start; }
+  .matter:has(> .rests) > * { grid-column: 1 / -1; }
+  .cols.one > .matter > .rests { grid-area: 1 / 1; }
+  .cols.one > .matter > .rests ~ .comes { grid-area: 1 / 2; margin-top: 0; }
+}
 @container (max-width: 639px) {
   .cols { grid-template-columns: minmax(0, 1fr); }
   .cols.first > .side { order: -1; }
@@ -498,8 +511,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .cols.of-room > :first-child > .papers { order: 1; }
 }
 .show-all { margin-top: 8px; }
-/* what no route serves yet, said once under a page's head */
-.not-yet { margin: -8px 0 24px; }
+/* what no route serves yet, said once at a page's foot */
+.not-yet { margin-top: 32px; }
 /* documents: each is its own first page, drawn small */
 .leaves { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 24px; margin-top: 20px; }
 .leaf { position: relative; display: grid; gap: 2px; align-content: start; }
@@ -547,6 +560,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .steps a:hover { background: var(--p4); }
 .steps .what { font-size: 14px; line-height: 1.4; min-height: 59px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .steps .av { width: 22px; height: 22px; font-size: 10px; }
+/* What comes first is what the page is opened for. */
+.steps li:first-child { grid-column: span 2; }
+.steps li:first-child::after { left: 5px; top: 25px; width: 18px; height: 18px; box-shadow: 0 0 0 5px color-mix(in oklab, var(--copper) 24%, var(--canvas)), 0 0 0 9px var(--canvas); }
+.steps li:first-child .will-t { font: 650 40px/1.1 var(--display); letter-spacing: calc(-.03em * var(--tight)); font-variant-numeric: tabular-nums; }
+.steps li:first-child .what { min-height: 0; margin-bottom: 6px; font: 600 22px/1.25 var(--display); letter-spacing: calc(-.015em * var(--tight)); text-wrap: balance; }
+.steps li:first-child .av { width: 28px; height: 28px; }
 
 /* rows */
 .row { border-bottom: 1px solid var(--p6); }
@@ -577,6 +596,9 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .threads .row:focus-within .threadr::before { opacity: 1; transform: none; }
 .row h3 { font: 600 17px/1.35 var(--display); letter-spacing: calc(-.01em * var(--tight)); }
 .row .next { margin-top: 4px; display: block; }
+/* The words leave room for the ribbon at their side. */
+@container (min-width: 640px) { .threads .open > * { max-width: 64cqi; } }
+.threads h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .row .ans { padding: 0 0 16px; }
 .threadr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
 .threadr .open { grid-column: 1; }
@@ -632,6 +654,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .chip[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 
 /* a thread */
+.back + h1 { font-size: clamp(28px, 4.6cqi, 44px); letter-spacing: calc(-.03em * var(--tight)); }
 .side .will-t { margin: -4px 0 8px; }
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; margin: -8px 0 8px -12px; border-radius: 99px; color: var(--soft); font-weight: 500; }
 .back:hover { background: var(--p4); }

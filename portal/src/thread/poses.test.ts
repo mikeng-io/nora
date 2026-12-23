@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { poseFromTie } from "./poses";
+import { poseAfter, poseBeside, poseFromTie } from "./poses";
 import { onward, type Pose } from "./strands";
 
 const along = ({ line: [a, b, c, d] }: Pose) => Array.from({ length: 101 }, (_, i) => {
@@ -33,4 +33,27 @@ test("on its way to another tie the ribbon eases as a whole, and once there it s
   expect(begins(next)).toEqual([60, 440]);
   // Only its beginning: the rest follows.
   expect(next.line[3]).not.toEqual(moved.line[3]);
+});
+
+/** How far the outermost threads go from the middle of the ribbon, in parts of its width. */
+const OUT = 1.21;
+const points = (pose: Pose) => along(pose).map(([x, y], i) => ({ x, y, out: OUT * (i < 50 ? pose.wide[0] + (pose.wide[1] - pose.wide[0]) * (i / 50) : pose.wide[1] + (pose.wide[2] - pose.wide[1]) * (i / 50 - 1)) }));
+
+test("beside the list of threads the ribbon keeps clear of the rows and of the line above them", () => {
+  for (const [left, width, height] of [[72, 748, 1100], [265, 1015, 860], [265, 1015, 700], [265, 1295, 1080], [265, 1880, 1300]] as const) {
+    const box = { left, top: 0, width, height }, under = 330, inside = Math.min(960, width) - 64, words = left + (width - inside) / 2 + inside * 0.64 + 1;
+    const seen = points(poseBeside(under, 60, box)).filter(({ x, y, out }) => x - out < left + width && y - out < height);
+    expect(Math.min(...seen.map(({ x, out }) => x - out))).toBeGreaterThan(words);
+    expect(Math.min(...seen.map(({ y }) => y))).toBeGreaterThan(under - 10);
+  }
+});
+
+test("on the page of one thing the ribbon lies below the last words, or in what is free under the shorter column", () => {
+  for (const [left, width, height, under] of [[0, 390, 844, 500], [0, 390, 844, 1400], [265, 1015, 860, 620], [265, 1295, 1080, 860]] as const) {
+    const seen = points(poseAfter(under, { left, top: 0, width, height })).filter(({ x }) => x > left && x < left + width);
+    expect(Math.min(...seen.map(({ y, out }) => y - out))).toBeGreaterThan(under);
+  }
+  const seen = points(poseAfter(400, { left: 265, top: 0, width: 1015, height: 860 }, 900)).filter(({ x, y, out }) => x > 265 && y - out < 860);
+  expect(Math.min(...seen.map(({ y, out }) => y - out))).toBeGreaterThan(400);
+  expect(Math.max(...seen.map(({ x, out }) => x + out))).toBeLessThan(900);
 });

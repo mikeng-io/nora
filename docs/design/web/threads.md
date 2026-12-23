@@ -69,6 +69,13 @@ of its own: a person can stop only what they can find.
 - A belief reads as a belief. A guess is marked as one, and each row shows its age
   and how many items have arrived since.
 
+## The list
+
+The page opens with what Nora does next, across every thread, on one line: the first step large, with
+its time, its words and whom it concerns, and the others after it. Below it each thread is a row: its
+sentence, its people, its room and when its next step is due. The step's words stand on the line alone;
+a step without a time is not on the line, so its row tells it.
+
 ## Who sees a thread
 
 **Disclosure comes first.** Everything about a thread is computed from the rows and
