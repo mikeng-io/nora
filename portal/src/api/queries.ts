@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, every, read, Unavailable, type Schemas } from "./client";
+import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
 import { sampled } from "./demo";
 import { holders, keepers, places, standing } from "./managed";
 import { portalLines } from "./messages";
@@ -9,7 +9,7 @@ import { proposed, type Me, type Read } from "./proposed";
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   const answer = await call;
-  if (answer.outcome === "unavailable") throw new Unavailable(answer.when);
+  if (answer.outcome === "unavailable") throw new (sampled ? Unavailable : Unserved)(answer.when);
   return answer;
 }
 
@@ -86,8 +86,9 @@ export const q = {
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
-  health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => proposal(proposed.health()), refetchInterval: () => 60_000 / pace() }),
-  interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => proposal(proposed.interruptions(id)), refetchInterval: () => (4 * 60_000) / pace() }),
+  health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),
+  /** What a part was in the last ninety days, which only somebody who may manage finds. */
+  interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),
   places: queryOptions({ queryKey: ["managed", "places"], queryFn: places }),
   standing: (place: string) => queryOptions({ queryKey: ["managed", "standing", place], queryFn: () => standing(place) }),
   keepers: (within: string) => queryOptions({ queryKey: ["managed", "keepers", within], queryFn: () => keepers(within) }),

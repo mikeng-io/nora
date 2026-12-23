@@ -12,6 +12,7 @@ import { useWhereNow } from "../circle/words";
 import { t } from "../i18n";
 import { Avatar, platformName, useNames } from "../shell/people";
 import { useThreads } from "../threads/data";
+import { NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
@@ -37,7 +38,8 @@ export function RoomPage({ id }: { id: string }) {
         {t("nav.circle")}
       </Link>
       <ReadNotice error={room.error} what={t("read.room")} />
-      {room.data?.outcome === "nothing_found" && <p className="soft">{t("room.notThere")}</p>}
+      {room.isPending && <Waiting what={t("read.room")} like="page" many={4} />}
+      {room.data?.outcome === "nothing_found" && <NotThere>{t("room.notThere")}</NotThere>}
       {r && (
         <>
           <div className="top">
@@ -51,6 +53,7 @@ export function RoomPage({ id }: { id: string }) {
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
                 <ReadNotice error={inRoom.error ?? threads.error} what={t("read.threads")} />
+                {(inRoom.isPending || (threadIds.length > 0 && !threads.all && !threads.error)) && <Waiting what={t("read.threads")} />}
                 {inRoom.data && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
                 <ThreadLinks threads={threads.items.filter((th) => threadIds.includes(th.id))} />
               </section>
@@ -64,6 +67,7 @@ export function RoomPage({ id }: { id: string }) {
                 <h2>{t("nav.documents")}</h2>
                 <ReadNotice error={documents.error} what={t("read.documents")} />
                 <ReadNotice error={files.error} what={t("read.files")} />
+                {(documents.isPending || files.isPending) && <Waiting what={t("read.documents")} many={2} />}
                 {documents.data && files.data && docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
                 <ul className="list">
                   {docs.map((d) => (

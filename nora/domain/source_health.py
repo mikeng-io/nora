@@ -51,12 +51,14 @@ class HealthTrack:
 @dataclass(frozen=True, slots=True)
 class RecordedPart:
     """A part of Nora that is switched on, and how its record is read. After a good reading,
-    silence longer than `silence_ms` is unknown; the last fault stands for `stands_ms`."""
+    silence longer than `silence_ms` is unknown; the last fault stands for `stands_ms`.
+    `everyone` is what a person who may not manage is shown of it."""
 
     id: str
     tracks: tuple[HealthTrack, ...]
     silence_ms: int
     stands_ms: int
+    everyone: Literal["nothing", "state", "state_and_since"] = "nothing"
 
 
 @dataclass(frozen=True, slots=True)

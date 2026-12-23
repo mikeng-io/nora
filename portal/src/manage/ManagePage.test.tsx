@@ -21,7 +21,7 @@ let root: Root | undefined, box: HTMLElement;
 type StatementItem = Omit<Statement, "resource">;
 type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Managed[]) => Managed[] | null };
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
-async function open(view: View = "people", { proven = true, until = ".soul, .room, .weft", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
+async function open(view: View = "people", { proven = true, until = ".soul, .room", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
@@ -338,7 +338,7 @@ test("that no more of those with a name can be read is said once, where the butt
 
 test("where it cannot be read who looks after the unit, that is said", async () => {
   await real({}, (url) => (url.searchParams.has("action") ? new Response("", { status: 503 }) : null));
-  await sees(() => expect(box.querySelector(".top .note.bad")!.textContent).toBe("Who looks after it can't be read right now."));
+  await sees(() => expect(box.querySelector(".top .note.bad span")!.textContent).toBe("Who looks after it can't be read right now."));
   expect(box.querySelector(".top")!.textContent).not.toContain("Looked after by");
   expect(knots("Lin")[1]).toBe("talk");
 });
@@ -539,12 +539,8 @@ test("whoever looks after a server alone is not told to register a room to it", 
 });
 
 test("whoever manages a workspace that has no unit in it is told that there is nothing here", async () => {
-  await open("status", { places: () => [WORK] });
-  await act(async () => root!.unmount());
-  const { ManagePage } = await import("./ManagePage");
-  root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={new QueryClient()}><ManagePage view="people" /></QueryClientProvider>));
-  await sees(() => expect(box.textContent).toContain("You look after nothing here"));
+  await open("people", { places: () => [WORK], until: ".nothing" });
+  expect(box.textContent).toContain("You look after nothing here");
 });
 
 test("a server whose rooms cannot be listed says so, over the people and among the rooms", async () => {
@@ -665,10 +661,4 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("b")?.textContent === "summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
   expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
-});
-
-test("the page's own tab shows whether all of Nora works, in words as well", async () => {
-  await open("rooms");
-  await sees(() => expect(box.querySelector(".tabs .lamp")!.getAttribute("aria-label")).toBe("Social reading is slow."));
-  expect(box.querySelector<HTMLElement>(".tabs .lamp")!.dataset.state).toBe("degraded");
 });

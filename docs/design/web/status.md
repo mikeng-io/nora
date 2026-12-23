@@ -2,11 +2,12 @@
 class: design
 subject: "status, the place that says whether every part of Nora works, what a fault means for people, and since when"
 owns:
-  - status place: "the part of Manage that shows every part of Nora that is switched on as working, slow, down or not to be checked"
+  - status place: "the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down or cannot be checked"
   - interruption: "a recorded stretch of time in which a part of Nora was slow or down"
 area: web
 links:
-  - {to: docs/design/web/manage.md, rel: uses}
+  - {to: docs/design/web/README.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/platform/liveness.md, rel: uses}
   - {to: docs/design/obs/README.md, rel: uses}
   - {to: docs/design/api/contracts.md, rel: uses}
@@ -15,10 +16,11 @@ links:
 # Status
 
 When Nora stays silent, the people around her cannot tell whether she chose to or could not
-hear them. Whoever looks after a unit finds that out here, without knowing what she is built of.
+hear them. They find that out here, without knowing what she is built of.
 
-It is a view of [Manage](manage.md) and open to the same people. What it shows is the same for
-all of them, since the parts of an installation serve every unit in it.
+It is a [place](README.md#places) of its own, open to everyone signed in, since the parts of an
+installation serve every unit in it. Whoever may manage something sees [more of
+it](#who-sees-what).
 
 ## What it says first
 
@@ -27,14 +29,42 @@ groups people think in and not in the ones she is deployed in:
 
 | group | parts |
 |---|---|
-| **hears and answers** | each platform she is on, with its bridge; voice, and writing down what was spoken |
+| **hears and answers** | each platform she is on, with its bridge; [whether she works on messages](#connected-is-not-answering); voice, and writing down what was spoken |
 | **thinks and remembers** | the way to her model, and reflection |
 | **reaches further** | where people are, what they are doing online, files, the computer |
 | **lets people in** | sign-in |
 
+While something is wrong, the place has a mark in the menu beside every other page, with the same
+sentence for whoever cannot see it. While all is well, or nothing is known, it has none.
+
 A part that is switched off is not there. Nobody has to wonder about something she never had. Her
 database is not there either: without it there is no answer to show, and the page says that. Social
 reading is not on the page yet.
+
+## Who sees what
+
+Everyone signed in includes people who came with a whole server and know hardly anyone else on it.
+So a part shows them only what is about Nora and about no person.
+
+| part | everyone signed in | whoever may manage |
+|---|---|---|
+| a platform, work on messages | how it is, and since when | the same, and its days before |
+| where people are | how it is | the same, why, since when, and its days before |
+| what people are doing online | nothing: the part is not there | how it is, why, since when, and its days before |
+
+- **Whoever may manage** is a person who holds a [management
+  action](../identity/access.md#the-access-model) on anything at all. Each of them sees the same.
+- **What people are doing online** is read only while somebody linked an account there, so that a
+  fault shows at all says that somebody did, and its beginning says since when.
+- **Where people are** can be refused because of what one of them did, and a time beside it would point
+  at who. That she cannot see it now is no secret.
+- **The days before** tell when the host was off and when she could not see.
+- **The page says to whoever may manage that others see less.** To anybody else it says nothing of
+  a part they are not shown: asked for by name, it is one that does not exist. This page, and not
+  the answer, is where that is said.
+- **Where Nora cannot tell whether somebody may manage, she shows nothing**, and never the fuller
+  page. Somebody who manages nothing but a room of a server whose rooms she has not been able to
+  list sees what everyone sees.
 
 ## What a part can be
 
@@ -51,7 +81,8 @@ reading is not on the page yet.
 - **A part is judged by whether its source answered, never by a person's account.** While a source
   answers, whoever links, unlinks, leaves or hides an account changes nothing here, or everybody
   would be told of it. While it fails, one of them can move the state, because a source that nobody
-  uses is not asked.
+  uses is not asked. Where people are has one exception: a circle that nobody is left in reads as
+  failing, so the last one to leave it does show.
 - **What could not be asked, or not be told, is not said to work.** Nothing is recorded then, and
   the part is soon one that nobody can check.
 - **What cannot be checked is never shown as working**, and neither is an answer that has itself grown
@@ -68,7 +99,21 @@ reading is not on the page yet.
 - **The page cannot tell of an outage of its own way to her.** When she does not answer, that is
   what it says, over what it last knew and how old that is.
 
+## Connected is not answering
+
+A platform's part says whether she is connected there. A message that arrived is then taken up and
+worked on by herself, and that can stop while every connection is well: people write, she receives it,
+and nobody is answered. So whether she works on messages is a part of its own. It is well while
+messages are taken up and worked on, and down when that has ended or cannot reach where they wait and
+are kept. It is recorded by something that goes on without it, or its end would go unsaid.
+
+It does not say that her model answers, nor that anybody got an answer. While the model fails, every
+message fails and this part still reads as working: the way to her model is a part of its own. An
+installation none of whose platforms has a bridge of its own does not have this part.
+
 ## The days before
+
+Whoever may manage finds them; to others the page shows how things are now.
 
 Each part has a strip of the last ninety days, sewn like a seam: a stitch for a day on which it
 worked, a loose one for a day on which it was slow or away for more than a few minutes, a cross where
@@ -94,5 +139,9 @@ Nothing can be restarted or switched here. That is the operator's, on the host.
 - **For people, not for the operator.** The operator has a console with every number in it. What was
   missing is a page that tells somebody who runs a family's or a team's Nora whether to wait, to
   write to a person, or to pair a phone again.
+- **For everyone, and not only for whoever may manage.** Anybody may be waiting for an answer, and
+  it is most of the people around her who cannot ask somebody else.
+- **One page that shows less, not two.** The words, the order and the threads are the same, so what one
+  person tells another about it is true of both.
 - **Threads that run to her**, because the question is not whether a service is up but whether it
   reaches her. One look shows which one is cut.

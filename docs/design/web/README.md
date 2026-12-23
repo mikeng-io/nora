@@ -45,7 +45,8 @@ what a person does in it is that person's own recorded act. Its look is
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
-| **Manage** | for those allowed a management action, what was given to whom in the unit they look after, its rooms, and whether all of Nora works ([manage](manage.md), [status](status.md)) |
+| **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
+| **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
 to them are already in people's chats. The privacy and terms pages are fixed text that anyone
@@ -70,7 +71,9 @@ among others: it has no route of its own, and a screen puts together what it rea
   asking, and an identity the browser names is ignored.
 - **Reads go through the [query engine](../cognition/query-engine.md#authority)**
   under the member or subject authority, inside one unit.
-- **Each read answers ok, nothing found or unavailable**, and a page shows which.
+- **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
+  answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
+  What cannot be read can be asked for again.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
   it once, and it ends in one of the closed outcomes.
 - **Live, without a second read path.** An open portal is sent
@@ -170,7 +173,7 @@ forget who that was, and a change on one open page reaches the others.
 | [gallery](gallery.md) | the pictures a person may see, who and what is named in them, and putting a name right |
 | [graph](graph.md) | what Nora holds as one picture along time, how a row is read in it, how one thing is told |
 | [manage](manage.md) | what was given to whom in a unit, how statements are drawn, changed and asked first, what it never shows |
-| [status](status.md) | whether every part of Nora works, what a fault means for people, the last ninety days |
+| [status](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
 | [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

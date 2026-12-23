@@ -8,6 +8,7 @@ const READS: Record<string, string[][]> = {
   "graph/holdings": [["graph"]],
   "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
+  "system/health": [["health"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],
 };

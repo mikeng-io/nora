@@ -2,6 +2,7 @@
 import type { Action, Holder, Place, RoomSettings, Statement } from "../managed";
 import type { Done, ManageOp, Managed, Person, Read } from "../proposed";
 import { now as clockNow } from "../../now";
+import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
 import { announce } from "./state";
 
@@ -94,7 +95,7 @@ function shown(at: string): Statement[] {
 }
 
 export function resourceList() {
-  const all = standing.places();
+  const all = demo.manages.get() ? standing.places() : [];
   return all.length ? ok(page(all, "id")) : nothing();
 }
 /** What stands on a place, which may be nothing; of one that is not theirs to read, nothing is found. */

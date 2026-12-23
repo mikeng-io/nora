@@ -3555,10 +3555,10 @@
     "type": "object"
    },
    "RecordedHealthPart": {
-    "description": "One part of Nora as she last recorded it. No account, person, room or error text.",
+    "description": "One part of Nora as she last recorded it. No account, person, room or error text. A caller\nwho holds no management action is shown its `id` and `state`, and of some parts `since`; the\nrest is null.",
     "properties": {
      "id": {
-      "description": "`platform.<name>`, `positions` or `activity`.",
+      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `positions` or `activity`.",
       "title": "Id",
       "type": "string"
      },
@@ -3617,7 +3617,7 @@
         "type": "null"
        }
       ],
-      "description": "When this state began. Null while the part is `ok`, without a record, and when it began more than a day ago: `interruptions` then tells since when.",
+      "description": "When this state began. Null while the part is `ok`, without a record, and when it began more than a day ago: `interruptions` then tells a manager since when.",
       "title": "Since"
      },
      "state": {
@@ -14291,7 +14291,7 @@
   },
   "/v1/system/health": {
    "get": {
-    "description": "Each part of Nora that is switched on, from her own record, for whoever holds a management action anywhere in the installation; the same for each of them.",
+    "description": "Each part of Nora that is switched on, from her own record, for everyone signed in; `interruptions` and every field only for whoever holds a management action anywhere in the installation.",
     "operationId": "list_health",
     "responses": {
      "200": {

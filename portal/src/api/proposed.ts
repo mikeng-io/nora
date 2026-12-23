@@ -1,7 +1,7 @@
 // What the screens need that Nora's API does not serve yet, typed as the screens use it.
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
-import { demo, sampled } from "./demo";
+import { answered, demo, sampled } from "./demo";
 import type { Action } from "./managed";
 import { sampleProposed } from "./sample/proposed";
 
@@ -111,22 +111,6 @@ export type ClientGrant = { id: string; client: string; kinds: string[]; granted
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 
-/* What Nora recorded about her own parts (docs/design/web/status.md), proposed as `GET /v1/system/health` and
-   `/v1/system/health/{id}/interruptions?since=` for whoever holds a management action. */
-
-export type PartState = "ok" | "degraded" | "unavailable" | "unknown";
-/** Why, where that is known. */
-export type Reason = "signed_out" | "reconnecting" | "not_answering" | "behind" | "refused";
-/** One part that is switched on: `platform.signal`, `positions`, `model`. */
-export type HealthPart = {
-  id: string; state: PartState; reason: Reason | null; since: string | null;
-  /** When it last carried something. A quiet one is well. */
-  last_event_at: string | null;
-  recorded_since: string | null;
-};
-/** A stretch that was not well, or not known, newest first. What is not listed was well, from the first record on. */
-export type Interruption = { state: Exclude<PartState, "ok">; reason: Reason | null; from: string; until: string | null };
-
 /* What nobody can ask of Nora yet in Manage: who is in reach and holds nothing, their accounts, and changing any of it. */
 
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
@@ -139,6 +123,6 @@ export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; st
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {
     const away = async () => ({ outcome: "unavailable", when: new Date().toISOString(), payload: null });
-    return demo.offline.get() || !sampled ? away : calls[name];
+    return demo.offline.get() || !sampled ? away : (...asked: unknown[]) => answered(() => (calls[name] as (...asked: unknown[]) => unknown)(...asked));
   },
 });
