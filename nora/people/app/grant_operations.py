@@ -143,10 +143,15 @@ class _Refused:
     reason: ManagementRejection | None = None
     revision: str | None = None
 
+    @property
+    def final(self) -> bool:
+        """Whether its id is spent: not when it could not be checked, or proof was wanting."""
+        return (self.outcome is not OperationOutcome.UNAVAILABLE
+                and self.reason != "no_second_factor")
 
-_UNAVAILABLE = _Refused(OperationOutcome.UNAVAILABLE)
-#: For want of proof, so it is never recorded.
-_WITHOUT_PROOF = _Refused(OperationOutcome.DENIED, "no_second_factor")
+
+def _unavailable() -> _Refused:
+    return _Refused(OperationOutcome.UNAVAILABLE)
 
 
 def _denied(reason: ManagementRejection) -> _Refused:
@@ -160,7 +165,7 @@ def _rejected(reason: ManagementRejection, revision: str | None = None) -> _Refu
 def _refusal_of(outcome: Outcome) -> _Refused:
     """What the boundary's own refusal is called here; why it could not be made is not said."""
     if outcome.status is not OutcomeStatus.DENIED:
-        return _UNAVAILABLE
+        return _unavailable()
     if outcome.detail in _INVALID:
         return _rejected("invalid_statement")
     if outcome.detail == "operator-self-promotion":
@@ -215,7 +220,7 @@ class GrantOperations:
         would help. Nothing is recorded, so the same id may be sent once they have one."""
         if caller.person_id is None or await self._second_factor(caller.person_id) is not False:
             return None
-        refused = _ended(asked, _WITHOUT_PROOF)
+        refused = _ended(asked, _denied("no_second_factor"))
         return answer(refused.outcome, refused, self._clock())
 
     async def get(self, caller: Caller, *, operation_id: str) -> Read[ManagementOperation]:
@@ -263,13 +268,13 @@ class GrantOperations:
                 return await self._replayed(record, asked)
         except Exception:  # noqa: BLE001 — whether it was begun is unknown
             return _ended(asked, _Refused(OperationOutcome.UNCERTAIN))
-        return _ended(asked, _UNAVAILABLE)
+        return _ended(asked, _unavailable())
 
     async def _refuse(
         self, person: str, asked: StatementAsked, key: str, refused: _Refused,
     ) -> ManagementOperation:
         """End it with nothing applied, recorded unless it could not be checked or proved."""
-        if refused is not _UNAVAILABLE and refused is not _WITHOUT_PROOF:
+        if refused.final:
             written = await self._bindings.record_operation(OperationRecord(
                 key, asked.journaled, OperationJournalState.COMPLETE, MappingProxyType({}),
                 outcome=refused.outcome.value, detail=refused.reason or "",
@@ -278,7 +283,7 @@ class GrantOperations:
             ))
             record = await self._bindings.operation(key)
             if written.status is not OutcomeStatus.COMPLETE or record is None:
-                return _ended(asked, _UNAVAILABLE)
+                return _ended(asked, _unavailable())
             return replace(_from_record(record, asked.id), revision=refused.revision)
         return _ended(asked, refused)
 
@@ -290,7 +295,7 @@ class GrantOperations:
             caller, bindings=self._bindings, sessions=self._sessions)
         _, reach = await read_reach(caller, topology=self._topology, authority=self._authority)
         if listed.status is not OutcomeStatus.COMPLETE or reach is None:
-            return _ended(asked, _UNAVAILABLE)
+            return _ended(asked, _unavailable())
         place = reach.find(asked.resource)
         scope = None if place is None else scope_of(place.address)
         needed = Action.DELEGATE if asked.management else Action.MANAGE_GRANTS
@@ -357,7 +362,7 @@ class GrantOperations:
         """Why the caller, who holds the action it needs there, may not make this change."""
         strong = await self._second_factor(person)
         if strong is not True:
-            return _UNAVAILABLE if strong is None else _WITHOUT_PROOF
+            return _unavailable() if strong is None else _denied("no_second_factor")
         if isinstance(asked.subject, Identity) and not await self._known(
                 asked.subject, person, reach):
             return _rejected("no_such_subject")
@@ -369,7 +374,7 @@ class GrantOperations:
         if asked.kind == GRANT and asked.effect is Effect.ALLOW and asked.subject.id != person:
             ready = await self._second_factor(asked.subject.id)
             if ready is not True:
-                return (_UNAVAILABLE if ready is None
+                return (_unavailable() if ready is None
                         else _rejected("subject_without_second_factor"))
         return await self._lock_out(person, asked, asked.subject, place)
 
