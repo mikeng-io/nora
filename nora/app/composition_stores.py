@@ -392,6 +392,7 @@ async def managed_identity(
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
             recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
+            keeps_rooms=True,
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),

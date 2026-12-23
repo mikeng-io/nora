@@ -77,6 +77,7 @@ from nora.people import (
     DoorPeople,
     FreshProof,
     Issuer,
+    PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
     SessionAuthority,
@@ -87,6 +88,7 @@ from nora.people import (
     identify_operator,
     identify_person_token,
     identities_route,
+    links_route,
     manage_people_routes,
     management_operations_route,
     named_viewable_rooms,
@@ -355,12 +357,15 @@ def public_routes(
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
-    notifications: DeviceNotifications | None = None,
+    notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
-        accounts_route(bindings=bindings), sessions_route(bindings=bindings, sessions=sessions),
+        accounts_route(bindings=bindings, links=links),
+        sessions_route(bindings=bindings, sessions=sessions),
     ]
+    if links is not None:
+        routes.append(links_route(links=links))
     if documents is not None:
         if topology is None or authority is None:
             raise ValueError("documents, topology and authority must be provided together")
@@ -549,6 +554,7 @@ def public_operations(
     recognition: RecognitionOperations | None = None,
     people: DoorPeople | None = None,
     notifications: DeviceNotifications | None = None,
+    links: PortalLinks | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -560,7 +566,7 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
-            looks=None if people is None else people.looks,
+            looks=None if people is None else people.looks, links=links,
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=FreshProof(

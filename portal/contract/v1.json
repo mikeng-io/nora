@@ -31,8 +31,28 @@
     "type": "object"
    },
    "AccountItem": {
-    "description": "One platform account bound to the asking person: carries no identifier.",
+    "description": "One platform account bound to the asking person: carries no identifier. `can` is null\nwhen it could not be read; it and `reason` are absent where linking is not served.",
     "properties": {
+     "can": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "link",
+          "unlink"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What this session may do with the account, once fresh proof is given. Without a management action, only the account the session was opened with proves itself.",
+      "title": "Can"
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -52,6 +72,25 @@
      "platform": {
       "title": "Platform",
       "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "account_not_linkable",
+         "linking_not_set_up",
+         "account_not_proved",
+         "second_factor_needed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why `link` is not in `can`: `account_not_proved` asks for a sign-in with this account, `second_factor_needed` for a passkey or second factor. With `linking_not_set_up` this installation makes no link codes.",
+      "title": "Reason"
      }
     },
     "required": [
@@ -1657,6 +1696,134 @@
     "title": "InterruptionItem",
     "type": "object"
    },
+   "LinkEffectItem": {
+    "description": "What the link does once both sides have approved, as each side is told it.",
+    "properties": {
+     "ends_other_sign_ins": {
+      "default": true,
+      "description": "The sessions, passkeys and second factors of the identity that does not stay end.",
+      "title": "Ends Other Sign Ins",
+      "type": "boolean"
+     },
+     "joins_access": {
+      "default": true,
+      "description": "One identity holds whatever either may do; a denial of either stays.",
+      "title": "Joins Access",
+      "type": "boolean"
+     },
+     "joins_private_conversation": {
+      "default": true,
+      "description": "One private conversation with Nora, which every account of both can ask about.",
+      "title": "Joins Private Conversation",
+      "type": "boolean"
+     },
+     "survivor": {
+      "description": "The side whose identity stays, which nobody chooses. The other's accounts move to it, and history keeps its authors.",
+      "enum": [
+       "asked",
+       "brought"
+      ],
+      "title": "Survivor",
+      "type": "string"
+     }
+    },
+    "required": [
+     "survivor"
+    ],
+    "title": "LinkEffectItem",
+    "type": "object"
+   },
+   "LinkItem": {
+    "description": "One open link request. `asked` is the account the code was made for, `brought` the one\nthat brought it. An operation on the request names the `revision` it was decided on.",
+    "properties": {
+     "asked": {
+      "$ref": "#/components/schemas/LinkSideItem"
+     },
+     "brought": {
+      "$ref": "#/components/schemas/LinkSideItem"
+     },
+     "effect": {
+      "$ref": "#/components/schemas/LinkEffectItem"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "opened_at": {
+      "format": "date-time",
+      "title": "Opened At",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "state": {
+      "description": "`finishing`: both approved and the link is being carried out; nothing is left to decide.",
+      "enum": [
+       "open",
+       "finishing"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "until": {
+      "description": "An open request lapses then, and its approvals with it.",
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "revision",
+     "state",
+     "asked",
+     "brought",
+     "effect",
+     "opened_at",
+     "until"
+    ],
+    "title": "LinkItem",
+    "type": "object"
+   },
+   "LinkSideItem": {
+    "description": "One account of a link request, whoever's it is: no identifier.",
+    "properties": {
+     "approved": {
+      "title": "Approved",
+      "type": "boolean"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The account's label; for a phone without one, its last four digits.",
+      "title": "Label"
+     },
+     "platform": {
+      "title": "Platform",
+      "type": "string"
+     },
+     "yours": {
+      "title": "Yours",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "platform",
+     "yours",
+     "approved"
+    ],
+    "title": "LinkSideItem",
+    "type": "object"
+   },
    "LookItem": {
     "additionalProperties": false,
     "description": "How a person chose to be drawn, `hue` in degrees. What is null they left open.",
@@ -1755,6 +1922,19 @@
    "ManagementOperationItem": {
     "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice and a profile have no subject.",
     "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`link_code`: the code, also when the operation is sent again. None once it lapsed or was used, and none when the operation is read back.",
+      "title": "Code"
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -1764,15 +1944,34 @@
        "end_session",
        "turn_off_recognition",
        "turn_on_recognition",
-       "profile"
+       "profile",
+       "link_code",
+       "link",
+       "approve_link",
+       "refuse_link",
+       "unlink"
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "link": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`link`: the request it opened, by its id in `links`.",
+      "title": "Link"
      },
      "outcome": {
       "enum": [
        "complete",
        "rejected",
+       "incomplete",
        "unavailable",
        "uncertain"
       ],
@@ -1784,7 +1983,18 @@
        {
         "enum": [
          "no_such_session",
-         "operation_conflict"
+         "operation_conflict",
+         "no_such_account",
+         "account_not_linkable",
+         "account_not_proved",
+         "second_factor_needed",
+         "no_such_code",
+         "own_code",
+         "no_such_link",
+         "stale_revision",
+         "linking_not_set_up",
+         "link_lapsed",
+         "account_brought_in"
         ],
         "type": "string"
        },
@@ -1794,6 +2004,23 @@
       ],
       "default": null,
       "title": "Reason"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "waiting",
+         "linked"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`approve_link`: `waiting` for the other side, or `linked`.",
+      "title": "State"
      },
      "subject": {
       "anyOf": [
@@ -1806,6 +2033,20 @@
       ],
       "default": null,
       "title": "Subject"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When `code` lapses; with the code only.",
+      "title": "Until"
      }
     },
     "required": [
@@ -3015,6 +3256,45 @@
      "complete"
     ],
     "title": "PagePayload[InstallationItem]",
+    "type": "object"
+   },
+   "PagePayload_LinkItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/LinkItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[LinkItem]",
     "type": "object"
    },
    "PagePayload_MessageItem_": {
@@ -7334,6 +7614,154 @@
     "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
     "type": "object"
    },
+   "links.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LinkItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[LinkItem]",
+    "type": "object"
+   },
+   "links.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_LinkItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[LinkItem]]",
+    "type": "object"
+   },
+   "management_operations.approve_link": {
+    "additionalProperties": false,
+    "description": "Typed request body for `approve_link`: the asking person's own side.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "approve_link",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "revision",
+     "kind"
+    ],
+    "title": "ApproveLinkOperation",
+    "type": "object"
+   },
    "management_operations.end_session": {
     "additionalProperties": false,
     "description": "Typed request body for `end_session`: the subject is one of the asking person's\nsession ids, the one they are using included.",
@@ -7360,6 +7788,71 @@
      "subject"
     ],
     "title": "EndSessionOperation",
+    "type": "object"
+   },
+   "management_operations.link": {
+    "additionalProperties": false,
+    "description": "Typed request body for `link`: opens a link request between `subject` and\nthe account the code was made for. It approves nothing. `account_brought_in`: another link\nbrought `subject` in and its identity would end, so an account held before must bring it.",
+    "properties": {
+     "code": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "link",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "code"
+    ],
+    "title": "LinkOperation",
+    "type": "object"
+   },
+   "management_operations.link_code": {
+    "additionalProperties": false,
+    "description": "Typed request body for `link_code`: a code for `subject`, to bring from the\nother account. Sent again, it answers the same code while that can still be brought.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "link_code",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "LinkCodeOperation",
     "type": "object"
    },
    "management_operations.profile": {
@@ -7446,6 +7939,42 @@
      "from"
     ],
     "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "type": "object"
+   },
+   "management_operations.refuse_link": {
+    "additionalProperties": false,
+    "description": "Typed request body for `refuse_link`: ends the request, from either side.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "refuse_link",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "revision",
+     "kind"
+    ],
+    "title": "RefuseLinkOperation",
     "type": "object"
    },
    "management_operations.result": {
@@ -7550,6 +8079,35 @@
      "kind"
     ],
     "title": "TurnOnRecognitionOperation",
+    "type": "object"
+   },
+   "management_operations.unlink": {
+    "additionalProperties": false,
+    "description": "Typed request body for `unlink`. Every session of the person ends with it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "unlink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "UnlinkOperation",
     "type": "object"
    },
    "message_operations.message": {
@@ -13406,6 +13964,196 @@
     ]
    }
   },
+  "/v1/management/links": {
+   "get": {
+    "operationId": "list_links",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/links.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/links.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "links",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "links",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/links/{id}": {
+   "get": {
+    "operationId": "get_links",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/links.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/links.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "links",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "links",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/notified-devices": {
    "get": {
     "operationId": "list_notified_devices",
@@ -13618,12 +14366,17 @@
         "discriminator": {
          "mapping": {
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
+          "approve_link": "#/components/schemas/management_operations.approve_link",
           "end_session": "#/components/schemas/management_operations.end_session",
+          "link": "#/components/schemas/management_operations.link",
+          "link_code": "#/components/schemas/management_operations.link_code",
           "profile": "#/components/schemas/management_operations.profile",
+          "refuse_link": "#/components/schemas/management_operations.refuse_link",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
-          "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
+          "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
+          "unlink": "#/components/schemas/management_operations.unlink"
          },
          "propertyName": "kind"
         },
@@ -13639,6 +14392,21 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.profile"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.link_code"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.link"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.approve_link"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.refuse_link"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.unlink"
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.add_notified_device"
@@ -13782,6 +14550,11 @@
     "x-nora-contract": "management",
     "x-nora-fresh-proof": [
      "turn_on_recognition",
+     "link_code",
+     "link",
+     "approve_link",
+     "refuse_link",
+     "unlink",
      "add_notified_device"
     ],
     "x-nora-kind": "operation",
@@ -13791,6 +14564,11 @@
      "turn_off_recognition",
      "turn_on_recognition",
      "profile",
+     "link_code",
+     "link",
+     "approve_link",
+     "refuse_link",
+     "unlink",
      "add_notified_device",
      "renew_notified_device",
      "remove_notified_device"

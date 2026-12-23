@@ -28,8 +28,8 @@ from nora.domain.management import (
 )
 from nora.people.app.authentication import AccountSessions
 from nora.people.app.managed import RegistrationService
-from nora.people.app.managed_authority import _REQUIRED_PERMIT, AuthorityService
-from nora.people.app.managed_ops import _journal_after_failure
+from nora.people.app.managed_authority import AuthorityService
+from nora.people.app.managed_ops import _REQUIRED_PERMIT, _journal_after_failure
 from nora.people.app.managed_profile import ScopedProfileService
 
 log = logging.getLogger("nora.people.management_invocation")

@@ -15,7 +15,6 @@ from nora.domain.access_contract import (
 from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import room_handle
 from nora.domain.managed import (
-    AccountState,
     ManagedAccount,
     ManagedPerson,
     Outcome,
@@ -30,6 +29,7 @@ from nora.domain.resource_registry import PolicyRegistry
 from nora.domain.rollup import room_key
 from nora.people.app.authentication import active_canonical_person
 from nora.people.app.managed_authority import AuthorityService
+from nora.people.app.managed_ops import bound_records
 from nora.people.app.portal_access import filter_viewable_scopes
 
 log = logging.getLogger("nora.people.management_reads")
@@ -105,18 +105,7 @@ async def list_own_accounts(
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
         return unavailable("non-person-caller"), None
     try:
-        bound_accounts = await bindings.accounts_for(caller.person_id)
-        records: dict[str, ManagedAccount] = {}
-        for bound in bound_accounts:
-            ident = min(bound.identifiers, key=lambda item: (item.platform, item.kind, item.value))
-            record = await bindings.record_for(account=ident)
-            if (
-                record is None
-                or record.state is not AccountState.BOUND
-                or record.person_id != caller.person_id
-            ):
-                continue
-            records[record.account_id] = record
+        records = await bound_records(bindings, caller.person_id)
         verdict, _ = await active_canonical_person(bindings, caller.person_id)
     except Exception as exc:  # noqa: BLE001 — fail closed without logging identifiers
         log.error("accounts read unavailable: %s", type(exc).__name__)

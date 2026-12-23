@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -17,11 +17,19 @@ from typing import Any, cast
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.account_linking import ConsentProof, LinkState, LinkStateError, PendingLink
+from nora.domain.account_linking import (
+    ConsentProof,
+    LinkState,
+    LinkStateError,
+    PendingLink,
+)
+from nora.domain.changes import management_notice
 from nora.domain.identity import Identifier
 from nora.domain.management import LinkApproval, LinkRefusal, LinkSide, Operation
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema import (
     MANAGED_LINK_DECISION,
     MANAGED_LINK_DELIVERY,
@@ -80,6 +88,16 @@ def _effect_id(evidence: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(effect, sort_keys=True).encode()).hexdigest()
 
 
+async def _tell_both(connection: AsyncConnection, link: PendingLink) -> None:
+    """Tell the holders of both accounts that their open requests changed."""
+    for person_id in sorted(set(link.owners.values())):
+        await publish(connection, management_notice("links", person=person_id))
+
+
+def _moment(name: str) -> sa.ColumnElement[datetime]:
+    return sa.cast(MANAGED_LINK_REQUEST.c.snapshot[name].astext, sa.DateTime(timezone=True))
+
+
 class SqlLinkRequests:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -114,6 +132,7 @@ class SqlLinkRequests:
                  "nonce": nonces[side]}
                 for side in LinkSide
             ]))
+            await _tell_both(connection, link)
             return link
 
     async def get(self, request_id: str) -> PendingLink | None:
@@ -164,12 +183,38 @@ class SqlLinkRequests:
             await connection.execute(sa.update(MANAGED_LINK_REQUEST)
                 .where(MANAGED_LINK_REQUEST.c.request_id == payload.request_id)
                 .values(snapshot=_snapshot(changed)))
+            await _tell_both(connection, changed)
             return changed
+
+    async def _requests(self, *where: sa.ColumnElement[bool]) -> tuple[PendingLink, ...]:
+        # ponytail: reads the snapshots unindexed; one row per link ever asked for stays small.
+        r = MANAGED_LINK_REQUEST.c
+        async with self._engine.connect() as connection:
+            rows = await connection.scalars(sa.select(r.snapshot).where(*where).order_by(
+                _moment("created_at"), r.request_id))
+            return tuple(_decode(row) for row in rows)
+
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        snapshot = MANAGED_LINK_REQUEST.c.snapshot
+        state = snapshot["state"].astext
+        return await self._requests(
+            sa.or_(*(snapshot["owners"][side.value].astext == person_id for side in LinkSide)),
+            sa.or_(state == LinkState.COMMITTING.value,
+                   sa.and_(state == LinkState.PENDING.value, _moment("expires_at") > now)))
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        return await self._requests(_moment("created_at") >= moment)
+
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        snapshot = MANAGED_LINK_REQUEST.c.snapshot
+        return await self._requests(
+            snapshot["state"].astext == LinkState.COMMITTED.value,
+            snapshot["brought"].has_any(sa.cast(sorted(account_ids), ARRAY(sa.Text))))
 
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         """The approval-to-COMMITTING transition under the request's lock —
         live owners/lifecycle/revisions are supplied by the caller, who holds
@@ -183,11 +228,24 @@ class SqlLinkRequests:
             link = _decode(value)
             changed = link.begin_commit(
                 now=now, owners=owners, active_people=active_people,
-                revisions=revisions)
+                revisions=revisions, kept=kept, brought=brought)
             await connection.execute(sa.update(MANAGED_LINK_REQUEST)
                 .where(MANAGED_LINK_REQUEST.c.request_id == request_id)
                 .values(snapshot=_snapshot(changed)))
+            await _tell_both(connection, changed)
             return changed
+
+    async def close(self, request_id: str) -> None:
+        r = MANAGED_LINK_REQUEST.c
+        async with self._engine.begin() as connection:
+            value = await connection.scalar(
+                sa.select(r.snapshot).where(r.request_id == request_id).with_for_update())
+            link = None if value is None else _decode(value)
+            if link is None or link.close() is link:
+                return
+            await connection.execute(sa.update(MANAGED_LINK_REQUEST)
+                .where(r.request_id == request_id).values(snapshot=_snapshot(link.close())))
+            await _tell_both(connection, link)
 
     async def mark_committed(self, request_id: str) -> PendingLink:
         async with self._engine.begin() as connection:

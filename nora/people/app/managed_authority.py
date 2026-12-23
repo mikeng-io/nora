@@ -7,7 +7,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from types import MappingProxyType
 
 from nora.domain.access_contract import (
     ANYONE,
@@ -56,6 +55,9 @@ from nora.domain.management import (
     ScopeKind,
 )
 from nora.people.app.managed_ops import (
+    _AUTHORITY_KINDS,
+    _REQUIRED_PERMIT,
+    MEMBER_BY_HAND,
     StepEffect,
     StepEffects,
     _effect_digest,
@@ -70,39 +72,13 @@ from nora.people.app.managed_ops import (
     _ReplayOp,
     _revisions_fresh,
     _step_done,
+    _unrecorded,
 )
 from nora.people.app.one_question import asked_together
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
-
-#: The source of a place on a room's member list that an authored grant gave: by hand, or by
-#: the import of an installation's files.
-MEMBER_BY_HAND = "authored"
-
-#: The management action a scoped operation requires of an OPERATOR actor,
-#: revalidated live at commitment against the target scope.
-_REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
-    {
-        "grant_access": Action.MANAGE_GRANTS,
-        "revoke_access": Action.MANAGE_GRANTS,
-        "delegate": Action.DELEGATE,
-        "revoke_delegation": Action.DELEGATE,
-        "register_account": Action.MANAGE_MEMBERS,
-        "update_profile": Action.MANAGE_MEMBERS,
-    }
-)
-
-#: The kinds `AuthorityService` owns — reconcile routes on this.
-_AUTHORITY_KINDS = frozenset(
-    {"grant_access", "revoke_access", "delegate", "revoke_delegation", "sync_membership"}
-)
-
-
-def _unrecorded(record: OperationRecord) -> bool:
-    """Whether a step that writes Nora's own record is still open; a publish repeats freely."""
-    return any(_pending(record, step) for step in record.steps if step != "publish")
 
 
 class AuthorityService:
@@ -133,8 +109,15 @@ class AuthorityService:
             log.exception("authority publish failed")
             return unavailable("store-failure")
 
+    async def _rooms_unknown(self) -> Outcome | None:
+        """The answer where not every room is listed; the running Nora finishes what stays open."""
+        return None if await self._topology.rooms_known() else unavailable("rooms-unknown")
+
     async def _publish(self) -> Outcome:
         """Must run inside `bindings.mutation()` from reading the record through read-back."""
+        # A rebuild from half the rooms would withdraw everybody's access to the other half.
+        if (unknown := await self._rooms_unknown()) is not None:
+            return unknown
         registry = await self._topology.registry()
         held = await self._statements.all_statements()
         publishable: list[Statement] = []
@@ -265,7 +248,7 @@ class AuthorityService:
         scope = op.target.scope
         address = None if scope is None else await self._topology.address_of(scope)
         if scope is None or address is None:
-            return denied("unknown-scope")
+            return await self._no_such_scope(scope)
         refuse = await self._actor_allowed(op, scope)
         if refuse is not None:
             return refuse
@@ -279,6 +262,11 @@ class AuthorityService:
         if observation is not None:
             return observation
         return await self._run(op, None)
+
+    async def _no_such_scope(self, scope: Scope | None) -> Outcome:
+        """A room that is not listed is absent only where every room is known."""
+        room = scope is not None and scope.kind is ScopeKind.ROOM
+        return (await self._rooms_unknown() if room else None) or denied("unknown-scope")
 
     async def _finish_earlier(self, op: Operation) -> Outcome | None:
         """Finish every unrecorded earlier change first: replayed after `op`, it would undo it."""
@@ -596,6 +584,9 @@ class AuthorityService:
             return await self._bindings.set_membership(
                 person_id=payload.subject.id, scope=effect.scope, member=True,
                 source=MEMBER_BY_HAND)
+        # Whoever still holds a room that is not listed here has not left its unit.
+        if (unknown := await self._rooms_unknown()) is not None:
+            return unknown
         address = await self._topology.address_of(effect.scope)
         for held in await self._bindings.memberships_for(payload.subject.id):
             # A room the topology no longer knows has no other id to match.
@@ -613,7 +604,7 @@ class AuthorityService:
     ) -> Outcome:
         address = await self._topology.address_of(effect.scope)
         if address is None:
-            return denied("unknown-scope")
+            return await self._no_such_scope(effect.scope)
         subject = await self._canonical_subject(payload.subject)
         stmts = tuple(
             Statement(
@@ -678,6 +669,8 @@ class AuthorityService:
                     and m.person_id not in joined
                 ):
                     retracted.add(m.person_id)
+        if retracted and (unknown := await self._rooms_unknown()) is not None:
+            return unknown
         outcome = await self._run_batch(
             record,
             "binding",
@@ -712,7 +705,7 @@ class AuthorityService:
     ) -> Outcome:
         address = await self._topology.address_of(effect.scope)
         if address is None:
-            return denied("unknown-scope")
+            return await self._no_such_scope(effect.scope)
         add = tuple(
             Statement(
                 subject=Identity(person_id),

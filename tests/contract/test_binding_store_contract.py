@@ -137,6 +137,7 @@ async def test_registration_commits_person_account_identifiers_and_membership(
     assert outcome.status is OutcomeStatus.COMPLETE
     person = await store.person(PERSON)
     assert person is not None and person.lifecycle is PersonLifecycle.ACTIVE
+    assert person.registered_at is not None  # who of two was first decides over a link
     # Every identifier — whichever kind — resolves to the one account.
     for ident in (ACCT, PHONE):
         bound = await store.record_for(account=ident)

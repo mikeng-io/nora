@@ -63,10 +63,9 @@ NOT_BUILT: frozenset[str] = frozenset({
     "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
     "kind intake/refuse_reference", "kind intake/remove_reference",
     "kind intake/roster_observation", "kind intake/stop", "kind intake/woken_utterance",
-    "kind management/grant", "kind management/link",
+    "kind management/grant",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
     "kind management/rename_room", "kind management/retract", "kind management/suspend",
-    "kind management/unlink",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
 })

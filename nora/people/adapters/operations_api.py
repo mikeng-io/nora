@@ -1,5 +1,5 @@
 """Route declaration for the `management` operations on Nora's API: «end a session», turning
-recognition off or on, and one's own «profile».
+recognition off or on, one's own «profile», and linking and unlinking the caller's own accounts.
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
 turning their own recognition off, which only take away, and their own look, which gives nothing."""
@@ -27,6 +27,15 @@ from nora.domain.managed_ports import BindingStore
 from nora.people.adapters.management_api import LookItem
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.own_look import PROFILE, LookOperations
+from nora.people.app.portal_links import (
+    APPROVE_LINK,
+    LINK_CODE,
+    LINK_KINDS,
+    REFUSE_LINK,
+    UNLINK,
+    LinkCommand,
+    PortalLinks,
+)
 from nora.people.app.recognition import (
     RECOGNITION_KINDS,
     TURN_OFF_RECOGNITION,
@@ -35,6 +44,8 @@ from nora.people.app.recognition import (
 )
 from nora.people.app.session_operations import (
     END_SESSION,
+    LINK,
+    LinkStanding,
     ManagementOperation,
     ManagementRejection,
     SessionOperations,
@@ -44,7 +55,8 @@ from nora.people.domain.people_in_reach import Look
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
-ManagementOperationOutcome = Literal["complete", "rejected", "unavailable", "uncertain"]
+ManagementOperationOutcome = Literal[
+    "complete", "rejected", "incomplete", "unavailable", "uncertain"]
 
 
 class EndSessionOperation(BaseModel):
@@ -89,7 +101,64 @@ class ProfileOperation(BaseModel):
     look: LookItem
 
 
-ManagementKind = Literal["end_session", "turn_off_recognition", "turn_on_recognition", "profile"]
+class _OwnAccount(BaseModel):
+    """An operation on one of the asking person's own accounts, by its id in `accounts`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    subject: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class LinkCodeOperation(_OwnAccount):
+    """Typed request body for `link_code`: a code for `subject`, to bring from the
+    other account. Sent again, it answers the same code while that can still be brought."""
+
+    kind: Literal["link_code"]
+
+
+class LinkOperation(_OwnAccount):
+    """Typed request body for `link`: opens a link request between `subject` and
+    the account the code was made for. It approves nothing. `account_brought_in`: another link
+    brought `subject` in and its identity would end, so an account held before must bring it."""
+
+    kind: Literal["link"]
+    code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
+
+
+class UnlinkOperation(_OwnAccount):
+    """Typed request body for `unlink`. Every session of the person ends with it."""
+
+    kind: Literal["unlink"]
+
+
+class _SeenLink(BaseModel):
+    """An operation on one open request, naming the `revision` the person was shown: what
+    changed since is rejected as `stale_revision`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    subject: Annotated[str, Field(min_length=1, max_length=128)]
+    revision: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class ApproveLinkOperation(_SeenLink):
+    """Typed request body for `approve_link`: the asking person's own side."""
+
+    kind: Literal["approve_link"]
+
+
+class RefuseLinkOperation(_SeenLink):
+    """Typed request body for `refuse_link`: ends the request, from either side."""
+
+    kind: Literal["refuse_link"]
+
+
+ManagementKind = Literal[
+    "end_session", "turn_off_recognition", "turn_on_recognition", "profile",
+    "link_code", "link", "approve_link", "refuse_link", "unlink",
+]
 
 
 class ManagementOperationItem(BaseModel):
@@ -101,6 +170,15 @@ class ManagementOperationItem(BaseModel):
     subject: str | None = None
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
+    link: Annotated[str | None, Field(
+        description="`link`: the request it opened, by its id in `links`.")] = None
+    state: Annotated[LinkStanding | None, Field(
+        description="`approve_link`: `waiting` for the other side, or `linked`.")] = None
+    code: Annotated[str | None, Field(repr=False, description=(
+        "`link_code`: the code, also when the operation is sent again. None once it lapsed or "
+        "was used, and none when the operation is read back."))] = None
+    until: Annotated[datetime | None, Field(
+        description="When `code` lapses; with the code only.")] = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -110,7 +188,18 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "subject": record.subject,
         "outcome": record.outcome.value,
         "reason": record.reason,
+        "link": record.link,
+        "state": record.state,
+        "code": record.code,
+        "until": record.until,
     })
+
+
+def _command(body: BaseModel) -> LinkCommand | None:
+    """The one link command a request body names, or None for a body of another subject."""
+    if not isinstance(body, (_OwnAccount, _SeenLink)):
+        return None
+    return LinkCommand(**body.model_dump(exclude={"id"}))
 
 
 def _now_utc() -> datetime:
@@ -124,8 +213,13 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
     (PROFILE, ProfileOperation),
+    (LINK_CODE, LinkCodeOperation),
+    (LINK, LinkOperation),
+    (APPROVE_LINK, ApproveLinkOperation),
+    (REFUSE_LINK, RefuseLinkOperation),
+    (UNLINK, UnlinkOperation),
 )
-_ALL_KINDS = frozenset({END_SESSION, PROFILE}) | RECOGNITION_KINDS
+_ALL_KINDS = frozenset({END_SESSION, PROFILE}) | RECOGNITION_KINDS | LINK_KINDS
 
 
 def management_operations_route(
@@ -135,10 +229,12 @@ def management_operations_route(
     fresh_proof_window: timedelta,
     recognition: RecognitionOperations | None = None,
     looks: LookOperations | None = None,
+    links: PortalLinks | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition` its two kinds answer unavailable, and `profile` without `looks`."""
+    Without `recognition` or `links` their kinds answer unavailable, and `profile` without
+    `looks`."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
@@ -160,6 +256,11 @@ def management_operations_route(
             else:
                 answer = await looks.submit(
                     request.caller, operation_id=body.id, look=Look(**body.look.model_dump()))
+        elif (command := _command(body)) is not None:
+            if links is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await links.submit(request.caller, operation_id=body.id, command=command)
         else:
             raise TypeError("unexpected management operation payload")
         payload = _to_item(answer.payload) if answer.payload is not None else None
@@ -170,6 +271,8 @@ def management_operations_route(
         if request.item_id is None:
             raise ValueError("a management operation read needs its id")
         read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
+        if links is not None:
+            read = await links.settled_read(request.caller, read)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

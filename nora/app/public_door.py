@@ -77,6 +77,7 @@ from nora.people import (
     DoorPeople,
     KratosSessionAuthority,
     KratosSessionOpener,
+    PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
     SqlStatementReads,
@@ -150,6 +151,7 @@ class DoorParts:
     portal_lines: SqlPortalLines
     recognition: RecognitionOperations
     providers: ProviderSignIn
+    links: PortalLinks
     recorded_health: RecordedHealth
     herself: Herself
     notifications: DeviceNotifications
@@ -371,6 +373,9 @@ def _parts(
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.session, sessions=sessions, opener=opener,
             admin_key=admin_key),
+        links=wires["people"].portal_links(
+            shared.managed, sessions,
+            code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
@@ -420,6 +425,7 @@ def public_door(parts: DoorParts) -> web.Application:
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
+        links=parts.links,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -432,6 +438,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
+        links=parts.links,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

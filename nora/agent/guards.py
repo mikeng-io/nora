@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
-from ..domain.audience import ONE_TIME_CODE
+from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -197,9 +197,10 @@ class Deliverer(PollActs):
         return self._attempts >= self._message_cap
 
     def _log_failure(self, event: str, error: Exception) -> None:
-        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge; errors quote rows
+        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge
+        notice = self._audience in NOTICE_AUDIENCES  # an error may quote the row with its text
         log.error("%s (tag=%s): %s", event, "one-time code" if otp else self._tag_id,
-                  type(error).__name__, exc_info=None if otp else error)
+                  type(error).__name__, exc_info=None if notice else error)
 
     async def _compose(self, styled: Styled) -> Outbound:
         """Preserve styled text if optional mention lookup fails."""
@@ -453,12 +454,12 @@ class Deliverer(PollActs):
             if self._delivery_acts is None:
                 result = await send()
             else:
-                otp = self._audience == ONE_TIME_CODE
+                turn = self._audience not in NOTICE_AUDIENCES  # else no model stands behind it
                 result = (await self._delivery_acts.run(
-                    "platform.otp" if otp else "platform.reply",
-                    self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
-                    author=self._target.conversation_id if otp else None,
+                    "platform.otp" if self._audience == ONE_TIME_CODE else "platform.reply",
+                    self._target, self._tag_id.removeprefix("otp-"),
+                    self._attempts - 1, send, from_pass=turn, fulfils=fulfils and turn,
+                    author=None if turn else self._target.conversation_id,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:

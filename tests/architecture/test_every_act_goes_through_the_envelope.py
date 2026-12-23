@@ -377,6 +377,10 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
+ # So are a link request's, on the write of each step.
+ 'infra/sql/account_links.py': {'_tell_both publish': 1},
+ # Hands on the one send the deliverer makes of a link notice, and keeps its answer.
+ 'app/link_notices.py': {'_Heard.send self._adapter.send': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,
@@ -486,7 +490,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'web/otp.py': {'register_otp_routes.request_code otp.request': 1},
  'app/composition_onboarding.py': {"_signal_bridge_fetch.fetch session.post f'{endpoint.base_url}/v1/reads'": 1},
  'infra/sql/managed_handoff.py': {'complete_import sa.delete MANAGED_IDENTITY_HOLD': 1},
- 'infra/sql/managed_identity.py': {'SqlBindingStore.release_identity_hold sa.delete MANAGED_IDENTITY_HOLD': 1},
+ 'infra/sql/managed_identity.py': {'SqlBindingStore.release_identity_hold publish': 1,
+                                   'SqlBindingStore.release_identity_hold sa.delete MANAGED_IDENTITY_HOLD': 1,
+                                   'SqlBindingStore.revoke_binding publish': 1},
  'infra/sql/managed_publication.py': {'drop_membership_support sa.delete MANAGED_MEMBERSHIP_SUPPORT': 1,
                                       'retract_membership_support sa.delete MANAGED_MEMBERSHIP_SUPPORT': 1,
                                       '_merge_membership_rows sa.delete MANAGED_MEMBERSHIP': 1,
@@ -496,7 +502,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                       'consolidate_people sa.delete MANAGED_PERSON': 1},
  'infra/sql/statement_record.py': {'SqlStatementRecord.change sa.delete ACCESS_STATEMENT': 1,
                                    'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
- 'people/app/holder_link.py': {'HolderLinkService.request_link PendingLink.request operation': 1},
+ 'people/app/holder_link.py': {'HolderLinkService._open PendingLink.request operation': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
  'subject/environment.py': {

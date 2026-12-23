@@ -18,8 +18,8 @@ export function identities(): S["identities.list"] {
 
 export function accounts(): S["accounts.list"] {
   return ok(page([
-    { id: "account-signal", platform: "signal", label: "Number ending 4821" },
-    { id: "account-discord", platform: "discord", label: "ines.k" },
+    { id: "account-signal", platform: "signal", label: "Number ending 4821", can: ["link", "unlink"], reason: null },
+    { id: "account-discord", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" },
   ]));
 }
 
