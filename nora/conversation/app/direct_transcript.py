@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from nora.agent.egress import has_coordinates, mask_coordinates
+from nora.agent.egress import has_position, mask_coordinates
 from nora.conversation.domain.direct_transcript import (
     DirectAccess,
     DirectRoomName,
@@ -31,7 +31,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.cards import Card, card_texts, read_card
+from nora.domain.cards import Card, card_lines, card_texts, read_card
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
@@ -102,14 +102,19 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
 
 def shown_card(hit: RecordHit, screen: TextScreen) -> Card | None:
     """The card of a portal line of hers whose words are shown, unless the screen stops it or it
-    holds coordinates: a number on a chart has no words to withhold them with."""
+    names a position: a number on a chart has no words to withhold it with."""
     if hit.platform != PORTAL or not hit.row.is_nora or not shown_text(hit, screen):
         return None
     card = read_card(hit.row.raw_json)
     if card is None:
         return None
-    texts = dict.fromkeys(card_texts(card.spec))
-    return None if any(screen(t) or has_coordinates(t) for t in texts) else card
+    for text in dict.fromkeys(card_texts(card.spec)):
+        kind = screen(text)
+        if kind == "coordinate":  # numbers of two lines beside each other; positions follow below
+            kind = screen(mask_coordinates(text))
+        if kind:
+            return None
+    return None if has_position(card_lines(card.spec)) else card
 
 
 def shown_cards(hits: Iterable[RecordHit], screen: TextScreen) -> dict[int, Card]:

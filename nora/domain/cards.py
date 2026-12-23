@@ -117,6 +117,30 @@ def card_texts(spec: Mapping[str, Any]) -> tuple[str, str]:
     return said, _drawn(said)
 
 
+#: Between two lines of a card and between two cells of one row: no text of a position spans one.
+LINE_END, CELL_END = "\n¶\n", "\n§\n"
+_LABEL_END = 16
+
+
+def card_lines(spec: Mapping[str, Any]) -> tuple[str, str]:
+    """What a card says, line by line, to look for positions in: every text on its own, a value
+    after its label or the end of its column's name, and the cells of a row beside each other. As
+    written and as drawn."""
+    lines = [*card_words(spec), *_numbers(spec)]
+    for kind, props, _ in _blocks(spec):
+        if kind in ("Facts", "Compare"):
+            held = [props] if kind == "Facts" else props.get("options", ())
+            facts = [fact for one in held for fact in one.get("items", one.get("facts", ()))]
+            lines += [f"{fact.get('label', '')} {fact['value']}" for fact in facts]
+        elif kind == "Table":
+            names = [name[-_LABEL_END:] for name in props["columns"]]
+            for row in (*props["rows"], props.get("footer", ())):
+                lines.append(CELL_END.join(row))
+                lines += [f"{name} {cell}" for name, cell in zip(names, row, strict=False) if name]
+    said = LINE_END.join(lines)
+    return said, _drawn(said)
+
+
 def card_record(card: Card) -> dict[str, Any]:
     """What a line keeps of its card in `raw_json`."""
     return {"card": {"spec": card.spec, "media": list(card.media)}}

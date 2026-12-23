@@ -11,6 +11,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 
 from ..doctrine.loader import Doctrine
+from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr
 from ..memory import internal_corpus
 from .markdown import strip_markdown
@@ -163,6 +164,20 @@ def has_coordinates(text: str) -> bool:
     """Whether `mask_coordinates` would withhold something of `text`."""
     return any(p.search(form) for form in dict.fromkeys((text, _canonical(text)))
                for p in _COORD_PATTERNS)
+
+
+_CELL_NUMBER = rf"(-?[0-9]{{1,3}}\.[0-9]{{3,}}){_SUFFIX}"
+_CELL_PAIR = re.compile(rf"(?<=\n){_CELL_NUMBER}(?={CELL_END}{_CELL_NUMBER}\n)")
+
+
+def has_position(lines: tuple[str, str]) -> bool:
+    """Whether a card names a position (`card_lines`): in one of its lines as prose would, or in
+    two cells side by side that are a latitude and a longitude to three decimals or more."""
+    if any(map(has_coordinates, dict.fromkeys(lines))):
+        return True
+    return any(min(pair) <= 90 and max(pair) <= 180 for pair in (
+        (abs(float(m[1])), abs(float(m[2])))
+        for form in dict.fromkeys(lines) for m in _CELL_PAIR.finditer(f"\n{_canonical(form)}\n")))
 
 
 def mask_coordinates(text: str) -> str:

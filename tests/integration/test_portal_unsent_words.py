@@ -132,8 +132,10 @@ async def test_the_words_of_a_refused_card_go_out_alone_and_once(world, steps, s
     ([[send(card=BAD)], [send("Fixture a moment", heads_up=True)]],
      [("Fixture a moment", False), (WORDS, False)]),
     ([[send(card=BAD), send(LATER)]], [(LATER, False), (WORDS, False)]),
+    ([[send(card=BAD), send()]], [(WORDS, False)]),
+    ([[send(), send(card=BAD)]], [(WORDS, False)]),
 ], ids=["the-words-again", "repaired", "refused-twice", "later-words-blocked", "only-a-heads-up",
-        "beside-another-call"])
+        "beside-another-call", "beside-the-same-words", "after-the-same-words"])
 async def test_only_a_later_answer_takes_their_place(world, steps, said):
     if any(call.get("text") == "CANARY" for step in steps for call in step):
         steps = [[{**c, "text": world.cfg.doctrine.canary} if c["text"] == "CANARY" else c

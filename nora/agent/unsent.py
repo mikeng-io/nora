@@ -22,6 +22,7 @@ class UnsentWords:
     def __init__(self) -> None:
         self._step = 0
         self._held: dict[str, _Held] = {}
+        self._said: set[tuple[int, str]] = set()
 
     def next_step(self) -> None:
         self._step += 1
@@ -32,6 +33,10 @@ class UnsentWords:
     def drop(self, text: str) -> None:
         """These words are on their way."""
         self._held.pop(text, None)
+
+    def said(self, text: str) -> None:
+        """These words arrived: another call of the same step has not to say them again."""
+        self._said.add((self._step, text))
 
     def answered(self) -> None:
         """An answer reached the room: it stands for what an earlier step left unsent."""
@@ -44,7 +49,8 @@ class UnsentWords:
     async def send(self) -> bool | None:
         """Send what the latest step left, each text once. Whether an answer was among what
         arrived; None when nothing arrived."""
-        held, self._held = list(self._held.values()), {}
+        held = [h for text, h in self._held.items() if (h.step, text) not in self._said]
+        self._held = {}
         latest = max((h.step for h in held), default=0)
         arrived = [h.answers for h in held if h.step == latest
                    and (await h.send()).get("status") in ("ok", "held_for_review")]

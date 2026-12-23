@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
 from ..domain.audience import ONE_TIME_CODE
+from ..domain.cards import card_lines, card_texts
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -25,7 +26,7 @@ from ..domain.models import (
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..memory import ActRefused
 from ..obs.metrics import Metrics
-from .egress import LeakGuard, has_coordinates, internal_span, scan_reply
+from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
@@ -245,21 +246,22 @@ class Deliverer(PollActs):
             return False
         return True
 
-    def card_fault(self, text: str, card: tuple[str, str]) -> str:
-        """Why a card may not go beside `text`, by the guards `deliver` asks, or "". `card` is all
-        it says, as written and as drawn (`card_texts`); it is judged on its own whatever is wrong
-        with the text, then with the text as it leaves. A text at fault itself is `deliver`'s."""
+    def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
+        """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
+        its own whatever is wrong with the text, then with the text as it leaves. A text at fault
+        itself is `deliver`'s."""
         def fault(written: str, drawn: str) -> str:
             if self._leak.check(written) or self._leak.check(drawn):
                 return "doctrine_leak"
             return internal_span(written, drawn=drawn) or next(
                 (k for f in (written, drawn)
-                 if (k := scan_reply(f, content_checks=self._content_checks))), "")
+                 if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
 
+        card = card_texts(spec)
         if any(self._links.scrub(form) != form for form in card):
             return "document_link"
-        # The portal withholds coordinates from what it shows, whatever the content checks say.
-        found = fault(*card) or ("coordinate" if any(map(has_coordinates, card)) else "")
+        # The portal withholds positions from what it shows, whatever the content checks say.
+        found = fault(*card) or ("coordinate" if has_position(card_lines(spec)) else "")
         if not found:
             text = self._links.scrub(text)
             plain = render_markdown(text).text

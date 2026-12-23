@@ -16,7 +16,7 @@ from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.agent.unsent import UnsentWords
 from nora.conversation.app.cards import CardFault, CardMaker
 from nora.documents import card_prompt
-from nora.domain.cards import card_record, card_texts
+from nora.domain.cards import card_record
 from nora.domain.lineage import PORTAL
 
 log = logging.getLogger("nora.tools")
@@ -89,7 +89,7 @@ class CardDesk:
         made = await self._maker.make(raw)
         if isinstance(made, CardFault):
             return made
-        fault = self._deps.deliverer.card_fault(text, card_texts(made.spec))
+        fault = self._deps.deliverer.card_fault(text, made.spec)
         return CardFault((_REASONS.get(fault, _BLOCKED),)) if fault else card_record(made)
 
     async def beside(self, text: str, raw: Any) -> tuple[dict[str, Any] | None, dict | None]:
@@ -139,12 +139,14 @@ def with_cards(
     @wraps(message_send)
     async def carrying(*args: Any, card: Any = None, **kwargs: Any) -> dict:
         given = plain.bind(*args, **kwargs).arguments
-        if card is None:
-            return await act(**given)
         text = given.get("text")
-        if (not isinstance(text, str) or not text.strip()
-                or any(given.get(part) is not None for part in ("room", "media", "reaction"))):
-            return await under_no_text_here(given, card)
+        here = isinstance(text, str) and bool(text.strip()) and all(
+            given.get(part) is None for part in ("room", "media", "reaction"))
+        if card is None or not here:
+            result = await (act(**given) if card is None else under_no_text_here(given, card))
+            if here and result.get("status") == "ok":
+                unsent.said(text)
+            return result
         # Kept before the card is judged: a turn that ends meanwhile still has her words.
         unsent.keep(text, partial(act, **given), answers=not given.get("heads_up"))
         record, answer = await desk.beside(_strip_media_markers(text), card)
@@ -153,9 +155,10 @@ def with_cards(
             return answer
         unsent.drop(text)
         result = await act(**given, record=record)
-        if record is None and result.get("status") == "ok":
-            return {**result, "note": _WITHOUT}
-        return result
+        if result.get("status") != "ok":
+            return result
+        unsent.said(text)
+        return {**result, "note": _WITHOUT} if record is None else result
 
     carrying.__annotations__ = {**message_send.__annotations__, "card": CARD_ARGUMENT}
     carrying.__signature__ = plain.replace(parameters=[  # type: ignore[attr-defined]

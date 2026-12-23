@@ -73,12 +73,39 @@ async def test_what_only_resembles_one_is_shown():
     card(block("Chart", kind="bar", caption="c", data=[
         {"label": "lat", "value": LAT}, {"label": "lng", "value": LNG}])),
     card(block("Figure", label="lat", value=LAT, target=90)),
-], ids=["words", "references", "two-cells", "a-chart", "a-figure"])
+    card(block("Table", columns=["Stop", "Latitude"], rows=[["a", str(LAT)]])),
+    card(block("Facts", items=[{"label": "lng", "value": str(LNG)}])),
+    card(block("Compare", options=[
+        {"title": "a", "facts": [{"label": "lat", "value": str(LAT)}]}, {"title": "b"}])),
+], ids=["words", "references", "two-cells", "a-chart", "a-figure", "a-named-column", "a-fact",
+        "an-option"])
 async def test_coordinates_are_withheld_with_the_content_checks_off_too(spec: dict[str, Any]):
     assert shown_cards([hit(spec)], screen(content_checks=False)) == {}
     turn = Turn(content_checks=False)
     answer = await turn(spec)
     assert "what reads as coordinates" in answer["card"][0]
+
+
+@pytest.mark.parametrize("spec", [
+    card(block("Table", columns=["Ferry", "Hall"], rows=[["149.50", "152.00"], ["98.75", "110.20"]],
+               footer=["248.25", "262.20"])),
+    card(block("Table", columns=["Mon", "Tue"], rows=[["22.5", "24.1"], ["19.8", "21.35"]])),
+    card(block("Facts", items=[{"value": "149.50"}, {"value": "152.00"}])),
+    card(block("List", rows=[{"title": "149.50", "note": "152.00"}])),
+    card(block("Table", columns=["a", "b"], rows=[["212.125", "340.250"]])),
+    card(block("Table", columns=["a"], rows=[["11.125"], ["111.250"]])),
+], ids=["prices", "temperatures", "facts", "a-list", "beyond-any-place", "two-lines"])
+@pytest.mark.parametrize("content_checks", [True, False])
+async def test_neighbouring_numbers_are_not_a_position(spec: dict[str, Any], content_checks: bool):
+    assert await Turn(content_checks=content_checks)(spec) == {"status": "ok"}
+    assert list(shown_cards([hit(spec)], screen(content_checks))) == [7]
+
+
+async def test_numbers_beside_each_other_hide_nothing_from_the_other_screens():
+    spec = card(block("Facts", items=[{"value": "149.50"}, {"value": "152.00"}]),
+                block("Text", text="CANARY"))
+    assert "a guard blocked" in (await Turn()(spec))["card"][0]
+    assert shown_cards([hit(spec)], screen()) == {}
 
 
 @pytest.mark.parametrize("words", ["CANARY", "MEDIA:CANARY\nFixture words"],
@@ -87,7 +114,7 @@ async def test_a_card_is_judged_on_its_own_whatever_is_wrong_with_the_words(word
     turn = Turn()
     answer = await turn(card(block("Text", text="CANARY")), text=words)
     assert answer["status"] == "refused" and "a guard blocked" in answer["card"][0]
-    assert turn.deliverer.card_fault("CANARY", ("fine", "fine")) == ""
+    assert turn.deliverer.card_fault("CANARY", card(block("Note", title="fine"))) == ""
 
 
 def test_a_page_of_cards_builds_one_guard(monkeypatch: pytest.MonkeyPatch):
