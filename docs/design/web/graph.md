@@ -66,7 +66,8 @@ name leads to that person's or that room's own page.
   for, the soonest due first, while the moment shown is now. They are what
   [anchors a thread](threads.md#what-a-thread-is-made-of), by the same names as on the home page.
 - **Coming nearer** turns the cloth to face the reader, days become hours, and rows begin to
-  say their own words.
+  say their own words. The row nearest the hand stays where it is, and the eye comes no nearer
+  than a day filling the page, so it never stops in front of empty cloth.
 - **Under a hand** a row lights all that led to it and all that came of it; the rest steps back.
 - **Opened**, a row is read: its words, when it was, how she came to it and how sure she is. Its
   threads leave the picture and run to the words of what it rests on and what rests on it, and
@@ -115,9 +116,10 @@ two steps, because only one of them decides what the picture looks like:
 - **It opens on the last months**, and on whatever is still open, however old that is. An edge may
   name a row further back; it is drawn once that row has been read.
 - **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
-- **Nothing is drawn by halves**, since half a graph would show beliefs that rest on nothing: a
-  stretch appears once all of it came. When Nora answers that part of it could not be read, the
-  place draws what came and says that some of it is missing.
+- **A stretch appears once all of it came**, since half a graph would show beliefs that rest on
+  nothing. When Nora answers that part of it could not be read, the place draws what came and says
+  that some of it is missing. So does the opening picture when a part of it fails again and again,
+  and that part is asked for again; where nothing comes at all, there is no picture.
 - **A row whose words have not come is still a row**: it can be lit and opened, and shows
   everything else about it. Words still to come and words that stay in a direct room are never
   shown as the same thing.
@@ -130,7 +132,8 @@ two steps, because only one of them decides what the picture looks like:
   That is no fault of the read, and nothing is asked for again because of it.
 - **Until the first months are all there** the place says that they are being read and how much came. With
   nothing in them it goes further back by itself, and only at the end says that there is nothing. That is
-  said only of what was read: where a part was not, the place says so instead.
+  said only of what was read: where a part was not, the place says so instead. With no row to show, the
+  place is its name and that sentence, with nothing to move or press.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere
   else. What is shown becomes true again by itself: when the place is looked at again, when notices
   come again after a break, on a notice, and now and then for what no notice tells of, the shape that is loaded is read again and replaces what
@@ -141,12 +144,13 @@ two steps, because only one of them decides what the picture looks like:
 
 ## Without the picture
 
-The same rows are a list that can be narrowed to one kind and searched, and a row opens there as
-it does in the picture. The search knows Nora's sentences and the words that were read, and says
-that this is not all of it. Where nothing can be drawn, the list is the place. The keyboard walks the
-picture along its threads, among what is there at the moment shown, and hears each row in words;
-what is closed gives the keyboard back to where it was opened from. With reduced motion the picture is still,
-the moment changes in one step, and a telling waits to be stepped.
+The same rows are a list, of every kind until one is chosen, and searched; a name also finds what
+is about that person. A row opens there as it does in the picture. The search knows Nora's
+sentences and the words that were read, and says that this is not all of it. Where nothing can be
+drawn, the list is the place. The keyboard walks the picture along its threads, among what is there
+at the moment shown, and hears each row in words; what is closed gives the keyboard back to where it
+was opened from. With reduced motion the picture is still, the moment changes in one step, and a
+telling waits to be stepped.
 
 If the rows cannot be read, the place says so and draws nothing.
 

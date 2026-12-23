@@ -24,8 +24,8 @@ export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: s
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
 export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
-const asLine = ({ id, said_by, said_at, text, attachments, reply_to: to, answer, about = null, card = null }: SaidLine): PortalLine =>
-  ({ id, from: said_by, at: said_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about, card });
+const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about = null, card = null }: SaidLine): PortalLine =>
+  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about, card });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {
@@ -53,5 +53,5 @@ export async function send(person: string, { id, text, about, answers }: { id: s
   // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.
   const had = act.outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
   const said = had ? had.payload : answer.data?.payload;
-  return { ...(had?.payload ? { outcome: "complete" } : act), ...(said && "message_id" in said && { line: said.message_id }) };
+  return { ...(had?.payload ? { outcome: "complete" } : act), ...(said && said.kind === "message" && { line: said.subject }) };
 }

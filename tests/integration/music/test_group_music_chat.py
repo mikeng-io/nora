@@ -142,7 +142,7 @@ async def test_it_is_said_after_each_change_whether_a_device_plays(
         assert "Play here" in note, what
     door = await aiohttp_client(world.door())
     await door.post("/v1/music/operations", headers=as_("theo"),
-                    json=op("play_on", device="phone-1"))
+                    json=op("play_on", subject="phone-1"))
     for what, note in (await _each_answer(chat, world, 3)).items():
         assert "Play here" not in note, what
     await chat.stop(asker=by("mei"))
@@ -157,7 +157,7 @@ async def test_a_device_that_fell_quiet_is_not_called_playing(
     await _ask_for(chat, world, "mei", 1)
     door = await aiohttp_client(world.door())
     await door.post("/v1/music/operations", headers=as_("theo"),
-                    json=op("play_on", device="phone-1"))
+                    json=op("play_on", subject="phone-1"))
     if paused:
         await chat.stop(asker=by("mei"))
     async with world.store()._engine.begin() as conn:
@@ -173,7 +173,7 @@ async def test_the_only_song_starts_at_once_where_a_device_plays(
 ) -> None:
     door = await aiohttp_client(world.door())
     await door.post("/v1/music/operations", headers=as_("theo"),
-                    json=op("play_on", device="phone-1"))
+                    json=op("play_on", subject="phone-1"))
     assert (await _ask_for(chat, world, "mei", 1)).note == "It starts now."
 
 

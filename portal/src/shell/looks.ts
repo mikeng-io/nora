@@ -6,13 +6,19 @@ import { store } from "./store";
 
 /** Ten hues, a clear step apart from each other and from copper, petal and the state colours. */
 export const HUES = Array.from({ length: 10 }, (_, step) => (step < 3 ? 78 : 134) + step * 23.5);
-export const SHAPES = ["circle", "squircle", "softSquare", "blob", "pebble", "bean", "hexagon", "wide", "tall"] as const;
-export const EYES = ["pupils", "small", "bigPupils", "sparkle", "happy", "calm", "sleepy", "wink", "lookUp", "tallPupils"] as const;
-export const MOUTHS = ["smile", "smileOpen", "grin", "line", "smirk", "cat", "open", "tongue", "teeth", "bigSmile"] as const;
+/** One colour's name for each hue, in their order. */
+export const COLOURS = ["amber", "olive", "green", "teal", "sky", "blue", "periwinkle", "violet", "plum", "pink"] as const;
+/* The words Nora keeps a look in. */
+export const SHAPES = ["circle", "squircle", "soft_square", "blob", "pebble", "bean", "hexagon", "wide", "tall"] as const;
+export const EYES = ["pupils", "small", "big_pupils", "sparkle", "happy", "calm", "sleepy", "wink", "look_up", "tall_pupils"] as const;
+export const MOUTHS = ["smile", "smile_open", "grin", "line", "smirk", "cat", "open", "tongue", "teeth", "big_smile"] as const;
+/** Those the drawing spells otherwise. */
+export const DRAWN = { soft_square: "softSquare", big_pupils: "bigPupils", look_up: "lookUp", tall_pupils: "tallPupils", smile_open: "smileOpen", big_smile: "bigSmile" } as const;
+type Drawing<T> = T extends keyof typeof DRAWN ? (typeof DRAWN)[T] : T;
 
 /** The one chosen, or those to pick from by their id; one this list does not know counts as none. */
-const from = <T extends string>(list: readonly T[], chosen: string | null | undefined, some = list.length): T[] =>
-  list.filter((v) => v === chosen).concat(list.includes(chosen as T) ? [] : list.slice(0, some));
+const from = <T extends string>(list: readonly T[], chosen: string | null | undefined, some = list.length) =>
+  list.filter((v) => v === chosen).concat(list.includes(chosen as T) ? [] : list.slice(0, some)).map((v) => ((DRAWN as Partial<Record<string, string>>)[v] ?? v) as Drawing<T>);
 
 /** What each person chose, by their id. */
 export const looks = store<ReadonlyMap<string, Look>>(new Map());
