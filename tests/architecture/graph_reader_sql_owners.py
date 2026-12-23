@@ -312,6 +312,7 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.others"),
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.tell"),
     ("nora.memory.adapters.sightings", "_shows"),
+    ("nora.memory.adapters.sightings", "_with_post"),
     ("nora.memory.adapters.sightings", "SightingErasure.erase_resting"),
     ("nora.memory.adapters.sightings", "SightingErasure.rested_on"),
     ("nora.memory.adapters.sightings", "SightingErasure.taken_back"),
