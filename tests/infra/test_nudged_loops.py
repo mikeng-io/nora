@@ -203,7 +203,7 @@ async def test_a_reflection_starts_when_a_clock_change_is_recorded(scenario, hel
         return await passes.any()
 
     async with _running(held, nudges, _reflecting(scenario, held, nudges, passes).run()):
-        await stimulus(scenario, "generated-review", kind="review_time")
+        await stimulus(scenario, "generated-deadline", kind="deadline")
         await _starts(held, reflects, said=said, interval=3600)
 
 

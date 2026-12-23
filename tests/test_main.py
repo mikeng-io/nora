@@ -743,7 +743,7 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                            otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None,
                            managed_services=SimpleNamespace(bindings=None, links=None),
                            registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
-                           lapsed_files=object(), drafts=_Drafts())
+                           lapsed_files=object(), drafts=_Drafts(), slots=None)
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))

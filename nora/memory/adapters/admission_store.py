@@ -384,9 +384,7 @@ class SqlAdmissionStore:
 
         try:
             await self._graph.write_admission(
-                GRAPH_TABLES[decision.row.kind],
-                row,
-                edges,
+                GRAPH_TABLES[decision.row.kind], row, edges,
                 base_state=base.state if base is not None and survivor is None else None,
                 retire=isinstance(decision.proposal, Retire),
                 merge=(base.id, survivor.id) if base is not None and survivor is not None else None,

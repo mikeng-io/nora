@@ -273,19 +273,19 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass and recognition's learning, started beside the poller when wired.
+    # Its perception pass, started beside the poller when wired, as `recognition_loop` is.
     social_perception: SocialPerception | None = None
     recognition_loop: Any = None
     # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
     owed_readings: MediaComprehension | None = None
-    # None unless story expiry and media custody are enabled. App.run
-    # starts expiry even with the poller disabled.
+    # None unless story expiry and media custody are enabled; started even without the poller.
     story_expiry: StoryMediaExpiry | None = None
     area_loops: tuple[Any, ...] = ()
     lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
     drafts: DraftSender | None = None
+    slots: Any = None  # each room's one speaking slot
 
 
 def wall_clock() -> datetime:
@@ -1022,7 +1022,7 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token, slots=slots,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

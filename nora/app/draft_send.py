@@ -131,12 +131,8 @@ class DraftSender:
         adapter = self._adapters[room.platform]
         identity = await adapter.resolve_identity()
 
-        taken = False
-
         async def _take() -> bool:
-            nonlocal taken
-            taken = await self._drafts.claim(draft.id, now=self._clock())
-            return taken
+            return await self._drafts.claim(draft.id, now=self._clock())
 
         handle = deliver.build(
             store=self._records, adapter=adapter, target=target,
@@ -152,9 +148,7 @@ class DraftSender:
                                  room=room_key(room.platform, room.primary_id))
         with act_event(f"draft-{draft.id}", authority):
             await handle.deliverer.deliver(words, source="draft", fulfils=False)
-        outcome = handle.deliverer.last_outcome
-        # A room lost before the draft was taken is a busy one: a later look says it.
-        return "busy" if outcome == "hold_unconfirmed" and not taken else outcome
+        return handle.deliverer.last_outcome
 
 
 def draft_sender(

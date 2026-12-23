@@ -88,7 +88,7 @@
 | contract document | the machine-readable description of every contract, generated from the types Nora serves and served by Nora herself |  | [design/api/README.md](design/api/README.md) |
 | conversation | one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room |  | [design/identity/rooms.md](design/identity/rooms.md) |
-| conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | conversational nicknames | names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims |  | [design/identity/identity.md](design/identity/identity.md) |
 | core | the tools every installation carries; region-, city- and provider-specific sources are never core |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | corpus binding | the trial count k and statistic by which a corpus binds repeated trials |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -223,6 +223,7 @@
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
 | notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
+| nudge | the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |

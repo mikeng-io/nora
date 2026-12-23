@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from nora.conversation.adapters.tools import replies
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import OutboundAttachment
+from nora.domain.room_hold import CURRENT_HOLD
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.schema import MESSAGES
@@ -253,6 +254,35 @@ async def test_a_turn_is_not_closed_before_its_written_lines_act_is_settled(worl
     assert row["state"] == "done" and nora.model.invocations == 0
     assert await reply_acts(world, row["payload"]["tag_id"]) == ["done"]
     assert len(await portal_lines(world)) == 2
+
+
+class _StallsOnce(SqlActStore):
+    """The process freezes past its hold on the room once a reply's act is reserved."""
+
+    stalled = False
+
+    async def reserve(self, act):
+        reserved = await super().reserve(act)
+        if not self.stalled:
+            self.stalled, CURRENT_HOLD.get()._valid_until = True, 0.0
+        return reserved
+
+
+async def test_a_reply_that_stalled_past_its_hold_is_written_by_the_turn_run_again(world):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    nora = process(world, Echo(), acts=_StallsOnce)
+    try:
+        await nora.run_next()
+        assert _said(await portal_lines(world)) == [("Fixture question", "sent")]
+        await due(world, turn_id)
+        assert (await nora.run_next()).id == turn_id
+    finally:
+        await nora.close()
+    row = await turn_row(world, turn_id)
+    assert _said(await portal_lines(world)) == [
+        ("Fixture question", "sent"), ("reply-to-Fixture question", "sent")]
+    assert row["state"] == "done" and row["result"]["disposition"] == "message_send"
+    assert await reply_acts(world, row["payload"]["tag_id"]) == ["done"]
 
 
 async def test_a_reply_whose_room_has_no_readable_holder_is_not_written(world):

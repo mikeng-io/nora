@@ -25,6 +25,7 @@ NO_NUDGE = {
     "infra/sql/bridge_store.py:claim_next": "takes the work",
     "infra/sql/bridge_store.py:record_admission": "notes a verdict on work already taken",
     "infra/sql/bridge_store.py:renew_lease": "keeps work already taken",
+    "infra/sql/bridge_store.py:record_step": "notes the step of a turn that runs",
     "platform/bridge/telemetry.py:record_attempt_started": "notes an attempt on work taken",
     "infra/sql/compute_jobs.py:set_checkpoint": "a running job's progress",
     "infra/sql/compute_jobs.py:claim": "takes the work",
@@ -34,6 +35,7 @@ NO_NUDGE = {
     "infra/sql/cognitive_graph_store.py:end_intention_by_clock_in": "ends the intention",
     "memory/adapters/admission_store.py:_additional_deliveries":
         "the first delivery's nudge names the same unit and the same times",
+    "memory/adapters/sightings.py:_hide": "hides the claim, so nothing falls due",
     "memory/adapters/proactive_claims.py:claim": "takes the work",
     "memory/adapters/proactive_claims.py:_settle_claims":
         "the poller asks again after each look, at its own pace",

@@ -395,6 +395,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1,
                                # A place's change notice is queued on the change's transaction.
                                'PresenceStore.replace_places publish': 1},
+ # A nudge is no act: it ends a loop's pause and says only that recorded work waits.
+ 'domain/work_nudges.py': {'send_nudge nudges.send': 1},
  # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.

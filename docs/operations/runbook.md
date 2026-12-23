@@ -874,8 +874,8 @@ python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/n
 ever — the same at-most-once rule reminders hold.
 
 **The room's slot (`room_hold`).** Every path that speaks in a room — a tag, a
-room command, a proactive turn, a job delivery, a lost-job notice, a relay —
-first holds the room through one row in `room_hold`: the room (the policy
+room command, a proactive turn, a job delivery, a lost-job notice, a relay, an
+approved draft, a link notice — first holds the room through one row in `room_hold`: the room (the policy
 room's `platform:primary_id`), the holder and `held_until`, on Postgres's
 clock. The holder renews it every 15 s and deletes it when done, a clean stop
 included. After a crash nobody deletes it: the room stays held, and its turns

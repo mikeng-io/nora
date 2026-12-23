@@ -372,15 +372,10 @@ class AdmissionService:
                 return choice, ()
             if base is not None and not keeps_scope(choice.row, base):
                 return Refusal("scope_widening", "citations"), ()
-            if context.occasion == "wake":
-                for entry in (choice, *choice.topics, *choice.deliveries):
-                    if refusal := await self._wake_room(entry.row, busy):
-                        return refusal, ()
-                    for link in entry.links:
-                        if link.source != entry.row.id and (
-                            refusal := await self._wake_room(rows.get(link.source), busy)
-                        ):
-                            return refusal, ()
+            if context.occasion == "wake" and (
+                refusal := await self._wake_rooms(choice, rows, busy)
+            ):
+                return refusal, ()
             references = [part.row.source_ref for part in (choice, *choice.topics)]
             references.extend(
                 rows[link.target].source_ref
@@ -623,6 +618,17 @@ class AdmissionService:
                 platform, room_id, split_room(portal)[1]):
             return None
         return Refusal("not_a_speaker", "base")
+
+    async def _wake_rooms(
+        self, choice: Admitted, rows: Mapping[str, RowFacts], busy: dict[str, bool],
+    ) -> Refusal | None:
+        """The first refusal of a row the wake would write or link from."""
+        for entry in (choice, *choice.topics, *choice.deliveries):
+            sources = (rows.get(x.source) for x in entry.links if x.source != entry.row.id)
+            for row in (entry.row, *sources):
+                if refusal := await self._wake_room(row, busy):
+                    return refusal
+        return None
 
     async def _wake_room(self, row: RowFacts | None, busy: dict[str, bool]) -> Refusal | None:
         """Refuse a wake write to a held room's intention, reading each room's slot once."""

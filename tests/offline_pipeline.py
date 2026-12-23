@@ -57,9 +57,8 @@ def build_offline_pipeline(
     quote_window: QuoteWindow | None = None,
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
-    extra_adapters: Mapping[str, Any] | None = None,
+    extra_adapters: Mapping[str, Any] | None = None, holds: Any = None,
     room_commands: Any = None, portal_lines: Any = None, graph: Any = None, asked_about: Any = None,
-    holds: Any = None,
 ) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 

@@ -23,7 +23,10 @@ from nora.access import IdentityAccess
 from nora.app.bridge_queue import WorkRunner
 from nora.app.composition_fire import _tell_about_lost_jobs
 from nora.app.compute_poller import ComputeJobPoller
+from nora.app.link_notices import DirectNotices
 from nora.app.proactive_poller import ProactivePoller
+from nora.domain.identity import Identifier
+from nora.domain.managed import AccountState, ManagedAccount
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
@@ -39,7 +42,7 @@ from tests.infra.test_compute_job_ownership import _job, _store, _succeeded
 from tests.test_guards_deliverer import _deliverer
 from tests.test_guards_deliverer import doctrine as doctrine
 from tests.test_guards_deliverer import store as store
-from tests.test_relay import SIGNAL_ROOM, _policy, _relay, _send
+from tests.test_relay import DISCORD_ROOM, MILES, SIGNAL_ROOM, _policy, _relay, _send
 from tests.unit.test_engagement_pipeline import (
     ScriptedRunner,
     _build_pipeline,
@@ -50,6 +53,7 @@ from tests.unit.test_engagement_pipeline import (
 
 ROOM = ("signal", "g1")
 NAME = "signal:g1"
+DIRECT = ("signal", "b0000001-0000-4000-8000-000000000001")
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -140,7 +144,7 @@ async def test_while_one_process_holds_a_room_every_speaking_path_in_another_is_
 ):
     a, b = processes(), processes()
     job = _job()
-    rooms = [ROOM, ("signal", SIGNAL_ROOM), (job.platform, job.conversation_id)]
+    rooms = [ROOM, DIRECT, ("signal", SIGNAL_ROOM), (job.platform, job.conversation_id)]
     for key in rooms:
         assert await a.try_acquire(key) is not None
 
@@ -208,6 +212,17 @@ async def test_while_one_process_holds_a_room_every_speaking_path_in_another_is_
     # Relay: it says it did not go.
     relay, fire, _ = _relay(_policy(), slots=b)
     assert (await _send(relay))["status"] == "unavailable" and fire.spoken == []
+
+    # Words their asker approved, and a link notice: both wait for a later look.
+    assert await relay.say_approved(
+        room="signal", text="generated words", requester=MILES, from_platform="discord",
+        from_conversation_id=DISCORD_ROOM, say=speak) == "busy"
+    account = ManagedAccount("account-1", "person-1", "signal", frozenset(
+        {Identifier("signal", "uuid", DIRECT[1])}), AccountState.BOUND)
+    assert not await DirectNotices(
+        adapters={"signal": SinkSender()}, records=None, doctrine_store=None, canary="",
+        metrics=Metrics(), slots=b).deliver(account, "generated notice")
+    assert spoken == []
 
     # Positive control: once A lets go, B takes every one of them.
     for key in rooms:
@@ -519,7 +534,8 @@ async def test_a_queued_direct_turn_runs_next_with_no_slip_and_a_direct_turn_wai
 def _waiting(url: str):
     async def check() -> bool:
         return bool(await _sql(url, "SELECT 1 FROM pg_stat_activity WHERE"
-                               " wait_event_type = 'Lock' AND query LIKE '%room_hold%'"))
+                               " datname = current_database() AND wait_event_type = 'Lock'"
+                               " AND query LIKE '%room_hold%'"))
     return check
 
 

@@ -421,8 +421,7 @@ class Deliverer(PollActs):
         # Render once so guards, audit and transport share the text and its style offsets.
         styled = render_markdown(text)
 
-        # Check both forms because removing Markdown delimiters can reveal or obscure a doctrine
-        # match.
+        # Check both forms: removing Markdown delimiters can reveal or obscure a doctrine match.
         reason = self._leak.check(styled.text) or self._leak.check(drafted)
         if reason:
             log.error("doctrine_leak_blocked: %s (tag=%s)", reason, self._tag_id)
@@ -449,7 +448,6 @@ class Deliverer(PollActs):
         # The room's hold first: the decision after it may use up the one try a draft has.
         if not await self._hold_confirmed():
             return False
-        # Apply the last-inch send decision before auditing or reaching the wire.
         if await self._withheld(styled.text):
             log.info("send withheld: %s (tag=%s, %d chars)",
                      self._last_outcome, self._tag_id, len(styled.text))
@@ -500,7 +498,8 @@ class Deliverer(PollActs):
         try:
             async def send() -> SendResult:
                 if self._hold_lapsed():
-                    return SendResult(ok=False)
+                    # A line's act stays open under its handle: the turn run again writes it.
+                    return SendResult(ok=False, uncertain=line is not None)
                 return await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
@@ -545,7 +544,7 @@ class Deliverer(PollActs):
         if result.ok:
             self._sent_message_ids.append(line.row_id if line else row_id)
             self._delivered_count += 1
-            # Fallback counts as visible delivery but cannot establish model-authored success.
+            # Fallback is visible delivery, never model-authored success.
             if source != "fallback" and (not attachments or outbound.text.strip()):
                 self._sent_texts.append(outbound.text)
             self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)

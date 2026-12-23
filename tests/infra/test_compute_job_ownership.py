@@ -309,7 +309,8 @@ def _waiting(url: str, prefix: str):
     """A check that some statement starting with `prefix` waits on a lock."""
     async def check() -> bool:
         return bool(await _sql(url, "SELECT 1 FROM pg_stat_activity WHERE"
-                               " wait_event_type = 'Lock' AND query LIKE :p", p=prefix + "%"))
+                               " datname = current_database() AND wait_event_type = 'Lock'"
+                               " AND query LIKE :p", p=prefix + "%"))
     return check
 
 
