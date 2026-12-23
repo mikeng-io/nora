@@ -221,13 +221,12 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
-#: What a caller may tell the instrumentation: which trace the request belongs to.
+#: All that a span takes from a caller's own words, which may hold anything: the request's trace.
 _TRACE_HEADERS = ("traceparent", "tracestate", "baggage")
 
 
 def _what_a_span_may_say(request: Any) -> Any:
-    """The request as its route template, this server's own address and its trace. A caller may
-    put anything in the rest, and spans leave the process."""
+    """The request as its route template, this server's own address and its trace, no more."""
     from opentelemetry.util.http import sanitize_method
 
     resource = getattr(request.match_info.route, "resource", None)
