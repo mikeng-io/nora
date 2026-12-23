@@ -40,9 +40,9 @@ DEFAULT_MAX_CONCURRENT = 4
 # under a live reader would be read and paid for twice.
 TURN_SECONDS = 600
 READ_SECONDS = 540
-#: The wait after each failed try; the try after the last wait is the last one.
+#: The wait before each later look at an item that could not be read; after the last, no more.
 AGAIN_AFTER_SECONDS = (60, 600, 3_600, 4 * 3_600, 12 * 3_600)
-MOST_TRIES = len(AGAIN_AFTER_SECONDS) + 1
+MOST_LOOKS = len(AGAIN_AFTER_SECONDS)
 #: The longest time since it was last sent that an unread item may still be read.
 TOO_OLD_SECONDS = 3 * 86_400
 LOOK_SECONDS = 60.0
@@ -51,6 +51,7 @@ DUE_PER_LOOK = 20
 FINAL_REASONS = frozenset({
     "too_large", "unsupported_format", "unsupported_payload", "no_text_describer",
     "no_image_describer", "no_video_describer", "no_audio_describer", "too_old", "disabled",
+    "never_finished",
 })
 
 
@@ -122,18 +123,22 @@ class MediaComprehension:
         for subject in subjects:
             if subject.label == "sticker" and not self._stickers_enabled:
                 continue
-            await self._owe(subject, platform=platform, conversation_id=conversation_id)
+            owed = await self._owe(subject, platform=platform, conversation_id=conversation_id)
             if subject.blob.sha256 in self._inflight:
                 continue
             self._inflight.add(subject.blob.sha256)
             self._spawn(self._run(
                 subject=subject, platform=platform,
-                conversation_id=conversation_id, person=person, timestamp=timestamp,
+                conversation_id=conversation_id, person=person, timestamp=timestamp, owed=owed,
             ))
+
+    def keep_no_record(self) -> None:
+        """Read what arrives and nothing later: no item is marked as owed or looked at again."""
+        self._owed = None
 
     async def run(self) -> None:
         """Read what a stopped process or an outage left unread, at start and every minute."""
-        while True:
+        while self._owed is not None:
             try:
                 await self.read_due()
             except Exception:
@@ -155,20 +160,24 @@ class MediaComprehension:
                     transcript=item.content if item.label in CONTENT_LABELS else "",
                 ),
                 platform=item.platform, conversation_id=item.conversation_id, person=None,
-                timestamp=0,
+                timestamp=0, owed=self._owed, look=True,
             )
 
-    async def _owe(self, subject: Subject, *, platform: str, conversation_id: str) -> None:
-        """Mark a readable subject as owed; a failure costs only the later tries."""
+    async def _owe(
+        self, subject: Subject, *, platform: str, conversation_id: str,
+    ) -> OwedReadings | None:
+        """Mark a readable subject as owed and give where; None leaves it one unmarked read."""
         if self._owed is None or not _readable(subject.blob):
-            return
+            return None
         try:
             await self._owed.owe(
                 sha256=subject.blob.sha256, label=subject.label, platform=platform,
-                conversation_id=conversation_id, now_ms=self._now_ms(), most_tries=MOST_TRIES,
+                conversation_id=conversation_id, now_ms=self._now_ms(),
             )
         except Exception:
             log.exception("could not mark %s as owed a reading", subject.blob.handle)
+            return None
+        return self._owed
 
     def _now_ms(self) -> int:
         return int(self._clock() * 1000)
@@ -195,7 +204,8 @@ class MediaComprehension:
 
     async def _run(
         self, *, subject: Subject, platform: str, conversation_id: str,
-        person: PersonRef | None, timestamp: int,
+        person: PersonRef | None, timestamp: int, owed: OwedReadings | None = None,
+        look: bool = False,
     ) -> None:
         """Contain background errors and release the slot on every exit."""
         try:
@@ -205,7 +215,7 @@ class MediaComprehension:
                 await self._read(
                     subject=subject, platform=platform,
                     conversation_id=conversation_id, person=person,
-                    timestamp=timestamp, owed=self._owed,
+                    timestamp=timestamp, owed=owed, look=look,
                 )
         except Exception:
             log.exception("media comprehension failed for %s", subject.blob.handle)
@@ -216,7 +226,7 @@ class MediaComprehension:
     async def _read(
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
-        owed: OwedReadings | None = None,
+        owed: OwedReadings | None = None, look: bool = False,
     ) -> Perceived:
         """Run one bounded read under its own trace root."""
         try:
@@ -236,7 +246,7 @@ class MediaComprehension:
                 return await self._comprehend(
                     subject=subject, platform=platform,
                     conversation_id=conversation_id, person=person,
-                    timestamp=timestamp, context=context, owed=owed,
+                    timestamp=timestamp, context=context, owed=owed, look=look,
                 )
         except Exception:
             log.exception("media comprehension failed for %s", subject.blob.handle)
@@ -245,7 +255,7 @@ class MediaComprehension:
     async def _comprehend(
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
-        owed: OwedReadings | None = None,
+        owed: OwedReadings | None = None, look: bool = False,
     ) -> Perceived:
         blob, label = subject.blob, subject.label
         if not _readable(blob):
@@ -262,14 +272,21 @@ class MediaComprehension:
         if existing is not None and self._already_read(existing, label):
             # Avoid counting duplicate sightings as successful reads when no comprehension ran.
             return self._count(platform, label, "nothing_found", "already_read")
-        if owed is None:
+        if look and existing is None:
+            # Withdrawn or deleted since the look chose it; only a new arrival may read it.
+            return self._count(platform, label, "unavailable", "withdrawn")
+        if owed is None or (existing is None and blob.sha256 not in found.revoked):
             return await self._look(subject, existing, platform=platform, context=context)
         now_ms = self._now_ms()
         turn = await owed.take_turn(
-            sha256=blob.sha256, now_ms=now_ms, until_ms=now_ms + TURN_SECONDS * 1000)
+            sha256=blob.sha256, now_ms=now_ms, until_ms=now_ms + TURN_SECONDS * 1000, look=look)
         if turn is None:
             return self._count(platform, label, "unavailable", "in_flight")
-        seen = await self._look_in_turn(subject, existing, turn, platform=platform)
+        if look and turn.looks > MOST_LOOKS:
+            # Every look puts its turn back unless its process died, so the last one died.
+            seen = self._count(platform, label, "unavailable", "never_finished")
+        else:
+            seen = await self._look_in_turn(subject, existing, turn, platform=platform)
         if seen.status != "ok":
             await self._put_back(owed, subject, turn, seen.reason)
         return seen
@@ -297,14 +314,14 @@ class MediaComprehension:
     ) -> None:
         """Set the next try, or give up when no later one could end differently."""
         wordless = subject.label in CONTENT_LABELS and not subject.transcript
-        final = reason in FINAL_REASONS or wordless or turn.tries >= MOST_TRIES
+        final = reason in FINAL_REASONS or wordless or turn.looks >= MOST_LOOKS
         if final:
-            log.warning("gave up reading %s after %d tries: %s",
-                        subject.blob.handle, turn.tries, reason)
+            log.warning("gave up reading %s after %d later looks: %s",
+                        subject.blob.handle, turn.looks, reason)
         await owed.put_back(
-            sha256=subject.blob.sha256, tries=turn.tries, reason=reason,
+            sha256=subject.blob.sha256, until_ms=turn.until_ms, reason=reason,
             due_ms=None if final
-            else self._now_ms() + AGAIN_AFTER_SECONDS[turn.tries - 1] * 1000,
+            else self._now_ms() + AGAIN_AFTER_SECONDS[turn.looks] * 1000,
         )
 
     async def _look(

@@ -18,7 +18,7 @@ _M = MEDIA_OBJECTS.c
 _MARK = _M.provenance["reading"]
 _STATE = _MARK["state"].astext
 _LABEL = _MARK["label"].astext
-_TRIES = _MARK["tries"].astext.cast(sa.Integer)
+_LOOKS = sa.func.coalesce(_MARK["looks"].astext.cast(sa.Integer), 0)
 _DUE_MS = _MARK["due_ms"].astext.cast(sa.BigInteger)
 _SINCE_MS = _MARK["since_ms"].astext.cast(sa.BigInteger)
 
@@ -47,40 +47,40 @@ class SqlOwedReadings:
 
     async def owe(
         self, *, sha256: str, label: str, platform: str, conversation_id: str, now_ms: int,
-        most_tries: int,
     ) -> None:
         mark = sa.cast({
             "state": "owed", "label": label, "platform": platform,
             "conversation_id": conversation_id, "since_ms": now_ms, "due_ms": now_ms,
-        }, pg.JSONB).op("||")(sa.func.jsonb_build_object(
-            "tries", sa.func.least(sa.func.coalesce(_TRIES, 0), most_tries - 1)))
+        }, pg.JSONB)
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(MEDIA_OBJECTS).where(
                 _M.sha256 == sha256, _unread(sa.literal(label)),
-                _STATE.is_distinct_from("reading"),
+                sa.or_(_STATE.is_distinct_from("reading"), now_ms >= _DUE_MS),
             ).values(provenance=_marked(mark)))
 
-    async def take_turn(self, *, sha256: str, now_ms: int, until_ms: int) -> Turn | None:
+    async def take_turn(
+        self, *, sha256: str, now_ms: int, until_ms: int, look: bool,
+    ) -> Turn | None:
         mark = sa.cast({"state": "reading", "due_ms": until_ms}, pg.JSONB).op("||")(
-            sa.func.jsonb_build_object("tries", _TRIES + 1))
+            sa.func.jsonb_build_object("looks", _LOOKS + int(look)))
         async with self._engine.begin() as conn:
             row = (await conn.execute(sa.update(MEDIA_OBJECTS).where(
                 _M.sha256 == sha256, _due(now_ms),
             ).values(provenance=_marked(mark)).returning(
-                _TRIES.label("tries"), _SINCE_MS.label("since_ms"),
+                _LOOKS.label("looks"), _SINCE_MS.label("since_ms"),
             ))).one_or_none()
-        return None if row is None else Turn(tries=row.tries, since_ms=row.since_ms)
+        return None if row is None else Turn(row.looks, row.since_ms, until_ms)
 
     async def put_back(
-        self, *, sha256: str, tries: int, reason: str, due_ms: int | None,
+        self, *, sha256: str, until_ms: int, reason: str, due_ms: int | None,
     ) -> None:
         mark = sa.cast({
             "state": "gave_up" if due_ms is None else "owed", "reason": reason, "due_ms": due_ms,
         }, pg.JSONB)
         async with self._engine.begin() as conn:
-            # The try number fences out a reader whose turn ran out and went to another.
+            # The turn's end fences out a reader whose turn ran out and went to another.
             await conn.execute(sa.update(MEDIA_OBJECTS).where(
-                _M.sha256 == sha256, _STATE == "reading", tries == _TRIES,
+                _M.sha256 == sha256, _STATE == "reading", until_ms == _DUE_MS,
             ).values(provenance=_marked(mark)))
 
     async def due_readings(self, *, now_ms: int, limit: int) -> tuple[OwedReading, ...]:

@@ -15,7 +15,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.owed_readings import SqlOwedReadings
-from nora.ingest.comprehension import MOST_TRIES, MediaComprehension
+from nora.ingest.comprehension import MOST_LOOKS, MediaComprehension
 from nora.ingest.stages import media as media_stage
 from nora.ingest.stickers import StickerReader
 from nora.obs.metrics import Metrics
@@ -23,6 +23,7 @@ from nora.platform.registry import MediaSourceRegistry
 from nora.testing import FakeBlobStore, FakeMediaInterpreter, FakeMediaSource, FakeTranscriber
 
 PICTURE = b"\xff\xd8\xff generated picture"
+SECOND = b"\xff\xd8\xff another generated picture"
 VOICE = b"generated voice"
 STICKER = b"\x89PNG\r\n\x1a\n generated sticker"
 START = 1_767_312_000.0
@@ -30,7 +31,7 @@ HOUR = 3_600
 IMAGE = MediaRef(platform_id="picture", media_type="image/jpeg")
 STICKER_REF = MediaRef(platform_id="", media_type="image/png", sticker=True,
                        fetch_token="sticker:p:1")  # noqa: S106 - a generated sticker id
-SENT = {"picture": PICTURE, "voice": VOICE, "sticker:p:1": STICKER}
+SENT = {"picture": PICTURE, "second": SECOND, "voice": VOICE, "sticker:p:1": STICKER}
 
 
 def _sha(data: bytes) -> str:
@@ -50,6 +51,16 @@ class _Slow(FakeMediaInterpreter):
         self.asked.set()
         await self.release.wait()
         return answer
+
+
+class _MarksFail(SqlOwedReadings):
+    async def owe(self, **mark) -> None:
+        raise ConnectionError("generated outage")
+
+
+class _SavesFail(SqlMediaObjectStore):
+    async def save(self, *, obj) -> bool:
+        return False
 
 
 class _World:
@@ -106,6 +117,15 @@ class _Process:
     async def work(self) -> None:
         while self.spawned:
             await self.spawned.pop()
+
+    async def look_and_die(self) -> None:
+        """Look for owed readings and be killed once the model has been asked, if it is."""
+        look = asyncio.create_task(self.reader.read_due())
+        asked = asyncio.create_task(self.model.asked.wait())
+        await asyncio.wait({look, asked}, return_when=asyncio.FIRST_COMPLETED, timeout=20)
+        for task in (look, asked):
+            task.cancel()
+        await asyncio.gather(look, asked, return_exceptions=True)
 
     def stop(self) -> None:
         while self.spawned:
@@ -179,11 +199,11 @@ async def test_a_picture_that_always_fails_is_given_up_with_its_reason(world):
     nora = world.process(FakeMediaInterpreter(available=False, reason="timeout"))
     await nora.receive()
     await nora.work()
-    for _ in range(MOST_TRIES + 3):
+    for _ in range(MOST_LOOKS + 3):
         world.now += 12 * HOUR
         await nora.reader.read_due()
 
-    assert len(nora.model.calls) == MOST_TRIES
+    assert len(nora.model.calls) == 1 + MOST_LOOKS
     assert (await world.held()).reading_given_up
     assert (await world.mark())["reason"] == "timeout"
 
@@ -191,7 +211,7 @@ async def test_a_picture_that_always_fails_is_given_up_with_its_reason(world):
     await nora.work()
     world.now += 12 * HOUR
     await nora.reader.read_due()
-    assert len(nora.model.calls) == MOST_TRIES + 1, "sending it again earns one try"
+    assert len(nora.model.calls) == 2 + MOST_LOOKS, "sending it again earns one try"
     assert (await world.held()).reading_given_up
 
 
@@ -268,10 +288,11 @@ async def test_only_one_of_two_takes_at_the_same_moment_gets_the_turn(world):
     nora.stop()
     now_ms = int(world.now * 1000)
     turns = await asyncio.gather(*(
-        world.owed.take_turn(sha256=_sha(PICTURE), now_ms=now_ms, until_ms=now_ms + 600_000)
+        world.owed.take_turn(
+            sha256=_sha(PICTURE), now_ms=now_ms, until_ms=now_ms + 600_000, look=True)
         for _ in range(4)
     ))
-    assert [turn.tries for turn in turns if turn is not None] == [1]
+    assert [turn.looks for turn in turns if turn is not None] == [1]
 
 
 async def test_a_reader_whose_turn_ran_out_cannot_end_the_next_ones(world):
@@ -279,14 +300,15 @@ async def test_a_reader_whose_turn_ran_out_cannot_end_the_next_ones(world):
     await nora.receive()
     nora.stop()
     now_ms = int(world.now * 1000)
-    late = await world.owed.take_turn(sha256=_sha(PICTURE), now_ms=now_ms, until_ms=now_ms + 1)
+    late = await world.owed.take_turn(
+        sha256=_sha(PICTURE), now_ms=now_ms, until_ms=now_ms + 1, look=False)
     current = await world.owed.take_turn(
-        sha256=_sha(PICTURE), now_ms=now_ms + 1, until_ms=now_ms + 9)
+        sha256=_sha(PICTURE), now_ms=now_ms + 1, until_ms=now_ms + 9, look=False)
     await world.owed.put_back(
-        sha256=_sha(PICTURE), tries=late.tries, reason="late", due_ms=None)
+        sha256=_sha(PICTURE), until_ms=late.until_ms, reason="late", due_ms=None)
     assert (await world.mark())["state"] == "reading"
     await world.owed.put_back(
-        sha256=_sha(PICTURE), tries=current.tries, reason="current", due_ms=None)
+        sha256=_sha(PICTURE), until_ms=current.until_ms, reason="current", due_ms=None)
     assert (await world.mark())["reason"] == "current"
 
 
@@ -322,3 +344,120 @@ async def test_a_withdrawn_picture_is_not_read_later(world):
         await conn.execute(sa.text("DELETE FROM graph_media_revocation"))
     await nora.reader.read_due()
     assert len(nora.model.calls) == 1
+
+
+@pytest.mark.parametrize("broken", ["mark", "row"])
+async def test_a_picture_that_could_not_be_marked_is_still_read_as_it_arrives(world, broken):
+    if broken == "mark":
+        world.owed = _MarksFail(world.engine)
+    else:
+        world.store = _SavesFail(world.engine)
+    nora = world.process()
+    await nora.receive()
+    await nora.work()
+    assert len(nora.model.calls) == 1
+    assert (await world.held()).description == "a cartoon cat"
+
+
+@pytest.mark.parametrize("gone", [
+    "INSERT INTO graph_media_revocation (unit, sha256, owner_kind, owner_id) "
+    "VALUES ('unit', :sha256, 'hide', '1')",
+    "DELETE FROM media_objects WHERE sha256 = :sha256",
+], ids=["withdrawn", "deleted"])
+async def test_a_picture_gone_while_the_look_reads_another_is_not_read(world, gone):
+    stopped = world.process()
+    await stopped.receive()
+    world.now += 1
+    await stopped.receive(MediaRef(platform_id="second", media_type="image/jpeg"))
+    stopped.stop()
+
+    nora = world.process(_Slow())
+    look = asyncio.create_task(nora.reader.read_due())
+    await asyncio.wait_for(nora.model.asked.wait(), 20)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(gone), {"sha256": _sha(SECOND)})
+    nora.model.release.set()
+    await look
+
+    assert (await world.held()).comprehended
+    assert len(nora.model.calls) == 1
+    assert await world.store.get(sha256=_sha(SECOND)) is None
+
+
+async def test_a_picture_sent_many_times_in_an_outage_is_read_when_the_model_is_back(world):
+    nora = world.process(FakeMediaInterpreter(available=False, reason="timeout"))
+    for _ in range(3 * MOST_LOOKS):
+        await nora.receive()
+        await nora.work()
+        world.now += 5
+    assert not (await world.held()).reading_given_up
+
+    nora.model.available = True
+    world.now += HOUR
+    await nora.reader.read_due()
+    assert (await world.held()).description == "a cartoon cat"
+
+
+async def test_sending_a_picture_that_always_fails_costs_one_call_each_beside_its_looks(world):
+    nora = world.process(FakeMediaInterpreter(available=False, reason="timeout"))
+    sends = 4 * MOST_LOOKS
+    for _ in range(sends):
+        await nora.receive()
+        await nora.work()
+        for _ in range(3):
+            world.now += 4 * HOUR
+            await nora.reader.read_due()
+    assert len(nora.model.calls) == sends + MOST_LOOKS
+    assert (await world.held()).reading_given_up
+
+
+async def test_a_picture_whose_reader_always_dies_is_given_up_without_another_call(world):
+    stopped = world.process()
+    await stopped.receive()
+    stopped.stop()
+    calls = 0
+    for _ in range(MOST_LOOKS + 3):
+        dying = world.process(_Slow())
+        await dying.look_and_die()
+        calls += len(dying.model.calls)
+        world.now += 601
+    assert calls == MOST_LOOKS
+    assert (await world.mark())["reason"] == "never_finished"
+
+    nora = world.process()
+    await nora.receive()
+    await nora.work()
+    assert len(nora.model.calls) == 1, "sending it again earns one try"
+    assert (await world.held()).comprehended
+
+
+async def test_a_picture_sent_again_after_its_reader_died_long_ago_is_read(world):
+    stopped = world.process()
+    await stopped.receive()
+    stopped.stop()
+    await world.process(_Slow()).look_and_die()
+    world.now += 4 * 24 * HOUR
+
+    nora = world.process()
+    await nora.receive()
+    await nora.work()
+    assert len(nora.model.calls) == 1
+    assert (await world.held()).comprehended
+
+
+async def test_a_reader_that_keeps_no_record_reads_an_arrival_another_was_reading(world):
+    source = world.process()
+    await source.receive()
+    source.stop()
+    await world.process(_Slow()).look_and_die()
+    assert (await world.mark())["state"] == "reading"
+
+    subject = world.process(FakeMediaInterpreter(available=False))
+    subject.reader.keep_no_record()
+    copied = await world.mark()
+    await asyncio.wait_for(subject.reader.run(), 5)
+    assert subject.model.calls == []
+    await subject.receive()
+    await subject.work()
+    assert len(subject.model.calls) == 1
+    assert await world.mark() == copied, "a subject writes no mark"

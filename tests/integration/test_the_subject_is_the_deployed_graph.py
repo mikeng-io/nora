@@ -113,8 +113,9 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     assert not requests
     assert subject.deps.graph_observe is not None
     assert subject.deps.access is subject.deps.ingest._access
-    assert subject.deps.ingest._comprehension is not None
-    assert subject.deps.owed_readings is None  # a copied record's debts are the source's
+    # A copied record's marks are the source's: the subject reads arrivals and keeps no marks.
+    assert subject.deps.ingest._comprehension is subject.deps.owed_readings
+    assert subject.deps.owed_readings._owed is None
     assert subject.deps.managed_link_delivery is None  # the generated subject uses file identity
 
 

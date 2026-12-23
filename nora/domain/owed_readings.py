@@ -22,10 +22,12 @@ class OwedReading:
 
 @dataclass(frozen=True, slots=True)
 class Turn:
-    """One process's turn at one item: which try it is, and when the item was last sent."""
+    """One process's turn at one item: how many later looks it has had, this one included, when it
+    was last sent, and when the turn runs out, which no other turn at it shares."""
 
-    tries: int
+    looks: int
     since_ms: int
+    until_ms: int
 
 
 class OwedReadings(Protocol):
@@ -33,21 +35,23 @@ class OwedReadings(Protocol):
 
     async def owe(
         self, *, sha256: str, label: str, platform: str, conversation_id: str, now_ms: int,
-        most_tries: int,
     ) -> None:
-        """Mark an unread item as due now, unless a process is reading it. One that was given up
-        gets a single try more."""
+        """Mark an unread item as due now, unless a process is reading it. The looks it has had
+        still count."""
         ...
 
-    async def take_turn(self, *, sha256: str, now_ms: int, until_ms: int) -> Turn | None:
-        """The turn to read a due item, held until `until_ms`; None when there is none to take."""
+    async def take_turn(
+        self, *, sha256: str, now_ms: int, until_ms: int, look: bool,
+    ) -> Turn | None:
+        """The turn to read a due item, held until `until_ms`; None when there is none to take.
+        Only a later `look` is counted, never the read of an item that was just sent."""
         ...
 
     async def put_back(
-        self, *, sha256: str, tries: int, reason: str, due_ms: int | None,
+        self, *, sha256: str, until_ms: int, reason: str, due_ms: int | None,
     ) -> None:
-        """End the turn that was try number `tries` without a reading: due again at `due_ms`, or
-        given up with None."""
+        """End the turn held until `until_ms` without a reading: due again at `due_ms`, or given
+        up with None."""
         ...
 
     async def due_readings(self, *, now_ms: int, limit: int) -> tuple[OwedReading, ...]:
