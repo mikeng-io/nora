@@ -1,0 +1,169 @@
+"""Route declarations for `graph` `drafts` and the `intake` `approval` on Nora's v1 API."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any, Literal, cast
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from nora.conversation.app.direct_transcript import TextScreen
+from nora.conversation.app.drafts import (
+    Approval,
+    Approvals,
+    DraftReads,
+    RoomLabel,
+    ShownDraft,
+    ViewerAccess,
+)
+from nora.conversation.domain.direct_transcript import DirectAccess
+from nora.conversation.domain.drafts import DraftReason, Drafts, DraftState
+from nora.domain.api import (
+    DEFAULT_PAGE_LIMIT,
+    CallerKind,
+    ContractName,
+    OperationAnswer,
+    OperationRequest,
+    Page,
+    Read,
+    ReadRequest,
+)
+from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+class DraftItem(BaseModel):
+    """Words Nora proposes to say in a room for the caller. The room hears `said_as: text`.
+    `text` is null where Nora may not say it, `room` where the caller may not view the room."""
+
+    id: str
+    text: str | None
+    said_as: str
+    room: str | None
+    platform: str
+    state: DraftState
+    reason: DraftReason | None = None
+    made_at: datetime
+    open_until: datetime
+    approved_at: datetime | None = None
+    settled_at: datetime | None = None
+
+
+class ApproveDraftOperation(BaseModel):
+    """Typed request body for `approval`: the caller tells Nora to say a draft of theirs, as it
+    stands and once. A draft never changes, so its id names its exact words and room."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["approval"]
+    draft: UUID
+
+
+class ApprovalOperationItem(BaseModel):
+    """What an approval came to: how its draft stands now, and when the approval was recorded,
+    null when it changed nothing."""
+
+    id: str
+    kind: Literal["approval"]
+    draft: str
+    state: DraftState
+    reason: DraftReason | None = None
+    recorded_at: datetime | None = None
+
+
+def _to_item(shown: ShownDraft) -> DraftItem:
+    draft = shown.draft
+    return DraftItem(
+        id=str(draft.id), text=shown.text, said_as=draft.said_as, room=shown.room,
+        platform=draft.room.platform, state=shown.state, reason=shown.reason,
+        made_at=draft.made_at, open_until=draft.open_until, approved_at=draft.approved_at,
+        settled_at=draft.settled_at)
+
+
+def _to_approval(approval: Approval) -> ApprovalOperationItem:
+    return ApprovalOperationItem(
+        id=str(approval.id), kind="approval", draft=str(approval.draft_id), state=approval.state,
+        reason=approval.reason, recorded_at=approval.recorded_at)
+
+
+def _person(caller: Any) -> str:
+    if caller.person_id is None:
+        raise ValueError("draft routes require a person caller")
+    return str(caller.person_id)
+
+
+def drafts_route(
+    *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess, screen: TextScreen,
+    room_label: RoomLabel | None = None, clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[DraftItem]:
+    """Declare the `graph` `drafts` collection: the caller's own drafts, paged, and one by id."""
+    reads = DraftReads(drafts=drafts, access=access, viewer_access=viewer_access, screen=screen,
+                       room_label=room_label, clock=clock)
+
+    async def _list(request: ReadRequest) -> Read[Page[DraftItem]]:
+        result = await reads.list_drafts(
+            _person(request.caller), cursor=request.cursor,
+            limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT)
+        if result.payload is None:
+            return cast("Read[Page[DraftItem]]", result)
+        page: Page[DraftItem] = replace(
+            cast("Any", result.payload), items=tuple(map(_to_item, result.payload.items)))
+        return replace(cast("Any", result), payload=page)
+
+    async def _get(request: ReadRequest) -> Read[DraftItem]:
+        if request.item_id is None:
+            raise ValueError("get_draft requires item_id")
+        result = await reads.get_draft(_person(request.caller), ref=request.item_id)
+        payload = _to_item(result.payload) if result.payload is not None else None
+        mapped: Read[DraftItem] = replace(cast("Any", result), payload=payload)
+        return mapped
+
+    return CollectionRoute(
+        contract=ContractName.GRAPH, collection="drafts", stable_name="drafts",
+        item_type=DraftItem, callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list, item_handler=_get, paged=True,
+        description="The caller's own drafts, newest first. `approved` is on its way; `sent`, "
+                    "`lapsed`, `refused` and `uncertain` are how a draft ended.",
+    )
+
+
+def approval_operations_route(
+    *, drafts: Drafts, access: DirectAccess, screen: TextScreen, sent: bool,
+    clock: Callable[[], datetime] = _now_utc,
+) -> OperationRoute:
+    """Declare `approval` on `POST /v1/intake/operations` and its read-back. `sent` says whether
+    a running Nora sends approved drafts; until one does, every approval is unavailable."""
+    approvals = Approvals(drafts=drafts, access=access, screen=screen, sent=sent, clock=clock)
+
+    async def _submit(request: OperationRequest) -> OperationAnswer[ApprovalOperationItem]:
+        body = request.payload
+        if not isinstance(body, ApproveDraftOperation):
+            raise TypeError("unexpected approval operation payload")
+        answer = await approvals.take(
+            actor=_person(request.caller), operation_id=body.id, draft_id=body.draft)
+        payload = _to_approval(answer.payload) if answer.payload is not None else None
+        mapped: OperationAnswer[ApprovalOperationItem] = replace(
+            cast("Any", answer), payload=payload)
+        return mapped
+
+    async def _get(request: ReadRequest) -> Read[ApprovalOperationItem]:
+        if request.item_id is None:
+            raise ValueError("get_operation requires item_id")
+        read = await approvals.get(_person(request.caller), operation_id=request.item_id)
+        payload = _to_approval(read.payload) if read.payload is not None else None
+        mapped: Read[ApprovalOperationItem] = replace(cast("Any", read), payload=payload)
+        return mapped
+
+    return OperationRoute(
+        contract=ContractName.INTAKE, stable_name="approval_operations",
+        callers=frozenset({CallerKind.PERSON}),
+        kinds=(OperationKindSpec("approval", ApproveDraftOperation),),
+        result_type=ApprovalOperationItem, submit_handler=_submit, get_handler=_get,
+    )

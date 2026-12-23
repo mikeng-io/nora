@@ -1,4 +1,5 @@
-"""Ask, in one question, whose direct lines a person may be told of, for the graph notices."""
+"""Ask, in one question, whose direct lines or drafts a person may be told of, for the graph
+notices."""
 
 from __future__ import annotations
 
@@ -39,3 +40,19 @@ class DirectChangeAudience:
         except Exception as exc:  # noqa: BLE001 — no answer is no reach; names no person
             log.info("direct audience unanswered: %s", type(exc).__name__)
             return None
+
+
+class DraftChangeAudience:
+    """Satisfies `nora.domain.changes.ChangeAudience` for the drafts feed: a person is told of
+    what they asked for, under their canonical or a former id."""
+
+    def __init__(self, access: DirectAccess) -> None:
+        self._access = access
+
+    async def reach(self, person_id: str) -> OwnLinesView | None:
+        try:
+            former = await self._access.former_persons(person_id)
+        except Exception as exc:  # noqa: BLE001 — no answer is no reach; names no person
+            log.info("draft audience unanswered: %s", type(exc).__name__)
+            return None
+        return OwnLinesView(frozenset({person_id, *former}))

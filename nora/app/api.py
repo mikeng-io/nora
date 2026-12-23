@@ -23,10 +23,14 @@ from nora.computer import (
 from nora.conversation import (
     DirectAccess,
     DirectChangeAudience,
+    DraftChangeAudience,
+    Drafts,
     OwedTurns,
     PortalLines,
     TranscriptRows,
+    approval_operations_route,
     bridge_event_operations_route,
+    drafts_route,
     message_operations_route,
     messages_route,
 )
@@ -334,6 +338,7 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
+    drafts: Drafts | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -414,6 +419,13 @@ def public_routes(
             access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
             turns=owed_turns,
         ))
+    if drafts is not None:
+        if direct_access is None or screen is None or topology is None or authority is None:
+            raise ValueError("drafts, direct_access, screen, topology and authority go together")
+        routes.append(drafts_route(
+            drafts=drafts, access=direct_access, screen=screen, room_label=room_label,
+            viewer_access=functools.partial(
+                viewer_scopes, topology=topology, authority=authority)))
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
@@ -488,10 +500,13 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    drafts: Drafts | None = None,
+    drafts_sent: bool = False,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
-    is unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
+    is unavailable until `portal_answered`, an approval until `drafts_sent`, and a reply without
+    `transcript` and `screen` too."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:
@@ -534,6 +549,11 @@ def public_operations(
             lines=portal_lines, access=direct_access, primary_unit=primary_unit,
             answered=portal_answered, transcript=transcript, screen=screen,
         ))
+    if drafts is not None:
+        if direct_access is None or screen is None:
+            raise ValueError("drafts, direct_access and screen go together")
+        routes.append(approval_operations_route(
+            drafts=drafts, access=direct_access, screen=screen, sent=drafts_sent))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(
@@ -563,8 +583,8 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
+    """The change stream, its documents audience, its line and draft audiences when the direct
+    access is given, its holdings audience when the member graph is, its music audience when `music`
     is, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
@@ -573,6 +593,7 @@ def live_changes(
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
         audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
+        audiences[ChangeFeed.DRAFTS] = DraftChangeAudience(direct_access)
     if thread_graph is not None:
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
