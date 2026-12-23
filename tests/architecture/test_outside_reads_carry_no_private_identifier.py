@@ -12,7 +12,7 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import ComputerToolSettings
 from nora.domain.models import PersonRef
-from nora.domain.ports import ImageResult, MusicToolOutcome
+from nora.domain.ports import ImageResult, MusicBridges, MusicToolOutcome
 from nora.memory import act_event
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -164,7 +164,7 @@ def _world(*, content_checks=True):
             active_networks_for_tier=lambda _tier: ("instagram",),
         ),
         giphy_source=SimpleNamespace(search=calls["gifs"]),
-        music=SimpleNamespace(play=calls["play"]),
+        music=MusicBridges(voice=SimpleNamespace(play=calls["play"])),
         image_generator=SimpleNamespace(generate=calls["generate"], max_reference_images=0),
         video=SimpleNamespace(create=calls["video"]),
         vision_source=SimpleNamespace(), blob_store=FakeBlobStore(), external_files=files,

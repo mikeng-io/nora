@@ -299,6 +299,30 @@ async def test_music_queue_executor(acts):
     await _recorded(engine, "music.queue", composed=False)
 
 
+async def test_group_music_executor(acts, monkeypatch):
+    from nora.domain.ports import MusicAsker
+    from nora.music import wire
+    from nora.music.adapters.sound import SourceSounds
+    from nora.music.domain.model import FoundTrack
+
+    envelope, engine = acts
+    monkeypatch.setattr(SourceSounds, "find", AsyncMock(return_value=[FoundTrack(
+        locator="https://www.youtube.com/watch?v=generated01", title="Generated track",
+        by=None, seconds=200)]))
+
+    async def units(person):
+        return (PASS.unit,) if person == "fixture-person" else ()
+
+    chat = wire.chat(engine, member_units=units, canonical_person=AsyncMock(
+        return_value="fixture-person"), effects=EffectRecorder(envelope))
+    with act_pass(AUTHORITY):
+        added = await chat.play(asker=MusicAsker(
+            "fixture-person", "signal", PASS.room.removeprefix("signal:"), PASS.unit),
+            query_or_url="generated")
+    assert (added.status, added.title) == ("ok", "Generated track")
+    await _recorded(engine, "music.group")
+
+
 async def test_document_write_executor(acts):
     from tests.unit.test_documents_service import _doc
 

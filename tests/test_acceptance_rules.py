@@ -208,10 +208,9 @@ RULE_TESTS = {
     # disconnect` and `test_a_new_track_before_the_idle_timeout_cancels_
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
-    # The music tools are Discord-only and never guess an identity: they are absent off Discord, and
-    # a missing `MusicToolBridge` or requester account yields `unavailable` before
-    # `MusicPlayerManager`, whose voice-channel rejection is reused.
-    "R-61": "test_music_verbs_are_absent_off_discord",
+    # A Discord room's music tools control the voice channel's player, any other chat's the group's
+    # list. A missing player, requester account or person yields `unavailable` before either.
+    "R-61": "test_the_chat_decides_which_player_a_music_tool_controls",
     # R-62: when a Discord music
     # queue empties with nothing next, MusicPlayer._advance may seed ONE
     # autoplay pick from TrackSource.related() before falling back to the
