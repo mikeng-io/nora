@@ -1,0 +1,250 @@
+"""What people are told of Nora herself (`system` `tools` and `skills`): what is switched on, in
+words written for them, and never a line of her doctrine or an instruction of a tool."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from nora.agent.catalog.entries import CORE_TOOL_NAMES, NATIVE_TOOLS
+from nora.agent.catalog.model import NativeTool
+from nora.agent.plugins import ActivePlugin, NoSettings, Plugin
+from nora.agent.registry import ToolRegistry
+from nora.app import herself_api
+from nora.app.herself_api import (
+    ONLY_A_KEY,
+    Herself,
+    SkillsQuery,
+    system_skills_route,
+    system_tools_route,
+    tools_switched_on,
+)
+from nora.config import Config
+from nora.domain.api import Caller, CallerKind, Page, Read, ReadOutcome, ReadRequest, Scope
+from nora.domain.api import ScopeKind as Kind
+from nora.memory import ShownSkill
+from nora.skills.loader import SkillStore
+from tests.builders import override_config
+from tests.doctrine_helpers import DOCTRINE_CANARY, build_test_doctrine_store
+
+AT = datetime(2026, 12, 23, 12, tzinfo=UTC)
+PERSON = Caller(CallerKind.PERSON, person_id="fixture-person")
+
+EVERYTHING_OFF = {
+    "documents.enabled": False, "computer.enabled": False, "computer.scoped.enabled": False,
+    "computer.browse.enabled": False, "subagent.enabled": False, "video_gen.enabled": False,
+    "image_gen.enabled": False, "media.enabled": False, "media.recognition.enabled": False,
+    "search.enabled": False, "external_files.enabled": False, "route.enabled": False,
+    "presence.enabled": False, "online.enabled": False, "platforms.discord.enabled": False,
+    "social.enabled": False, "social.instagram.enabled": False, "social.actions.enabled": False,
+    "music.enabled": False, "api.public.enabled": False, "llm.defer_tools": False,
+}
+SOCIAL_ACTS = {"social.actions.enabled": True, "social.actions.enabled_networks": ("instagram",)}
+#: What the settings below turn on beyond an installation with everything off.
+SWITCHES: list[tuple[dict[str, Any], set[str]]] = [
+    ({"documents.enabled": True}, {"document_publish", "document_read", "document_list",
+                                   "document_revise", "document_set_status"}),
+    ({"computer.enabled": True}, {
+        "computer_run", "computer_read", "computer_write", "computer_edit", "computer_export",
+        "computer_import", "computer_session_list"}),
+    ({"computer.scoped.enabled": True, "computer.browse.enabled": True}, set()),
+    ({"subagent.enabled": True}, {"subagent_create", "subagent_list", "subagent_read",
+                                  "subagent_cancel", "checkpoint_update"}),
+    ({"video_gen.enabled": True}, {"video_create"}),
+    ({"image_gen.enabled": True}, {"image_create"}),
+    ({"media.enabled": True}, {"media_fetch", "media_search"}),
+    ({"media.recognition.enabled": True}, {"recognition_cancel"}),
+    ({"search.enabled": True}, {"web_search", "web_fetch"}),
+    ({"external_files.enabled": True}, {"file_fetch"}),
+    ({"route.enabled": True}, {"route_search", "place_read"}),
+    ({"presence.enabled": True}, {"location_read", "location_query", "routine_read",
+                                  "place_list", "place_read"}),
+    ({"online.enabled": True}, {"activity_read", "activity_query"}),
+    ({"social.enabled": True}, {"social_fetch", "social_search", "social_read"}),
+    ({**SOCIAL_ACTS, "social.actions.tier1_enabled": True}, {"social_engage"}),
+    ({**SOCIAL_ACTS, "social.actions.tier2_enabled": True}, {"social_relation"}),
+    ({"music.enabled": True}, set()),
+    ({"music.enabled": True, "platforms.discord.enabled": True}, {
+        "music_play", "music_cancel", "music_update", "music_read",
+        "activity_read", "activity_query"}),
+    ({"llm.defer_tools": True}, {"tool_load"}),
+]
+
+
+@pytest.fixture
+def quiet(example_config: Config) -> Config:
+    return override_config(example_config, EVERYTHING_OFF)
+
+
+@pytest.fixture(scope="module")
+def doctrine():
+    return build_test_doctrine_store()
+
+
+@pytest.mark.parametrize(("settings", "names"), SWITCHES, ids=lambda v: "-".join(sorted(v)))
+def test_a_tool_is_listed_only_while_its_setting_is_on(quiet, settings, names):
+    off = set(tools_switched_on(quiet))
+    assert not off & names
+    assert set(tools_switched_on(override_config(quiet, settings))) - off == names
+
+
+def test_a_tool_her_registry_can_withhold_has_a_switch_here(quiet):
+    """The registry withholds what was not wired; a tool it learns to withhold must not stay
+    listed. The named ones are wired in every installation."""
+    always = {"graph_search", "graph_read", "graph_commit", "graph_dispute",
+              "poll_list", "poll_read", "poll_vote", "observation_query"}
+    withheld = ToolRegistry().withheld_tools()
+    assert withheld >= always
+    assert not (withheld - always) & set(tools_switched_on(quiet))
+
+
+def test_a_tool_that_only_a_key_switches_on_is_never_listed(example_config, monkeypatch):
+    monkeypatch.setenv("GIPHY_API_KEY", "generated")
+    assert {"gif_search"} == ONLY_A_KEY
+    assert not ONLY_A_KEY & set(tools_switched_on(example_config))
+
+
+def test_only_an_enabled_plugins_tools_are_listed(quiet, monkeypatch):
+    sample = Plugin(name="sample", tools={
+        "sample_read": NativeTool(1, tool_class="look", for_people="Reads the generated feed."),
+        "sample_list": NativeTool(1, tool_class="look")})
+    assert not {"sample_read", "sample_list"} & set(tools_switched_on(quiet))
+    monkeypatch.setattr(Config, "active_plugins", (ActivePlugin(sample, NoSettings()),))
+    listed = tools_switched_on(quiet)
+    assert (listed["sample_read"], listed["sample_list"]) == ("Reads the generated feed.", "")
+
+
+def test_a_plugin_joined_to_her_running_catalogue_is_not_taken_from_there(quiet, monkeypatch):
+    monkeypatch.setitem(NATIVE_TOOLS, "sample_read", NativeTool(1, tool_class="look"))
+    assert "sample_read" not in tools_switched_on(quiet)
+
+
+def _herself(doctrine, *, tools=None, authored=(), learns=True) -> Herself:
+    return Herself(tools=tools or {}, authored=tuple(authored), doctrine=doctrine,
+                   canary=DOCTRINE_CANARY, learns=learns)
+
+
+def _shipped_skills():
+    return SkillStore(Path("nora/skills"), known_tools=NATIVE_TOOLS.keys()).available()
+
+
+def test_every_shipped_tool_and_skill_has_one_plain_sentence_for_people(doctrine):
+    told = _herself(doctrine).screen()
+    described = {e["name"]: " ".join(e.get("description", "").split())
+                 for e in ToolRegistry().catalog()}
+    words = {name: NATIVE_TOOLS[name].for_people for name in CORE_TOOL_NAMES}
+    words |= {skill.name: skill.for_people for skill in _shipped_skills()}
+    described |= {skill.name: skill.description for skill in _shipped_skills()}
+    for name, sentence in words.items():
+        assert sentence.endswith(".") and sentence.count(".") == 1, name
+        assert "_" not in sentence and "`" not in sentence and "you" not in sentence.lower(), name
+        assert sentence.rstrip(".") not in described.get(name, ""), name
+        assert told(sentence) == sentence, name
+
+
+async def _tools(herself: Herself) -> Read[Any]:
+    route = system_tools_route(herself=herself, clock=lambda: AT)
+    return await route.list_handler(ReadRequest(caller=PERSON))
+
+
+async def test_words_that_hold_a_line_of_her_doctrine_are_not_told(doctrine):
+    """Every audience's doctrine is protected, not only what a chat is answered with."""
+    lines = {audience: next(line for line in doctrine.get(applies_to=audience).sections[-1]
+                            .body.splitlines() if len(line) > 60)
+             for audience in ("tag", "reaction", "speech_format", "summons")}
+    tools = {audience: f"She was told: {line[:60]}" for audience, line in lines.items()}
+    tools |= {"canary": f"Says {DOCTRINE_CANARY}.", "plain": "Looks something up."}
+    read = await _tools(_herself(doctrine, tools=tools))
+    assert {tool.name: tool.description for tool in read.payload.items} == {
+        **dict.fromkeys((*lines, "canary")), "plain": "Looks something up."}
+
+
+async def test_words_that_cannot_be_screened_are_not_sent():
+    class _Broken:
+        def get(self, **_: Any) -> Any:
+            raise OSError("generated")
+
+    herself = _herself(_Broken(), tools={"plain": "Looks something up."}, authored=())
+    assert (await _tools(herself)).outcome is ReadOutcome.UNAVAILABLE
+    assert (await _skills(herself)).outcome is ReadOutcome.UNAVAILABLE
+
+
+def _shown(name: str, *, tools=("web_fetch",), when="Someone asks for rain.") -> ShownSkill:
+    return ShownSkill(name, when, tools, AT, 3, "holding")
+
+
+def _read(*skills: ShownSkill, complete: bool = True) -> Read[Page[ShownSkill]]:
+    return Read(outcome=ReadOutcome.OK, observed_at=AT, source="graph.skills",
+                payload=Page(items=skills, order="learned_at desc", complete=complete),
+                scope=Scope(kind=Kind.SELF))
+
+
+async def _skills(herself: Herself, unit: str | None = None, found: Any = None) -> Read[Any]:
+    asked = []
+
+    async def _learned(viewer: str, where: str) -> Any:
+        asked.append((viewer, where))
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    route = system_skills_route(herself=herself, learned=_learned, clock=lambda: AT)
+    read = await route.list_handler(ReadRequest(caller=PERSON, params=SkillsQuery(unit=unit)))
+    assert asked == ([(PERSON.person_id, unit)] if unit else [])
+    return read
+
+
+async def test_a_skill_that_needs_a_tool_that_is_off_is_not_listed(doctrine):
+    herself = _herself(doctrine, tools={"web_fetch": ""}, authored=_shipped_skills())
+    found = _read(_shown("rain-report"), _shown("clips", tools=("video_create",)))
+    names = [skill.name for skill in (await _skills(herself, "unit-a", found)).payload.items]
+    assert names == ["navigation", "rain-report"]
+    with_images = replace(herself, tools={"web_fetch": "", "image_create": ""})
+    assert "image-generation" in [
+        skill.name for skill in (await _skills(with_images)).payload.items]
+
+
+async def test_a_learned_skill_says_where_when_and_how_it_stands(doctrine):
+    herself = _herself(doctrine, tools={"web_fetch": ""}, authored=_shipped_skills())
+    page = (await _skills(herself, "unit-a", _read(_shown("rain-report"), complete=False))).payload
+    authored, learned = page.items
+    assert (authored.kind, authored.unit, authored.learned_at, authored.state) == (
+        "authored", None, None, None)
+    assert learned.model_dump() == {
+        "name": "rain-report", "kind": "learned", "when": "Someone asks for rain.",
+        "unit": "unit-a", "learned_at": AT, "rests_on": 3, "state": "holding"}
+    assert (page.order, page.complete) == ("kind,name", False)
+
+
+async def test_a_learned_skill_hides_behind_an_authored_name_and_an_installation_without_any(
+    doctrine,
+):
+    herself = _herself(doctrine, tools={"web_fetch": ""}, authored=_shipped_skills())
+    taken = _read(_shown("navigation"), _shown("image-generation"), _shown("rain-report"))
+    kinds = [(s.name, s.kind) for s in (await _skills(herself, "unit-a", taken)).payload.items]
+    assert kinds == [("navigation", "authored"), ("rain-report", "learned")]
+    none = replace(herself, learns=False)
+    assert [s.kind for s in (await _skills(none, "unit-a", taken)).payload.items] == ["authored"]
+
+
+async def test_a_unit_not_read_is_said_and_never_shown_as_a_unit_without_skills(doctrine):
+    herself = _herself(doctrine, authored=_shipped_skills())
+    nothing = Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=AT,
+                   source="graph.skills", scope=Scope(kind=Kind.SELF))
+    assert (await _skills(herself, "unit-b", nothing)).outcome is ReadOutcome.NOTHING_FOUND
+    failed = await _skills(herself, "unit-a", TimeoutError("generated"))
+    assert failed.outcome is ReadOutcome.UNAVAILABLE and failed.payload is None
+
+
+def test_what_is_told_is_read_from_the_settings_and_files_alone(quiet, doctrine):
+    quiet = override_config(quiet, {"doctrine.dir": Path("nora/doctrine")})
+    herself = Herself.from_config(quiet, doctrine)
+    assert set(herself.tools) == set(tools_switched_on(quiet))
+    assert {skill.name for skill in herself.authored} == {s.name for s in _shipped_skills()}
+    assert herself.learns
+    assert herself_api.Herself.from_config(
+        override_config(quiet, {"skills.learned_per_unit": 0}), doctrine).learns is False

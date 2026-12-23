@@ -106,6 +106,10 @@ one's exact name and shape.
   [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
   a part they are not shown is one that does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
+- In `system`, *tools* and *skills* are what [people read of
+  her](../agent/skills.md#what-people-read-of-her): the tools this installation switched on and
+  the authored skills, the same for every person signed in, and with a unit the skills she learned
+  there that this person may see.
 - In `management`, *rooms* are the group rooms the caller may view. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those

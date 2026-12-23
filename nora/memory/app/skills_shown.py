@@ -28,7 +28,7 @@ _SOURCE = "graph.skills"
 #: Rows are opened in batches of this size; a unit's skills are capped well below it.
 SKILL_BUDGET = GraphReadBudget(512, 512, 1, 512, 512, 5.0)
 
-Standing = Literal["new", "holding", "weakened"]
+SkillState = Literal["new", "holding", "weakened"]
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class ShownSkill:
     learned_at: datetime
     #: How many deeds and members' corrections it was learned from.
     rests_on: int
-    standing: Standing
+    state: SkillState
 
 
 class LearnedSkillReads:
@@ -78,10 +78,10 @@ class LearnedSkillReads:
         if name is None or when is None:
             return None
         return ShownSkill(name, when, skill.tools, skill.learned_at, skill.rests_on,
-                          standing(skill.support, skill.contradiction))
+                          skill_state(skill.support, skill.contradiction))
 
 
-def standing(support: int, contradiction: int) -> Standing:
+def skill_state(support: int, contradiction: int) -> SkillState:
     """How a skill stands (cognition/learning.md «Learned skills»): contradiction outrunning
     support weakens it, and one nobody has put to use yet is new."""
     if contradiction > support:

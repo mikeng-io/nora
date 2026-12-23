@@ -3797,7 +3797,7 @@
       "description": "How many times she did it and corrections she was given that a learned skill rests on. Null for an authored one.",
       "title": "Rests On"
      },
-     "standing": {
+     "state": {
       "anyOf": [
        {
         "enum": [
@@ -3812,7 +3812,19 @@
        }
       ],
       "description": "How a learned skill has done since, counted only from what this person may see: `new` until it was put to use, `weakened` when it failed more often than it worked. Null for an authored one.",
-      "title": "Standing"
+      "title": "State"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The unit she learned it in, the only one she uses it in. Null for an authored one.",
+      "title": "Unit"
      },
      "when": {
       "anyOf": [
@@ -3831,9 +3843,10 @@
      "name",
      "kind",
      "when",
+     "unit",
      "learned_at",
      "rests_on",
-     "standing"
+     "state"
     ],
     "title": "SystemSkill",
     "type": "object"

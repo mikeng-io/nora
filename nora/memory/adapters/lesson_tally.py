@@ -148,8 +148,7 @@ async def skill_tally_within(
 def _counts(
     endings: Mapping[str, str], down: set[str], loads: tuple[int, int],
 ) -> tuple[int, int]:
-    """Support and contradiction from each resting intention's ending, the intentions that met an
-    unavailable tool, and the passes that only loaded the skill."""
+    """Support and contradiction, a dead tool never counting as support."""
     support = sum(ending == "achieved" and id_ not in down for id_, ending in endings.items())
     return support + loads[0], len(endings) - support + loads[1] + len(down - endings.keys())
 

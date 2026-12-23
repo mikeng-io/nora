@@ -149,12 +149,15 @@ class SystemSkill(BaseModel):
     when: str | None = Field(description=(
         "When it is used: one plain English sentence, or for a learned skill Nora's own words, in "
         "the language she wrote them in. Null when there is none to show."))
+    unit: str | None = Field(
+        description="The unit she learned it in, the only one she uses it in. Null for an "
+        "authored one.")
     learned_at: datetime | None = Field(
         description="When she wrote a learned skill as it now reads. Null for an authored one.")
     rests_on: int | None = Field(description=(
         "How many times she did it and corrections she was given that a learned skill rests on. "
         "Null for an authored one."))
-    standing: Literal["new", "holding", "weakened"] | None = Field(description=(
+    state: Literal["new", "holding", "weakened"] | None = Field(description=(
         "How a learned skill has done since, counted only from what this person may see: `new` "
         "until it was put to use, `weakened` when it failed more often than it worked. Null for "
         "an authored one."))
@@ -223,7 +226,7 @@ def system_skills_route(
             told = herself.screen()
             items = [
                 SystemSkill(name=skill.name, kind="authored", when=told(skill.for_people),
-                            learned_at=None, rests_on=None, standing=None)
+                            unit=None, learned_at=None, rests_on=None, state=None)
                 for skill in herself.authored if herself.can_use(skill)]
             if unit is None:
                 return Read(outcome=ReadOutcome.OK, observed_at=observed_at, source=_SKILLS,
@@ -238,8 +241,8 @@ def system_skills_route(
             return replace(found, payload=None)
         items += [
             SystemSkill(name=skill.name, kind="learned", when=told(skill.when),
-                        learned_at=skill.learned_at, rests_on=skill.rests_on,
-                        standing=skill.standing)
+                        unit=unit, learned_at=skill.learned_at, rests_on=skill.rests_on,
+                        state=skill.state)
             for skill in sorted(found.payload.items, key=lambda skill: skill.name)
             if herself.learns and herself.can_use(skill) and not herself.wrote(skill.name)
         ]
