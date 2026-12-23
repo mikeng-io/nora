@@ -227,7 +227,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const since = Math.max(Date.parse(th.asserted_at ?? th.changed_at), ...from) + 60_000;
     const means = th.kind === "intention";
     const anchor = add({
-      id: th.id, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
+      id: th.anchor, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
       reasoning: means ? null : "told", confidence: means ? null : "high",
       state: !means ? "current" : th.state === "open" ? "open" : "ended", due_at: th.next_delivery_at ?? null, ended_at: th.ended_at ?? null, ending: th.ending ?? null, thread: th.id,
       lines: means ? [...line("rests_on", ...beliefs, counted || undefined, ...told), ...line("draws_on", more?.draws ? mine.get(more.draws) : undefined)] : line("cites", ...by(since), counted || undefined, read || undefined),
