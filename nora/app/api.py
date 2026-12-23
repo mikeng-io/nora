@@ -103,6 +103,7 @@ from nora.web.v1 import (
     ChangeTimings,
     CollectionRoute,
     OperationRoute,
+    ReportRoute,
     build_door,
 )
 from nora.web.v1.changes import Clock
@@ -188,6 +189,7 @@ def build_public_door(
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
+    reports: Sequence[ReportRoute] = (),
     issuer: Issuer | None = None,
     issuer_url: str | None = None,
     resource_url: str | None = None,
@@ -208,7 +210,7 @@ def build_public_door(
     if (issuer is None) != (fresh_proof_seconds is None):
         raise ValueError("issuer and fresh_proof_seconds go together")
     stream = (changes,) if changes is not None else ()
-    for declared in (*routes, *operations, *blobs, *stream):
+    for declared in (*routes, *operations, *blobs, *stream, *reports):
         if CallerKind.PERSON not in declared.callers:
             raise ValueError(
                 f"public door serves only person routes; refusing {declared.stable_name!r}"
@@ -249,6 +251,7 @@ def build_public_door(
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
         changes=changes,
+        reports=reports,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:

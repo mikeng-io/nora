@@ -58,6 +58,11 @@ def _changed_by_post(document: Document) -> None:
     methods["post"] = copy.deepcopy(methods["get"])
 
 
+def _report_that_is_read(document: Document) -> None:
+    methods = document["paths"]["/v1/system/page-faults"]
+    methods["get"] = copy.deepcopy(document["paths"]["/v1/graph/claims"]["get"])
+
+
 def _own_person(document: Document) -> None:
     schemas = document["components"]["schemas"]
     schemas["MusicPerson"] = copy.deepcopy(schemas["PersonRef"])
@@ -93,6 +98,7 @@ BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
     "words of a collection not joined by a hyphen": (
         _move("/v1/graph/claims", "/v1/graph/own_claims"), "joined by a hyphen"),
     "a collection that is changed by a method": (_changed_by_post, "a change is an operation"),
+    "a report that is read as well": (_report_that_is_read, "a change is an operation"),
     "a collection the design does not name": (
         _move("/v1/graph/claims", "/v1/graph/beliefs"),
         "put the collection `beliefs` in contracts.md's table under `graph`"),

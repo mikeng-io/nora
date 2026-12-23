@@ -37,6 +37,7 @@ from .envelope import (
     register_schema_defs as _register_defs,
 )
 from .operations import OperationRoute, add_operation_paths
+from .reports import ReportRoute, add_report_paths
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
 
 
@@ -308,6 +309,7 @@ def build_contract_document(
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
+    reports: Sequence[ReportRoute] = (),
 ) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types."""
     schemas: dict[str, Any] = {}
@@ -412,6 +414,7 @@ def build_contract_document(
         }
 
     add_blob_paths(paths, schemas, blobs)
+    add_report_paths(paths, schemas, reports)
     if changes is not None:
         add_changes_path(paths, schemas, changes)
 
