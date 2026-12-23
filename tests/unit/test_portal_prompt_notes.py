@@ -3,6 +3,8 @@ matter (docs/design/cognition/boundaries.md «Scope»)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from nora.domain.asked_about import AskedAbout
@@ -43,3 +45,10 @@ def test_the_words_of_what_was_asked_about_are_noted_too():
         note_prompt(_ctx(found=AskedAbout(text="Fixture belief", graph_id="claim:fixture")))
 
         assert kept_here_corpus() == {"Fixture belief"} and pass_answered() is None
+
+
+def test_the_name_beside_an_earlier_line_is_noted_with_it():
+    with act_event("pass-1", ActAuthority("unit")):
+        note_prompt(_ctx(replace(_line("Fixture asked", 1, hers=False), about="Fixture matter")))
+
+        assert kept_here_corpus() == {"Fixture asked", "Fixture matter"}

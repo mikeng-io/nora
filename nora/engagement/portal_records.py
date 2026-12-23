@@ -23,6 +23,7 @@ def keep_in_portal(rows: Iterable[TranscriptRow]) -> None:
     as written."""
     for row in rows:
         remember_kept_here(row.body or "")
+        remember_kept_here(row.about or "")
 
 
 def note_prompt(ctx: TagContext) -> None:
