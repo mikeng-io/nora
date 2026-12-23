@@ -235,6 +235,11 @@ ORY_OWN_RECORDS = {
         "KratosPublicClient.complete_recovery_code request": 1,
         "KratosPublicClient.logout request": 1,
     },
+    "infra/ory/kratos_providers.py": {
+        "KratosProviderClient._public request": 1, "KratosProviderClient._identity request": 1,
+        "KratosProviderClient.all_accounts request": 1,
+        "KratosProviderClient.set_accounts request": 1,
+    },
 }
 
 # This inventory includes transport reads, custody and other non-act uses.

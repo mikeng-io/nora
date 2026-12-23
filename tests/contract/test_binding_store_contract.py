@@ -232,15 +232,14 @@ async def test_a_platforms_accounts_are_the_bound_ones_of_active_people(store: _
     await store.register(person=_person(), membership=None,
                          account=_account(ACCOUNT_1, identifiers=frozenset({ACCT, PHONE})))
     for person_id, identifier in others:
-        await store.register(
-            person=_person(person_id), membership=None,
-            account=_account(person_id=person_id, identifiers=frozenset({identifier})))
+        await store.register(person=_person(person_id), membership=None, account=_account(
+            person_id=person_id, identifiers=frozenset({identifier})))
     assert len(await store.accounts_on("signal")) == 4
 
     await store.revoke_binding(account=others[0][1])
     await store.set_lifecycle(person_id=others[1][0], lifecycle=PersonLifecycle.SUSPENDED)
     found = await store.accounts_on("signal")
-    assert {(account.person_id, account.identifiers) for account in found} == {
+    assert {(a.person_id, a.identifiers) for a in found} == {
         (PERSON, frozenset({ACCT, PHONE})), (others[2][0], frozenset({others[2][1]}))}
     assert await store.accounts_on("discord") == ()
 
