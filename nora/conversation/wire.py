@@ -2,7 +2,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from nora.agent.relay import Relay
+from nora.agent.relay import UNSENT, Relay
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.fire import relay_occasion
 from nora.app.raw_clients import _AgentCompletionClient
@@ -89,10 +89,9 @@ async def relay(
         fp = fire_path()
         if fp is None:
             # Every occasion needs a fire path, and this deployment has none
-            # (compute off). `failed_error` is
-            # what `room_send` turns into an honest «I couldn't».
+            # (compute off). `room_send` turns this into an honest «I couldn't».
             log.warning("relay asked to speak with no fire path wired")
-            return "failed_error"
+            return UNSENT
         return await fp.speak(occasion)
 
     relay = Relay(

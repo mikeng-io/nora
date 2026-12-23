@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
-from nora.agent.relay import Relay
+from nora.agent.relay import UNSENT, Relay
 from nora.app.api import build_public_door
 from nora.app.draft_send import DraftSender
 from nora.conversation import SqlDrafts, approval_operations_route, drafts_route
@@ -535,10 +535,11 @@ async def _relay(world: World, text: str = WORDS, room: str = THERE) -> str:
         from_platform="signal", from_conversation_id=HERE))["status"]
 
 
-async def test_words_sent_from_the_chat_are_not_said_again_by_their_draft(world):
+@pytest.mark.parametrize("spoke", [UNSENT, "failed_policy"])
+async def test_words_sent_from_the_chat_are_not_said_again_by_their_draft(world, spoke):
     draft, theirs = await world.propose(OLD_ADA), await world.propose(BEN)
     world.members(there={ADA, BEN}, merged=True)
-    world.spoke = "failed_policy"
+    world.spoke = spoke
     assert await _relay(world) == "unavailable"
     world.spoke = "sent"
     assert await _relay(world, "Other generated words") == "ok"
