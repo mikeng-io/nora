@@ -67,6 +67,11 @@ same operations and the same checks as the page.
   the first falls silent. Devices are never played in step: two speakers in one place are heard
   as an echo.
 - It starts by a touch on that device. Nothing else may make a person's phone sound.
+- **Its keys are heard at once.** A pause or a skip made on it changes the sound first and tells Nora
+  after, until she answers; what she refuses goes back. Until then it shows what sounds there.
+  One skip waits at a time, and the page says that it waits, never that nothing is left.
+- **It can be told from every page.** While it sounds, the menu says so on its Music entry, and the
+  wide menu has a key beside that entry to pause and resume.
 - **It is expected to be locked, in a pocket.** So it knows the next song before the current one
   ends, holds it whole, and starts it in the same moment, without waiting for an answer. It hears
   of changes in the answer to its own [report](../api/conventions.md#operations) of where it is,
@@ -84,7 +89,7 @@ same operations and the same checks as the page.
 
 Nora sends the sound; the device never asks a music service for it, so none learns who listens.
 She fetches what sounds now and what comes next when the list changes, never because somebody asked
-to hear it. Until it is there the sound is unavailable. A song that can never be had is marked so and
+to hear it. Until it is there the sound is unavailable, and the page says the song is on its way. A song that can never be had is marked so and
 passed over. While the music service gives nothing at all, no song is lost: she asks ever less often, and
 a song that is already here sounds first while the one that has not come stays next. She then tries a few
 songs further down too. One that does not come though others do is gone past, and is not said to have
@@ -105,6 +110,7 @@ rim, and each band bends the thread. How loud the song is from low to high is wo
 its sound beforehand and sent beside it. The device's own sound is never passed through an
 analyser, which can silence a locked phone; and so a remote, which has no sound, shows the same.
 It lies still for [reduced motion](../appearance/motion.md#reduced-motion-and-fallbacks).
+On a short window it gives way, so that playing, pausing and skipping stay in sight.
 
 **Every song is a piece of cloth**, woven from its name as on a loom, with the music service's picture
 laid over it, because people know a song by sight; so it looks the same wherever it is shown. The face

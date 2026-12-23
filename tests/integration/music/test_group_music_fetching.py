@@ -29,12 +29,12 @@ async def _add(client: Any, count: int, person: str = "mei") -> list[dict[str, A
     songs: list[dict[str, Any]] = (await got.json())["payload"]["items"]
     for song in songs[:count]:
         await client.post("/v1/music/operations", headers=as_(person),
-                          json=op("add", song=song["id"]))
+                          json=op("add", subject=song["id"]))
     return songs
 
 
 async def _add_one(client: Any, song: str) -> None:
-    await client.post("/v1/music/operations", headers=as_("mei"), json=op("add", song=song))
+    await client.post("/v1/music/operations", headers=as_("mei"), json=op("add", subject=song))
 
 
 async def _list(client: Any) -> dict[str, Any]:
@@ -179,7 +179,7 @@ async def _try(world: World, times: int = MOST_ATTEMPTS + 1) -> None:
 async def _go_past(client: Any) -> None:
     entry = (await _list(client))["now"]["song"]["id"]
     assert (await client.post("/v1/music/operations", headers=as_("mei"),
-                              json=op("go_past", entry=entry))).ok
+                              json=op("go_past", subject=entry))).ok
 
 
 def _songs(listed: dict[str, Any]) -> list[str]:
@@ -196,7 +196,7 @@ async def test_in_an_outage_a_song_that_is_here_goes_first_and_the_other_stays_n
     world.maker.away = True
     third = (await _list(client))["next"][1]["id"]
     await client.post("/v1/music/operations", headers=as_("mei"),
-                      json=op("put_next", entry=third))
+                      json=op("put_next", subject=third))
     await _go_past(client)
     assert _songs(await _list(client)) == [songs[2]["id"], songs[1]["id"]]
     await _try(world)
@@ -220,7 +220,7 @@ async def test_what_was_paused_stays_paused_when_the_list_goes_on_without_a_song
     await _add_one(client, songs[3]["id"])
     fourth = next(e["id"] for e in (await _list(client))["next"] if e["song"] == songs[3]["id"])
     await client.post("/v1/music/operations", headers=as_("mei"),
-                      json=op("put_next", entry=fourth))
+                      json=op("put_next", subject=fourth))
     await _go_past(client)
     await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
     await _try(world)
@@ -273,7 +273,7 @@ async def test_a_song_that_failed_is_tried_at_once_when_its_turn_comes_or_it_is_
     await _drain(world)
     assert world.maker.made.count(track(2).locator) == MOST_ATTEMPTS + 3
     await client.post("/v1/music/operations", headers=as_("mei"),
-                      json=op("remove", entry=(await _list(client))["next"][0]["id"]))
+                      json=op("remove", subject=(await _list(client))["next"][0]["id"]))
     assert await _sql(world, sa.select(MUSIC_WORK.c.subject).where(
         MUSIC_WORK.c.kind == "sound")) == []
     world.maker.away = True
@@ -317,7 +317,7 @@ async def test_a_song_that_does_not_come_while_another_does_is_gone_past_and_was
     # It may still be added, and is had once it comes.
     world.maker.late.clear()
     added = await client.post("/v1/music/operations", headers=as_("mei"),
-                              json=op("add", song=songs[0]["id"]))
+                              json=op("add", subject=songs[0]["id"]))
     assert (await added.json())["outcome"] == "complete"
 
 
@@ -348,7 +348,7 @@ async def test_a_song_taken_off_the_list_or_claimed_by_another_meanwhile_keeps_n
     now, following = listed["now"]["song"], listed["next"][0]
     made = Sound(key="k", sha256="0" * 64, size=1, levels=b"", sounds_from=0.0, sounds_to=1.0)
     await client.post("/v1/music/operations", headers=as_("mei"),
-                      json=op("remove", entry=following["id"]))
+                      json=op("remove", subject=following["id"]))
     await store.keep_sound(works[following["song"]], made)
     assert await store.sound(following["song"]) is None
     await _sql(world, sa.update(MUSIC_WORK).values(owner="b").where(
@@ -394,7 +394,7 @@ async def test_a_sound_is_let_go_once_it_was_played_and_is_on_no_list(
     assert len(world.blobs.blobs) == 2
     entry = (await _list(client))["now"]["song"]["id"]
     await client.post("/v1/music/operations", headers=as_("theo"),
-                      json=op("go_past", entry=entry))
+                      json=op("go_past", subject=entry))
     now[0] = 3600.0
     await _drain(world)
     assert list(world.blobs.blobs.values()) == [b"sound of " + track(2).locator.encode()]
@@ -415,7 +415,7 @@ async def test_a_sound_whose_bytes_something_else_of_noras_holds_is_not_deleted(
     ).returning(STICKER_INDEX.c.sha256))
     entry = (await _list(client))["now"]["song"]["id"]
     await client.post("/v1/music/operations", headers=as_("theo"),
-                      json=op("go_past", entry=entry))
+                      json=op("go_past", subject=entry))
     now[0] = 3600.0
     await _drain(world)
     assert shared in world.blobs.blobs
@@ -429,7 +429,7 @@ async def test_what_was_only_searched_for_is_forgotten_after_a_day(
     await _add(client, 2)
     listed = await _list(client)
     await client.post("/v1/music/operations", headers=as_("mei"),
-                      json=op("go_past", entry=listed["now"]["song"]["id"]))
+                      json=op("go_past", subject=listed["now"]["song"]["id"]))
     await _sql(world, sa.update(MUSIC_SONGS).values(
         found_at=sa.func.now() - sa.text("interval '25 hours'")).returning(MUSIC_SONGS.c.id))
     world.source.found = [track(9)]
@@ -460,10 +460,10 @@ async def test_a_change_tells_the_unit_and_a_report_only_a_quiet_device_heard_ag
         client = await aiohttp_client(world.door())
         await _add(client, 2)
         assert await told() == [lists, lists]
-        playing = op("play_on", device="phone-1")
+        playing = op("play_on", subject="phone-1")
         await client.post("/v1/music/operations", headers=as_("mei"), json=playing)
         assert await told() == [lists]
-        report = op("report", playing=playing["id"], number=1, at=2.0)
+        report = op("report", subject=playing["id"], number=1, played_seconds=2.0)
         await client.post("/v1/music/operations", headers=as_("mei"), json=report)
         assert await told() == []
         await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
@@ -472,7 +472,7 @@ async def test_a_change_tells_the_unit_and_a_report_only_a_quiet_device_heard_ag
         await _sql(world, sa.update(MUSIC_LISTS).values(
             heard=sa.func.now() - sa.text("interval '1 minute'"),
             as_of=sa.func.now() - sa.text("interval '1 minute'")).returning(MUSIC_LISTS.c.unit))
-        again = op("report", playing=playing["id"], number=2, at=4.0, id=str(uuid4()))
+        again = op("report", subject=playing["id"], number=2, played_seconds=4.0, id=str(uuid4()))
         await client.post("/v1/music/operations", headers=as_("mei"), json=again)
         assert await told() == [lists]
     finally:

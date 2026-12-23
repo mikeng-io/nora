@@ -13,6 +13,8 @@ from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.herself_api import Herself, herself_routes
+from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.queues_api import queues_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
@@ -49,6 +51,7 @@ from nora.location import PlaceIds, positions_route, saved_place_ids
 from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
+    LearnedSkillReads,
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
@@ -317,6 +320,7 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
     location_unit: Callable[[str, str], str | None] | None = None,
@@ -332,8 +336,9 @@ def public_routes(
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
-    recorded_health: RecordedHealth | None = None,
+    recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None,
+    herself: Herself | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -351,7 +356,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     if exports is not None:
@@ -363,7 +368,7 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
-                room_label=room_label,
+                room_label=room_label, primary_room=primary_room,
             )
         )
     place_ids = None
@@ -394,8 +399,7 @@ def public_routes(
                 viewer_access=functools.partial(
                     viewer_scopes, topology=topology, authority=authority,
                 ),
-                screen=screen,
-                room_label=room_label,
+                screen=screen, room_label=room_label, primary_room=primary_room,
             )
         )
     if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
@@ -411,14 +415,14 @@ def public_routes(
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        graph = thread_graph(access)
-        for route in (functools.partial(threads_route, place_ids=place_ids), holdings_route):
-            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
-                                screen=screen, room_label=room_label))
+        routes += _member_graph_routes(
+            graph=thread_graph(access), access=access, bindings=bindings, screen=screen,
+            room_label=room_label, primary_room=primary_room, place_ids=place_ids,
+            herself=herself)
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
-        recorded_health=recorded_health,
+        recorded_health=recorded_health, installation=installation,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
@@ -439,6 +443,24 @@ def _map_reads(
     )
 
 
+def _member_graph_routes(
+    *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
+    room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None, place_ids: PlaceIds | None,
+    herself: Herself | None,
+) -> list[CollectionRoute[Any]]:
+    """What is read of the graph under the member authority, the skills Nora learned included."""
+    routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
+                    room_label=room_label) for route in (
+                        functools.partial(
+                            threads_route, primary_room=primary_room, place_ids=place_ids),
+                        holdings_route)]
+    if herself is not None:
+        routes += herself_routes(herself, LearnedSkillReads(
+            graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+    return routes
+
+
 def _management_routes(
     *,
     bindings: BindingStore,
@@ -449,8 +471,9 @@ def _management_routes(
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
     recorded_health: RecordedHealth | None,
+    installation: InstallationItem | None,
 ) -> list[CollectionRoute[Any]]:
-    """Rooms a person may view, what they manage and who holds it, and whether Nora works."""
+    """Rooms a person may view, what they manage, who holds it, and Nora's own state and offer."""
     routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
@@ -464,6 +487,8 @@ def _management_routes(
         routes.append(recorded_health_route(
             health=recorded_health, by_management=functools.partial(
                 read_by_management, topology=topology, authority=authority)))
+    if installation is not None:
+        routes.append(installations_route(installation))
     if statement_reads is not None or statements is not None:
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")

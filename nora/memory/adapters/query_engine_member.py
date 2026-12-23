@@ -20,6 +20,7 @@ from nora.access import IdentityAccess
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.domain.whatsapp_jid import direct_identifier
+from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
@@ -36,6 +37,7 @@ from nora.memory.adapters.query_engine_ranges import (
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.holdings import Window, is_open_holding, sent_as
@@ -49,6 +51,7 @@ from nora.memory.domain.member_scope import (
     member_permits,
     place_room,
     room_refs,
+    skill_account_permits,
     stored_room_refs,
 )
 from nora.memory.domain.query_engine import (
@@ -60,8 +63,10 @@ from nora.memory.domain.query_engine import (
     GraphRow,
     GraphStop,
     ReadProjection,
+    SkillAccount,
 )
 from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.skill_admission import SKILL_PART, stored_skill
 
 
 class MemberScopeSnapshot(Protocol):
@@ -202,6 +207,11 @@ class _MemberSession(SqlGraphRead):
             # The engine answers a retention tombstone to every authority; a presentation
             # decides what it shows of one (query-engine.md «Authority»).
             return not removed
+        if self._accounts and image.get("part") == SKILL_PART:
+            return skill_account_permits(
+                self.scope, image=image, places=self._places, removed=removed,
+                social_blocked=social_blocked,
+            )
         if self._accounts and route.source == "graph_deed":
             return deed_account_permits(
                 self.scope, image=image, places=self._places, removed=removed,
@@ -264,6 +274,49 @@ class _MemberSession(SqlGraphRead):
         return _capped(
             GraphReadResult(opened.status, accounts, opened.stop), len(ids) > cap, "range",
         )
+
+    async def learned_skills(self) -> GraphReadResult[SkillAccount]:
+        """The accounts of the unit's live learned skills, newest first, of which the member may
+        be told the skill, every row it was learned from, and what counts for or against it."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        cap, now = min(self._budget.candidates, self._budget.rows), self._time.clock
+        self._accounts = True
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                if not await any_live_skill(self._conn, self._unit):
+                    return GraphReadResult("ok")
+                heads = await live_skills(self._conn, self._unit, now, cap + 1)
+                found = await grounded_skills(
+                    self, heads[:cap], self._budget.rows, cap, lambda head: True)
+                accounts = []
+                for head, (id_, skill, cited) in found:
+                    if head.asserted_at is None:
+                        return GraphReadResult("unavailable", cause="learned_skills_unread")
+                    stored = stored_skill(skill.name, skill.when_to_load, skill.body, skill.tools)
+                    support, contradiction = await skill_tally_within(
+                        self._conn, self._unit,
+                        {"id": id_, "content": stored, "asserted_at": head.asserted_at}, now,
+                        self._account_permitted,
+                    )
+                    accounts.append(SkillAccount(
+                        skill.name, skill.when_to_load, skill.tools, head.asserted_at,
+                        len(cited), support, contradiction,
+                    ))
+        except RetrievalUnavailableError as exc:
+            return GraphReadResult("unavailable", cause=str(exc))
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        finally:
+            self._accounts = False
+        return _capped(GraphReadResult("ok", tuple(accounts)), len(heads) > cap, "range")
+
+    def _account_permitted(self, image: Mapping[str, Any]) -> bool:
+        """Whether a verdict, deed or answer may count in what the member is told."""
+        for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
+            self._place(ref)
+        return deed_account_permits(
+            self.scope, image=image, places=self._places, removed=False, social_blocked=False)
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         """Each visible id's current revision, ended ones included: (asked id, current row)."""
@@ -402,6 +455,9 @@ class SqlMemberRead:
         self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[tuple[int, bool, bool]]:
         return await self._session.holding_messages(native_ids)
+
+    async def learned_skills(self) -> GraphReadResult[SkillAccount]:
+        return await self._session.learned_skills()
 
     def from_direct_room(self, row: GraphRow) -> bool:
         return self._session.from_direct_room(row)

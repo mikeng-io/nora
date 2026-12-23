@@ -31,7 +31,7 @@ from nora.memory.domain.operations import (
 )
 from nora.web.v1 import FreshProofCheck, OperationKindSpec, OperationRoute
 
-SUBJECT_MAX_LENGTH = 256
+SUBJECT_MAX_LENGTH = 128
 
 
 def _now_utc() -> datetime:

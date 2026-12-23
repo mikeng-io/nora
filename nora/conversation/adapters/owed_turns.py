@@ -4,6 +4,7 @@ one select by owner and line id, which takes no lock a runner holds."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import get_args
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.conversation.domain.direct_transcript import OwedTurn
 from nora.domain.lineage import PORTAL
+from nora.domain.turn_step import TurnStep
 from nora.infra.sql.bridge_store import WORK_TERMINAL
 from nora.infra.sql.schema import BRIDGE_WORK
 
@@ -29,11 +31,15 @@ class SqlOwedTurns:
             return {}
         work = BRIDGE_WORK.c
         line = work.payload["message_row_id"].astext
+        step = work.result["step"]
         query = (
             sa.select(
                 line.label("line"), work.id,
                 ((work.state == "running") & (work.leased_until > sa.func.now())).label("working"),
                 work.state.in_(sorted(WORK_TERMINAL)).label("ended"),
+                # An earlier run's step stays on the row; only this run's is where she is now.
+                sa.case((step["generation"].as_integer() == work.generation, step["at"].astext))
+                .label("step"),
             )
             .where(work.kind == "turn", work.platform == PORTAL, work.account_key == PORTAL,
                    work.conversation_id.in_(sorted(owners)),
@@ -42,5 +48,6 @@ class SqlOwedTurns:
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(query)).all()
-        return {int(row.line): OwedTurn(id=row.id, working=bool(row.working), ended=row.ended)
-                for row in rows}
+        return {int(row.line): OwedTurn(
+            id=row.id, working=bool(row.working), ended=row.ended,
+            step=row.step if row.step in get_args(TurnStep) else None) for row in rows}

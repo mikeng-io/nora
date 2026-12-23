@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useMemo, useRef } from "react";
 import { api, every, read, type Schemas, type ThreadDetail, type ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 
@@ -13,6 +14,16 @@ export function unitsOf(rooms: { unit: string; name: string | null }[]): Unit[] 
     byUnit.set(r.unit, names);
   }
   return [...byUnit].map(([id, names]) => ({ id, rooms: names }));
+}
+
+/** The units a page stands on. The rooms are let go of with anything that is lost, so while they are read again (`again`) the units
+    stay by their ids and without a name: what somebody is doing on the page goes on, and a unit that is gone goes with the answer. */
+export function useUnits(): { units: Unit[]; again: boolean; answered: boolean; error: unknown } {
+  const { data, error, isPending } = useQuery(q.rooms), last = useRef<Unit[]>([]);
+  const read = useMemo(() => data && unitsOf(data.payload?.items ?? []), [data]);
+  if (read) last.current = read.map(({ id }) => ({ id, rooms: [] }));
+  const units = read ?? (isPending ? last.current : []);
+  return { units, again: !read && units.length > 0, answered: !!read, error };
 }
 
 export const threadsQuery = (unit: string) =>
@@ -43,9 +54,9 @@ const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
 
 /** Every open thread the viewer may see. `all` says whether each of their units has answered, `partly` that some could not be read. */
 export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean } {
-  const rooms = useQuery(q.rooms);
-  const { items, error, all, partly } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
-  return { items, error: rooms.error ?? error, all: !!rooms.data && all, partly };
+  const { units, again, answered, error: unread } = useUnits();
+  const { items, error, all, partly } = useQueries({ queries: units.map((u) => allThreads(u.id)), combine: together });
+  return { items, error: unread ?? error, all: (answered || again) && all, partly };
 }
 
 export const threadQuery = (id: string) =>

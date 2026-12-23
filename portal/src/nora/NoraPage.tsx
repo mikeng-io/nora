@@ -6,42 +6,33 @@ import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t, tn } from "../i18n";
 import { useMe } from "../shell/session";
+import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
-import { Held, ReadNotice } from "../threads/ReadNotice";
+import { Held } from "../threads/ReadNotice";
 import { Waiting } from "../shell/states";
-import { age, clock } from "../time";
+import { age } from "../time";
 import { Knots } from "./Knots";
 
-/** Nora as a reader may know her: what she is doing, her doctrine, her tools, skills and lessons. */
+/** Nora as a reader may know her: what she is doing, her tools, skills and lessons. */
 export function NoraPage() {
-  const state = useQuery(q.nora);
-  const doctrine = useQuery(q.doctrine);
+  const { state } = useHer();
   const tools = useQuery(q.tools);
   const skills = useQuery(q.skills);
   const lessons = useQuery(q.lessons);
   const me = useMe();
-  const s = state.data?.payload;
   return (
     <div className="in wide about-her">
       <div className="hail">
         <Rosette size={260} />
         <div>
           <h1>Nora</h1>
-          <p className="swap" key={s?.state ?? "none"}>{s ? t(`nora.state.${s.state}`) : !state.isPending && t("nora.state.unknown")}</p>
-          {s?.next_step && s.next_step_at && <p className="soft"><span className="will-t">{clock(s.next_step_at)}</span> {s.next_step}</p>}
-          {state.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
+          {state ? <p className="swap" key={state}>{t(`nora.state.${state}`)}</p> : <Waiting what={t("read.nora")} like="words" many={1} />}
           <button className="b pri" onClick={() => askAbout(null)}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("nora.talk")}
           </button>
         </div>
       </div>
-      <ReadNotice error={state.error} what={t("read.nora")} />
-
-      <section>
-        <h2 className="sr">{t("nora.doctrine")}</h2>
-        <Held read={doctrine} what={t("read.doctrine")} like="words" many={6}>{({ sections }) => <div className="creed">{sections.map((d) => <Creed key={d.title} title={d.title} text={d.text} />)}</div>}</Held>
-      </section>
 
       <section className="blk rise">
         <h2>{t("nora.tools")}</h2>
@@ -72,18 +63,6 @@ export function NoraPage() {
           <Held read={lessons} what={t("read.lessons")}>{(all) => <ul className="cardsof">{all.map((l) => <Learnt key={l.text} lesson={l} />)}</ul>}</Held>
         </section>
       )}
-    </div>
-  );
-}
-
-/** One part of her doctrine. Its first sentence is the part, so it is the one that is large. */
-function Creed({ title, text }: { title: string; text: string }) {
-  const end = text.search(/[.!?。！？](\s|$)/) + 1 || text.length;
-  return (
-    <div className="rise">
-      <h3>{title}</h3>
-      <p>{text.slice(0, end)}</p>
-      {text.slice(end).trim() && <p className="soft">{text.slice(end).trim()}</p>}
     </div>
   );
 }
