@@ -78,5 +78,7 @@ Nora is petal. The live-position pulse is the map's only loop.
   series step through indigo, copper 7 and paper 8; petal only for Nora.
   Gridlines are hairline, axis text ink-soft, values mono.
 - **State** is never colour alone: success and danger carry an icon and a word.
-- **Empty:** one sentence in ink-soft saying what would appear here and how it
-  gets there. Mini Nora may appear small; never a generic illustration.
+- **Empty:** what will stand here and what brings it there. A whole page says it in a
+  heading and a sentence, beside a large drawing of its own made of the thread, in which
+  the [ribbon](motion.md) behind the page begins. A part of a page has one sentence in
+  ink-soft. Mini Nora may appear small; never a generic illustration.

@@ -1,18 +1,20 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { MessageCircle, Search } from "lucide-react";
 import type { ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, useInvite } from "../circle/Events";
 import { closed, OfferChips } from "../cards/OfferChips";
+import { toTalk } from "../conversation/state";
 import { listed, t } from "../i18n";
 import { useNow } from "../now";
+import { First, NoRooms } from "../shell/First";
 import { jump } from "../shell/Jump";
 import { Avatars, useNames } from "../shell/people";
-import { Nothing, Waiting } from "../shell/states";
+import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
@@ -24,7 +26,7 @@ import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
-  const { units, unit, again, answered, error } = useGroup(chosen);
+  const { units, unit, again, answered, complete, error } = useGroup(chosen);
   return (
     <div className="in wide">
       <div className="top">
@@ -38,7 +40,7 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
       <ReadNotice error={error} what={t("read.rooms")} />
       {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
       {unit && <UnitThreads key={unit.id} unit={unit} />}
-      {answered && units.length === 0 && <Nothing>{t("threads.noRooms")}</Nothing>}
+      {answered && units.length === 0 && <NoRooms complete={complete} />}
     </div>
   );
 }
@@ -94,7 +96,12 @@ function UnitThreads({ unit }: { unit: Unit }) {
           <button className="b sm" onClick={takeNewOrder}>{t("threads.show")}</button>
         </p>
       )}
-      {threads.data && items.length === 0 && !partly && <Nothing>{t("threads.none")}</Nothing>}
+      {threads.data && items.length === 0 && !partly && (
+        <First of="threads" title="threads.none">
+          <p className="soft">{t("threads.noneBrings")}</p>
+          <button className="b pri" onClick={toTalk}><MessageCircle className="i" aria-hidden="true" />{t("threads.begin")}</button>
+        </First>
+      )}
       {items.length > 0 && <h2 className="going">{t("threads.goingOn")}</h2>}
       <ol className="line threads" ref={list}>
         {items.map((th, i) => <ThreadRow key={th.id} thread={th} now={now} first={!i} last={i === items.length - 1} />)}

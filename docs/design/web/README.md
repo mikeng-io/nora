@@ -117,6 +117,18 @@ among others: it has no route of its own, and a screen puts together what it rea
   [change notices](../api/conventions.md#live-changes): *that* something it may see has
   changed, never *what*. It then reads again, which checks access again.
 
+## An empty page
+
+A page that was read whole and holds nothing says what will stand on it and what brings it
+there: a heading, a sentence and [a drawing of its own](../appearance/components.md#data-and-states).
+On the first day that is all there is of her, so it is as finished as a full page. It is no
+tour: nothing opens over the page, and nothing has to be put away. Threads, as the home, also
+leads to the [conversation](chat.md#before-anything-was-said).
+
+- It promises only what can be shown there: what Nora has no route for is not said to come.
+- What a search leaves empty says that nothing matches.
+- A list of which only a part was read is never called empty.
+
 ## Nothing reloads
 
 The portal is one page that changes, never a series of pages that load.

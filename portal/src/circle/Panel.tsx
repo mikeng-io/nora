@@ -16,6 +16,7 @@ import { Avatar, Avatars, hue, list, platformName, useNames } from "../shell/peo
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
+import { Pin } from "../shell/drawings";
 import { NotThere, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { known, knownTogether, metAt, useWeek, type Part, type Week } from "./data";
@@ -113,13 +114,15 @@ function Everyone({ week }: { week: Week }) {
   const kinds = KINDS.filter(([kind]) => kind === "people" || week[kind === "events" ? "coming" : "places"] !== "unserved");
   const people = !off.includes("people");
   const away = !live && d.part === "unserved";
-  const nobody = !!all && !all.length && !week.read.places.length && !week.events.length && day === 0;
+  // Of what could not be read, or not whole, it is not known that there is nothing.
+  const known = [week.places, week.coming].every((part) => part === "whole" || part === "unserved");
+  const nobody = !!all && complete && known && !all.length && !week.read.places.length && !week.events.length && day === 0;
   return (
     <>
       {kinds.length > 1 && <Kinds kinds={kinds} />}
       <Unread week={week} days={[day]} />
       {away && <NotYet week={week} />}
-      {nobody && <Nothing>{t("circle.nothing")}</Nothing>}
+      {nobody && <Nothing drawn={<Pin />}><p>{t("circle.nothing")}</p>{week.coming === "whole" && week.places === "whole" && <p>{t("circle.nothingPlanned")}</p>}</Nothing>}
       {people && !away && <Block title={t("circle.people")}>
         {day !== 0 && d.part === "waits" && <Waiting what={t("read.theDay")} many={3} />}
         <Partly week={week} day={day} />

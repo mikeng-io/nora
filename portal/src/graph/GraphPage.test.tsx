@@ -365,7 +365,7 @@ test("that there is nothing is said only once all was looked through", async () 
   await act(async () => root!.unmount());
   await open([]);
   await pass(20_000);
-  expect(find(".ghead [role=status]").textContent).toContain("There is nothing here from the last year");
+  expect(find(".ghead [role=status]").textContent).toContain("What is said in your rooms becomes a stitch here");
 });
 
 test("where something was not read it is never said that there is nothing, nor that more is read when none is", async () => {

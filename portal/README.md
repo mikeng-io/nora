@@ -58,7 +58,8 @@ device and in the page's colours. A person's id decides it until they choose ano
 `poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp, `her.ts` tells how
 she is from Status and `mood.ts` how that looks; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
 two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
-is on its way. `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
+is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.tsx`, and the ribbon begins at the `.tie` in it.
+`pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.
 
 ## Glass
