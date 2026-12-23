@@ -182,6 +182,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "face_operation": "operational",
     "face_reference": "operational",
     "face_refusal": "operational",
+    "face_weighed": "operational",
     "small_copy": "operational",
     "pending_pass_stimulus": "operational",
     "graph_stimulus": "graph kind",

@@ -151,7 +151,7 @@ async def test_a_claim_takes_no_reference_and_no_name_from_anybody(world: Galler
 async def test_what_somebody_loses_is_judged_without_what_others_claimed(
     world: GalleryWorld,
 ) -> None:
-    world.world.limits = RunLimits(recent_items=0)  # Learned, and not named in her own posts yet.
+    world.world.limits = RunLimits(naming_seconds=0)  # Learned, and not named in her own posts yet.
     await world.world.learned("ada")
     [nearest, *_] = await rows(world, FACE_REFERENCE)
     vector = tuple(float(x) for x in nearest["vector"])
@@ -202,7 +202,7 @@ async def test_confirming_a_face_she_had_learned_narrows_nothing(
 
 async def _claims(world: GalleryWorld, count: int, *, own: int) -> list[str]:
     """`count` pictures of cy in others' posts, each claimed, and `own` posts of cy's, learned."""
-    world.world.limits = RunLimits(recent_items=0)
+    world.world.limits = RunLimits(naming_seconds=0)
     await world.world.history("ada", "bea")
     await world.world.history("cy", posts=own)
     keys = []

@@ -4,16 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from nora.domain.sightings import Sighting, SightingBook
 from nora.media.app.face_look import FaceLook, Seen, measured
 from nora.media.domain.face_decision import decide
-from nora.media.domain.face_references import as_reference
+from nora.media.domain.face_references import FaceReference, as_reference
 from nora.media.domain.faces import Face, MatcherSettings
-from nora.media.domain.recognition import HeldItem, HeldItems, LookResult, References
+from nora.media.domain.recognition import (
+    HeldItem,
+    HeldItems,
+    LookResult,
+    PersonStanding,
+    References,
+)
 from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.media.recognition")
@@ -30,6 +37,17 @@ class Named:
 
     result: LookResult
     outage: bool = False
+
+
+def _standing_for(against: Sequence[tuple[FaceReference, PersonStanding]]) -> str:
+    """One value that changes when any face may be compared otherwise; empty for nobody."""
+    if not against:
+        return ""
+    everything = sorted(
+        (person.ids, sorted(person.refused), stored.face.picture_sha256, stored.face.matcher,
+         str(stored.face.quality.get("index")), stored.face.learned)
+        for stored, person in against)
+    return hashlib.sha256(repr(everything).encode()).hexdigest()
 
 
 class Turns:
@@ -86,34 +104,54 @@ class FaceNaming:
                 return "unavailable"
             return None if item is None else (await self.name(item)).result
 
-    async def name(self, item: HeldItem, *, units: Collection[str] | None = None) -> Named:
-        """Name an item in `units`, or in every unit that holds it."""
-        seen = await self._look.item(item, seconds=self._find_seconds)
+    async def name(
+        self, item: HeldItem, *, units: Collection[str] | None = None, seen: Seen | None = None,
+    ) -> Named:
+        """Name an item in `units`, or in every unit that holds it, from what was `seen` of it or
+        else from a look."""
+        looked = seen is None
+        seen = seen or await self._look.item(item, seconds=self._find_seconds)
         compared = True
-        if any(still.faces for still in seen.stills):
-            for unit, graph_id in item.copies.items():
-                if units is None or unit in units:
-                    compared &= await self._in_unit(unit, graph_id, item, seen)
+        for unit, graph_id in item.copies.items():
+            if units is None or unit in units:
+                compared &= await self._in_unit(unit, graph_id, item, seen)
         found = sum(len(still.faces) for still in seen.stills)
-        self._metrics.inc("nora_recognition_faces_total", found, answer="found")
         result: LookResult = (
             "unavailable" if not (seen.complete and compared)
             else "found" if found else "nothing_found")
-        self._metrics.inc("nora_recognition_looks_total", outcome=result)
+        if looked:
+            self._metrics.inc("nora_recognition_faces_total", found, answer="found")
+            self._metrics.inc("nora_recognition_looks_total", outcome=result)
         return Named(result, seen.outage or not compared)
+
+    async def known(self, unit: str) -> str:
+        """What stands for all that a face in `unit` is compared with now."""
+        return _standing_for((await self._against(unit))[0])
+
+    async def _against(
+        self, unit: str, *posters: str,
+    ) -> tuple[list[tuple[FaceReference, PersonStanding]], Mapping[str, PersonStanding]]:
+        """The references a face may be compared with now, and how everybody stands."""
+        held = await self._references.held(unit)
+        people = await self._references.standings(
+            unit, {*posters, *(stored.person_id for stored in held)})
+        return [(stored, person) for stored in held
+                if (person := people[stored.person_id]).standing == "nameable"], people
 
     async def _in_unit(self, unit: str, graph_id: str, item: HeldItem, seen: Seen) -> bool:
         """Compare with one unit's references and record its sure answers; False on a failure."""
         try:
             async with asyncio.timeout(self._write_seconds):
-                held = await self._references.held(unit)
+                if not any(still.faces for still in seen.stills):
+                    if not seen.outage:
+                        await self._items.weighed(
+                            unit, graph_id, None if seen.complete else await self.known(unit))
+                    return True
                 # Everybody by their canonical id: a claim reaches all of its person's posts.
-                people = await self._references.standings(
-                    unit, {item.poster} | {stored.person_id for stored in held})
+                against, people = await self._against(unit, item.poster)
                 references = [
                     as_reference(stored, person.ids[0], refused=person.refused)
-                    for stored in held if stored.face.matcher == seen.fingerprint
-                    and (person := people[stored.person_id]).standing == "nameable"
+                    for stored, person in against if stored.face.matcher == seen.fingerprint
                 ]
                 faces: list[Face] = [
                     face for still in seen.stills for face in measured(
@@ -128,8 +166,12 @@ class FaceNaming:
                                  face.medium for face in faces if face.key in answer.faces})))
                     for answer in sure if answer.nearest is not None
                 ])
+                if not seen.outage:
+                    await self._items.weighed(unit, graph_id, _standing_for(against))
         except Exception as exc:  # noqa: BLE001 - one unit's failure is not another's
             log.warning("recognition: a unit's names were not recorded: %s", type(exc).__name__)
+            with contextlib.suppress(Exception):  # It lets the others go before it.
+                await self._items.weighed(unit, graph_id, "")
             return False
         self._metrics.inc("nora_recognition_faces_total", len(sure), answer="sure")
         self._metrics.inc(

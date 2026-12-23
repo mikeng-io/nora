@@ -109,6 +109,7 @@ from nora.infra.sql.schema_otp import (
 from nora.infra.sql.schema_recognition import FACE_OPERATION as FACE_OPERATION
 from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
+from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds

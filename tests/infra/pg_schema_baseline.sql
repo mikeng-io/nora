@@ -414,6 +414,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -717,6 +718,7 @@ ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_face_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_face_refusal PRIMARY KEY (person_id, picture_sha256);
+ADD CONSTRAINT pk_face_weighed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_deed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
@@ -981,6 +983,7 @@ ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.face_operation
 ALTER TABLE ONLY public.face_reference
 ALTER TABLE ONLY public.face_refusal
+ALTER TABLE ONLY public.face_weighed
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
@@ -2778,6 +2781,7 @@ CREATE TABLE public.extraction_queue (
 CREATE TABLE public.face_operation (
 CREATE TABLE public.face_reference (
 CREATE TABLE public.face_refusal (
+CREATE TABLE public.face_weighed (
 CREATE TABLE public.fact (
 CREATE TABLE public.fact_asserter (
 CREATE TABLE public.fact_candidate (
@@ -5156,6 +5160,7 @@ graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
+graph_id text NOT NULL,
 graph_id text,
 graph_id text,
 graph_id text,
@@ -5517,6 +5522,7 @@ kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
+known text,
 kratos_identity_id text,
 label text,
 label text,
@@ -7449,6 +7455,7 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text NOT NULL,
 unit text,
 unit text,
 unit text,
@@ -7671,6 +7678,7 @@ wake_id bigint,
 wake_ref text,
 warrant_kind text DEFAULT 'source'::text NOT NULL,
 watch_edge text NOT NULL,
+weighed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 why text NOT NULL,
 why text NOT NULL,
 width integer,

@@ -72,8 +72,18 @@ class HeldItems(Protocol):
         videos left out, at most `limit` pictures."""
         ...
 
-    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
-        """The unit's newest items whose bytes are still held."""
+    async def waiting(self, unit: str, known: str, *, limit: int) -> tuple[HeldItem, ...]:
+        """The unit's items whose bytes are still held and that were not compared with `known`:
+        first those never compared, the newest first, then the longest ago."""
+        ...
+
+    async def count_waiting(self, unit: str, known: str) -> int:
+        """How many `waiting` would give without a limit."""
+        ...
+
+    async def weighed(self, unit: str, graph_id: str, known: str | None) -> None:
+        """Keep that the unit's copy of an item was compared with `known` just now; None when it
+        shows no face, so it never waits again, and "" when that was not finished."""
         ...
 
     async def unlooked(

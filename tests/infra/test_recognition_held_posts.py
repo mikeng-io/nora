@@ -1,0 +1,331 @@
+"""Naming the posts a unit already holds with what is known of its faces now, over as many learning
+runs as it takes. Every face and picture is generated."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+
+from nora.app.composition_recognition import recognition_erasers
+from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import FACE_REFERENCE, FACE_WEIGHED
+from nora.media.app.face_learning_run import LearningRun
+from nora.memory import wire
+from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
+
+Change = Callable[[World], Awaitable[None]]
+
+
+@pytest.fixture
+async def world(clean_pg_url: str) -> AsyncIterator[World]:
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        yield World(engine)
+    finally:
+        await engine.dispose()
+
+
+async def run(
+    world: World, *, each: float = 0.0, unit: str = FRIENDS,
+    first: Callable[[], Awaitable[None]] | None = None,
+) -> list[str]:
+    """The posts that one learning run compared, by a new process, when each takes `each` seconds;
+    `first` happens as the first one begins."""
+    learning: LearningRun = world.learning()
+    now, compared = [0.0], []
+    learning._clock = lambda: now[0]
+    name = learning._naming.name
+
+    async def _name(item: Any, **more: Any) -> Any:
+        if first is not None and not compared:
+            await first()
+        compared.append(item.item_id)
+        now[0] += each
+        return await name(item, **more)
+
+    learning._naming.name = _name  # type: ignore[method-assign]
+    assert await learning.run(unit) == "complete"
+    assert now[0] <= world.limits.naming_seconds
+    return compared
+
+
+async def backlog(world: World, count: int = 6) -> list[str]:
+    """Posts of cy's that show ada, read before she was known, and ada's own; newest first."""
+    for n in range(count):
+        await world.post(f"held-{n}", "cy", world.picture("ada"), ago=timedelta(hours=n + 1))
+    await world.history("ada")
+    return [f"held-{n}" for n in range(count)] + [f"old-ada-{n}" for n in range(14)]
+
+
+async def _nothing(world: World) -> None: ...
+
+
+async def _something_every_day(world: World) -> None:
+    """One person's refusal, of a picture nobody holds, is enough to change what is known."""
+    async with world.engine.connect() as conn:
+        n = await conn.scalar(sa.text("SELECT count(*) FROM face_refusal"))
+    await refuse(world.references, "ada", f"{n:064x}")
+
+
+@pytest.mark.parametrize("between", [_nothing, _something_every_day])
+async def test_every_held_post_is_named_newest_first_over_as_many_runs_as_it_takes(
+    world: World, between: Change, caplog: pytest.LogCaptureFixture,
+) -> None:
+    posts = await backlog(world)
+    runs, waiting = [], []
+    for _ in range(4):  # 600 seconds hold seven of 75 each, and none that could end later.
+        with caplog.at_level(logging.INFO, logger="nora.media.recognition"):
+            runs.append(await run(world, each=75.0))
+        waiting += [re.fullmatch(r"recognition: held posts still waiting to be compared: (\d+)",
+                                 message) for message in caplog.messages]
+        caplog.clear()
+        await between(world)
+    assert [len(one) for one in runs[:2]] == [7, 7]
+    compared = [item for one in runs for item in one]
+    assert compared[:20] == posts, "each run goes on where the last one stopped"
+    for item in posts:
+        assert await world.sighted(item) == ["ada"]
+    left = [int(line.group(1)) for line in waiting if line]
+    if between is _nothing:
+        assert (compared, left) == (posts, [13, 6])
+    else:
+        assert runs[2][-1:] + runs[3] == posts[:8], "then again, in the same order"
+        assert left[0] == 13 and len(left) == len(waiting) == 4
+
+
+async def test_nothing_is_named_again_until_something_changed(world: World) -> None:
+    posts = await backlog(world)
+    assert await run(world) == posts
+    await world.post("new", "cy", world.picture("ada"))
+    await world.perception().tick()
+    assert await world.sighted("new") == ["ada"], "named as it arrived"
+    assert await run(world) == []
+
+
+async def test_what_the_run_measured_is_not_looked_at_again(world: World) -> None:
+    await backlog(world)
+    await world.post("video", "cy", world.video(world.picture("ada")))
+    await world.post("mixed", "cy", world.picture("ada"), world.video(world.picture("cy")))
+    find, looked = world.finder.find_faces, []
+
+    async def _counted(data: bytes) -> Any:
+        looked.append(data)
+        return await find(data)
+
+    world.finder.find_faces = _counted  # type: ignore[method-assign]
+    await run(world)
+    assert await world.sighted("video") == ["ada"] == await world.sighted("mixed")
+    # 20 posts and the mixed one's picture; then the video's frame, and the mixed one whole.
+    assert len(looked) == 21 + 1 + 2
+
+
+async def test_a_video_without_a_face_is_not_looked_at_for_every_change(world: World) -> None:
+    posts = await backlog(world)
+    await world.post("scenery", "cy", world.video(world.still()))
+    assert sorted(await run(world)) == sorted([*posts, "scenery"])
+    await _something_every_day(world)
+    assert await run(world) == posts
+
+
+async def test_arriving_posts_go_before_the_ones_held(world: World) -> None:
+    await backlog(world)
+    arriving, meanwhile = asyncio.Event(), []
+
+    async def _one_arrives() -> None:
+        async def _named() -> None:
+            with world.turns.naming():
+                arriving.set()
+                await asyncio.sleep(1)  # Long enough for several of them.
+                async with world.engine.connect() as conn:
+                    meanwhile.append(await conn.scalar(
+                        sa.select(sa.func.count()).select_from(FACE_WEIGHED)))
+
+        tasks.append(asyncio.create_task(_named()))
+        await arriving.wait()
+
+    tasks: list[asyncio.Task[None]] = []
+    named: list[str] = await run(world, first=_one_arrives)
+    await asyncio.gather(*tasks)
+    assert len(named) == 20
+    assert meanwhile == [1], "only the one already begun"
+
+
+# -- whom it never names ----------------------------------------------------------------------
+
+
+async def _off(world: World) -> None:
+    await world.choices.turn_off(("ada",), set_by="ada", erasers=recognition_erasers())
+
+
+async def _refused(world: World) -> None:
+    item = await world.items.item("instagram", "held-0")
+    assert item is not None
+    await refuse(world.references, "ada", item.media[0].sha256)
+
+
+async def _disputed(world: World) -> None:
+    """She disputes the name it got, and what is known changes so that it is compared again."""
+    c = CLAIM.c
+    async with world.engine.connect() as conn:
+        claims = (await conn.scalars(sa.select(c.id).where(
+            c.part == "sighting", c.state == "live", c.unit == FRIENDS))).all()
+    for claim in claims:
+        await wire.memory_intake(world.engine).dispute(
+            unit=FRIENDS, author="ada", claim_id=claim, at=await world.clock())
+    await _something_every_day(world)
+
+
+@pytest.mark.parametrize("before", [_off, _refused])
+async def test_who_is_off_or_refused_a_picture_is_not_named_on_a_held_post(
+    world: World, before: Change,
+) -> None:
+    await backlog(world)
+    await before(world)
+    await world.history("bea")
+    assert len(await run(world)) == 34
+    assert await world.sighted("held-0") == []
+    assert await world.sighted("held-1") == ([] if before is _off else ["ada"])
+
+
+@pytest.mark.parametrize("after", [_off, _refused, _disputed])
+async def test_a_name_taken_back_does_not_return_when_the_post_is_compared_again(
+    world: World, after: Change,
+) -> None:
+    await backlog(world)
+    await world.history("bea")
+    await run(world)
+    assert await world.sighted("held-0") == ["ada"]
+    await after(world)
+    assert "held-0" in await run(world)
+    assert await world.sighted("held-0") == []
+
+
+# -- what makes a post wait -------------------------------------------------------------------
+
+
+async def _a_reference_goes(world: World) -> None:
+    async with world.engine.begin() as conn:
+        one = sa.select(FACE_REFERENCE.c.id).limit(1).scalar_subquery()
+        await conn.execute(sa.delete(FACE_REFERENCE).where(FACE_REFERENCE.c.id == one))
+
+
+async def _another_takes_its_place(world: World) -> None:
+    async with world.engine.begin() as conn:
+        one = sa.select(FACE_REFERENCE.c.id).limit(1).scalar_subquery()
+        await conn.execute(sa.update(FACE_REFERENCE).where(
+            FACE_REFERENCE.c.id == one).values(picture_sha256="f" * 64))
+
+
+async def _another_matcher_made_them(world: World) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(FACE_REFERENCE).values(matcher="another"))
+
+
+async def _one_reaches_less(world: World) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(FACE_REFERENCE).values(learned=False))
+
+
+async def _another_id_is_theirs(world: World) -> None:
+    world.access = type(world.access)(
+        file_persons=replace(world.persons, _subject_aliases={"ada-old": "ada"}),
+        file_policy=world.policy)
+
+
+async def _off_and_not_erased_yet(world: World) -> None:
+    await world.choices.turn_off(("ada",), set_by="ada", erasers=())
+
+
+@pytest.mark.parametrize("change", [
+    _something_every_day, _a_reference_goes, _another_takes_its_place,
+    _another_matcher_made_them, _one_reaches_less, _another_id_is_theirs, _off_and_not_erased_yet])
+async def test_whatever_a_face_is_compared_with_is_noticed_when_it_changes(
+    world: World, change: Change,
+) -> None:
+    await world.learned("ada")
+    before = await world.naming.known(FRIENDS)
+    assert before == await world.naming.known(FRIENDS)
+    await change(world)
+    assert await world.naming.known(FRIENDS) != before
+    assert "ada" not in before
+
+
+async def test_a_change_during_a_run_makes_what_came_before_it_wait_again(world: World) -> None:
+    posts = await backlog(world)
+    await run(world, each=75.0)
+
+    async def _changes() -> None:
+        await _something_every_day(world)
+
+    assert await run(world, each=75.0, first=_changes) == posts[7:14]
+    assert await run(world, each=75.0) == posts[14:] + posts[:1], "all of the second is known"
+
+
+async def test_each_unit_goes_on_by_itself(world: World) -> None:
+    await world.history("ada")
+    assert len(await run(world)) == 14
+    assert await world.sighted("old-ada-0", FAMILY) == []
+    assert len(await run(world, unit=FAMILY)) == 14
+    assert await world.sighted("old-ada-0", FAMILY) == ["ada"]
+
+
+async def test_a_unit_that_knows_nobody_compares_nothing(world: World) -> None:
+    await world.post("one", "cy", world.video(world.picture("cy")))
+    assert await run(world) == []
+
+
+# -- a post that fails ------------------------------------------------------------------------
+
+
+async def test_a_post_that_cannot_be_compared_lets_the_others_go_on(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    posts = await backlog(world)
+    broken = await world.graph_id("held-0")
+    record = type(world.sightings).record
+
+    async def _fails(self: Any, unit: str, found: Any) -> int:
+        if any(seen.item == broken for seen in found):
+            raise RuntimeError("generated")
+        return int(await record(self, unit, found))
+
+    monkeypatch.setattr(type(world.sightings), "record", _fails)
+    assert await run(world) == posts[:1], "it may be the database, so the run ends"
+    assert await run(world) == [*posts[1:], posts[0]]
+    monkeypatch.undo()
+    assert await run(world) == posts[:1], "it still waits"
+    assert await world.sighted("held-0") == ["ada"]
+
+
+async def test_a_video_nobody_can_open_is_tried_once_for_each_change(world: World) -> None:
+    posts = await backlog(world)
+    video = world.video()
+    world.frames.frames[video] = None
+    await world.post("video", "cy", video)
+    assert sorted(await run(world)) == sorted([*posts, "video"])
+    assert await run(world) == []
+    await _something_every_day(world)
+    assert "video" in await run(world)
+
+
+async def test_an_outage_leaves_each_post_its_place(world: World) -> None:
+    posts = await backlog(world)
+    await world.post("video", "cy", world.video(world.picture("ada")), ago=timedelta(minutes=1))
+    find = world.finder.find_faces
+
+    async def _goes_down() -> None:
+        world.finder.down = True
+
+    assert await run(world, first=_goes_down) == ["video"]
+    world.finder.down = False
+    assert world.finder.find_faces == find
+    assert await run(world) == ["video", *posts]

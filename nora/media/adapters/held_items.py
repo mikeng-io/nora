@@ -8,14 +8,16 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.held_media import held_media, readable
-from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_PERCEPTION
+from nora.infra.sql.schema import FACE_WEIGHED, SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.media.domain.recognition import HeldItem, HeldMedium, LookResult
 
 _I = SOCIAL_ITEM.c
 _P = SOCIAL_PERCEPTION.c
+_W = FACE_WEIGHED.c
 #: Reads that settled an item; a later look joins these, never one still to be tried again.
 _SETTLED = ("ok", "nothing_found", "failed")
 #: The most of one person's pictures a run reads, so nobody's crowd out the others'.
@@ -86,9 +88,30 @@ class SqlHeldItems:
             ranked.c.turn <= _PICTURES_PER_PERSON,
         ).order_by(ranked.c.turn, ranked.c.taken_at.desc(), ranked.c.item_id).limit(limit))
 
-    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+    def _waiting(self, m: sa.Subquery, unit: str, known: str) -> sa.ColumnElement[bool]:
+        return sa.and_(m.c.unit == unit, ~sa.exists().where(
+            _W.unit == m.c.unit, _W.graph_id == m.c.graph_id,
+            sa.or_(_W.known.is_(None), _W.known == known)))
+
+    async def waiting(self, unit: str, known: str, *, limit: int) -> tuple[HeldItem, ...]:
         m = self._media()
-        return await self._newest(m, m.c.unit == unit, limit=limit)
+        last = sa.select(_W.weighed_at).where(
+            _W.unit == m.c.unit, _W.graph_id == m.c.graph_id).scalar_subquery()
+        return await self._newest(
+            m, self._waiting(m, unit, known), limit=limit, last=sa.func.max(last))
+
+    async def count_waiting(self, unit: str, known: str) -> int:
+        m = self._media()
+        async with self._engine.connect() as conn:
+            return int(await conn.scalar(sa.select(
+                sa.func.count(m.c.graph_id.distinct())).where(
+                self._waiting(m, unit, known))) or 0)
+
+    async def weighed(self, unit: str, graph_id: str, known: str | None) -> None:
+        row = pg_insert(FACE_WEIGHED).values(unit=unit, graph_id=graph_id, known=known)
+        async with self._engine.begin() as conn:
+            await conn.execute(row.on_conflict_do_update(constraint="pk_face_weighed", set_={
+                "known": row.excluded.known, "weighed_at": sa.func.clock_timestamp()}))
 
     async def unlooked(
         self, *, limit: int, without: Collection[str],
@@ -104,13 +127,17 @@ class SqlHeldItems:
 
     async def _newest(
         self, m: sa.Subquery, which: sa.ColumnElement[bool], *, limit: int,
+        last: sa.ColumnElement[Any] | None = None,
     ) -> tuple[HeldItem, ...]:
-        chosen = sa.select(m.c.network, m.c.item_id, sa.func.max(m.c.taken_at).label("at")).where(
-            which).group_by(m.c.network, m.c.item_id).order_by(
-            sa.func.max(m.c.taken_at).desc(), m.c.item_id).limit(limit).subquery()
+        """The items `which` selects: without a `last` first, then by oldest `last`, then newest."""
+        turn = sa.func.row_number().over(order_by=(
+            *(() if last is None else (last.asc().nulls_first(),)),
+            sa.func.max(m.c.taken_at).desc(), m.c.item_id)).label("turn")
+        chosen = sa.select(m.c.network, m.c.item_id, turn).where(which).group_by(
+            m.c.network, m.c.item_id).order_by(turn).limit(limit).subquery()
         return await self._items(sa.select(m).join(chosen, sa.and_(
             chosen.c.network == m.c.network, chosen.c.item_id == m.c.item_id,
-        )).order_by(m.c.taken_at.desc(), m.c.item_id, m.c.unit, m.c.position))
+        )).order_by(chosen.c.turn, m.c.unit, m.c.position))
 
     async def record_look(self, item: HeldItem, result: LookResult) -> None:
         """Append the settled perception again with this look, unless it already says so."""

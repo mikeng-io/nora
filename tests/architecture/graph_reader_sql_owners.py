@@ -284,8 +284,8 @@ WRITE_SQL_OWNERS = {
     # be named in one, and which sightings to hide or end. No row goes to a model.
     ("nora.media.adapters.held_items", f"SqlHeldItems.{name}")
     for name in (
-        "_readable", "_media", "_items", "item", "pictures", "newest_held", "unlooked", "_newest",
-        "new_since", "units", "withdrawn",
+        "_readable", "_media", "_items", "item", "pictures", "waiting", "count_waiting", "unlooked",
+        "_newest", "new_since", "units", "withdrawn",
     )
 } | {
     # The gallery: a unit's readable posts for one person's own screen, and the small copies of

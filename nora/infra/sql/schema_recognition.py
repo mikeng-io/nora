@@ -1,5 +1,6 @@
 """Recognition's tables: a person's choice to be off or on (people's), and the face references
-learned in a unit, the pictures a person kept out and the record of what they said (media's).
+learned in a unit, the pictures a person kept out, the record of what they said and which posts
+were compared (media's).
 
 None keeps a history: a restore must never bring back a deleted face or an earlier choice."""
 
@@ -121,4 +122,19 @@ FACE_OPERATION = sa.Table(
         "NOT turned_off OR (outcome = 'complete' AND kind = 'remove_reference')",
         name="ck_face_operation_turned_off",
     ),
+)
+
+#: `known` stands for what a post's faces were last compared with in the unit: null when it shows
+#: no face, and empty when the comparison was not finished.
+FACE_WEIGHED = sa.Table(
+    "face_weighed",
+    METADATA,
+    sa.Column("unit", sa.Text, nullable=False),
+    sa.Column("graph_id", sa.Text, nullable=False),
+    sa.Column("known", sa.Text, nullable=True),
+    sa.Column(
+        "weighed_at", sa.DateTime(timezone=True), nullable=False,
+        server_default=sa.text("clock_timestamp()"),
+    ),
+    sa.PrimaryKeyConstraint("unit", "graph_id", name="pk_face_weighed"),
 )

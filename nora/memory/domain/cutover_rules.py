@@ -102,7 +102,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "doctrine_revision", "document_operation", "document_revision", "document_state", "documents",
     "dream_schedule_state", "event_revision", "event_rsvps", "events", "exchange_observation",
     "extraction", "extraction_attempt", "extraction_claim", "extraction_queue", "face_operation",
-    "face_reference", "face_refusal", "fact",
+    "face_reference", "face_refusal", "face_weighed", "fact",
     "fact_asserter", "fact_candidate", "fact_entity", "fact_premise", "fetched_pages",
     "geocode_cache", "instagram_summons", "language_observation", "legacy_entity",
     "legacy_graph_arrival", "legacy_graph_refusal", "legacy_memory_work_item",
@@ -256,6 +256,7 @@ GRAPH_ID_REFERENCES: tuple[GraphIdReference, ...] = (
     GraphIdReference("intention_verdict", "witness_id", "scalar"),
     GraphIdReference("watch_result", "watch_edge", "scalar"),
     GraphIdReference("graph_stimulus", "graph_id", "scalar"),
+    GraphIdReference("face_weighed", "graph_id", "scalar"),
     GraphIdReference("graph_stimulus", "revision_id", "scalar"),
     # The condition matcher keys an occurrence by its witness; the clock keys one by its time.
     GraphIdReference("graph_stimulus", "occurrence", "conditional_scalar",
