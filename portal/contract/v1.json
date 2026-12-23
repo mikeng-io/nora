@@ -1687,6 +1687,7 @@
        }
       ],
       "default": null,
+      "description": "While `working`, what she is doing, as last recorded. `reading`: taking in the message, what belongs to it, or what she found. `looking`: looking something up. `writing`: putting a message into words, whichever room it is for. `drafting`: saying it in another room, which is known only once it is written. Null when none of these fits, when it is not recorded, and in every other state.",
       "title": "Step"
      }
     },

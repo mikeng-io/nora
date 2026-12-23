@@ -41,11 +41,13 @@ def _watch(surface: Any) -> tuple[StepWatch, list[asyncio.Task[None]]]:
     ("message_send", {"text": "x"}, False, "writing"),
     ("message_send", {"text": "x", "room": "r"}, False, "drafting"),
     ("document_revise", {}, False, None),
-    ("skills", {}, False, None),
+    ("web_browse", {}, False, "looking"),
+    ("skills", {}, False, "reading"),
+    ("tool_load", {}, False, "reading"),
     ("somebody_elses_tool", {}, False, None),
     ("web_search", {"query": "x"}, "vetoed", "reading"),
 ])
-async def test_a_call_is_named_by_what_it_does_and_a_vetoed_one_is_no_step(
+async def test_a_call_is_named_by_what_it_does_and_one_vetoed_or_her_own_leaves_the_step(
     tool, arguments, cancelled, step,
 ):
     surface = _Surface()
@@ -73,6 +75,25 @@ async def test_a_slow_write_holds_up_nothing_and_only_the_newest_step_follows_it
     watch.at("writing")
 
     assert surface.told == ["reading", "writing"] and len(tasks) == 1
+
+
+async def test_a_write_that_hangs_is_given_up_and_the_next_step_is_written(caplog) -> None:
+    told: list[str | None] = []
+
+    async def record(step: str | None) -> None:
+        told.append(step)
+        if step == "reading":
+            await asyncio.Event().wait()
+
+    tasks: list[asyncio.Task[None]] = []
+    watch = StepWatch(record, lambda coro: tasks.append(asyncio.create_task(coro)), within=0.01)
+    watch.at("reading")
+    await asyncio.sleep(0)
+    watch.at("writing")
+    await asyncio.wait_for(_settle(tasks), 30)
+
+    assert told == ["reading", "writing"]
+    assert "a turn's step was not recorded: TimeoutError" in caplog.text
 
 
 async def test_a_surface_that_says_no_steps_has_no_watch() -> None:

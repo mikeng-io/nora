@@ -4,5 +4,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-#: She reads what is before her, looks something up, writes words for another room, or her answer.
+#: She reads what is before her, looks something up, says a message in another room, or puts one
+#: into words.
 TurnStep = Literal["reading", "looking", "drafting", "writing"]

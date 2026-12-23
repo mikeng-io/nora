@@ -94,15 +94,19 @@ one of four plain words, or in none.
 |---|---|
 | **reading** | taking in the message, what belongs to it, or what she found |
 | **looking** | looking something up |
-| **drafting** | saying something in another room |
-| **writing** | writing her answer |
+| **writing** | putting a message into words, whichever room it is for |
+| **drafting** | saying it in another room, which is known only once it is written |
 
 - It carries no query, result or draft, and no name of a tool or a room. What none of
-  the words fits, she does without one.
+  the words fits, she does without one. What only readies her for the work, such as
+  loading a skill, leaves the step what it was.
+- A step shows from its beginning. Something she began that a guard then refuses may
+  have shown its word for a moment.
 - It belongs to the run that holds the turn and is recorded with it. A step of an
   earlier run is never shown.
 - A change of step is announced as a change of the answer is. A step that cannot be
-  recorded is left out: it never holds up her turn or ends it.
+  recorded is left out and the last word stands until the next change: it never holds
+  up her turn or ends it.
 
 A message appears whole.
 

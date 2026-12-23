@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.conversation.app.direct_transcript import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -61,8 +61,13 @@ class MessageAnswer(BaseModel):
     """Where the answer a person's portal line is owed stands; never why it ended."""
 
     state: AnswerState
-    #: While `working`, what she is doing; null when none of these words fits. Never its content.
-    step: TurnStep | None = None
+    step: TurnStep | None = Field(
+        default=None,
+        description="While `working`, what she is doing, as last recorded. `reading`: taking in "
+        "the message, what belongs to it, or what she found. `looking`: looking something up. "
+        "`writing`: putting a message into words, whichever room it is for. `drafting`: saying "
+        "it in another room, which is known only once it is written. Null when none of these "
+        "fits, when it is not recorded, and in every other state.")
 
 
 class MessageItem(BaseModel):

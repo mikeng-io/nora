@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from aiohttp import web
 from strands.models.model import Model
 
 from nora.agent import factory
@@ -40,7 +41,8 @@ SOON = 30
 
 class _Model(Model):
     """Calls each scripted tool in turn, then ends with nothing said. It stops when it is asked and
-    when it has begun to write a call, until the test lets it go on."""
+    when it has begun to write a call, until the test lets it go on. Its events name a call as it
+    begins, which not every provider's do."""
 
     def __init__(self, *calls: tuple[str, dict[str, Any]], stops: bool = True) -> None:
         self.calls, self.stops, self.asked = list(calls), stops, 0
@@ -80,6 +82,35 @@ class _Model(Model):
             yield {"messageStop": {"stopReason": "end_turn"}}
         yield {"metadata": {"usage": {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2},
                             "metrics": {"latencyMs": 1}}}
+
+
+class _Gateway:
+    """A chat-completions server that sends one `message_send` in pieces: its name, then, once the
+    test lets it, its arguments and the end."""
+
+    def __init__(self) -> None:
+        self.named, self.on = asyncio.Event(), asyncio.Event()
+
+    async def respond(self, request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={"content-type": "text/event-stream"})
+        await response.prepare(request)
+
+        async def send(delta: dict[str, Any], finish: str | None = None) -> None:
+            await response.write(b"data: " + json.dumps({
+                "id": "generated", "object": "chat.completion.chunk", "created": 1, "model": "m",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            }).encode() + b"\n\n")
+
+        await send({"role": "assistant", "tool_calls": [{
+            "index": 0, "id": "call-1", "type": "function",
+            "function": {"name": "message_send", "arguments": ""}}]})
+        self.named.set()
+        await self.on.wait()
+        for piece in ('{"text": "Fixture', ' answer"}'):
+            await send({"tool_calls": [{"index": 0, "function": {"arguments": piece}}]})
+        await send({}, "tool_calls")
+        await response.write(b"data: [DONE]\n\n")
+        return response
 
 
 class _Steps(SqlBridgeStore):
@@ -126,11 +157,11 @@ class _Run:
 
 @contextlib.asynccontextmanager
 async def working(world: World, *calls: Any, stops: bool = True, down: bool = False,
-                  ) -> AsyncIterator[_Run]:
+                  models: Any = None) -> AsyncIterator[_Run]:
     # The fixture's direct tool is a name only; the real loop would try to load it.
     world.policy = dataclasses.replace(world.policy, _direct_tools=frozenset())
     model, steps = _Model(*calls, stops=stops), _Steps(world.engine, down=down)
-    runner: Any = LiveAgentRunner(models=FixedModelSource(model), retry=RETRY)
+    runner: Any = LiveAgentRunner(models=models or FixedModelSource(model), retry=RETRY)
     nora = process(world, runner, bridge=steps)
     run = _Run(nora, model, steps, asyncio.create_task(nora.run_next()))
     try:
@@ -209,6 +240,33 @@ async def test_a_message_says_each_step_once_while_she_works_and_none_before_or_
     assert told == [("reading", True), ("looking", True), ("reading", True), ("writing", True)]
     assert seen == [[("waiting", None)], [("working", "reading")], [("working", "looking")],
                     [("working", "reading")], [("working", "writing")], [("answered", None)]]
+
+
+async def test_writing_is_told_while_her_answer_is_still_coming_in_from_the_provider(
+    world, door, aiohttp_server,
+):
+    """With the model class she is run on, whose events name a call only once it is whole."""
+    gateway, app = _Gateway(), web.Application()
+    app.router.add_post("/v1/chat/completions", gateway.respond)
+    client = factory.connect(address=str((await aiohttp_server(app)).make_url("/v1")),
+                             api_key="generated", timeout_seconds=30)
+    models = factory.ModelSource(client=client, spec=factory.ModelSpec(
+        model="m", max_tokens=100, temperature=0))
+    await door.send("Fixture question")
+    try:
+        async with working(world, models=models) as run:
+            await asyncio.wait_for(gateway.named.wait(), SOON)
+            told = [await run.told(), await run.told()]
+            midway = await answers(door)
+            gateway.on.set()
+            await asyncio.wait_for(run.task, SOON)
+            assert run.steps.kept.empty()
+    finally:
+        gateway.on.set()
+        await client.close()
+
+    assert told == [("reading", True), ("writing", True)] and midway == [("working", "writing")]
+    assert [m["text"] for m in await door.lines()] == ["Fixture answer", "Fixture question"]
 
 
 async def test_a_turn_taken_over_shows_no_step_of_the_run_before_and_keeps_none_from_it(
