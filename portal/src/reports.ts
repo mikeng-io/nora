@@ -1,21 +1,21 @@
-// A page that breaks says so to Sentry, once whoever runs Nora has switched it on. What is sent is put
-// together here from words of our own, numbers and the names of our own files. No text is ever copied from
-// an error, an address or a record, because any of them can quote what somebody wrote.
-import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { q } from "./api/queries";
-import { language } from "./i18n";
+// A page that breaks says so to Nora, who passes it on if whoever runs her has switched that on. What is
+// said is put together here from words of our own, numbers and the names of our own files. No text is ever
+// copied from an error, an address or a record, because any of them can quote what somebody wrote.
+import type { AnyRouter } from "@tanstack/react-router";
+import { sampled } from "./api/demo";
+import { language, type Language } from "./i18n";
 
 /** The version of Nora that this app was built from. */
 declare const __RELEASE__: string;
 
-const SAYS = {
-  error: "An error nobody caught",
-  promise: "A promise nobody caught",
-  drawing: "A part of the page could not be drawn",
-  code: "Code of the app did not arrive",
+type Place = { file: string; line: number; column: number };
+/** All that is ever said. `code` is a file of the app that did not arrive; `page` is the page's pattern, without the record it shows. */
+type Fault = {
+  kind: string; caught_by: "error" | "promise" | "drawing" | "code"; page: string; release: string;
+  browser: string; browser_version: number | null; language: Language; online: boolean; frames: Place[];
 };
+
+/** Anything else is an `Error`. */
 const KINDS = new Set([
   "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "AggregateError",
   "AbortError", "DataCloneError", "HierarchyRequestError", "InvalidStateError", "NetworkError", "NotAllowedError",
@@ -23,35 +23,38 @@ const KINDS = new Set([
 ]);
 /** Several name others besides themselves, so the first that fits counts. */
 const BROWSERS: [string, RegExp][] = [
-  ["Edge", / Edg\w*\/(\d{1,3})/], ["Opera", / OPR\/(\d{1,3})/], ["Samsung Internet", / SamsungBrowser\/(\d{1,3})/],
-  ["Firefox", / (?:Firefox|FxiOS)\/(\d{1,3})/], ["Chrome", / (?:Chrome|CriOS)\/(\d{1,3})/], ["Safari", / Version\/(\d{1,3}).* Safari\//],
+  ["edge", / Edg\w*\/(\d{1,3})\b/], ["opera", / OPR\/(\d{1,3})\b/], ["samsung_internet", / SamsungBrowser\/(\d{1,3})\b/],
+  ["firefox", / (?:Firefox|FxiOS)\/(\d{1,3})\b/], ["chrome", / (?:Chrome|CriOS)\/(\d{1,3})\b/], ["safari", / Version\/(\d{1,3})\b.* Safari\//],
 ];
-/** For each time the app is opened, so that a page breaking without end sends a few. */
+/** For each time the app is opened, so that a page breaking without end says so a few times. */
 const MOST = 10;
 
-/** Where reports go, or null while they are off, and which page is open, as its pattern. */
-let to: string | null = null, page = () => "";
 const told = new Set<string>();
+/** The app's own files that this page asked for. A name that an error only claims is not among them. */
+const loaded = new Set<string>();
+let seeing: PerformanceObserver | undefined, page = () => "";
+const saw = (entries: PerformanceEntryList) => entries.forEach(({ name }) => { if (name.startsWith(`${location.origin}/assets/`)) loaded.add(name.slice(location.origin.length)); });
 
 /** Where in our own files it happened, outermost first. A function's name is left out: it can be made from a record's id, and the source map knows it. */
-function placesIn(trace: string) {
+function placesIn(trace: string): Place[] {
+  saw(seeing?.takeRecords() ?? []);
   return trace.split("\n").flatMap((line) => {
-    const [before, after] = line.split(`${location.origin}/assets/`);
-    const [, file, row, column] = (/^\s+at |@$/.test(before!) && /^([\w.-]+\.js):(\d{1,6}):(\d{1,7})\)?$/.exec(after ?? "")) || [];
-    return file ? [{ filename: `/assets/${file}`, abs_path: `app:///assets/${file}`, lineno: Number(row), colno: Number(column), in_app: true }] : [];
+    const [before, after] = line.split(location.origin);
+    const [, file, row, column] = (/^\s+at |@$/.test(before!) && /^(\/assets\/[\w.-]{1,77}\.js):(\d{1,6}):(\d{1,7})\)?$/.exec(after ?? "")) || [];
+    return file && loaded.has(file) ? [{ file, line: Number(row), column: Number(column) }] : [];
   }).slice(0, 30).reverse();
 }
 
 function browser() {
   for (const [name, mark] of BROWSERS) {
-    const version = mark.exec(navigator.userAgent)?.[1];
-    if (version) return { name, version };
+    const version = Number(mark.exec(navigator.userAgent)?.[1]);
+    if (version) return { browser: name, browser_version: version };
   }
-  return { name: "Another" };
+  return { browser: "another", browser_version: null };
 }
 
-function report(how: keyof typeof SAYS, thrown: unknown) {
-  if (!to || told.size >= MOST) return;
+function report(how: Fault["caught_by"], thrown: unknown) {
+  if (told.size >= MOST) return;
   // A report must never be what breaks a page.
   try {
     const { name, message, stack } = (thrown ?? {}) as Record<string, unknown>;
@@ -62,59 +65,41 @@ function report(how: keyof typeof SAYS, thrown: unknown) {
     // It happened somewhere, and nowhere in our files: an extension of the browser.
     if (how !== "drawing" && !frames.length && /:\d+:\d+\)?$/m.test(trace)) return;
     const missing = /dynamically imported module|importing a module script failed|unable to preload css/i.test(words);
-    const type = typeof name === "string" && KINDS.has(name) ? name : "Error", value = SAYS[missing ? "code" : how];
-    const same = JSON.stringify([type, value, frames]);
+    const kind = typeof name === "string" && KINDS.has(name) ? name : "Error", caught_by = missing ? "code" : how;
+    const same = JSON.stringify([kind, caught_by, frames]);
     if (told.has(same)) return;
     told.add(same);
-    const event_id = crypto.randomUUID().replaceAll("-", "");
-    const event = {
-      event_id,
-      timestamp: new Date().toISOString(),
-      platform: "javascript",
-      level: "error",
-      release: __RELEASE__,
-      transaction: page(),
-      exception: { values: [{ type, value, ...(frames.length && { stacktrace: { frames } }) }] },
-      contexts: { browser: { type: "browser", ...browser() } },
-      tags: { language: language.get(), online: navigator.onLine ? "yes" : "no" },
-      // Without this Sentry takes the caller's network address from the connection.
-      sdk: { name: "nora.portal", version: "1.0.0", settings: { infer_ip: "never" } },
-    };
-    // Safari then names no origin at all; Chrome still names the portal's, without a page.
-    void fetch(to, {
-      method: "POST", mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
-      body: [{ event_id }, { type: "event" }, event].map((part) => JSON.stringify(part)).join("\n"),
-    }).catch(() => {});
+    const fault: Fault = { kind, caught_by, page: page(), release: __RELEASE__, ...browser(), language: language.get(), online: navigator.onLine, frames };
+    // The router first loads the app once more, which would say it again; what waits here goes with the old page.
+    if (missing) setTimeout(send, 1_000, fault);
+    else send(fault);
   } catch { /* dropped */ }
 }
 
-// Without an error there is only a text: a script that is not ours, or a notice of the browser's.
-const onError = (e: ErrorEvent) => { if (e.error) report("error", e.error); };
-const onPromise = (e: PromiseRejectionEvent) => report("promise", e.reason);
-
-/** Sends reports to this address of Sentry's (`https://<key>@<host>/<project>`), and none for null or anything else. */
-export function reportTo(address: string | null, openPage: () => string) {
-  const [, key, host, path, project] = /^https:\/\/(\w+)@([\w.-]+(?::\d+)?)\/((?:[\w.-]+\/)*)(\d+)$/.exec(address ?? "") ?? [];
-  to = project ? `https://${host}/${path}api/${project}/envelope/?sentry_key=${key}&sentry_version=7` : null;
-  page = openPage;
-  if (!to) return;
-  addEventListener("error", onError);
-  addEventListener("unhandledrejection", onPromise);
+/** The only way out. Whatever is answered, or nothing, is no matter. The typed client takes its place once the contract has this route. */
+function send(fault: Fault) {
+  if (sampled) return;
+  void fetch("/v1/system/page-faults", {
+    method: "POST", credentials: "same-origin", keepalive: true,
+    // The page's own address, which names a record, stays out of the header too.
+    referrerPolicy: "origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(fault),
+  }).catch(() => {});
 }
 
-/** For React's root: what an error boundary caught is on no other way out. */
-export const boundaries = {
-  onCaughtError(error: unknown) {
-    console.error(error);
-    report("drawing", error);
-  },
-};
-
-/** Whether this installation wants reports is read once somebody is signed in; until then, and when it cannot be read, there are none. */
-export function useReports() {
-  const router = useRouter();
-  const read = useQuery(q.installation).data;
-  useEffect(() => {
-    if (read) reportTo(read.payload?.crash_reports ?? null, () => router.state.matches.at(-1)?.fullPath ?? "");
-  }, [read, router]);
+/** Watches from before the first page is drawn. What it gives is for React's root, whose boundaries keep what they caught to themselves. */
+export function watched(router: Pick<AnyRouter, "getMatchedRoutes">) {
+  page = () => router.getMatchedRoutes(location.pathname)[2]?.fullPath ?? "";
+  // Without an error there is only a text: a script that is not ours, or a notice of the browser's.
+  addEventListener("error", (e) => { if (e.error) report("error", e.error); });
+  addEventListener("unhandledrejection", (e) => report("promise", e.reason));
+  // Not the browser's own list of files: that ends at 250, which one map can fill.
+  seeing = new PerformanceObserver((list) => saw(list.getEntries()));
+  seeing.observe({ type: "resource", buffered: true });
+  return {
+    onCaughtError(error: unknown) {
+      console.error(error);
+      report("drawing", error);
+    },
+  };
 }

@@ -11,7 +11,7 @@ const version = JSON.parse(readFileSync(new URL("../.release-please-manifest.jso
 
 export default defineConfig({
   plugins: [react(), installable()],
-  define: { __RELEASE__: JSON.stringify(`nora-portal@${version}`) },
+  define: { __RELEASE__: JSON.stringify(version) },
   // The document catalogue is still read from ../app, which finds its packages here.
   resolve: { alias: { "@": fileURLToPath(new URL("../app/src", import.meta.url)) }, dedupe: ["zod", "@json-render/core", "@json-render/react", "react"] },
   server: {

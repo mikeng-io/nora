@@ -4,7 +4,7 @@ subject: the portal, the signed-in place where people talk with Nora, see what s
 owns:
   - portal: "the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves"
   - portal pages are laid out by code: "Nora composes only inside her messages and documents; no model runs to draw a page"
-  - crash report: "what a broken page may tell the operator's error service: that it broke and where in the program, in words of the portal's own, and nothing of anybody's"
+  - page fault: "that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -33,7 +33,7 @@ what a person does in it is that person's own recorded act. Its look is
 
 | part | responsibility |
 |---|---|
-| **the portal app** | the pages and their layout, running wholly in the browser; it holds no secret, decides no access and talks only to its own origin, apart from a [crash report](#when-a-page-breaks) |
+| **the portal app** | the pages and their layout, running wholly in the browser; it holds no secret, decides no access and talks only to its own origin |
 | **[Nora's API](../api/README.md)** | Nora's side, shared with every other caller: who is asking, every read and every act, and word that something changed ([below](#how-a-request-reaches-nora)) |
 | **sign-in** | proving which person this is ([sign-in](sign-in.md)) |
 
@@ -144,22 +144,26 @@ forget who that was, and a change on one open page reaches the others.
 
 ## When a page breaks
 
-A page that breaks can say so to an error service, Sentry, as Nora's own processes do. It is
-**off until the operator switches it on**, and the app learns whether it is on from Nora once
-somebody is signed in, so what breaks before that is not reported.
+The portal tells Nora of a **page fault**, at once and always, whether or not anybody is signed in. She
+passes it on to the error service that her own errors go to, Sentry, only if whoever runs her has switched
+that on, and lets it go otherwise. The browser never meets that service.
 
-- **A crash report is put together, never filtered.** It holds that something broke, the kind of
-  error from a list of the portal's own, the file, line and column in the app's own code, the release,
-  the page as its pattern without the record it shows, the browser, the language, whether the device
-  was online, and the time. An error's own text is never in it, because it can quote what somebody wrote.
-- **It says nothing of who.** It names no person and no device, and two reports cannot be told to come from one.
-  The service still sees what every request shows, such as where it comes from; it is asked not to keep that address.
+- **Why through her.** Sent straight from the browser, a report would show the service where it comes from,
+  which names a person better than anything in it. This way the service sees Nora alone, the
+  portal keeps talking only to its own origin, and one switch in one place decides.
+- **It is put together, never filtered.** It holds the kind of error from a list of the portal's own, how it
+  was noticed, the file, line and column in the app's own code, the release, the page as its pattern without
+  the record it shows, the browser and its version, the language, and whether the device was online. An
+  error's own text is never in it, because it can quote what somebody wrote.
+- **It names nobody**: no person, no device, nothing by which two could be told to be one's. In a small group
+  the browser and the language together may still point to somebody. Whoever runs Nora can see that, and
+  the error service is told no more.
 - **It costs the person nothing.** The same error is told once for each time the app is opened, and a few in
-  all. One that cannot be sent is dropped, and nothing is kept on the device for later.
-- **Counting and alerting are the service's.** Nora learns nothing of it, and no page shows it.
+  all. The portal looks at no answer, one that cannot be sent is dropped, and nothing is kept on the device.
+- **Counting and alerting are the service's.** No page shows them.
 
-The sender is the portal's own (`portal/src/reports.ts`). A vendor's package collects widely and is
-then told what to leave out, so a later version of it could send more.
+A vendor's package in the browser (`portal/src/reports.ts` stands in its place) collects widely and is then told
+what to leave out, so a later version of it could send more.
 
 ## Invariants
 

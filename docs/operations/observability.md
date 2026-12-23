@@ -344,7 +344,7 @@ plumbing cannot be read for the turns that matter.
 | **metrics** | each service's `/metrics` (`:9100` for Nora) | how many, how often, with what outcome | *aggregate*, over the deployment |
 | **traces** | the OTLP backend ([above](#accepted-direction-self-hosted-signoz)) | what happened in THIS turn, in what order, at what cost | *one instance*, re-derivable |
 | **logs** | stdout, JSON lines (`docker logs nora`) | what a specific line of code saw | *forensic*, after the fact |
-| **errors** | Sentry, for the web app too when [switched on](#a-broken-page-of-the-web-app) | which stack trace, how often, and is it new | *grouped*, per exception |
+| **errors** | Sentry, for [pages of the web app](#a-broken-page-of-the-web-app) too | which stack trace, how often, and is it new | *grouped*, per exception |
 
 **The rule that keeps them apart:** a trace is worth keeping when the work under
 it *can contain a model call*. Everything else Nora does — sequencing ingest
@@ -796,27 +796,11 @@ the span's own trace/span id. Proven in-memory in
 
 ### A broken page of the web app
 
-The [portal](../design/web/README.md#when-a-page-breaks) sends its own reports from the browser, off by
-default. Give it a Sentry project of its own: its address (DSN) is readable by everyone signed in, and
-Nora's own processes report elsewhere. In that project:
-
-- Switch on **Prevent Storing of IP Addresses** under Security & Privacy. Each report already asks Sentry
-  not to take the address from the connection (`infer_ip: never`), but only Sentry can keep to it.
-- Leave **Allowed Domains** at `*`. Safari withholds where a report comes from, so a list has nothing to match.
-- Some headers arrive with every request and no page can leave them out: `User-Agent`, from which Sentry may
-  read the system, `Accept-Language`, and in Chrome `Origin`, the portal's own address without any page.
-
-A place in a report is a line and column of a built file. The build writes a source map beside each one. Hand
-both to Sentry, from the same build that is served, with the release that `portal/vite.config.ts` names:
-
-```bash
-sentry-cli releases new nora-portal@<version>
-sentry-cli sourcemaps upload --release=nora-portal@<version> --url-prefix '~/assets' portal/dist/assets
-```
-
-Without that a report still names the file, line and column, and the map can be read by hand. The maps
-hold nothing that this public repository does not. Sentry does not fetch them itself, because
-the places in a report name no host.
+The [portal](../design/web/README.md#when-a-page-breaks) tells Nora that a page broke, and she passes it on to the
+same Sentry if that is switched on. Sentry meets Nora and never the browser, so a caller's address, headers
+and location are not in it. A place in a report is a line and column of a built file. The portal's build writes a
+source map beside each file, but no release hands them to Sentry yet; until one does, a place is read by hand
+with the map of the same build.
 
 ## Known gaps
 

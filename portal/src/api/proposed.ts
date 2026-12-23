@@ -107,8 +107,6 @@ export type FileItem = { id: string; name: string; kind: "export" | "attachment"
 export type ClientGrant = { id: string; client: string; kinds: string[]; granted_at: string; last_used: string | null };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
-/** What this installation has switched on. `crash_reports` is the address of Sentry's that reports of a broken page go to, null while they are off. */
-export type Installation = { crash_reports: string | null };
 
 /* What nobody can ask of Nora yet in Manage: who is in reach and holds nothing, their accounts, and changing any of it. */
 

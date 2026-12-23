@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Installation, Lesson, Look, MapWeek,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -277,9 +277,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async installation(): Promise<Read<Installation>> {
-    return read<Installation>({ crash_reports: null });
   },
   async doctrine(): Promise<Read<Doctrine>> {
     return read({

@@ -13,7 +13,6 @@ import { Wrote } from "../conversation/Wrote";
 import { talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
 import { useSpeaker } from "../music/useSpeaker";
-import { useReports } from "../reports";
 import { language, t } from "../i18n";
 import { Glaze } from "./Glaze";
 import { useUnits } from "../threads/data";
@@ -106,7 +105,6 @@ function Inside({ away }: { away: boolean }) {
   useSignalRead();
   useLooks();
   useSpeaker();
-  useReports();
   const me = useMe();
   const offline = useOffline();
   const open = talk.open.use();

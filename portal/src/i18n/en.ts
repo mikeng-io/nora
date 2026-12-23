@@ -1032,7 +1032,7 @@ export const en = {
   "privacy.h3": "Who sees what",
   "privacy.p3": "What you say to Nora privately stays with you. In a group, people see what that group may see. Nobody sees what Nora believes about your character except you.",
   "privacy.leaves": "What goes to others",
-  "privacy.leavesText": "If the operator switched it on, this app tells an error service when a page breaks, where in the program and in which browser, without names, messages or the address of the page. Like any service, it can see where the connection comes from.",
+  "privacy.leavesText": "If the operator switched it on, an error service learns that a page of this app broke and where in the program, never whose page it was.",
   "privacy.h4": "Forgetting",
   "privacy.p4": "Under You, you can tell Nora something is wrong or ask her to forget it. It is hidden at once.",
   "terms.h1": "Who may use this Nora",

@@ -110,11 +110,10 @@ so that every open page of the device asks again.
 
 ## When a page breaks
 
-`src/reports.ts` tells Sentry, if [the installation has it on](../docs/design/web/README.md#when-a-page-breaks).
-`reportTo` takes the address or null; the sample's is null, and until a route carries it the real build has none.
-A new field is a new disclosure: `reports.test.tsx` compares the whole of what is sent. Only the built app's own
-files count as places, so the dev server reports next to nothing. How to read one is in
-[observability](../docs/operations/observability.md#a-broken-page-of-the-web-app).
+`src/reports.ts` [tells Nora](../docs/design/web/README.md#when-a-page-breaks) at `POST /v1/system/page-faults`. `watched`
+starts it before the first page is drawn, and `send` is the only way out; over the sample it sends nothing. A new
+field is a new disclosure: `reports.test.ts` compares the whole of what is sent, `main.test.tsx` opens the real
+app. Only files of the built app that the page asked for count as places, so the dev server reports next to nothing.
 
 ## Language
 
