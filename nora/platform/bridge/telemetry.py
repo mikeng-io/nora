@@ -31,6 +31,7 @@ LifecycleEvent = Literal[
     "attempt_started", "deferred", "attempt_failed", "delivery_started",
     "delivery_confirmed", "delivery_uncertain", "completed",
     "intentional_silence", "failed_retained", "acked", "ack_failed",
+    "set_aside",
 ]
 LIFECYCLE_EVENTS: frozenset[str] = frozenset(get_args(LifecycleEvent))
 
@@ -89,6 +90,7 @@ _EVENT_LEVELS: dict[str, int] = {
     "delivery_uncertain": logging.WARNING,
     "failed_retained": logging.WARNING,
     "ack_failed": logging.WARNING,
+    "set_aside": logging.WARNING,
 }
 
 

@@ -557,6 +557,30 @@ These use the existing queue gauges and inspection counter, not stream length
 or metrics-endpoint health as a proxy for completed work. Read the retained
 work/action before retrying; an uncertain action may already have taken effect.
 
+**A queue entry Nora can never record is set aside.** Its platform goes on; the entry is
+retained work without an event, so the rule above pages. `system` health counts it as
+`set_aside` on its platform, and the log line `set_aside` has its reason. Its bytes are a
+message: never print them into a log or a ticket.
+
+```bash
+docker compose exec -T db psql -U nora -d nora -c "SELECT id, platform, created_at, result,
+  payload->>'stream' AS stream FROM bridge_work WHERE state = 'failed_retained' AND result ? 'set_aside'"
+```
+
+`unknown_version` or `unknown_kind` on many entries means a bridge newer than Nora: deploy
+Nora, then hand them in again, the oldest first. Handing in puts the same bytes at the end of
+the stream, so she answers them as a message that arrives now; then close the row, which ends
+the page and keeps the evidence.
+
+```bash
+docker compose exec -T db psql -U nora -d nora -Atc \
+  "SELECT payload->'fields'->0->>1 FROM bridge_work WHERE id = $ID" | base64 -d |
+  docker compose exec -T redis sh -c 'REDISCLI_AUTH="$NORA_REDIS_PRODUCER_PASSWORD" \
+    redis-cli --user nq-producer -x XADD "$1" "*" e' sh "$STREAM"
+docker compose exec -T db psql -U nora -d nora -c \
+  "UPDATE bridge_work SET state = 'cancelled' WHERE id = $ID AND state = 'failed_retained'"
+```
+
 SigNoz deployment identity comes from each bridge image's baked
 `OTEL_SERVICE_VERSION`; reused images retain their own build version. The
 backend's private `NORA_DEPLOYMENT_ENVIRONMENT` names the deployment environment

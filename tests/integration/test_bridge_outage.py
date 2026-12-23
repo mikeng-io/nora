@@ -30,10 +30,10 @@ from nora.testing import ScriptedTurn
 from tests.infra.test_recorded_health_door import HEALTH
 from tests.infra.test_recorded_health_door import door as door
 from tests.integration.test_bridge_queue import (
+    ACCOUNT,
     PLATFORM,
     _envelope,
     _produce,
-    _reader,
     _runner,
 )
 from tests.integration.test_bridge_queue import bridge as bridge
@@ -92,10 +92,12 @@ async def database(clean_pg_url: str) -> AsyncIterator[Database]:
 async def _running(
     bridge: Any, harness: Any, *, beside: list[StreamReader] | None = None, **runner: Any,
 ) -> AsyncIterator[Any]:
-    store, redis, stream = bridge
+    store, redis, _stream = bridge
     metrics = Metrics()
     runtime = BridgeRuntime(
-        redis=redis, store=store, readers=[_reader(redis, store, stream), *(beside or ())],
+        redis=redis, store=store, readers=[StreamReader(
+            platform=PLATFORM, account_key=ACCOUNT, redis=redis, store=store,
+            metrics=metrics), *(beside or ())],
         runner=_runner(store, redis, harness, **runner),
         inspector=QueueInspector(redis, engine=store._engine, metrics=metrics))
     background = BackgroundTasks()
@@ -309,15 +311,19 @@ async def test_a_capped_scan_leaves_the_last_whole_reading(bridge):
 
 
 async def test_health_names_what_is_away(bridge, harness, monkeypatch, caplog):
-    _, redis, stream = bridge
+    _, redis, _stream = bridge
     async with _running(bridge, harness) as (runtime, _, _background):
         await _until(lambda: _well(runtime), "it runs")
-        await redis.xadd(stream, {"e": "not an envelope"})
+
+        async def refused(*_: Any, **__: Any) -> Any:
+            raise RedisConnectionError("synthetic-host:6379")
+
+        monkeypatch.setattr(redis, "xautoclaim", refused)
         await _until(lambda: _unwell(runtime), "the reader cannot go on")
         assert (await runtime.health())["detail"] == "reading unavailable"
         [line] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-        assert "JSONDecodeError in nora.app.bridge_reader._register" in line
-        assert "Expecting value" not in line  # a driver's message can name a host or an account
+        assert "ConnectionError in nora.app.bridge_reader._" in line
+        assert "synthetic-host" not in line  # a driver's message can name a host or an account
 
         async def away() -> bool:
             raise RedisConnectionError

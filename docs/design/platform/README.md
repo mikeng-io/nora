@@ -80,7 +80,10 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    operator, as evidence the bridge keeps and Nora does not, and never holds up
    the ones behind it. The operator sees how many are set aside and the age of
    the oldest, in the bridge's health and in `system`, and can have them sent
-   again. A refusal that says the installation is wrong, not the
+   again. A queue entry has left its bridge, so one the reader can never record is set
+   aside by the app, bytes and reason, in her delivery records, and acknowledged only then.
+   There an unknown version is the entry's own fault. A store that is away sets nothing
+   aside. Over `intake`, a refusal that says the installation is wrong, not the
    event (not signed in, not allowed, a version Nora does not know), holds the
    journal where it is while capture goes on. A queued receipt, such as a
    reaction, means *queued*: handed over, by either route, and nothing more. It

@@ -10,6 +10,7 @@ from aiohttp import web
 
 from nora.domain.api import Caller, CallerKind, ReadRequest
 from nora.domain.models import NormalizedMessage
+from nora.domain.ports import AdapterHealth
 from nora.obs.health_api import health_route
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
@@ -70,3 +71,28 @@ async def test_system_health_shows_the_set_aside_count_and_age_without_content(
     assert part.set_aside_oldest_seconds is not None and part.set_aside_oldest_seconds > 0
     assert PRIVATE_LINE not in json.dumps(part.model_dump())
     assert IntakeSpool(tmp_path / "journal.log.intake").set_aside_entries()  # kept by the bridge
+
+
+async def test_system_health_counts_what_nora_keeps_of_the_queue_for_a_bridge_that_keeps_nothing(
+) -> None:
+    class _Adapter:
+        def __init__(self, platform: str, own: int | None = None) -> None:
+            self.platform, self._own = platform, own
+
+        async def health(self) -> AdapterHealth:
+            return AdapterHealth(platform=self.platform, connected=True, set_aside=self._own)
+
+    async def queue() -> dict[str, tuple[int, float | None]]:
+        return {"signal": (2, 60.0), "discord": (9, 9.0)}
+
+    route = health_route(
+        adapters={"signal": _Adapter("signal"), "discord": _Adapter("discord", own=1),
+                  "telegram": _Adapter("telegram")},
+        store=_Store(), doctrine_store=_Doctrine(), queue_set_aside=queue)
+    assert route.list_handler is not None
+    read = await route.list_handler(ReadRequest(caller=Caller(kind=CallerKind.OPERATOR)))
+    parts = {part.id: (part.set_aside, part.set_aside_oldest_seconds)
+             for part in read.payload.items}
+    assert parts["platform.signal"] == (2, 60.0)
+    assert parts["platform.discord"] == (1, None), "a bridge's own word stands"
+    assert parts["platform.telegram"] == (None, None), "nobody measured it"

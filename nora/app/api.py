@@ -287,15 +287,16 @@ def recognition(
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     """Every route the private door serves, gathered from its owners."""
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
     routes: list[CollectionRoute[Any]] = [
         health_route(
             adapters=deps.registry.adapters,
             registry=deps.registry,
             store=deps.audit,
             doctrine_store=deps.doctrine_store,
+            queue_set_aside=bridge_runtime.set_aside if bridge_runtime is not None else None,
         ),
     ]
-    bridge_runtime = getattr(deps, "bridge_runtime", None)
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
     return tuple(routes)
