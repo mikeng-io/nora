@@ -207,20 +207,20 @@ test("shutting somebody out of all of a place is asked first", async () => {
   expect(at("All of Friends").textContent).toContain("Shut out here");
 });
 
-test("a change that stops half way says that part of it was done", async () => {
+test("a change that gets no answer half way says that part of it was done and that the rest is not known", async () => {
   const { manage } = await open();
   await press(row("Tobias").querySelector("button"));
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => ({ outcome: "unavailable" }));
   await make(button(at("general"), "Talk"));
-  await sees(() => expect(at("general").querySelector("[role=alert]")?.textContent).toContain("Only part of this was done"));
+  await sees(() => expect(at("general").querySelector("[role=alert]")?.textContent).toContain("it isn't known whether that was done too"));
 });
 
-test("where the way to Nora is lost at a later step, it is still said that part of it was done", async () => {
+test("where the way to Nora is lost at a later step, that is said as well", async () => {
   const { manage } = await open();
   await press(row("Tobias").querySelector("button"));
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => { throw new TypeError("no way to Nora"); });
   await make(button(at("general"), "Talk"));
-  await sees(() => expect(at("general").querySelector("[role=alert]")?.textContent).toContain("Only part of this was done"));
+  await sees(() => expect(at("general").querySelector("[role=alert]")?.textContent).toContain("it isn't known whether that was done too"));
 });
 
 /** One person's statement as Nora gives it. */
@@ -607,7 +607,7 @@ test("whoever cannot prove themselves yet is not given to look after it, and tha
   await press(row("Jonas").querySelector("button"));
   const given = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-labelledby^=k-manage], [aria-labelledby^=k-delegate]")];
   expect(given().map((s) => s.disabled)).toEqual([true, true, true]);
-  expect(box.querySelector(".person1")!.textContent).toContain("Jonas needs a passkey or a second factor first");
+  expect(box.querySelector(".person1")!.textContent).toContain("Jonas needs a passkey or an authenticator app first. They add it themselves");
   await press(row("Mei").querySelector("button"));
   expect(given().map((s) => s.disabled)).toEqual([false, false, false]);
 });
@@ -857,6 +857,47 @@ test("one's own last right is given up only once that was said as well", async (
   expect(manage.mock.calls[1]![0].id).not.toBe(manage.mock.calls[0]![0].id);
 });
 
+test("what is refused is said where the keyboard is, and leaving the second question gives it back to the switch", async () => {
+  const { manage } = await open();
+  await press(row("You").querySelector("button"));
+  const lever = box.querySelector<HTMLElement>("[role=switch][aria-labelledby^=k-manage_members]")!;
+  // As with a mouse, the press leaves the keyboard where it was.
+  const giveUp = async () => { await act(async () => row("You").querySelector("button")!.focus()); await press(lever); await act(async () => button(box, "Give it up")!.focus()); await press(button(box, "Give it up")); };
+  manage.mockImplementationOnce(async () => ({ outcome: "rejected", reason: "last_administrator" }));
+  await giveUp();
+  await sees(() => expect(box.querySelector(".person1 .danger")?.textContent).toContain("Nobody else can choose"));
+  expect(document.activeElement).toBe(lever);
+  manage.mockImplementationOnce(async () => ({ outcome: "rejected", reason: "own_last_management_action" }));
+  await giveUp();
+  await sees(() => expect(button(box, "Give up the last one")).toBeDefined());
+  expect(document.activeElement).toBe(button(box, "Leave it"));
+  await press(button(box, "Leave it"));
+  expect(document.activeElement).toBe(lever);
+});
+
+test("where Nora finishes it by herself the control goes, and the keyboard is on what was said of it", async () => {
+  const { manage } = await open();
+  await press(row("Jonas").querySelector("button"));
+  manage.mockImplementationOnce(async () => ({ outcome: "incomplete" }));
+  await act(async () => button(at("Flat 12"), "Talk")!.focus());
+  await make(button(at("Flat 12"), "Talk"));
+  await sees(() => expect(at("Flat 12").textContent).toContain("finishes it by herself"));
+  expect(document.activeElement).toBe(at("Flat 12").querySelector("[role=alert]")!.parentElement);
+});
+
+test("a change in one of two rooms of the same name says in which server it is", async () => {
+  await open("people", { places: (all) => all.map((p) => (p.id === "room-flat" ? { ...p, name: "lifts" } : p)) });
+  await press(row("Jonas").querySelector("button"));
+  await press([...box.querySelectorAll(".where > li")].filter((li) => li.querySelector("b")!.textContent === "lifts").map((li) => button(li, "Look")).at(-1));
+  expect(box.querySelector(".will")!.textContent).toBe("Take back from Jonas: Talk · lifts in Crag club");
+});
+
+test("somebody who looks after something already is not told to add their first passkey themselves", async () => {
+  await open("people", { statements: only({ "place-crag": [says("Jonas", "manage_grants")] }), people: (all) => all });
+  await press(row("Jonas").querySelector("button"));
+  expect(box.querySelector(".person1")!.textContent).toContain("whoever runs this Nora has to set up the first one with them");
+});
+
 test("in a row only what has effect is counted", async () => {
   await open("people", { statements: only({ "place-crag": both("Jonas", { effect: "deny" }), "room-crag-lifts": both("Jonas"), "room-flat": both("Jonas"), "room-kyoto": both("Lin", { in_force: false }) }) });
   expect(row("Jonas").querySelector(".small")!.textContent).toBe("Shut out of Crag club");
@@ -917,7 +958,7 @@ test("whoever has no proof strong enough for a change is told so once and given 
   await real({ statements: only({ "place-crag": both("Jonas") }), people: (all) => all.map((p) => (p.id === "person-you" ? { ...p, ready: false } : p)) });
   await press(row("Jonas").querySelector("button"));
   expect(box.querySelectorAll(".person1 > .unserved")).toHaveLength(1);
-  expect(box.querySelector(".person1 > .unserved")!.textContent).toContain("until your account has a passkey or a second factor");
+  expect(box.querySelector(".person1 > .unserved")!.textContent).toContain("until you have a passkey or an authenticator app. Whoever runs this Nora has to set up the first one");
   expect(box.querySelectorAll(".person1 :is([role=radiogroup], [role=switch])")).toHaveLength(0);
   expect(box.querySelector(".person1 > .unserved")!.textContent).not.toContain("!!!");
   // The words that do it stand once on the page, that which takes it back among them.
@@ -1078,7 +1119,7 @@ test("that it is not known who has a passkey is said, and never as a no", async 
     const said = (await (await sampleFetch(new Request(url))).json()) as { from: object; payload: { items: Known[] } };
     return new Response(JSON.stringify({ ...said, from: { ...said.from, complete: false, failed: ["people.proofs"] }, payload: { ...said.payload, items: said.payload.items.map((p) => ({ ...p, ready: null })) } }), { headers: { "Content-Type": "application/json" } });
   });
-  expect(box.textContent).toContain("Who has a passkey or a second factor can't be told right now.");
+  expect(box.textContent).toContain("Who has a passkey or an authenticator app can't be told right now.");
   await press(row("Jonas").querySelector("button"));
   expect(box.textContent).not.toContain("Jonas needs a passkey");
 });

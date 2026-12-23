@@ -1,6 +1,7 @@
 import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -40,7 +41,7 @@ function along(e: KeyboardEvent<HTMLElement>) {
 export function Opened({ who, member, unit, places, stands, able }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands; able: boolean }) {
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), answer = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState<string | null>(null);
   const me = useMe()?.person.id === who, anyone = who === "anyone", suspended = !!member?.suspended;
   const name = anyone ? t("manage.anyone") : member ? personOf(member) : "";
@@ -48,13 +49,20 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   /** The places where Nora has begun a change that she finishes by herself. None is made there meanwhile, for she would not take it. */
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
   const may = (place: Place, action: Place["actions"][number]) => able && !held.has(place.id) && place.actions.includes(action);
-  const ask = (at: string, plan: Plan, text: string | null, go: string | null, ends = false) => setAsked({ plan, ends, at, text, go, from: document.activeElement });
-  const does = async (at: string, plan: Plan) => {
-    setAsked(null);
+  /** What a change is chosen with. A press with the mouse need not take the keyboard along, so it is looked for by where it stands. */
+  const control = (at: string) => {
+    const there = [...box.current!.querySelectorAll<HTMLElement>("[data-at]")].find((e) => e.dataset.at === at), now = document.activeElement;
+    return there?.contains(now) ? now : there?.querySelector("[role=switch], [role=radio][aria-checked=true]") ?? there?.querySelector("[role=radio]") ?? null;
+  };
+  const ask = (at: string, plan: Plan, text: string | null, go: string | null, ends = false, from = control(at)) => setAsked({ plan, ends, at, text, go, from });
+  const does = async ({ at, plan, ends, from }: Asked) => {
     setLast(at);
     const end = await manage(plan);
-    if (end === "finishing") setHeld((was) => new Set(was).add(plan.place.id));
-    if (end === "last") ask(at, { ...plan, confirmed: true }, t("manage.sure.own.last", { unit: nameOf(plan.place) }), t("manage.keeps.takeLast"), true);
+    if (end === "last") return ask(at, { ...plan, confirmed: true }, t("manage.sure.own.last", { unit: nameOf(plan.place) }), t("manage.keeps.takeLast"), true, from);
+    if (end === "finishing") flushSync(() => setHeld((was) => new Set(was).add(plan.place.id)));
+    // The keyboard stays by what was said of it. What it was on goes with one's own right, or while Nora finishes.
+    if (end === "done" && ends) box.current?.closest("tr")?.previousElementSibling?.querySelector("button")?.focus();
+    else if (document.activeElement === document.body) (from instanceof HTMLElement && from.isConnected ? from : answer.current)?.focus();
   };
   /** Goes back to where it was asked from, for the question goes away with what was pressed in it. */
   const back = () => { if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); };
@@ -62,8 +70,8 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   const blocked = (at: string, act: Plan, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
     <>
-      {asked?.at === at && <Sure plan={asked.plan} name={name} go={asked.go} busy={busy} onGo={() => { back(); if (asked.ends) box.current!.closest("tr")!.previousElementSibling!.querySelector("button")!.focus(); void does(at, asked.plan); }} onLeave={back}>{asked.text}</Sure>}
-      {last === at && failure}
+      {asked?.at === at && <Sure key={String(asked.plan.confirmed)} plan={asked.plan} places={places} name={name} go={asked.go} busy={busy} onGo={() => { back(); void does(asked); }} onLeave={back}>{asked.text}</Sure>}
+      {last === at && <div ref={answer} tabIndex={-1}>{failure}</div>}
       {last === at && still && <p className="small" role="status">{still}</p>}
     </>
   );
@@ -96,7 +104,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
       ask(at, act, me ? t("manage.sure.you") : null, t("manage.changeIt"));
     };
     return (
-      <div key={at}>
+      <div key={at} data-at={at}>
         <div className="kept">
           <div>
             <b id={`k-${at}`}>{title}</b>{note && <span className="small soft">{note}</span>}
@@ -138,7 +146,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
             // The choice is told by a mark alone, so what stands is said in words beside it. Of a shut-out the line about since when says it.
             const said = parts([choice && is !== "none" && is !== "shut" && t(GIVEN[is]), partly(own)]);
             return (
-              <li key={place.id} style={{ paddingLeft: depth * 16 }}>
+              <li key={place.id} data-at={place.id} style={{ paddingLeft: depth * 16 }}>
                 <div className="placed">
                   <div>
                     <b>{called(place)}</b>
@@ -181,7 +189,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
           {(own || within.length > 0) && (
             <section>
               <h3>{t("manage.keeps", { unit: nameOf(unit) })}</h3>
-              {member?.ready === false && <p className="small">{t(me ? "manage.keeps.notReadyOwn" : "manage.keeps.notReady", { name })}</p>}
+              {member?.ready === false && <p className="small">{t(me ? "manage.keeps.notReadyOwn" : places.some((p) => looksAfter(stands, who, places, p)) ? "manage.keeps.notReadyAtHost" : "manage.keeps.notReady", { name })}</p>}
               {own && LOOKS_AFTER.map((action) => kept(action, unit, t(KEEPS[action].name), t(KEEPS[action].note)))}
               {within}
             </section>
