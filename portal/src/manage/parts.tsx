@@ -1,17 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import type { Action } from "../api/managed";
-import { proposed, type Done, type ManageOp } from "../api/proposed";
-import { t, type MessageKey } from "../i18n";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SignedOut, type Schemas } from "../api/client";
+import type { Action, Place } from "../api/managed";
+import type { Done } from "../api/proposed";
+import { submit } from "../api/submit";
+import { listed, t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { withProof } from "../shell/proof";
+import type { ManageOp } from "./access";
+import { told } from "./Board";
 
 /** What is said to a room to let somebody in. Nora knows these words as they are, in every language. */
 export const REGISTER = "!!!member register @name", ADD = "!!!member add @name", REMOVE = "!!!member remove @name";
 
 /** Why Nora did not do it, in words. */
 const WHY: Partial<Record<string, MessageKey>> = {
+  begun: "manage.why.begun",
   finishing: "manage.why.finishing",
   last_administrator: "manage.why.lastAdministrator",
   no_second_factor: "manage.why.noSecondFactor",
@@ -19,46 +24,91 @@ const WHY: Partial<Record<string, MessageKey>> = {
   not_allowed: "manage.why.notAllowed",
   own_management: "manage.why.ownManagement",
   stale_revision: "manage.why.staleRevision",
+  untold: "manage.why.untold",
   subject_without_second_factor: "manage.why.subjectWithoutSecondFactor",
 };
 
-/** Does some management operations one after another, and stops at the first that is not done. `still` says so where something else allows what was not to be allowed any more, or where that could not be told. */
+/** What is to be changed for somebody in one place: its steps, what is allowed after them all, and what stood when it was decided. `confirmed` says again that one's own last right goes. */
+export type Plan = { place: Place; ops: ManageOp[]; wanted: readonly Action[]; revision: string; confirmed?: boolean };
+/** How it ended: done, or to be said again because one's own last right goes, or begun by Nora, who finishes it by herself. Null is anything else. */
+type End = "done" | "last" | "finishing" | null;
+
+const ACTIONS: Record<Action, MessageKey> = { speak: "manage.choice.talk", view: "manage.choice.look", direct: "manage.privately", manage_members: "manage.keeps.members", manage_grants: "manage.keeps.grants", delegate: "manage.keeps.delegate" };
+/** What is given or taken in words, each by itself. */
+export const inWords = (actions: readonly Action[]) => (Object.keys(ACTIONS) as Action[]).filter((a) => actions.includes(a)).map((a) => t(ACTIONS[a]));
+
+/** Makes a change step by step, each on what the step before left, and stops at the first that is not done. */
 export function useManage() {
   const client = useQueryClient(), { act, busy, failure } = useAct(WHY);
-  const [still, setStill] = useState<MessageKey | null>(null);
-  const run = async (ops: ManageOp[], wanted: readonly Action[]): Promise<Done> => {
-    let left: Action[] = [], untold: Action[] = [];
-    const out = ops.flatMap((op) => (op.kind === "deny" ? op.actions : []));
-    for (const [i, op] of ops.entries()) {
-      const id = crypto.randomUUID(), done = await withProof(() => proposed.manage(id, op));
-      // One that Nora has begun she finishes by herself, but the steps after it were never sent.
-      if (done.outcome === "incomplete" && i === ops.length - 1) return { outcome: "incomplete", reason: "finishing" };
-      if (done.outcome !== "complete") return i ? { outcome: "incomplete" } : done;
-      const rest = (all: Action[]) => all.filter((a) => !op.actions.includes(a));
-      left = [...rest(left), ...(done.still ?? [])];
-      // A deny always wins, so after one there is nothing left to be told.
-      untold = [...rest(untold), ...(op.kind === "retract_allow" && done.still === null ? op.actions.filter((a) => !out.includes(a)) : [])];
-    }
-    const other = (a: Action) => !wanted.includes(a);
-    setStill(left.some(other) ? "manage.still" : untold.some(other) ? "manage.stillUntold" : null);
-    return { outcome: "complete" };
-  };
-  const manage = (ops: ManageOp[], wanted: readonly Action[]) => act(async () => {
+  const [still, setStill] = useState<string | null>(null), [partly, setPartly] = useState(false);
+  const manage = async (plan: Plan): Promise<End> => {
+    const { ops, wanted, confirmed } = plan, out = ops.flatMap((op) => (op.kind === "deny" ? op.actions : []));
+    let end: End = null;
     setStill(null);
+    setPartly(false);
+    const run = async (person: string): Promise<Done> => {
+      let left: Action[] = [], untold: Action[] = [], revision: string | null | undefined = plan.revision;
+      for (const [i, { kind, subject, actions, place }] of ops.entries()) {
+        // Without a name for what stands now the next step would be taken blindly.
+        if (!revision) return { outcome: "incomplete" };
+        const asked = { effect: kind.endsWith("allow") ? "allow" as const : "deny" as const, subject, actions, resource: place, revision };
+        let said: Schemas["ManagementOperationItem"] | undefined;
+        const done = await withProof(async () => {
+          const answer = await submit("/v1/management/operations", person, kind.startsWith("retract") ? { kind: "retract", ...asked, confirmed: !!confirmed } : { kind: "grant", ...asked }).catch((e): Done & { payload?: undefined } => {
+            // Lost on the way at a later step, it still has to be said that the steps before were done.
+            if (e instanceof SignedOut) throw e;
+            return { outcome: "unavailable" };
+          });
+          said = answer.payload as typeof said;
+          return answer;
+        });
+        if (done.outcome === "incomplete") {
+          end = "finishing";
+          return { outcome: "incomplete", reason: i === ops.length - 1 ? "finishing" : "begun" };
+        }
+        if (done.reason === "own_last_management_action" && !confirmed) {
+          end = "last";
+          return { outcome: "denied", reason: "left" };
+        }
+        if (done.outcome !== "complete") {
+          if (!i) return done;
+          // The step may have been taken all the same.
+          if (done.outcome === "unavailable") return { ...done, reason: "untold" };
+          if (!done.reason || !WHY[done.reason]) return { outcome: "incomplete" };
+          setPartly(true);
+          return done;
+        }
+        const rest = (all: Action[]) => all.filter((a) => !actions.includes(a));
+        left = [...rest(left), ...(said?.still ?? [])];
+        // A deny always wins, so after one there is nothing left to be told.
+        untold = [...rest(untold), ...(kind === "retract_allow" && !said?.still ? actions.filter((a) => !out.includes(a)) : [])];
+        revision = said?.revision;
+      }
+      const other = (a: Action) => !wanted.includes(a), stands = left.filter(other);
+      setStill(stands.length ? t("manage.still", { what: listed(inWords(stands)) }) : untold.some(other) ? t("manage.stillUntold") : null);
+      return { outcome: "complete" };
+    };
     // Also what was refused or got no answer may have changed what stands.
-    try { return await run(ops, wanted); } finally { await client.invalidateQueries({ queryKey: ["managed"] }); }
-  });
-  return { manage, busy, failure, still };
+    const done = await act(async (person) => { try { return await run(person); } finally { await client.invalidateQueries({ queryKey: ["managed"] }); } });
+    return done ? "done" : end;
+  };
+  return { manage, busy, still, failure: <>{partly && failure && <p className="small danger">{t("manage.partly")}</p>}{failure}</> };
 }
 
-/** Says what an act will do before it is done, where that is more than it seems, or why it cannot be done. */
-export function Sure({ children, go, busy, onGo, onLeave }: { children: ReactNode; go: string | null; busy: boolean; onGo: () => void; onLeave: () => void }) {
+const WILL: Record<ManageOp["kind"], MessageKey> = { allow: "manage.will.give", retract_allow: "manage.will.take", deny: "manage.will.shut", retract_deny: "manage.will.back" };
+
+/** Says who gets or loses what and where, before it is done, with what follows from it where that is more than it seems; or why it cannot be done. */
+export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: { children?: ReactNode; plan: Plan; places: Place[]; name: string; go: string | null; busy: boolean; onGo: () => void; onLeave: () => void }) {
+  const box = useRef<HTMLDivElement>(null), takes = plan.ops.some((op) => op.kind === "deny" || op.kind === "retract_allow");
+  // The board is a box of its own height, so what is asked at its edge would open out of sight.
+  useEffect(() => void box.current?.scrollIntoView?.({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }), []);
   return (
-    <div className="leave swap" role="alert">
-      <p className="small">{children}</p>
+    <div className="leave swap" ref={box} role="alert" data-gives={!takes || undefined}>
+      {go && <ul className="will">{plan.ops.map((op) => <li key={op.kind}>{t(WILL[op.kind], { name, what: listed(inWords(op.actions)), place: told(places, plan.place) })}</li>)}</ul>}
+      {children && <p className="small">{children}</p>}
       <div>
-        {go && <button type="button" className="b bad sm" disabled={busy} onClick={onGo}>{go}</button>}
-        <button type="button" className="b q sm" onClick={onLeave}>{t("manage.leaveIt")}</button>
+        {go && <button type="button" className={takes ? "b bad sm" : "b pri sm"} disabled={busy} onClick={onGo}>{go}</button>}
+        <button type="button" className="b q sm" autoFocus={!!plan.confirmed} onClick={onLeave}>{t("manage.leaveIt")}</button>
       </div>
     </div>
   );

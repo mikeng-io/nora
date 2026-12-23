@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { t } from "../i18n";
-import { Avatar } from "../shell/people";
+import { Avatar, nameOf } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock, minuteOf, writer } from "../time";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -38,7 +38,7 @@ export function Labels({ held, open, onScene }: { held: Held; open: (k: Knot) =>
         return (
           <span key={l.z} className="glane" data-lane={l.z}>
             {l.by === NORA ? <img className="nv" src={emblem} alt="" /> : who && <Avatar person={who} />}
-            <span>{l.by === NORA ? "Nora" : who?.name ?? t("graph.elsewhere")}</span>
+            <span>{l.by === NORA ? "Nora" : who ? nameOf(who) : t("graph.elsewhere")}</span>
           </span>
         );
       })}

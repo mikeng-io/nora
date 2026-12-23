@@ -82,6 +82,10 @@ export const toggleKind = (kind: Kind) => {
 };
 /** The ground under the pin while something is being added. */
 export const spot = store<LngLat | null>(null);
+/** Whether the form beside the map asks for that spot, so that the pin stands for something. */
+export const aimed = store(false);
+/** Whether the city cannot be drawn, so that no spot can be chosen on it. */
+export const undrawn = store(false);
 /** Look at a stretch of a day, at one of its moments. */
 export function showAt(ms: number, look: (LngLat | null | undefined)[]) {
   seek(ms);

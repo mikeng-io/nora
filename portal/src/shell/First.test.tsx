@@ -4,12 +4,10 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
-import { Unavailable, Unserved } from "../api/client";
 import { demo } from "../api/demo";
 import { ok, page, people } from "../api/sample/common";
 import { routes } from "../api/sample/fetch";
 import { held } from "../api/sample/merged";
-import { sampleProposed } from "../api/sample/proposed";
 import { Panel } from "../circle/Panel";
 import Conversation from "../conversation/Conversation";
 import { talk } from "../conversation/state";
@@ -90,10 +88,10 @@ test("a list of which only a part came is not said to be empty, though that part
 test("the map says what brings people onto it only where all was read, and promises plans and places only where they can be shown", async () => {
   const empty = async () => { await show(() => <Panel />); await sees(() => expect(box.textContent).toContain("Sunday hikers")); return [...box.querySelectorAll(".nothing p")].map((p) => p.textContent); };
   expect(await empty()).toEqual([t("circle.nothing"), t("circle.nothingPlanned")]);
-  const places = vi.spyOn(sampleProposed, "mapPlaces");
-  for (const [error, said] of [[new Unserved(), [t("circle.nothing")]], [new Unavailable(), []]] as const) {
+  for (const [status, error, said] of [[404, "not_found", [t("circle.nothing")]], [503, "", []]] as const) {
     await act(async () => root.unmount());
-    places.mockRejectedValue(error);
+    own++;
+    routes.unshift(["GET", /presence\/places$/, () => new Response(JSON.stringify({ error, when: new Date().toISOString() }), { status })]);
     expect(await empty()).toEqual(said);
   }
 });

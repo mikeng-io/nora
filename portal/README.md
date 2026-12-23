@@ -93,6 +93,9 @@ given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the pers
 `src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
 yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
+Files go to `PUT /v1/files/blobs/{key}` when they are chosen (`src/api/uploads.ts`), and the message then names their keys. `files.ts` holds
+their bytes and how it stands with each, `unsent.ts` keeps which they are, and `voice.ts` records a voice note.
+
 ## Music
 
 `src/music/data.ts` reads and changes [a group's music](../docs/design/web/music.md) through Nora's API, `speaker.ts`
@@ -112,6 +115,10 @@ who wrote it (`src/conversation/unsent.ts`), and signing out throws it away afte
 signs someone in or out calls its `signedOut` first, a page that another service sends them back to included,
 so that every open page of the device asks again.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
+
+`src/shell/push.ts` is this browser as one that can be told that Nora wrote, `rings.ts` the devices as she keeps them.
+`worker.js` shows the notice: fixed words, which the page leaves for it in the chosen language, whatever a push may carry.
+The sample asks no browser and calls no push service.
 
 ## When a page breaks
 

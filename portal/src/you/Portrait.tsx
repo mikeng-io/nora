@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useState, type CSSProperties } from "react";
-import { sampled } from "../api/demo";
-import { proposed, type Done, type Look } from "../api/proposed";
+import type { Done } from "../api/proposed";
 import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
-import { COLOURS, EYES, hue, HUES, looks, MOUTHS, SHAPES } from "../shell/looks";
+import { COLOURS, EYES, hue, HUES, looks, MOUTHS, SHAPES, type Look } from "../shell/looks";
 import { Avatar } from "../shell/people";
 import { useMe } from "../shell/session";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -22,28 +22,28 @@ const PARTS = [
 export function Portrait() {
   const me = useMe();
   looks.use();
-  const read = useQuery(q.looks);
+  const read = useQuery(q.people);
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const { act, busy, failure } = useAct();
   if (!me) return null;
   const { person } = me;
-  const mine = read.data?.payload?.find((c) => c.person === person.id)?.look;
+  const own = read.data?.payload?.items.find((p) => p.id === person.id), mine = own?.look ?? null;
   const look = mine ?? GIVEN;
   // The look sent is the whole of it, so nothing is offered until one's own has been read: a part not read would be wiped.
-  const known = !!read.data, bare = !mine || Object.values(mine).every((v) => v === null);
-  const show = (own: Look | undefined) => client.setQueryData(q.looks.queryKey, (was) => was && { ...was, payload: [...(was.payload ?? []).filter((c) => c.person !== person.id), ...(own ? [{ person: person.id, look: own }] : [])] });
+  const known = !!own, bare = !mine || Object.values(mine).every((v) => v === null);
+  const show = (worn: Look | null) => client.setQueryData(q.people.queryKey, (was) => was?.payload ? { ...was, payload: { ...was.payload, items: was.payload.items.map((p) => (p.id === person.id ? { ...p, look: worn } : p)) } } : was);
   // A press while one is on its way is ignored, not disabled: a disabled button would lose the keyboard.
-  const wear = (next: Look) => void (busy || act(async () => {
+  const wear = (next: Look) => void (busy || act(async (who) => {
     // A read that is going on would put the old one back over the choice.
-    await client.cancelQueries({ queryKey: q.looks.queryKey });
+    await client.cancelQueries({ queryKey: q.people.queryKey });
     show(next);
     let done: Done | undefined;
     try {
-      return (done = await proposed.setLook(next));
+      return (done = await submit("/v1/management/operations", who, { kind: "profile", look: next }));
     } finally {
       if (done?.outcome !== "complete") show(mine);
-      void client.invalidateQueries({ queryKey: q.looks.queryKey });
+      void client.invalidateQueries({ queryKey: q.people.queryKey });
     }
   }));
   return (
@@ -54,9 +54,9 @@ export function Portrait() {
           <h1>{person.name}</h1>
           <p className="soft">{t("you.lede")}</p>
         </div>
-        {sampled && <button className="b" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("look.done") : t("look.change")}</button>}
+        <button className="b" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("look.done") : t("look.change")}</button>
       </div>
-      {sampled && <div className="why" data-open={open} inert={!open}>
+      <div className="why" data-open={open} inert={!open}>
         <div className="faces">
           <fieldset>
             <legend>{t("look.colour")}</legend>
@@ -85,7 +85,7 @@ export function Portrait() {
             <button className="b q sm" disabled={!known} aria-disabled={busy || bare || undefined} onClick={() => bare || wear(GIVEN)}><RotateCcw className="i" aria-hidden="true" />{t("look.reset")}</button>
           </div>
         </div>
-      </div>}
+      </div>
     </section>
   );
 }

@@ -131,7 +131,7 @@ test("somebody who has only Discord signs in with it again: back to the same pag
   expect([...box.querySelectorAll("p")].find((p) => p.id === about)!.textContent).toBe("Discord signs in whoever it knows in this browser, so check there that the account is yours. You come back to this page. What you wanted to do is not done then, so press it again.");
   await press("Sign in with Discord");
   await sees(() => expect(to.mock.calls).toEqual([["https://discord.example/go"]]));
-  expect(JSON.parse(sessionStorage.getItem("nora/provider")!)).toEqual({ provider: "discord", ceremony: "c-1", next: "/you?view=control", inside: true });
+  expect(JSON.parse(sessionStorage.getItem("nora/provider")!)).toEqual({ provider: "discord", ceremony: "c-1", next: "/you?view=control", inside: true, again: true });
   expect([asked.times, asked.end, shown]).toEqual([1, null, []]);
   sessionStorage.clear();
   history.replaceState(null, "", was);

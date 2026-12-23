@@ -4,22 +4,21 @@ import { metres } from "../../circle/movement";
 import { PLACES, STATIONS, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
 import type { components } from "../contract.gen";
-import type { Answer, LngLat, MapEvent, MapPlace, Person } from "../proposed";
-import { people, rooms } from "./common";
+import type { LngLat, MapPlace, Person } from "../proposed";
+import { ago, people, roomRef, rooms, UNIT } from "./common";
 import { quiet, sampleState } from "./state";
-import { threadRoom } from "./threads";
 
 type S = components["schemas"];
-const { you, theo, mei, ravi } = people;
+const { you, theo, mei } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
-/** Only who saved a place may rename or remove it. */
-const seeds: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({
-  id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]), revision: p.kind === "saved" && p.by.includes("you") ? 1 : null,
+const seeds: S["PlaceItem"][] = Object.entries(PLACES).map(([id, { name, kind = "saved" as const, people: living = [], room, saved_by, note = null, at: [longitude, latitude], radius_m }]) => ({
+  id: `place-${id}`, name, kind, people: living.map((k) => people[k]), room: room ? roomRef(rooms[room]) : null, unit: room ? null : UNIT, coordinate: { latitude, longitude }, radius_m, note,
+  saved_by: saved_by ? people[saved_by] : null, saved_at: saved_by ? ago(24 * 60) : null, revision: saved_by === "you" ? 1 : null,
 }));
 /** Every place, with what was added, renamed and removed while the page is open. */
-export const samplePlaces = (): MapPlace[] => [...seeds, ...sampleState.places].filter((p) => !sampleState.removedPlaces.has(p.id)).map((p) => ({ ...p, ...sampleState.renamed.get(p.id) }));
-export const samplePlace = (id: string): MapPlace => seeds.find((p) => p.id === `place-${id}`)!;
+export const samplePlaces = (): S["PlaceItem"][] => [...new Map<string, S["PlaceItem"] | null>([...seeds.map((p) => [p.id, p] as const), ...sampleState.places]).values()].filter((p) => p !== null);
+export const samplePlace = (id: string): MapPlace => ({ ...seeds.find((p) => p.id === `place-${id}`)!, at: PLACES[id]!.at });
 
 /** A way as it was heard of between two moments, and whether the phone knew that they drove. */
 type Way = { heard: (from: number, to: number) => [at: number, place: LngLat][]; driving: boolean };
@@ -96,7 +95,7 @@ function stepsOf(offset: number): Record<"T" | "M" | "I", Step[]> {
 
 const named = (key: string): S["PlaceRef"] => {
   const place = PLACES[key];
-  return place ? { id: `place-${key}`, name: place.name, kind: place.kind === "public" ? null : place.kind } : { id: null, name: key, kind: null };
+  return place ? { id: `place-${key}`, name: place.name, kind: place.kind ?? "saved" } : { id: null, name: key, kind: null };
 };
 const spot = (key: string): LngLat => PLACES[key]?.at ?? Object.values(STATIONS).find((s) => s.name === key)!.at;
 
@@ -169,35 +168,6 @@ export function sampleDay<K extends keyof Lists>(list: K, date: string | null): 
 
 const iso = (ms: number) => new Date(ms).toISOString();
 export const coordinate = ([longitude, latitude]: LngLat) => ({ longitude, latitude, accuracy_m: 20 });
-const minuteOf = (offset: number, minute: number) => iso(dayStart(offset) + minute * MINUTE);
-
-/** The sample's plans on a day, with whatever was answered while the page is open. */
-function events(offset: number): MapEvent[] {
-  const asked = (thread: string, by: Person, answers: [Person, Answer | null][]) => ({
-    thread, by, room: Object.values(rooms).find((r) => r.id === threadRoom[thread])!.name, people: answers.map(([person, answer]) => ({ person, answer: sampleState.answers.get(`${thread}/${person.id}`) ?? answer })),
-  });
-  const planned: Record<number, MapEvent[]> = {
-    0: [{
-      ...asked("thread-football", theo, [[theo, "going"], [ravi, "going"], [you, null], [mei, "no"]]),
-      title: "Football", use: "sport", date: dateOf(0), from: minuteOf(0, 1200), to: minuteOf(0, 1320), part: null, places: ["place-pitch"],
-    }],
-    1: [{
-      ...asked("thread-print", mei, [[mei, "going"], [you, "going"], [theo, "maybe"]]),
-      title: "Print night", use: "gathering", date: dateOf(1), from: minuteOf(1, 1140), to: minuteOf(1, 1320), part: null, places: ["place-studio"],
-    }],
-    2: [{
-      ...asked("thread-boiler", theo, [[theo, "going"]]),
-      title: "Boiler repair", use: "repair", date: dateOf(2), from: null, to: null, part: "morning", places: ["place-flat"],
-    }],
-    3: [{
-      ...asked("thread-dinner", you, [[you, "going"], [theo, null], [mei, "going"], [ravi, "going"]]),
-      title: "Dinner for eight", use: "food", date: dateOf(3), from: minuteOf(3, 1170), to: null, part: null, places: ["place-pier", "place-kiln"],
-    }],
-  };
-  return planned[offset] ?? [];
-}
-
-export const sampleEvents = (): MapEvent[] => [0, 1, 2, 3].flatMap(events);
 
 /** Where the three were together on the Peak, for an answer that points at that moment. */
 export const peakMoment = () => new Date(dayStart(0) + 724 * MINUTE).toISOString();

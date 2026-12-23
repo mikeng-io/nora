@@ -110,7 +110,7 @@ describe("what is written and not sent", () => {
     p.type("hello");
     p.say("hello", null);
     p.ownStorage.setItem("ticks", "[1]");
-    expect(p.unsent.get()).toEqual({ who: null, draft: "", about: null, answers: null, waiting: [] });
+    expect(p.unsent.get()).toEqual({ who: null, draft: "", about: null, answers: null, files: [], waiting: [] });
     expect(device()).toBe("");
   });
 
@@ -167,5 +167,42 @@ describe("what the words being typed are about", () => {
     p.type("why?");
     dispatchEvent(new StorageEvent("storage", { key: "nora/a/draft", newValue: "why?" }));
     expect(p.unsent.get().about).toEqual(about);
+  });
+});
+
+describe("the files beside the words", () => {
+  const file = (key: string) => ({ key, name: `${key}.pdf`, type: "application/pdf", size: 1, voice: false });
+  it("come back in the order they were chosen, whatever the clock does, and go when they are discarded", async () => {
+    vi.useFakeTimers({ now: 5_000 });
+    const p = await page();
+    p.writtenBy("a");
+    p.choose([file("b"), file("a")]);
+    vi.setSystemTime(1_000);
+    p.choose([file("c")]);
+    p.markFile("a", { held: 6_000 });
+    vi.useRealTimers();
+    const reopened = await page();
+    reopened.writtenBy("a");
+    expect(reopened.unsent.get().files.map((f) => [f.key, !!f.held])).toEqual([["b", false], ["a", true], ["c", false]]);
+    // Signing out asks first, since they would be lost.
+    expect(reopened.holdsText(reopened.unsent.get())).toBe(true);
+    reopened.discard("a");
+    expect(device()).toBe("");
+  });
+
+  it("are the same in every open page, and one that Nora has not got is told as not there by a page without its bytes", async () => {
+    const one = await page();
+    one.writtenBy("a");
+    const two = await page(), { standing } = await import("./files");
+    two.writtenBy("a");
+    one.choose([file("a"), file("b")]);
+    told();
+    expect(two.unsent.get().files.map(standing)).toEqual(["elsewhere", "elsewhere"]);
+    one.markFile("a", { held: Date.now() });
+    two.takeOff("b");
+    told();
+    expect([one, two].map((p) => p.unsent.get().files.map(standing))).toEqual([["held"], ["held"]]);
+    one.markFile("a", { held: Date.now() - 24 * 3_600_000 });
+    expect(one.unsent.get().files.map(standing)).toEqual(["old"]);
   });
 });

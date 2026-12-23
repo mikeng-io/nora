@@ -14,7 +14,7 @@ export const leaving = { to: (url: string) => location.assign(url) };
 const safe = (url: string) => URL.canParse(url) && (new URL(url).protocol === "https:" || (sampled && new URL(url).origin === location.origin));
 
 /** Goes to the platform's own sign-in page. What fits its answer stays in this tab alone. */
-export function Provider({ of, go, next, inside, small = false, about }: { of: ReturnType<typeof providersOf>[number]; go: MessageKey; next?: string; inside?: boolean; small?: boolean; about?: string }) {
+export function Provider({ of, go, next, inside, again, small = false, about }: { of: ReturnType<typeof providersOf>[number]; go: MessageKey; next?: string; inside?: boolean; again?: boolean; small?: boolean; about?: string }) {
   const [busy, setBusy] = useState(false);
   const [away, setAway] = useState(false);
   // Back from there, the browser may show this page as it was left.
@@ -32,7 +32,7 @@ export function Provider({ of, go, next, inside, small = false, about }: { of: R
     // They went on another way meanwhile, or somebody else is here.
     if (gone.aborted) return;
     if (data && safe(data.url)) {
-      begin({ provider: of, ceremony: data.ceremony, next, ...(inside && { inside }) });
+      begin({ provider: of, ceremony: data.ceremony, next, ...(inside && { inside }), ...(again && { again }) });
       return leaving.to(data.url);
     }
     setBusy(false);

@@ -11,11 +11,6 @@ import { now as clockNow } from "../../now";
 type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
-export function identities(): S["identities.list"] {
-  const social_reading = { state: sampleState.socialReading ? "on" as const : "off" as const, since: null };
-  return ok(page([{ id: you.id, name: you.name, self: true, look: null, recognition: sampleState.recognition, social_reading }], "self,name,id"));
-}
-
 export function accounts(): S["accounts.list"] {
   return ok(page(([
     { id: "account-signal", platform: "signal", label: "…4821", can: ["link", "unlink"], reason: null },
@@ -48,8 +43,28 @@ export function sessions(now = clockNow()): S["sessions.list"] {
   ] satisfies S["SessionItem"][]).filter((s) => !sampleState.endedSessions.has(s.id))));
 }
 
-export function roomList(): S["rooms.list"] {
-  return ok(page([rooms.hikers, rooms.flat], "name"));
+export function clientSignIns(): S["client_sign_ins.list"] {
+  return ok(page(([
+    { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), last_used_at: null, current: false },
+    { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), last_used_at: null, current: false },
+  ] satisfies S["ClientSignInItem"][]).filter((s) => !sampleState.endedSessions.has(s.id)), "approved_at,id"));
+}
+
+export function notifiedDevices(): S["notified_devices.list"] {
+  const live = new Set(sessions().payload!.items.map((s) => s.id));
+  return ok(page(sampleState.notified.filter((d) => live.has(d.session)).map((d) => ({ ...d, current: d.session === "session-here" })), "added_at,id"));
+}
+
+type DeviceChange = S["notified_device_operations.add_notified_device"] | S["notified_device_operations.renew_notified_device"] | S["notified_device_operations.remove_notified_device"];
+/** One device a session: added again, it is the same. */
+export function changeDevice(op: DeviceChange): S["management_operations.result"] {
+  const had = sampleState.notified.find((d) => (op.kind === "add_notified_device" ? d.session === "session-here" : d.id === op.subject));
+  const subject = had?.id ?? (op.kind === "add_notified_device" ? "bell-here" : null), others = sampleState.notified.filter((d) => d !== had);
+  if (op.kind === "add_notified_device") sampleState.notified = [...others, { id: subject!, label: op.label, session: "session-here", added_at: clockNow().toISOString() }];
+  else if (op.kind === "remove_notified_device") sampleState.notified = others;
+  announce("you");
+  const outcome = subject ? "complete" as const : "rejected" as const;
+  return { ...ok({ id: op.id, kind: op.kind, subject, outcome, reason: subject ? null : "no_such_device" as const, recorded_at: clockNow().toISOString() }), outcome };
 }
 
 export function roomItem(id: string): S["rooms.item"] | null {

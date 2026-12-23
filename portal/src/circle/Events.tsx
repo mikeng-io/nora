@@ -1,107 +1,70 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
-import { useRef } from "react";
 import { refers } from "../api/messages";
-import { proposed, type Answer, type MapEvent } from "../api/proposed";
-import { q } from "../api/queries";
+import { OfferChips, useAsked } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
-import { t } from "../i18n";
-import { useAct } from "../shell/act";
-import { Avatar, Avatars, useNames } from "../shell/people";
+import { inLanguage, t } from "../i18n";
+import { Avatar, Avatars, nameOf, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
-import { Waiting } from "../shell/states";
+import type { Event } from "../threads/event";
 import { ReadNotice } from "../threads/ReadNotice";
-import { hourMinute, minuteOf, weekdayOf } from "../time";
-import { beginsAt, useWeek, type Coming, type Week } from "./data";
+import { dayLabel, hourMinute, minuteOf } from "../time";
+import { beginsAt, type Coming, type Week } from "./data";
 import { pickEvent, pickPlace, startOf } from "./moment";
 import { Block, EventMark, Head, PlaceMark } from "./parts";
 
-const ANSWERS: Answer[] = ["going", "maybe", "no"];
+export const titleOf = ({ title }: Pick<Event, "title">) => title ?? t("threads.untitled");
 
-/** "Tonight, 20:00", "Wednesday, 19:30" or "Tuesday, in the morning". */
+/** "Tonight, 20:00", "Wednesday, 19:30", "Tuesday, in the morning", or the day alone while no more is known. */
 export function eventTime({ event, day }: Coming): string {
   const at = beginsAt({ event, day });
-  const evening = minuteOf(at) >= 18 * 60;
-  const which = day ? weekdayOf(startOf(day), true) : t(evening ? "event.tonight" : "circle.today");
-  const time = event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : t("event.morning");
-  return t("event.when", { day: which, time });
+  const which = day ? dayLabel(startOf(day)) : t(event.from && minuteOf(at) >= 18 * 60 ? "event.tonight" : "circle.today");
+  const time = event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : event.part && t(`event.${event.part}`);
+  return time ? t("event.when", { day: which, time }) : which;
 }
 
-function where(week: Week, event: MapEvent): string {
-  const names = event.places.map(week.nameOf), [a, b] = names;
+const either = inLanguage((l) => new Intl.ListFormat(l, { type: "disjunction" }));
+/** Where it is, by name; while several places are open they are said to be. */
+export function where(week: Week, { places }: Pick<Event, "places">): string {
+  const names = places.map((p) => (p.id && week.placeOf(p.id)?.name) || p.name).filter((n): n is string => !!n);
   // One of two alone would read as settled.
-  if (!a || names.includes(null)) return "";
-  return b ? t("circle.unsettled", { places: t("circle.or", { a, b }) }) : a;
+  if (!names.length || names.length < places.length) return "";
+  return names.length > 1 ? t("circle.unsettled", { places: either().format(names) }) : names[0]!;
 }
 
-/** Someone's own place in an event: they made it, they were invited, and whether an answer is still owed. */
-function mineIn(event: MapEvent, me: string | undefined) {
-  const mine = event.people.find((p) => p.person.id === me);
-  const made = event.by.id === me;
-  return { made, invited: !!mine && !made, open: !!mine && !made && !mine.answer, answer: mine?.answer ?? null };
-}
-const useMine = (event: MapEvent) => mineIn(event, useMe()?.person.id);
-
-/** The event a thread is about, and where the viewer stands in it. */
-export function useInvite(thread: string): (Coming & { invited: boolean; open: boolean }) | null {
-  const coming = useWeek()?.events.find((c) => c.event.thread === thread);
+/** Who asked for it, where Nora can say so. */
+export function useAskedBy(): (event: Event) => string | null {
   const me = useMe()?.person.id;
-  return coming ? { ...coming, ...mineIn(coming.event, me) } : null;
-}
-
-export function AnswerChips({ event }: { event: MapEvent }) {
-  const { answer } = useMine(event);
-  const { act, busy, failure } = useAct();
-  const client = useQueryClient();
-  const say = async (a: Answer) => {
-    if (busy) return;
-    await act(() => proposed.answerEvent(event.thread, a));
-    void client.invalidateQueries({ queryKey: q.mapEvents.queryKey });
-  };
-  return (
-    <>
-      <div className="quickopts" role="group" aria-label={t("event.areYou")}>
-        {ANSWERS.map((a) => (
-          // Switched off, the one that was pressed would lose the keyboard's place on the page.
-          <button key={a} type="button" className="chip" aria-disabled={busy || undefined} aria-pressed={answer === a} onClick={() => void say(a)}>{t(`event.${a}`)}</button>
-        ))}
-      </div>
-      <p className="small soft">{t("event.whoSees", { room: event.room })}</p>
-      {failure}
-    </>
-  );
+  return ({ by, people, invitation }) => by && (by.id === me ? t("event.made") : t(invitation && people.some((p) => p.person.id === me) ? "event.invitedBy" : "event.madeBy", { name: nameOf(by, true) }));
 }
 
 /** An event in a list: beside the map it turns the map there, and `linked` from another page it opens the map. On the page of somebody else, `of`, it says what they answered and asks the viewer nothing. */
 export function EventRow({ week, coming, linked = false, of }: { week: Week; coming: Coming; linked?: boolean; of?: string | undefined }) {
-  const { event } = coming;
-  const { open } = useMine(event);
-  // Once answered here they stay, with the answer on them, for as long as the row does.
-  const asked = useRef(open);
-  asked.current ||= open;
+  const { event } = coming, { invitation } = event;
+  const asked = useAsked(invitation);
   const theirs = event.people.find((p) => p.person.id === of);
   const row = (
     <>
-      <EventMark event={event} />
+      <EventMark />
       <div>
-        <b>{event.title}</b>
+        <b>{titleOf(event)}</b>
         <div className="small"><span className="will-t">{eventTime(coming)}</span></div>
         <div className="small soft">{where(week, event)}</div>
-        {theirs && <div className="small">{event.by.id === of ? t("event.madeBy", { name: event.by.name }) : t(theirs.answer ? `event.${theirs.answer}` : "event.noAnswer")}</div>}
+        {of && event.by?.id === of ? <div className="small">{t("event.madeBy", { name: nameOf(event.by, true) })}</div> : theirs && invitation && <div className="small">{t(theirs.answer ? `event.${theirs.answer}` : "event.noAnswer")}</div>}
       </div>
-      <Avatars people={event.people.filter((p) => p.answer === "going").map((p) => p.person)} />
+      <Avatars people={event.people.filter((p) => !invitation || p.answer === "going").map((p) => p.person)} />
     </>
   );
   return (
     <li>
       {linked ? <Link className="li" to="/circle" search={{ event: event.thread }} viewTransition>{row}</Link> : <button className="li" onClick={() => pickEvent(event.thread)}>{row}</button>}
-      {asked.current && !of && <div className="ans"><AnswerChips event={event} /></div>}
+      {asked && !of && <div className="ans"><OfferChips key={asked.id} id={asked.id} given={asked} /></div>}
     </li>
   );
 }
 
-export function EventPeople({ event }: { event: MapEvent }) {
+/** Those it is about, or once they were asked everyone with their answer. */
+export function EventPeople({ event }: { event: Event }) {
   const names = useNames();
   return (
     <ul className="list">
@@ -110,7 +73,7 @@ export function EventPeople({ event }: { event: MapEvent }) {
           <div className="li">
             <Avatar person={person} />
             <div><b>{names([person])}</b></div>
-            <span className={`small swap${answer === "going" ? "" : " soft"}`} key={answer ?? "none"}>{t(answer ? `event.${answer}` : "event.noAnswer")}</span>
+            {event.invitation && <span className={`small swap${answer === "going" ? "" : " soft"}`} key={answer ?? "none"}>{t(answer ? `event.${answer}` : "event.noAnswer")}</span>}
           </div>
         </li>
       ))}
@@ -120,44 +83,42 @@ export function EventPeople({ event }: { event: MapEvent }) {
 
 /** One event: when, where, who is coming, and the viewer's own answer. */
 export function EventView({ week, coming }: { week: Week; coming: Coming }) {
-  const { event } = coming;
-  const { made, invited } = useMine(event);
+  const { event } = coming, { invitation } = event, by = useAskedBy()(event);
   return (
     <>
       <Head
-        mark={<EventMark event={event} />} title={event.title} line={eventTime(coming)}
-        side={made ? t("event.made") : t(invited ? "event.invitedBy" : "event.madeBy", { name: event.by.name })}
+        mark={<EventMark />} title={titleOf(event)} line={eventTime(coming)}
+        {...(by && { side: by })}
       />
-      {invited && (
+      {invitation && (invitation.can_pick || invitation.mine) && (
         <Block title={t("event.areYou")}>
-          <AnswerChips event={event} />
+          <OfferChips id={invitation.id} given={invitation} />
         </Block>
       )}
-      <Block title={t(event.places.length > 1 ? "event.whereOpen" : "event.where")}>
-        {week.places === "waits" && <Waiting what={t("read.places")} many={1} />}
+      {event.places.length > 0 && <Block title={t(event.places.length > 1 ? "event.whereOpen" : "event.where")}>
         <ReadNotice error={week.failed.find((f) => f.what === "places")?.error} what={t("read.places")} />
         <ul className="list">
-          {event.places.map((id) => {
-            const place = week.placeOf(id), name = week.nameOf(id);
-            return name && (
-              <li key={id}>
+          {event.places.map(({ id, name }, i) => {
+            const place = id ? week.placeOf(id) : undefined;
+            return (
+              <li key={id ?? i}>
                 {place ? (
-                  <button className="li" onClick={() => pickPlace(id)}>
+                  <button className="li" onClick={() => pickPlace(place.id)}>
                     <PlaceMark place={place} />
                     <div><b>{place.name}</b></div>
                   </button>
-                ) : <div className="li"><div><b>{name}</b></div></div>}
+                ) : <div className="li"><div><b>{name ?? t("event.unnamedPlace")}</b></div></div>}
               </li>
             );
           })}
         </ul>
-      </Block>
-      <Block title={t("event.who")}>
+      </Block>}
+      {event.people.length > 0 && <Block title={t("event.who")}>
         <EventPeople event={event} />
-      </Block>
+      </Block>}
       <div className="acts">
         <Link className="b" to="/threads/$id" params={{ id: event.thread }} viewTransition>{t("circle.openThread")}</Link>
-        {refers("thread") && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
+        {refers("thread") && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: titleOf(event) })}>
           <MessageCircle className="i" aria-hidden="true" />
         </button>}
       </div>

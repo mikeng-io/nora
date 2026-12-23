@@ -1,20 +1,21 @@
 import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
 import { Button, Glass, SegmentedControl } from "glisse";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { sampled } from "../api/demo";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
 import { looks } from "../shell/looks";
 import { Avatar, hue, useNames } from "../shell/people";
 import { Waiting } from "../shell/states";
-import { hourMinute, weekdayOf } from "../time";
+import { dayLabel, hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
-import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
+import { aimed, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
+import { titleOf } from "./Events";
 import { EventIcon, PlaceIcon } from "./parts";
+import { placesOf } from "../threads/event";
 import { signal, usePeople } from "./signal";
 import { dayWords } from "./words";
 
@@ -36,8 +37,9 @@ export function CityMap() {
   const together = bunches.use();
   const offline = useOffline();
   const waits = !!failed && offline;
-  const adding = sampled ? v.adding : null;
-  const named = t(adding ? "circle.mapPin" : "circle.mapName");
+  const adding = v.adding;
+  const pin = aimed.use() ? adding : null;
+  const named = t(pin ? "circle.mapPin" : "circle.mapName");
 
   // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.
   useEffect(() => {
@@ -81,22 +83,23 @@ export function CityMap() {
       setCity(null);
     };
   }, [waits]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { undrawn.set(!!failed); return () => undrawn.set(false); }, [failed]);
   useLayoutEffect(() => drawn.current?.reread());
   useEffect(() => city?.name(named), [city, named]);
 
   return (
-    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!adding || undefined}>
+    <div className="map" ref={root} data-live={v.live && !down} data-adding={!!pin || undefined}>
       <div className="ground" ref={floor} />
       {/* The words beside it say that it is still to come, or that it cannot be read. */}
       {isPending && <Waiting like="map" many={7} />}
       {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
-      {!failed && <Marks week={week} together={together} adding={adding} onPick={() => drawn.current?.turn()} />}
+      {!failed && <Marks week={week} together={together} adding={pin} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
       <div className="mtop">
         <When down={down} />
         <div className="tools">
           <Grounds />
-          {sampled && !adding && (
+          {!adding && (
             <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
           )}
           <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} title={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.turn())} />
@@ -136,20 +139,20 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
         </div>
       ))}
       {week.tracks(0).filter((tr) => shows("people") || tr.person.id === v.who).map(({ person }) => (
-        <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={person.name} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
+        <button key={person.id} className="at pin" data-person={person.id} style={{ "--h": hue(person.id) } as React.CSSProperties} aria-label={names([person])} aria-pressed={v.who === person.id} onClick={() => pickPerson(person.id)}>
           <span className="live" />
           <i className="hd" />
           <Avatar person={person} />
           <b>{names([person])}</b>
         </button>
       ))}
-      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.filter((id) => week.placeOf(id)).map((id) => (
+      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => placesOf(c.event).filter((id) => week.placeOf(id)).map((id) => (
         <button
           key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
-          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
+          aria-pressed={v.event === c.event.thread} aria-label={`${titleOf(c.event)}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
         >
           <u />
-          <span><i><EventIcon event={c.event} /></i><b>{c.event.title}</b>{flagTime(c)}</span>
+          <span><i><EventIcon /></i><b>{titleOf(c.event)}</b>{flagTime(c)}</span>
         </button>
       )))}
       {adding && <div className="at drop"><u /><i>{adding === "event" ? <PartyPopper className="i" aria-hidden="true" /> : <Bookmark className="i" aria-hidden="true" />}</i></div>}
@@ -157,9 +160,9 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
   );
 }
 
-/** "20:00" today, "Wed 19:30" on another day, or the day alone while no time is known. */
+/** "20:00" today, "Wed 19:30" on another day and "5 Jan 19:30" on one far off, or the day alone while no time is known. */
 function flagTime(c: Coming): string {
-  const day = c.day ? weekdayOf(startOf(c.day)) : "";
+  const day = !c.day ? "" : Math.abs(c.day) < 7 ? weekdayOf(startOf(c.day)) : dayLabel(startOf(c.day));
   return [day, c.event.from ? hourMinute(beginsAt(c)) : ""].filter(Boolean).join(" ") || t("circle.today");
 }
 

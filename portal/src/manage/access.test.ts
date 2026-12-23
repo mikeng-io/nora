@@ -1,6 +1,6 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import type { Action, Place, Statement } from "../api/managed";
-import { above, ALLOWS, given, inTree, looksAfter, reader, states, toChoose, toMake, type Choice } from "./access";
+import { above, ALLOWS, effective, given, inTree, looksAfter, reader, seen, states, toChoose, toMake, type Choice } from "./access";
 
 type Source = Statement["sources"][number];
 const AUTHORED: Source = { kind: "authored", resource: null }, LIST: Source = { kind: "member_list", resource: "room" };
@@ -86,11 +86,10 @@ test("whoever was given a management action looks after a place, there or around
   expect(does(...stands(BOTH))).toBe(false);
 });
 
-test("with Nora herself asked nothing can be changed, for no operation does it yet", async () => {
-  const mine: Place = { ...at("room", null), actions: ["manage_grants"] };
-  expect([(await import("./access")).may(mine, "manage_grants"), (await import("./access")).may(mine, "delegate")]).toEqual([true, false]);
-  vi.resetModules();
-  vi.stubEnv("VITE_NORA_DATA", "api");
-  expect((await import("./access")).may(mine, "manage_grants")).toBe(false);
-  vi.unstubAllEnvs();
+test("what was given counts only where nothing around denies it in force, and what stood has a name also where it is nothing", () => {
+  const room = at("room", "unit"), own = (...all: Statement[]) => effective(reader(all), "theo", places, room).own.map((s) => `${s.action} ${s.effect}`), around = { ...deny, resource: "unit" };
+  expect(own(...stands(BOTH), ...stands(["speak"], around))).toEqual(["view allow"]);
+  expect(own(...stands(BOTH), ...stands(["speak"], { ...around, in_force: false }))).toEqual(["view allow", "speak allow"]);
+  expect(own(...stands(["view"], deny), ...stands(BOTH, around))).toEqual(["view deny"]);
+  expect([seen(stands(BOTH)), seen([])]).toEqual(["one", "nothing"]);
 });

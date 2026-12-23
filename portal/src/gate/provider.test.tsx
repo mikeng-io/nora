@@ -95,6 +95,18 @@ test("it does not leave any more once the person went on with a code", async () 
   expect([to.mock.calls, sessionStorage.getItem(KEPT)]).toEqual([[], null]);
 });
 
+test.each([["it was signed in again", ANSWER, null], ["they turned back", `${BACK}?error=access_denied`, "Back to where you were"]])("something that waited for a proof is not done by itself after %s, and the page they come back to says so until they go elsewhere", async (_, answer, pressed) => {
+  begun({ next: "/settings", inside: true, again: true });
+  await load(answer);
+  if (pressed) { await sees(() => expect(button(pressed)).toBeDefined()); await press(pressed); }
+  const note = () => box.querySelector(".undone")?.textContent;
+  await sees(() => expect([location.pathname, note()]).toEqual(["/settings", "What you wanted to do was not done. Press it again if you still want it."]));
+  expect([document.activeElement?.textContent, asked.filter((a) => a.path.endsWith("/operations"))]).toEqual([note(), []]);
+  const { router } = await import("../router");
+  await act(async () => void (await router.navigate({ to: "/status" })));
+  await sees(() => expect([location.pathname, note()]).toEqual(["/status", undefined]));
+});
+
 test("the answer is out of the address before anything is fetched or drawn, is sent once, and leads to where they were going", async () => {
   begun();
   document.head.innerHTML = '<meta name="referrer" content="no-referrer">';
