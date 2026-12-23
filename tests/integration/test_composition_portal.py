@@ -94,7 +94,7 @@ async def test_a_turn_of_the_composed_app_tells_whether_its_model_answers(env, a
                      operation=str(uuid.uuid4()), unit="family")
         await runtime.runner._execute(await runtime.runner._claim_next(frozenset({"turn"})))
         answers.clock = lambda: time.time() + 600  # nobody asked again for ten minutes
-        answering, _since = answers.now()
+        answering, _since = answers.known()
     finally:
         await app.shutdown()
     assert answering is False

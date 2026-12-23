@@ -32,7 +32,7 @@ class ModelAnswers:
         elif asked_at >= self._failed_at:
             self._failed_again = True
 
-    def now(self) -> tuple[bool, float | None] | None:
+    def known(self) -> tuple[bool, float | None] | None:
         """Whether it answers, and if not since which full minute. None while nobody can say:
         before the first call, and while one failure stands alone."""
         if self._failed_at is None:

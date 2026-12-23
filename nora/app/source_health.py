@@ -127,7 +127,7 @@ async def record_messages_forever(
 
 async def record_model(answers: ModelAnswers, recorder: AdapterHealthRecorder) -> None:
     """Record whether her model answers, or nothing while nobody can say."""
-    if (known := answers.now()) is not None:
+    if (known := answers.known()) is not None:
         answering, since = known
         await recorder.sample(
             AdapterHealth(MODEL, connected=answering), scope=STATUS_SCOPE, since=since)

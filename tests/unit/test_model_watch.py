@@ -64,7 +64,7 @@ class _Turn:
     def said(self) -> Any:
         """What is known once a single failure has waited for its second try."""
         self.clock.advance(PATIENCE_SECONDS)
-        known = self.answers.now()
+        known = self.answers.known()
         return FAILS if known and known[0] is False else known
 
     async def run(self, *script: tuple[str, Any], tool_fails: bool = False,
@@ -186,7 +186,7 @@ async def test_an_outage_began_at_the_first_failing_call_of_the_first_failing_tu
     for _ in range(3):
         await _ends_in_error(turn, ("error", _Status(503)))
         turn.clock.advance(100)
-    answering, since = turn.answers.now()
+    answering, since = turn.answers.known()
     assert answering is False and 0 <= since - first < 60 and since % 60 == 0
 
 

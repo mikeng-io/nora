@@ -35,32 +35,32 @@ def _fails(answers: ModelAnswers, clock: FakeClock, *, after: float = 1) -> None
 
 def test_nothing_is_known_before_the_first_call(answers, clock):
     clock.advance(86_400)
-    assert answers.now() is None
+    assert answers.known() is None
 
 
 def test_an_answer_stands_however_long_nobody_asks(answers, clock):
     answers.answered()
     clock.advance(86_400)
-    assert answers.now() == (True, None)
+    assert answers.known() == (True, None)
 
 
 def test_one_failure_alone_says_nothing_until_nobody_asked_for_minutes(answers, clock):
     answers.answered()
     _fails(answers, clock)
     clock.advance(PATIENCE_SECONDS - 1)
-    assert answers.now() is None
+    assert answers.known() is None
     clock.advance(1)
-    assert answers.now() == (False, FULL_MINUTE + 60)
+    assert answers.known() == (False, FULL_MINUTE + 60)
     clock.advance(86_400)
-    assert answers.now() == (False, FULL_MINUTE + 60)
+    assert answers.known() == (False, FULL_MINUTE + 60)
 
 
 def test_a_second_try_that_fails_is_an_outage_once_its_minute_is_over(answers, clock):
     _fails(answers, clock)
     _fails(answers, clock)
-    assert answers.now() is None, "its beginning would be in the future"
+    assert answers.known() is None, "its beginning would be in the future"
     clock.t = FULL_MINUTE + 60
-    assert answers.now() == (False, FULL_MINUTE + 60)
+    assert answers.known() == (False, FULL_MINUTE + 60)
 
 
 def test_turns_that_ran_beside_the_first_failure_are_no_second_try(answers, clock):
@@ -68,7 +68,7 @@ def test_turns_that_ran_beside_the_first_failure_are_no_second_try(answers, cloc
     _fails(answers, clock)
     answers.failed(asked_at=began, failed_at=clock())
     clock.t = FULL_MINUTE + 60
-    assert answers.now() is None
+    assert answers.known() is None
 
 
 @pytest.mark.parametrize("failures", [1, 2])
@@ -77,13 +77,13 @@ def test_the_first_answer_ends_it_and_the_next_failure_begins_anew(answers, cloc
         _fails(answers, clock)
     clock.advance(600)
     answers.answered()
-    assert answers.now() == (True, None)
+    assert answers.known() == (True, None)
     clock.t = FULL_MINUTE + 1_201
     _fails(answers, clock)
     clock.t = FULL_MINUTE + 1_260
-    assert answers.now() is None, "one failure after an answer is one failure"
+    assert answers.known() is None, "one failure after an answer is one failure"
     clock.advance(PATIENCE_SECONDS)
-    assert answers.now() == (False, FULL_MINUTE + 1_260)
+    assert answers.known() == (False, FULL_MINUTE + 1_260)
 
 
 async def test_what_is_known_is_recorded_each_minute_and_an_outage_from_when_it_began(
