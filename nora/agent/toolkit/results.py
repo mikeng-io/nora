@@ -60,11 +60,12 @@ def _send_status(
 
 async def send_message_text(
     deliverer: Any, text: str, *, source: str = "tool", quote: OutboundQuote | None = None,
-    fulfils: bool = True,
+    fulfils: bool = True, record_metadata: Mapping[str, Any] | None = None,
 ) -> bool:
     """The calling-room text path, shared with deterministic prose recovery."""
     return await deliverer.deliver(
         _strip_media_markers(text), source=source, quote=quote, fulfils=fulfils,
+        record_metadata=record_metadata,
     )
 
 

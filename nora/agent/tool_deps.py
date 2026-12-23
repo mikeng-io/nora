@@ -143,6 +143,8 @@ class ToolDeps:
     # Reads answer as of `clock`, a past instant: a replayed pass, never a live one.
     historical: bool = False
     links: LinkCarry | None = None
+    # Grounds a card for the portal room (`DocumentService`); None while `[cards]` is off.
+    cards: Any = None
     versions: Any = None
     releases: Any = None
     giphy_source: GifSource | None = None

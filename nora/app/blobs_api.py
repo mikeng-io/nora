@@ -9,7 +9,14 @@ from dataclasses import replace
 from typing import Any
 
 from nora.computer import computer_exports_blob_route, is_export_blob_key
-from nora.conversation import LineFileReads, is_line_file_key, line_files_blob_route
+from nora.conversation import (
+    CardPictureReads,
+    LineFileReads,
+    card_pictures_blob_route,
+    is_card_key,
+    is_line_file_key,
+    line_files_blob_route,
+)
 from nora.documents import documents_blob_route
 from nora.domain.api import Caller, Read
 from nora.domain.blobs import CheckedBlobs
@@ -53,12 +60,13 @@ def public_blobs(
     exports: ComputerExportStore | None = None,
     music: DoorMusic | None = None,
     line_files: LineFileReads | None = None,
+    card_pictures: CardPictureReads | None = None,
     uploads: Any = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners, and what `files` takes
     in."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
-    owners = (documents, topology, authority, blobs, exports, line_files, uploads)
+    owners = (documents, topology, authority, blobs, exports, line_files, card_pictures, uploads)
     if not any(dep is not None for dep in owners):
         return sounds
     if documents is None or topology is None or authority is None:
@@ -75,6 +83,8 @@ def public_blobs(
             store=exports, named_rooms=named_rooms, blobs=blobs)))
     if line_files is not None:
         others.append((is_line_file_key, line_files_blob_route(line_files)))
+    if card_pictures is not None:
+        others.append((is_card_key, card_pictures_blob_route(card_pictures)))
     route = _files_blobs(route, *others) if others else route
     if uploads is not None:
         route = replace(route, upload=_media().file_upload(

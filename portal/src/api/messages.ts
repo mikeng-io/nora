@@ -3,8 +3,8 @@ import { acted, api, read, type Schemas } from "./client";
 import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
 
-/** What a line carries that Nora does not serve yet, so only the sample has it. */
-export type Extras = { card: { spec: unknown; blobs: Schemas["DocumentBlobRef"][] } | null };
+/** The part of a line of hers that can be used. */
+export type LineCard = Schemas["MessageCard"];
 /** Whether the screens offer to ask about something. */
 export const refers = sampled;
 /** The longest message Nora takes, in characters. */
@@ -19,11 +19,11 @@ export type Answering = { line: string; part: [from: number, to: number] | null 
 export type AnswerState = Schemas["MessageAnswer"]["state"];
 
 /** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
-export type PortalLine = Extras & { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null };
+export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null; card: LineCard | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
-export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
+export type SaidLine = Schemas["MessageItem"];
 const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about, card = null }: SaidLine): PortalLine =>
   ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card });
 

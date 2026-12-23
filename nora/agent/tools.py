@@ -270,7 +270,7 @@ def build_tool_specs(
     pass_scope: PassScope | None = None,
     intention_admission: Any = None,
     # `graph_dispute`'s verbs and `recognition_cancel`'s off; `None` withholds that tool.
-    memory_intake: Any = None, recognition_off: Any = None,
+    memory_intake: Any = None, recognition_off: Any = None, cards: Any = None,
     all_memory_surfaces: bool = False,
     # Management requires both the shared invocation and verified trigger message.
     room_management=None,
@@ -364,7 +364,7 @@ def build_tool_specs(
         google_account=google_account,
         graph_retrieval=graph_retrieval,
         pass_scope=pass_scope, intention_admission=intention_admission,
-        memory_intake=memory_intake, recognition_off=recognition_off,
+        memory_intake=memory_intake, recognition_off=recognition_off, cards=cards,
         all_memory_surfaces=all_memory_surfaces,
         room_management=room_management,
         message=message,

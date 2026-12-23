@@ -458,7 +458,7 @@ class EngagementPipeline:
                 conversation_id=msg.conversation_id,
                 budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
                 terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
-                param_names=self._tool_registry.tool_param_names(),
+                param_names=self._tool_registry.param_names_in(msg.platform),
                 audience=audience_names.TAG,
                 cacheable_tools=self._tool_registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,
@@ -540,7 +540,8 @@ class EngagementPipeline:
                 # Attribute the stop reason to invocation because the turn can still
                 # recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
-            if not ok:
+            said = await deliver.send_unsent_words(handle)
+            if not ok and not (said and not _nothing_answered(handle)):
                 # A failed invocation may already have delivered replies. Preserve
                 # partial delivery and avoid duplicate sends. No canned fallback: it would
                 # forge a partial reply. A max_tokens salvage delivers her own words.

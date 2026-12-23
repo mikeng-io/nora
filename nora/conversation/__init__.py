@@ -8,6 +8,9 @@ from nora.conversation.adapters.bridge_event import ENVELOPE_MAX_BYTES as ENVELO
 from nora.conversation.adapters.bridge_event import (
     bridge_event_operations_route as bridge_event_operations_route,
 )
+from nora.conversation.adapters.card_pictures import (
+    card_pictures_blob_route as card_pictures_blob_route,
+)
 from nora.conversation.adapters.line_files import line_files_blob_route as line_files_blob_route
 from nora.conversation.adapters.notified_devices import SqlNotifiedDevices as SqlNotifiedDevices
 from nora.conversation.adapters.notified_devices import SqlOpenPortals as SqlOpenPortals
@@ -27,6 +30,7 @@ from nora.conversation.app.asked_about import about_names as about_names
 from nora.conversation.app.asked_about import about_reader as about_reader
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
 from nora.conversation.app.audience import holds_direct as holds_direct
+from nora.conversation.app.card_pictures import CardPictureReads as CardPictureReads
 from nora.conversation.app.device_notices import DeviceNotices as DeviceNotices
 from nora.conversation.app.device_notices import DeviceSweep as DeviceSweep
 from nora.conversation.app.line_files import LineFileReads as LineFileReads
@@ -39,6 +43,9 @@ from nora.conversation.domain.line_files import is_line_file_key as is_line_file
 from nora.conversation.domain.portal_message import ATTACHMENTS_MAX as ATTACHMENTS_MAX
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
 from nora.conversation.domain.portal_message import SentFiles as SentFiles
+from nora.domain.cards import card_words as card_words
+from nora.domain.cards import is_card_key as is_card_key
+from nora.domain.cards import read_card as read_card
 
 
 def __getattr__(name: str) -> Any:

@@ -51,7 +51,7 @@ from nora.domain.self_presence import Presence
 from nora.domain.subagents_context import SubagentsView
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.documents_context import DocumentsContextReader
-from nora.engagement.portal_records import portal_owners
+from nora.engagement.portal_records import portal_owners, with_card
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.obs.tracing import traced_read
@@ -327,7 +327,7 @@ class TranscriptInjection:
                         type(error).__name__)
             self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
             return ()
-        return tuple(hit.row for hit in hits)
+        return tuple(with_card(hit.row) for hit in hits)
 
     async def _portal_owners(
         self, msg: NormalizedMessage, as_of_ms: int | None,

@@ -214,6 +214,7 @@ def _build_tool_registry(
         # The document tools: ships OFF, and off the
         # registry withholds all three from every turn.
         documents=document_service if cfg.documents.enabled else None,
+        cards=document_service if cfg.cards.enabled else None,
         # Budget names are validated at configuration load.
         budget_overrides=cfg.llm.budgets,
         content_checks=content_checks,

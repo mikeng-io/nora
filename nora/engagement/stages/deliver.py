@@ -104,6 +104,21 @@ def build(
     )
 
 
+async def send_unsent_words(handle: DeliveryHandle) -> bool:
+    """Send what she wrote in a call that its card kept back, when no later send took its place.
+    True when words arrived. They come before any prose of hers: they are what she meant to say."""
+    # An unresolved send vetoes: it may be these very words, already in the room.
+    if not handle.guard.words_unsent or handle.deliverer.send_unresolved:
+        return False
+    unsent = handle.deliverer.unsent
+    answered = await unsent.send() if unsent is not None else None
+    if answered is None:
+        return False
+    log.info("sent the words of a call its card had kept back")
+    handle.guard.words_went(answered=answered)
+    return True
+
+
 # Copy cap reasons because engagement cannot import Strands. Keep them aligned with the SDK to
 # distinguish truncation from voluntary completion.
 BUDGET_STOP_REASONS = frozenset({

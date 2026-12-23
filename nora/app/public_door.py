@@ -46,6 +46,7 @@ from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
+    CardPictureReads,
     DeviceNotifications,
     LineFileReads,
     LookedAt,
@@ -496,6 +497,9 @@ def public_door(parts: DoorParts) -> web.Application:
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
                          music=parts.music, uploads=parts.uploads,
+                         card_pictures=CardPictureReads(
+                             access=access, primary_unit=unit, rows=parts.transcript,
+                             screen=parts.screen, blobs=parts.shared.blobs),
                          line_files=LineFileReads(
                              access=access, primary_unit=unit, rows=parts.transcript,
                              screen=parts.screen, blobs=parts.shared.blobs))
