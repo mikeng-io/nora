@@ -90,10 +90,8 @@ async def test_a_stale_home_label_flips_to_unlabeled_on_a_recheck_with_zero_new_
 
 
 async def test_a_two_fix_drive_is_recorded_as_a_trip():
-    # A rest at Place A, a sparse drive of exactly two fixes 30 minutes apart
-    # (the phone reports "not driving" on both), then an arrival at Place B.
-    # The fold decides after every fix, so it must hold the two until the
-    # arrival is known, or the drive is never recorded.
+    # A drive of two fixes 30 minutes apart, both "not driving", between two rests. The fold
+    # decides after every fix, so it must hold both until the arrival is known.
     record = _Record()
     t0 = int(datetime(2026, 9, 14, 8, 0, tzinfo=_HKT).timestamp() * 1000)
     await record.rest(t0, t0 + 60 * _MIN, PLACE_A)

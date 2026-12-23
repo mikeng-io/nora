@@ -1,27 +1,8 @@
-"""Replay the LIVE presence corpus through the CURRENT rollup code and print
-proxy accuracy metrics per subject, for a before/after comparison of rollup
-code.
+"""Replay the live presence corpus through the current rollup code, for a before and after.
 
-Read-only: it reads `presence_fixes` and derives into an in-memory store; it
-writes nothing to the database. Run it on the deploy host (or with a tunnel),
-once on the code you want to compare against and once on the change:
-
-    uv run python scripts/replay_presence_corpus.py [--days 15] [--wander 400|none]
-
-The rollup is a fold over the Record, one fix at a time on the Record's own clock, so how
-the replay is cut into ticks cannot change what it computes
-(`tests/unit/test_rollup_determinism.py` is the gate): it folds the corpus in one run. Metrics, all
-proxies because nothing here is labelled:
-
-- `phantom`: trips under 500 m or under 5 km/h — stops misread as movement.
-- `split`: consecutive stays within 300 m of each other with no trip between
-  them — one visit cut in two.
-- `stay_cov`: share of the replayed span covered by stays.
-- `held`: fixes the fold still holds at the end, of the stay or trip in progress.
-
-Output is aggregate counts only; never paste per-subject rows into an issue
-or PR (AGENTS.md).
-"""
+Read-only: it derives into an in-memory store. Run it on the deploy host, or with a tunnel, on
+both versions of the code. One run gives what any cut into ticks gives. Never paste
+per-subject rows into an issue or PR."""
 
 from __future__ import annotations
 
@@ -104,7 +85,15 @@ async def _replay(
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(prog="replay_presence_corpus")
+    parser = argparse.ArgumentParser(
+        prog="replay_presence_corpus",
+        epilog=(
+            "All metrics are proxies, because nothing is labelled. phantom: trips under 500 m or "
+            "under 5 km/h. split: consecutive stays within 300 m with no trip between them. "
+            "stay_cov: share of the span covered by stays. held: fixes of the stay or trip in "
+            "progress at the end."
+        ),
+    )
     parser.add_argument("--days", type=int, default=15)
     parser.add_argument("--wander", default=None, help="stay_wander_radius_m override, or 'none'")
     args = parser.parse_args()

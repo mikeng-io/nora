@@ -1,12 +1,7 @@
-"""Contract for what the rollup reads of the Record: a person's fixes and the last good poll.
+"""What the rollup reads of the Record, the same from Postgres and from the shared fake.
 
-`nora.infra.sql.mobility.SqlMobilityStore` over real Postgres and
-`nora.testing.mobility.FakeMobilityStore`. Fixes come back in one canonical order,
-`(recorded_ms, id)`, whatever times they describe, so every schedule folds them alike.
-
-Everything here is synthetic: invented person and circle keys, coordinates
-around a neutral point.
-"""
+Fixes come back in one canonical order, `(recorded_ms, id)`, whatever times they describe, so
+every schedule folds them alike. People, circles and coordinates are invented."""
 
 from __future__ import annotations
 

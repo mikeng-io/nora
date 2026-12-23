@@ -1,34 +1,8 @@
-"""The load-bearing test: replays a SYNTHETIC fixture engineered to reproduce
-six qualitative scenarios of a live `presence_fixes` corpus, and asserts the
-derived output against them. Reverting the accuracy gate must
-turn this red — a fixture that stays green either way is decorative
-(CLAUDE.md).
+"""Labels of the places in six synthetic scenarios of a `presence_fixes` corpus.
 
-The fixture (`tests/fixtures/mobility_scenarios.py`) is synthetic,
-programmatically generated data rather than real people's location history;
-see `mobility_scenarios.py`'s own docstring for the generator design and the
-numbers.
-
-`nora.domain.mobility.label_place` labels a cluster home above
-`_HOME_NIGHT_SHARE_MIN = 0.3` (comfortably above the ambiguous case's share,
-~0.235, while making realistic overnight patterns up to ~13.3h reachable), and
-work only with `_MIN_WORK_DWELL_MS` (8h) of dwell. The `synthetic_home_only_c`
-and `synthetic_renamed_*` assertions pass under those thresholds.
-
-`synthetic_wfh_b`'s assertion is `xfail(strict=True)`. No single `night_share`
-threshold can accept a work-from-home pattern while still rejecting the
-substantial-dwell-in-both-windows ambiguous case: the ambiguous case's share is
-higher at every night-window denominator width from 4h (the bare night window)
-to 24h (all hours), so any threshold that admits the former also admits the
-latter. This fixture's `synthetic_wfh_b` (night_share ≈ 0.1818) and
-`synthetic_ambiguous_e` (night_share ≈ 0.2353) reproduce that near-miss
-relationship (see `mobility_scenarios.py`'s docstring for the numeric
-derivation) — keeping the ambiguous case unlabeled is the non-negotiable
-regression (fail-closed labelling's central proof case), so this assertion is
-`xfail` rather than curve-fit around it. `strict=True` means an XPASS (this
-assertion starts passing on some future change) fails the suite, forcing
-someone to notice and remove the marker — a tripwire, not a permanent excuse.
-"""
+Undoing the accuracy gate must turn this red. No single night-share threshold separates working
+from home from a cell with long dwell in both windows, so the first is a strict xfail and the
+second must stay unlabeled. The fixture module derives the numbers."""
 from __future__ import annotations
 
 import pytest

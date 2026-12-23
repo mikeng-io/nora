@@ -244,14 +244,9 @@ def mode_address(values: Iterable[str | None]) -> str | None:
 
 
 class Segmenter:
-    """Cuts one person's fixes into stays and the trips between them, one fix at a time.
-
-    Two states. Moving: until every fix of the last `min_dwell_ms` or more lies within
-    `radius_m` of its middle. Staying: until two fixes in a row lie outside. Silence decides
-    nothing by itself; one over `CHUNK_GAP_MS` parts what is before it from what is after.
-
-    `add` takes fixes in strictly rising time. `held` and `open_stay` are all it knows, so a
-    run that ends and resumes from them goes on as if it had not stopped."""
+    """Cuts one person's fixes, in strictly rising time, into stays and the trips between them.
+    Moving until those of the last `min_dwell_ms` lie in one circle, staying until two in a row
+    lie outside. `held` and `open_stay` are its whole state, so a run can resume from them."""
 
     def __init__(
         self, *, subject_id: str, person_id: str, circle_id: str, radius_m: float,

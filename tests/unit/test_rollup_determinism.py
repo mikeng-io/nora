@@ -1,21 +1,8 @@
-"""The gate for the presence Rollup: «incremental and batch builds of each rollup
-agree exactly».
+"""Incremental and batch builds of each presence rollup agree exactly.
 
-One synthetic Record — two people, four days of resting fixes at Life360's
-cadence, drives at the moving cadence, a phone that goes quiet at home for 40
-minutes, GPS spikes, resting scatter, a reading stored twice (two circles), a
-fix uploaded hours late, a named-route commute, saved places, and the
-collector's polls with failures and an outage — is folded into one build per
-schedule: a tick every 120 s (the daemon), ticks at random intervals, and a
-single run straight to the watermark (a rebuild). Every row of every
-presence rollup, and where each fold stands, must be identical across the
-three. Surrogate ids differ between builds by design; rows are compared by
-what they say.
-
-The wall-clock case: an incremental path that decided on the clock it was handed
-would disagree with a batch that decides on the next fix;
-`test_a_silent_phone_folds_alike_on_every_schedule` is that case in isolation.
-"""
+One synthetic Record is folded into one build per schedule: a tick every 120 s, ticks at
+random intervals, and one run to the watermark. Every row, and where each fold stands, must be
+the same. Surrogate ids differ between builds by design, so rows are compared by content."""
 
 from __future__ import annotations
 
