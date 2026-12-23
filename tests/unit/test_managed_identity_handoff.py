@@ -121,6 +121,22 @@ async def test_apply_refuses_missing_target_flags(sources):
     assert rc == REFUSED
 
 
+@pytest.mark.parametrize(("region", "said"), [
+    ("ap-southeast-1", (REFUSED, "refused: invalid-arguments")),
+    ("", (RETRYABLE, "unavailable: target-setup")),
+])
+async def test_a_refused_setting_is_worth_no_retry_beside_a_region_and_reads_as_before_without(
+    sources, capsys, region, said,
+):
+    rc = await run([
+        "plan", "--identity", str(sources[0]), "--policy", str(sources[1]),
+        "--database-url", "generated", "--kratos-admin-url", "http://127.0.0.1:1",
+        "--keto-read-url", "http://127.0.0.1:1", "--keto-write-url", "http://127.0.0.1:1",
+        "--region", region, "--timeout-seconds", "0",  # refused with and without a region
+    ])
+    assert (rc, capsys.readouterr().out.splitlines()[-1]) == said
+
+
 class _NoWrites(FakeGrantStore):
     def __init__(self) -> None:
         super().__init__()
@@ -201,7 +217,7 @@ async def test_default_composition_never_reopens_the_source_paths(sources):
         kratos_admin_url="http://generated.invalid",
         keto_read_url="http://generated.invalid",
         keto_write_url="http://generated.invalid",
-        kratos_admin_key_env="", keto_key_env="", timeout_seconds=5.0)
+        kratos_admin_key_env="", keto_key_env="", region="", timeout_seconds=5.0)
     async with _target_services(args, prepared) as admission:
         assert isinstance(admission.bindings, SqlBindingStore)
         assert isinstance(admission.statements, SqlStatementRecord)

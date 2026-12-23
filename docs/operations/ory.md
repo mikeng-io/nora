@@ -114,9 +114,12 @@ the headers Nora sets. She finds that role as she does
 - **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
   answer is unavailable, never that a person is signed out or unknown.
 - **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
-- **What is missing.** The commands that
-  [hand people over and make the first admin](../engineering/managed-identity-handoff.md) do not
-  sign their calls, so they cannot reach these services.
+- **The first admin.** The two commands that
+  [hand people over and make the first admin](../engineering/managed-identity-handoff.md) sign the
+  same way when they are given `--region`, with a role that has `SignInAdminPolicy`.
+  Run them from a checkout on a machine that has the role, reaches Nora's database and holds her
+  identity and policy files. The stack makes no such place, and Nora's image does not hold the
+  commands.
 
 ## Kratos
 
