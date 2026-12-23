@@ -272,7 +272,7 @@ class PresenceStore:
         ).with_for_update())).mappings()}
         gone = [] if partial else [p for key, p in held.items() if key not in by_id]
         for prior in gone:
-            await self.drop_place(conn, prior)
+            await self.drop_place(conn, dict(prior))
         for place in by_id.values():
             await self.write_place(conn, circle_id, unit, place, inputs, persons)
         changed = gone or any(
@@ -316,8 +316,8 @@ class PresenceStore:
             "circle_id": circle_id, "place_id": place.place_id,
             "name": place.name, "lat": place.lat, "lng": place.lng,
             "radius_m": place.radius_m, "address": place.address,
-            "updated_ms": place.updated_ms, "saved_by": place.saved_by, "note": place.note,
-            **planes,
+            "updated_ms": place.updated_ms, "saved_by": place.saved_by,
+            "saved_at": place.saved_at, "note": place.note, **planes,
         }
         await conn.execute(pg_insert(PRESENCE_PLACES).values(**values).on_conflict_do_update(
             constraint="uq_presence_places_unit",
@@ -362,6 +362,7 @@ class PresenceStore:
                 address=r["address"],
                 updated_ms=r["updated_ms"],
                 saved_by=r["saved_by"],
+                saved_at=r["saved_at"],
                 note=r["note"],
             )
             for r in sorted(rows, key=lambda row: (

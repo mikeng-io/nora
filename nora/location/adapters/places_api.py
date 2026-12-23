@@ -38,10 +38,18 @@ from nora.location.domain.saved_places import (
     PlaceRecord,
     ShownPlace,
 )
-from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
+from nora.web.v1 import (
+    CollectionRoute,
+    OperationKindSpec,
+    OperationRoute,
+    PersonRef,
+    RoomRef,
+)
 
 T = TypeVar("T")
 U = TypeVar("U")
+
+RoomLabel = Callable[[str, str], str]
 
 #: One line of words: no blank ends and no control characters.
 _LINE = r"^[^\s\x00-\x1f\x7f-\x9f\u2028\u2029](?:[^\x00-\x1f\x7f-\x9f\u2028\u2029]*" \
@@ -51,7 +59,7 @@ Note = Annotated[str, StringConstraints(min_length=1, max_length=NOTE_MAX, patte
 Ref = Annotated[str, StringConstraints(pattern=r"^[a-z]+:[0-9a-f]{12}$")]
 
 
-class PlacePoint(BaseModel):
+class PlaceCoordinate(BaseModel):
     """Where a saved place is: the place's own point, never a person's position."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -60,26 +68,21 @@ class PlacePoint(BaseModel):
     longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
 
 
-class PlacePerson(BaseModel):
-    """Somebody the caller may see, by Nora's id and the name they go by."""
-
-    id: str
-    name: str
-
-
 class PlaceItem(BaseModel):
-    """A place kept in a location circle. `by` is whose home it is, or who saved it when that is
-    known; `circle` is the room, by its id in `rooms`, whose location circle may see it.
-    `revision` is there only when the caller may rename or remove it, and names what they saw."""
+    """A place kept in the location circle of `room`. `people` are those whose home it is.
+    `saved_by`, `saved_at` and `note` are there for one a person saved here, and `revision` when
+    the caller may rename or remove it."""
 
     id: str
     name: str
     kind: PlaceKind
-    by: list[PlacePerson]
-    note: str | None = None
-    circle: str
-    at: PlacePoint
+    people: list[PersonRef]
+    room: RoomRef
+    coordinate: PlaceCoordinate
     radius_m: float | None = None
+    note: str | None = None
+    saved_by: PersonRef | None = None
+    saved_at: datetime | None = None
     revision: int | None = None
 
 
@@ -91,13 +94,13 @@ class _Op(BaseModel):
 
 
 class SavePlaceOperation(_Op):
-    """Saves a place into the location circle of `circle`, a room of the caller's by its id."""
+    """Saves a place into the location circle of `room`, one of the caller's by its id."""
 
     kind: Literal["save_place"]
-    circle: Ref
+    room: Ref
     name: Name
     note: Note | None = None
-    at: PlacePoint
+    coordinate: PlaceCoordinate
     radius_m: Annotated[float, Field(ge=RADIUS_MIN_M, le=RADIUS_MAX_M)] | None = None
 
 
@@ -105,7 +108,7 @@ class RenamePlaceOperation(_Op):
     """Gives a place the caller saved another name."""
 
     kind: Literal["rename_place"]
-    place: Ref
+    subject: Ref
     revision: int
     name: Name
 
@@ -114,19 +117,19 @@ class RemovePlaceOperation(_Op):
     """Removes a place the caller saved, for everyone and for Nora."""
 
     kind: Literal["remove_place"]
-    place: Ref
+    subject: Ref
     revision: int
 
 
 class PlaceOperationItem(BaseModel):
-    """How an operation on a place ended. `place` is its id, the new one's after a save, and
+    """How an operation on a place ended. `subject` is the place, the new one after a save, and
     `revision` the place's own as it stands, when the caller may change it."""
 
     id: str
     kind: PlaceOperationKind
+    subject: str | None = None
     outcome: PlaceOutcome
     reason: PlaceReason | None = None
-    place: str | None = None
     revision: int | None = None
     recorded_at: datetime
 
@@ -137,21 +140,23 @@ _KINDS: tuple[tuple[str, type[_Op]], ...] = (
 )
 
 
-def _item(shown: ShownPlace) -> PlaceItem:
-    place = shown.place
+def _item(shown: ShownPlace, room_label: RoomLabel) -> PlaceItem:
+    place, saver = shown.place, shown.saved_by
     return PlaceItem(
         id=place.id, name=place.name, kind=shown.kind,
-        by=[PlacePerson(id=person, name=name) for person, name in shown.by],
-        note=place.note, circle=room_handle(room_key(*shown.room)),
-        at=PlacePoint(latitude=place.lat, longitude=place.lng), radius_m=place.radius_m,
-        revision=shown.revision,
+        people=[PersonRef(id=person, name=name) for person, name in shown.people],
+        room=RoomRef(id=room_handle(room_key(*shown.room)), name=room_label(*shown.room) or None),
+        coordinate=PlaceCoordinate(latitude=place.lat, longitude=place.lng),
+        radius_m=place.radius_m, note=place.note,
+        saved_by=None if saver is None else PersonRef(id=saver[0], name=saver[1]),
+        saved_at=place.saved_at, revision=shown.revision,
     )
 
 
 def _operation_item(record: PlaceRecord) -> PlaceOperationItem:
     return PlaceOperationItem(
         id=record.id, kind=record.kind, outcome=record.outcome, reason=record.reason,
-        place=record.place, revision=record.revision, recorded_at=record.recorded_at)
+        subject=record.subject, revision=record.revision, recorded_at=record.recorded_at)
 
 
 def _map(answer: Read[T], project: Callable[[T], U]) -> Read[U]:
@@ -167,31 +172,34 @@ def _person_id(caller: Caller) -> str:
 
 def _ask(body: Any) -> PlaceAsk:
     if isinstance(body, SavePlaceOperation):
-        return PlaceAsk(id=str(body.id), kind=body.kind, room=body.circle, name=body.name,
-                        note=body.note, lat=body.at.latitude, lng=body.at.longitude,
+        return PlaceAsk(id=str(body.id), kind=body.kind, room=body.room, name=body.name,
+                        note=body.note, lat=body.coordinate.latitude, lng=body.coordinate.longitude,
                         radius_m=body.radius_m)
     if isinstance(body, RenamePlaceOperation):
-        return PlaceAsk(id=str(body.id), kind=body.kind, place=body.place,
+        return PlaceAsk(id=str(body.id), kind=body.kind, subject=body.subject,
                         revision=body.revision, name=body.name)
     if isinstance(body, RemovePlaceOperation):
-        return PlaceAsk(id=str(body.id), kind=body.kind, place=body.place,
+        return PlaceAsk(id=str(body.id), kind=body.kind, subject=body.subject,
                         revision=body.revision)
     raise TypeError("unexpected place operation payload")
 
 
-def places_route(reads: PlaceReads) -> CollectionRoute[PlaceItem]:
+def places_route(reads: PlaceReads, room_label: RoomLabel) -> CollectionRoute[PlaceItem]:
     """Declare `GET /v1/presence/places` and its one item, for a signed-in person."""
+
+    def _shown(place: ShownPlace) -> PlaceItem:
+        return _item(place, room_label)
 
     async def _list(request: ReadRequest) -> Read[Page[PlaceItem]]:
         read = await reads.list(_person_id(request.caller), cursor=request.cursor,
                                 limit=request.limit or DEFAULT_PAGE_LIMIT)
         return _map(read, lambda page: cast(
-            "Page[PlaceItem]", replace(cast("Any", page), items=tuple(map(_item, page.items)))))
+            "Page[PlaceItem]", replace(cast("Any", page), items=tuple(map(_shown, page.items)))))
 
     async def _get(request: ReadRequest) -> Read[PlaceItem]:
         if request.item_id is None:
             raise ValueError("a place read requires its id")
-        return _map(await reads.item(_person_id(request.caller), request.item_id), _item)
+        return _map(await reads.item(_person_id(request.caller), request.item_id), _shown)
 
     return CollectionRoute(
         contract=ContractName.PRESENCE, collection="places", stable_name="places",

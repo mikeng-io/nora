@@ -52,14 +52,15 @@ def _place(row: Mapping[str, Any]) -> StoredPlace:
     return StoredPlace(
         circle_id=row["circle_id"], unit=row["unit"], place_id=row["place_id"],
         name=row["name"], lat=row["lat"], lng=row["lng"], radius_m=row["radius_m"],
-        revision=row["updated_ms"], saved_by=row["saved_by"], note=row["note"])
+        revision=row["updated_ms"], saved_by=row["saved_by"],
+        saved_at=row["saved_at"], note=row["note"])
 
 
 def _record(row: Any) -> PlaceRecord:
     at = row.recorded_at
     return PlaceRecord(
         actor=row.actor, id=str(row.id), kind=row.kind, digest=row.digest, outcome=row.outcome,
-        reason=row.reason, place=row.place, revision=row.revision,
+        reason=row.reason, subject=row.subject, revision=row.revision,
         recorded_at=at if at.tzinfo is not None else at.replace(tzinfo=UTC))
 
 
@@ -83,7 +84,7 @@ async def _recorded(
 async def _keep(conn: AsyncConnection, record: PlaceRecord) -> PlaceRecord | None:
     """Keep `record`, or return the one already under its identity, waiting for a rival's."""
     kept = await conn.execute(pg_insert(PLACE_OPERATION).values(
-        actor=record.actor, id=UUID(record.id), kind=record.kind, place=record.place,
+        actor=record.actor, id=UUID(record.id), kind=record.kind, subject=record.subject,
         revision=record.revision, digest=record.digest, outcome=record.outcome,
         reason=record.reason, recorded_at=record.recorded_at,
     ).on_conflict_do_nothing(index_elements=["actor", "id"]).returning(_O.id))
@@ -123,7 +124,7 @@ class SqlPlaceStore:
             return ()
         async with self._engine.connect() as conn:
             rows = (await conn.execute(_live(scopes))).mappings().all()
-        return tuple(_place(row) for row in rows)
+        return tuple(_place(dict(row)) for row in rows)
 
     async def homes(
         self, residents: Mapping[PlaceScope, tuple[Resident, ...]],
@@ -171,10 +172,10 @@ class SqlPlaceStore:
         place = SavedPlace(
             circle_id=circle, place_id=str(uuid4()), name=ask.name or "", lat=ask.lat or 0.0,
             lng=ask.lng or 0.0, radius_m=ask.radius_m or RADIUS_M, note=ask.note,
-            saved_by=change.actor, updated_ms=int(now.timestamp() * 1000))
+            saved_by=change.actor, saved_at=now, updated_ms=int(now.timestamp() * 1000))
         record = PlaceRecord(
             actor=change.actor, id=ask.id, kind=ask.kind, digest=change.digest,
-            outcome="complete", place=place_handle(circle, place.place_id),
+            outcome="complete", subject=place_handle(circle, place.place_id),
             revision=place.updated_ms, recorded_at=now)
         async with self._change() as conn:
             if (earlier := await _keep(conn, record)) is not None:
@@ -196,7 +197,7 @@ class SqlPlaceStore:
                 revision = max(int(now.timestamp() * 1000), found.revision + 1)
             record = PlaceRecord(
                 actor=change.actor, id=ask.id, kind=ask.kind, digest=change.digest,
-                outcome=outcome, reason=reason, place=ask.place, recorded_at=now,
+                outcome=outcome, reason=reason, subject=ask.subject, recorded_at=now,
                 revision=None if outcome == "complete" and ask.kind == "remove_place"
                 else revision)
             if (earlier := await _keep(conn, record)) is not None:
@@ -209,7 +210,8 @@ class SqlPlaceStore:
                 renamed = SavedPlace(
                     circle_id=found.circle_id, place_id=found.place_id, name=ask.name or "",
                     lat=found.lat, lng=found.lng, radius_m=found.radius_m, note=found.note,
-                    saved_by=found.saved_by, updated_ms=revision)
+                    saved_by=found.saved_by, saved_at=found.saved_at,
+                    updated_ms=revision)
                 await self._presence.write_place(
                     conn, found.circle_id, found.unit, renamed, (), tuple(row["identities"]))
             await publish(conn, place_change(*found.scope))
@@ -222,10 +224,12 @@ class SqlPlaceStore:
         if not change.reach:
             return None
         rows = (await conn.execute(_live(frozenset(change.reach)))).mappings().all()
-        named = [r for r in rows if place_handle(r["circle_id"], r["place_id"]) == change.ask.place]
+        named = [row for row in rows
+                 if place_handle(row["circle_id"], row["place_id"]) == change.ask.subject]
         if not named:
             return None
         row = min(named, key=lambda r: r["unit"])
         held = await conn.execute(_live(frozenset({(row["circle_id"], row["unit"])})).where(
             _P.place_id == row["place_id"]).with_for_update())
-        return held.mappings().first()
+        locked = held.mappings().first()
+        return None if locked is None else dict(locked)

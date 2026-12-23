@@ -1,5 +1,5 @@
-"""Let a person save a place: who saved it and their words on `presence_places`, empty for the
-provider's own, and `place_operation`, one record per person's saved, renamed or removed place."""
+"""Let a person save a place: who saved it, when and their words on `presence_places`, empty for
+the provider's own, and `place_operation`, one record per saved, renamed or removed place."""
 
 from __future__ import annotations
 
@@ -15,13 +15,16 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("presence_places", sa.Column("saved_by", sa.Text))
+    op.add_column("presence_places", sa.Column("saved_at", sa.DateTime(timezone=True)))
     op.add_column("presence_places", sa.Column("note", sa.Text))
+    op.create_check_constraint("ck_presence_places_saved", "presence_places",
+                               "(saved_by IS NULL) = (saved_at IS NULL)")
     op.create_table(
         "place_operation",
         sa.Column("actor", sa.Text, nullable=False),
         sa.Column("id", pg.UUID(as_uuid=True), nullable=False),
         sa.Column("kind", sa.Text, nullable=False),
-        sa.Column("place", sa.Text),
+        sa.Column("subject", sa.Text),
         sa.Column("revision", sa.BigInteger),
         sa.Column("digest", sa.Text, nullable=False),
         sa.Column("outcome", sa.Text, nullable=False),
@@ -34,10 +37,10 @@ def upgrade() -> None:
                            name="ck_place_operation_kind"),
         sa.CheckConstraint("digest ~ '^[0-9a-f]{64}$'", name="ck_place_operation_digest"),
         sa.CheckConstraint(
-            "(outcome = 'complete' AND reason IS NULL AND place IS NOT NULL) "
+            "(outcome = 'complete' AND reason IS NULL AND subject IS NOT NULL) "
             "OR (outcome IN ('denied', 'rejected') AND reason IS NOT NULL AND reason IN "
-            "('no_such_circle', 'circle_unclear', 'no_such_place', 'not_yours', "
-            "'revision_moved'))",
+            "('no_such_room', 'circle_unclear', 'no_such_place', 'not_yours', "
+            "'stale_revision'))",
             name="ck_place_operation_outcome",
         ),
     )
@@ -47,5 +50,7 @@ def downgrade() -> None:
     op.drop_table("place_operation")
     # A provider's snapshot would take a person's place for one it no longer lists.
     op.execute("DELETE FROM presence_places WHERE saved_by IS NOT NULL")
+    op.drop_constraint("ck_presence_places_saved", "presence_places")
     op.drop_column("presence_places", "note")
+    op.drop_column("presence_places", "saved_at")
     op.drop_column("presence_places", "saved_by")

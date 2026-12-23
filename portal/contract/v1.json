@@ -2988,22 +2988,61 @@
     "title": "PagePayload[ThreadItem]",
     "type": "object"
    },
-   "PlaceItem": {
-    "description": "A place kept in a location circle. `by` is whose home it is, or who saved it when that is\nknown; `circle` is the room, by its id in `rooms`, whose location circle may see it.\n`revision` is there only when the caller may rename or remove it, and names what they saw.",
+   "PersonRef": {
+    "description": "A person the caller may see: Nora's id and the name they go by, null when untold.",
     "properties": {
-     "at": {
-      "$ref": "#/components/schemas/PlacePoint"
-     },
-     "by": {
-      "items": {
-       "$ref": "#/components/schemas/PlacePerson"
-      },
-      "title": "By",
-      "type": "array"
-     },
-     "circle": {
-      "title": "Circle",
+     "id": {
+      "title": "Id",
       "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
+    "type": "object"
+   },
+   "PlaceCoordinate": {
+    "additionalProperties": false,
+    "description": "Where a saved place is: the place's own point, never a person's position.",
+    "properties": {
+     "latitude": {
+      "maximum": 90,
+      "minimum": -90,
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "maximum": 180,
+      "minimum": -180,
+      "title": "Longitude",
+      "type": "number"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude"
+    ],
+    "title": "PlaceCoordinate",
+    "type": "object"
+   },
+   "PlaceItem": {
+    "description": "A place kept in the location circle of `room`. `people` are those whose home it is.\n`saved_by`, `saved_at` and `note` are there for one a person saved here, and `revision` when\nthe caller may rename or remove it.",
+    "properties": {
+     "coordinate": {
+      "$ref": "#/components/schemas/PlaceCoordinate"
      },
      "id": {
       "title": "Id",
@@ -3033,6 +3072,13 @@
       "default": null,
       "title": "Note"
      },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
      "radius_m": {
       "anyOf": [
        {
@@ -3056,21 +3102,48 @@
       ],
       "default": null,
       "title": "Revision"
+     },
+     "room": {
+      "$ref": "#/components/schemas/RoomRef"
+     },
+     "saved_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Saved At"
+     },
+     "saved_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      }
     },
     "required": [
      "id",
      "name",
      "kind",
-     "by",
-     "circle",
-     "at"
+     "people",
+     "room",
+     "coordinate"
     ],
     "title": "PlaceItem",
     "type": "object"
    },
    "PlaceOperationItem": {
-    "description": "How an operation on a place ended. `place` is its id, the new one's after a save, and\n`revision` the place's own as it stands, when the caller may change it.",
+    "description": "How an operation on a place ended. `subject` is the place, the new one after a save, and\n`revision` the place's own as it stands, when the caller may change it.",
     "properties": {
      "id": {
       "title": "Id",
@@ -3094,27 +3167,15 @@
       "title": "Outcome",
       "type": "string"
      },
-     "place": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Place"
-     },
      "reason": {
       "anyOf": [
        {
         "enum": [
-         "no_such_circle",
+         "no_such_room",
          "circle_unclear",
          "no_such_place",
          "not_yours",
-         "revision_moved",
+         "stale_revision",
          "operation_conflict"
         ],
         "type": "string"
@@ -3142,6 +3203,18 @@
       ],
       "default": null,
       "title": "Revision"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
      }
     },
     "required": [
@@ -3151,49 +3224,6 @@
      "recorded_at"
     ],
     "title": "PlaceOperationItem",
-    "type": "object"
-   },
-   "PlacePerson": {
-    "description": "Somebody the caller may see, by Nora's id and the name they go by.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name"
-    ],
-    "title": "PlacePerson",
-    "type": "object"
-   },
-   "PlacePoint": {
-    "additionalProperties": false,
-    "description": "Where a saved place is: the place's own point, never a person's position.",
-    "properties": {
-     "latitude": {
-      "maximum": 90,
-      "minimum": -90,
-      "title": "Latitude",
-      "type": "number"
-     },
-     "longitude": {
-      "maximum": 180,
-      "minimum": -180,
-      "title": "Longitude",
-      "type": "number"
-     }
-    },
-    "required": [
-     "latitude",
-     "longitude"
-    ],
-    "title": "PlacePoint",
     "type": "object"
    },
    "PlacedStatementItem": {
@@ -3682,6 +3712,32 @@
      "unit"
     ],
     "title": "RoomItem",
+    "type": "object"
+   },
+   "RoomRef": {
+    "description": "A room the caller may see: the id the rooms list gives it, and its name or null.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
     "type": "object"
    },
    "RoomSettingsItem": {
@@ -7202,20 +7258,20 @@
       "title": "Kind",
       "type": "string"
      },
-     "place": {
-      "pattern": "^[a-z]+:[0-9a-f]{12}$",
-      "title": "Place",
-      "type": "string"
-     },
      "revision": {
       "title": "Revision",
       "type": "integer"
+     },
+     "subject": {
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "place",
+     "subject",
      "revision"
     ],
     "title": "RemovePlaceOperation",
@@ -7242,20 +7298,20 @@
       "title": "Name",
       "type": "string"
      },
-     "place": {
-      "pattern": "^[a-z]+:[0-9a-f]{12}$",
-      "title": "Place",
-      "type": "string"
-     },
      "revision": {
       "title": "Revision",
       "type": "integer"
+     },
+     "subject": {
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "place",
+     "subject",
      "revision",
      "name"
     ],
@@ -7264,15 +7320,10 @@
    },
    "place_operations.save_place": {
     "additionalProperties": false,
-    "description": "Saves a place into the location circle of `circle`, a room of the caller's by its id.",
+    "description": "Saves a place into the location circle of `room`, one of the caller's by its id.",
     "properties": {
-     "at": {
-      "$ref": "#/components/schemas/PlacePoint"
-     },
-     "circle": {
-      "pattern": "^[a-z]+:[0-9a-f]{12}$",
-      "title": "Circle",
-      "type": "string"
+     "coordinate": {
+      "$ref": "#/components/schemas/PlaceCoordinate"
      },
      "id": {
       "format": "uuid",
@@ -7319,14 +7370,19 @@
       ],
       "default": null,
       "title": "Radius M"
+     },
+     "room": {
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Room",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
-     "circle",
+     "room",
      "name",
-     "at"
+     "coordinate"
     ],
     "title": "SavePlaceOperation",
     "type": "object"

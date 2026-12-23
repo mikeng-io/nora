@@ -382,10 +382,13 @@ PRESENCE_PLACES = sa.Table(
     sa.Column("address", sa.Text),
     # Epoch MILLISECONDS: when Nora last saw this place on the wire, or its saver changed it.
     sa.Column("updated_ms", sa.BigInteger, nullable=False),
-    # Who saved it and their words; no one for a place the provider holds, which alone its
+    # Who saved it, when and their words; empty for a place the provider holds, which alone its
     # snapshots replace and stays are matched with.
     sa.Column("saved_by", sa.Text),
+    sa.Column("saved_at", sa.DateTime(timezone=True)),
     sa.Column("note", sa.Text),
+    sa.CheckConstraint("(saved_by IS NULL) = (saved_at IS NULL)",
+                       name="ck_presence_places_saved"),
 )
 
 

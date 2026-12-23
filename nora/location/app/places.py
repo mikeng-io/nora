@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 from nora.domain.api import (
     InvalidCursorError,
@@ -132,7 +133,7 @@ class PlaceReads:
         return Read(outcome=ReadOutcome.NOTHING_FOUND if found is None else ReadOutcome.OK,
                     payload=found, observed_at=self._clock(), source=_SOURCE, scope=_SCOPE)
 
-    def _unavailable(self, exc: Exception) -> Read:  # type: ignore[type-arg]
+    def _unavailable(self, exc: Exception) -> Read[Any]:
         log.error("%s read failed: error=%s", _SOURCE, type(exc).__name__)
         return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=self._clock(),
                     source=_SOURCE, scope=_SCOPE, failed_sources=(_SOURCE,), complete=False)
@@ -146,11 +147,10 @@ def _show(
     seen = reach.people[row.scope]
     residents = homes.get((row.scope, row.place_id), frozenset()) & seen
     saver = owners.get(row.saved_by) if row.saved_by is not None else None
-    about: Iterable[str] = sorted(residents) if residents else (
-        (saver,) if saver is not None and saver in seen else ())
     return ShownPlace(
         place=row, kind="home" if residents else "saved",
-        by=tuple((person, names[person]) for person in about if person in names),
+        people=tuple((person, names[person]) for person in sorted(residents)),
+        saved_by=(saver, names[saver]) if saver is not None and saver in seen else None,
         room=reach.room_of(row.scope),
         revision=row.revision if saver is not None and saver == reach.viewer else None,
     )
@@ -203,7 +203,7 @@ class PlaceOperations:
         room = next((r for r in reach.rooms if room_handle(room_key(*r)) == ask.room), None)
         circles = () if room is None else reach.circles_of(room)
         if len(circles) != 1:
-            reason: PlaceReason = "circle_unclear" if circles else "no_such_circle"
+            reason: PlaceReason = "circle_unclear" if circles else "no_such_room"
             return await self._store.reject(self._refused(actor, ask, digest, reason))
         return await self._store.save(change, circles[0])
 
@@ -216,7 +216,7 @@ class PlaceOperations:
         self, actor: str, ask: PlaceAsk, digest: str, reason: PlaceReason,
     ) -> PlaceRecord:
         return PlaceRecord(actor=actor, id=ask.id, kind=ask.kind, digest=digest,
-                           outcome="rejected", reason=reason, place=ask.place,
+                           outcome="rejected", reason=reason, subject=ask.subject,
                            recorded_at=self._clock())
 
     async def get_operation(self, actor: str, operation_id: str) -> Read[PlaceRecord]:

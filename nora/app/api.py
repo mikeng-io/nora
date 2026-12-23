@@ -429,7 +429,8 @@ def public_routes(
         recorded_health=recorded_health,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
-    routes.extend((places_route(places.reads),) if places is not None else ())
+    if places is not None:
+        routes.append(places_route(places.reads, room_label or (lambda _platform, _room: "")))
     return tuple(routes)
 
 

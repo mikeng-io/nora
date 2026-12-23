@@ -16,7 +16,7 @@ PlaceKind = Literal["home", "saved"]
 PlaceOperationKind = Literal["save_place", "rename_place", "remove_place"]
 PlaceOutcome = Literal["complete", "denied", "rejected"]
 PlaceReason = Literal[
-    "no_such_circle", "circle_unclear", "no_such_place", "not_yours", "revision_moved",
+    "no_such_room", "circle_unclear", "no_such_place", "not_yours", "stale_revision",
     "operation_conflict",
 ]
 #: A location circle as one unit holds it: where a saved place is kept and who may see it.
@@ -93,6 +93,7 @@ class StoredPlace:
     radius_m: float | None
     revision: int
     saved_by: str | None = None
+    saved_at: datetime | None = None
     note: str | None = None
 
     @property
@@ -106,11 +107,13 @@ class StoredPlace:
 
 @dataclass(frozen=True, slots=True)
 class ShownPlace:
-    """A place as its viewer sees it. `revision` is there only when they may change it."""
+    """A place as its viewer sees it: who lives there, and who saved it. `revision` is there only
+    when they may change it."""
 
     place: StoredPlace
     kind: PlaceKind
-    by: tuple[tuple[str, str], ...]
+    people: tuple[tuple[str, str], ...]
+    saved_by: tuple[str, str] | None
     room: RoomKey
     revision: int | None
 
@@ -130,7 +133,7 @@ class PlaceAsk:
     id: str
     kind: PlaceOperationKind
     room: str | None = None
-    place: str | None = None
+    subject: str | None = None
     revision: int | None = None
     name: str | None = None
     note: str | None = None
@@ -140,7 +143,7 @@ class PlaceAsk:
 
     def digest(self) -> str:
         """What one actor's repeat of this identity must match."""
-        fields = ("kind", "room", "place", "revision", "name", "note", "lat", "lng", "radius_m")
+        fields = ("kind", "room", "subject", "revision", "name", "note", "lat", "lng", "radius_m")
         return operation_digest({
             name: value for name in fields if (value := getattr(self, name)) is not None})
 
@@ -156,7 +159,7 @@ class PlaceRecord:
     outcome: PlaceOutcome
     recorded_at: datetime
     reason: PlaceReason | None = None
-    place: str | None = None
+    subject: str | None = None
     revision: int | None = None
 
 
@@ -212,7 +215,7 @@ def may_alter(
     if found.saved_by is None or found.saved_by not in change.own_ids:
         return "denied", "not_yours"
     if found.revision != change.ask.revision:
-        return "rejected", "revision_moved"
+        return "rejected", "stale_revision"
     return "complete", None
 
 
