@@ -48,6 +48,7 @@ another only through its root. New code goes to its area.
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
 are `config.py`, `config_api.py`, `config_google_cloud.py`, `config_identity.py`, `config_models.py`, `config_wake.py`,
 `config_reload.py`, `config_plugins.py`, `config_search.py`, `config_skills.py`, `config_social_actions.py`, `config_cards.py`,
+`config_telegram.py`, `config_tracing.py`, `config_work_queue.py`,
 `secret.py`,
 `access.py` (the identity and access facade), `tag.py`, `persons.py`, `persons_file.py`
 and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are area code still
