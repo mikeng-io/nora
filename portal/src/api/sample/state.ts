@@ -26,7 +26,11 @@ export const sampleState = {
   /** What became of each such operation, by its id, so that a second try is answered like the first. */
   intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
-  removedPasskeys: new Set<string>(),
+  /** What they prove themselves with, less when it was added. */
+  proofs: [{ id: "passkey:0a1b2c3d4e5f", kind: "passkey", label: "This phone", daysAgo: 30 }] as { id: string; kind: "passkey" | "second_factor"; label: string | null; daysAgo: number }[],
+  unlinked: new Set<string>(),
+  /** The request that is open between two accounts, once a code was brought or shown. */
+  link: null as { id: string; from: "asked" | "brought"; approved: boolean; opened: number } | null,
   socialReading: true,
   recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
   signedInAgain: false,

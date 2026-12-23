@@ -1,7 +1,4 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
-import type {
-  Act, Choices, Passkey, Read,
-} from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, LineCard, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
@@ -9,7 +6,6 @@ import { t, type MessageKey } from "../../i18n";
 import { ago, page, people, rooms } from "./common";
 import { peakMoment } from "./days";
 import { propose } from "./drafts";
-import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState, type AddedEvent } from "./state";
 import { threadRoom } from "./threads";
@@ -18,12 +14,7 @@ import { calendar, writtenDay } from "../../time";
 
 const { you, theo, mei, ravi } = people;
 
-function read<T>(payload: T | null): Read<T> {
-  return { outcome: payload === null ? "nothing_found" : "ok", when: clockNow().toISOString(), payload };
-}
-
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
@@ -173,23 +164,4 @@ export const sampleProposed = {
     sampleState.picks.set(`offer-dinner/${theo.id}`, "harbour");
     announce("offers");
   },
-
-  async passkeys(): Promise<Read<Passkey[]>> {
-    return read([{ id: "pk-phone", label: "This phone", added_at: ago(24 * 30) }].filter((p) => !sampleState.removedPasskeys.has(p.id)));
-  },
-  async removePasskey(id: string): Promise<Act> {
-    sampleState.removedPasskeys.add(id);
-    announce("you");
-    return complete;
-  },
-  async choices(): Promise<Read<Choices>> {
-    return read({ social_reading: sampleState.socialReading });
-  },
-  async setSocialReading(on: boolean): Promise<Act> {
-    sampleState.socialReading = on;
-    announce("you");
-    return complete;
-  },
-
-  ...sampleManage,
 };

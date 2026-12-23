@@ -1,18 +1,11 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
-import { api, every, read, Unavailable, Unserved, type Schemas, type ThreadItem } from "./client";
+import { api, every, read, Unavailable, type Schemas, type ThreadItem } from "./client";
 import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
 import { now, nowMs, pace } from "../now";
 import { dayOfDate, onDay } from "../time";
-import { proposed, type MapPlace, type Me, type Read, type Whole } from "./proposed";
-
-/** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
-export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
-  const answer = await call;
-  if (answer.outcome === "unavailable") throw new (sampled ? Unavailable : Unserved)(answer.when);
-  return answer;
-}
+import type { MapPlace, Me, Read, Whole } from "./proposed";
 
 /** The asker, marked by Nora: they come first, so one is enough and she works out nobody else. */
 async function asker() {
@@ -26,6 +19,26 @@ async function recognised(): Promise<Read<Schemas["RecognitionItem"]>> {
   const recognition = person?.recognition;
   if (!recognition) throw new Unavailable(when);
   return { outcome, when, payload: recognition };
+}
+
+/** Whether she reads what the one who asks posts in public. Null where she could not tell, which is never "off". */
+async function socialReading(): Promise<Read<{ state: "on" | "off" | null }>> {
+  const { outcome, when, person } = await asker();
+  if (!person) throw new Unavailable(when);
+  return { outcome, when, payload: { state: person.social_reading?.state ?? null } };
+}
+
+/** Which ways in there are here, the same for everybody. */
+async function ways(): Promise<Schemas["sign_in.ways.response"]> {
+  const { data } = await api.POST("/v1/sign-in/ways", { body: {} }).catch(() => ({ data: undefined }));
+  if (!data) throw new Unavailable();
+  return data;
+}
+
+/** How long until the first of the open requests lapses, which no notice tells. */
+function lapses(links: Schemas["links.list"] | undefined): number | false {
+  const until = (links?.payload?.items ?? []).map((l) => Date.parse(l.until));
+  return until.length > 0 && Math.min(Math.max((Math.min(...until) - nowMs()) / pace(), 5_000), 60 * 60_000);
 }
 
 /** Who is signed in. Nora marks the one who asks; an answer without the mark says nobody. */
@@ -145,8 +158,12 @@ export const q = {
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
   /** The apps that act for the one who asks. No notice tells of a new one, so they are read again whenever the page is looked at. */
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => read(api.GET("/v1/management/client-sign-ins")), refetchOnWindowFocus: "always" }),
-  passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
-  choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  /** Their passkeys and their authenticator app. */
+  proofs: queryOptions({ queryKey: ["proofs"], queryFn: () => read(api.GET("/v1/management/proofs")) }),
+  links: queryOptions({ queryKey: ["links"], queryFn: () => read(api.GET("/v1/management/links")), refetchInterval: ({ state }) => lapses(state.data) }),
+  choices: queryOptions({ queryKey: ["choices"], queryFn: socialReading }),
+  /** Asked before anybody is signed in, so it waits for nobody. */
+  ways: queryOptions({ queryKey: ["ways"], queryFn: ways, networkMode: "always", staleTime: Infinity }),
   /** What this installation offers and allows, the same for everyone. It is read once for as long as the portal is open. */
   installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),

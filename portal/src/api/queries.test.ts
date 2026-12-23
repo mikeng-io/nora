@@ -25,7 +25,7 @@ test("nobody, only other people or no answer is never taken for somebody", async
 
 test("with Nora herself asked, what she does not serve yet is unavailable and never the sample", async () => {
   const { proposed } = await asked([person("a")]);
-  await expect(proposed.removePasskey("pk")).resolves.toMatchObject({ outcome: "unavailable" });
+  await expect(proposed.theoPicks()).resolves.toMatchObject({ outcome: "unavailable" });
 });
 
 test("a question that Nora refuses is not asked again, and one that nobody answered is", async () => {

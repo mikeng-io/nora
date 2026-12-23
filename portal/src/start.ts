@@ -1,4 +1,5 @@
 // What has to be so before any other part of the app is read, so main.tsx takes it in first.
+import "./gate/returned";
 import { config } from "zod";
 import { attempt } from "./shell/store";
 

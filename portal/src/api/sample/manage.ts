@@ -1,7 +1,6 @@
 // The sample's unit as somebody who looks after it reads and changes it.
 import type { Schemas } from "../client";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
-import type { Done } from "../proposed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
 import { announce } from "./state";
@@ -194,13 +193,9 @@ export const access = {
     if (said.outcome === "complete") announce("manage");
     return said;
   },
-};
-
-export const sampleManage = {
-  /** Proves again who is there, with a passkey. */
-  async prove(): Promise<Done> {
+  /** Who is there was proved again. */
+  async prove() {
     await pause(700);
     provenAt = Date.now();
-    return { outcome: "complete" };
   },
 };

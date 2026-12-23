@@ -26,10 +26,9 @@ async function open(view: View = "people", { proven = true, until = ".soul, .roo
   const { ManagePage } = await import("./ManagePage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
-  const { sampleProposed: nora } = await import("../api/sample/proposed");
   const { access, standing } = await import("../api/sample/manage");
   const { onAnnounce } = await import("../api/sample/state");
-  if (proven) await nora.prove();
+  if (proven) await access.prove();
   // Opened again in one test, it is made of the sample itself and not of what was made of it before.
   if (vi.isMockFunction(standing.people)) standing.people.mockRestore();
   const { places: all, on, people: known } = standing;
@@ -52,7 +51,7 @@ async function open(view: View = "people", { proven = true, until = ".soul, .roo
   // Who is there and what stands for them are two reads, and the page shows the first that comes.
   await sees(() => { expect(box.querySelector(until)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
   await act(async () => { await new Promise((told) => setTimeout(told)); });
-  return { manage: vi.spyOn(access, "change"), access, nora, standing, client };
+  return { manage: vi.spyOn(access, "change"), access, standing, client };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
