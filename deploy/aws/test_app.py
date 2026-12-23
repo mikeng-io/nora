@@ -39,7 +39,8 @@ def test_the_template_stands_alone(written, template):
         "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
-        "IAM::Policy", "IAM::Role", "Lambda::Function", "Lambda::Permission", "Lambda::Url",
+        "IAM::Policy", "IAM::Role", "Lambda::EventSourceMapping", "Lambda::Function",
+        "Lambda::Permission", "Lambda::Url", "Scheduler::Schedule", "SQS::Queue",
         "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
@@ -94,7 +95,8 @@ def test_the_outputs_are_the_config_and_each_policy(template):
     policies = {name: made for name, made in template["Resources"].items()
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
     assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy", "SignInToml",
-                            "SignInPolicy", "SignInAdminPolicy", "PublicDoorAddress"}
+                            "SignInPolicy", "SignInAdminPolicy", "PublicDoorAddress",
+                            "WorkQueue", "EventsFunction"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
@@ -329,7 +331,8 @@ def _functions(template: dict) -> dict:
 def test_each_function_runs_the_image_given_outside_the_network(template):
     made = _functions(template)
     assert {name: each["ImageConfig"]["Command"] for name, each in made.items()} == {
-        "Migrate": ["migrate"], "PublicDoor": ["public-door"]}
+        "Migrate": ["migrate"], "PublicDoor": ["nora.app.public_door_process"],
+        "Work": ["nora", "work-door", "--port", "8080"], "Events": ["nora", "work-door"]}
     for each in made.values():
         assert (each["PackageType"], each["Architectures"]) == ("Image", ["arm64"])
         assert each["Code"] == {"ImageUri": {"Ref": "ImageUri"}}
@@ -344,15 +347,23 @@ def test_each_function_runs_the_image_given_outside_the_network(template):
     assert (kept["Properties"], kept["DeletionPolicy"]) == ({"RetentionInDays": 30}, "Retain")
 
 
+def _statements(template: dict, policy: str) -> list[dict]:
+    return _only(template, "AWS::IAM::ManagedPolicy", policy)["Properties"][
+        "PolicyDocument"]["Statement"]
+
+
 @pytest.mark.parametrize(("name", "more"), [
-    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin"])])
+    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork"]),
+    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model"]),
+    ("Events", ["FilesWrite", "SignInAdmin", "StartWork"])])
 def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
-    assert set(role) == {"AssumeRolePolicyDocument", "Policies"} | (
-        {"ManagedPolicyArns"} if more else set())
-    assert [_named(template, each) for each in role.get("ManagedPolicyArns", [])] == more
-    [own] = role["Policies"]
-    secret, log = own["PolicyDocument"]["Statement"]
+    assert set(role) == {"AssumeRolePolicyDocument", "ManagedPolicyArns"}
+    assert [_named(template, each) for each in role["ManagedPolicyArns"]] == ["RunNora", *more]
+
+
+def test_every_function_reads_her_files_and_writes_its_log(template):
+    secret, log = _statements(template, "RunNora")
     assert secret["Action"] == "secretsmanager:GetSecretValue"
     assert [_named(template, each) for each in secret["Resource"]] == [
         "NoraFiles", "DatabaseAddressSecret"]
@@ -366,7 +377,8 @@ def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
     assert step["Image"] == {"Ref": "ImageUri"}  # so that a new image runs it again
     # The stack hears of a function that was cut off, and does not wait the usual hour for it.
     assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
-    assert template["Resources"]["PublicDoor"]["DependsOn"] == ["Schema"]
+    for name in ("PublicDoor", "Work", "Events"):
+        assert template["Resources"][name]["DependsOn"] == ["Schema"]
 
 
 def test_the_door_is_open_to_all_at_its_own_address(template):
@@ -381,3 +393,80 @@ def test_the_door_is_open_to_all_at_its_own_address(template):
          "Principal": "*"},
         {"Action": "lambda:InvokeFunction", "FunctionName": here, "InvokedViaFunctionUrl": True,
          "Principal": "*"}]
+
+
+def _text(joined: dict) -> str:
+    """The text of a `Fn::Join`, with the name of what each reference stands for."""
+    return "".join(part if isinstance(part, str) else next(iter(part.values()))
+                   for part in joined["Fn::Join"][1])
+
+
+def test_the_queue_starts_her_work_one_message_at_a_time_and_seldom_twice(template):
+    queue, work = _only(template, "AWS::SQS::Queue")["Properties"], _functions(template)["Work"]
+    assert work["Timeout"] == 1800
+    # Without `ContentBasedDeduplication`, which takes two equal messages for one.
+    assert queue == {"FifoQueue": True, "MessageRetentionPeriod": 3600, "VisibilityTimeout": 1800}
+    started = dict(_only(template, "AWS::Lambda::EventSourceMapping")["Properties"])
+    assert _named(template, started.pop("EventSourceArn")) == "Queue"
+    assert started == {"FunctionName": {"Ref": "Work"}, "BatchSize": 1,
+                       "ScalingConfig": {"MaximumConcurrency": 2}}
+    told = work["Environment"]["Variables"]
+    assert (told["AWS_LWA_PASS_THROUGH_PATH"], told["AWS_LWA_ERROR_STATUS_CODES"]) == (
+        "/work", "503")
+    [take] = _statements(template, "TakeWork")
+    assert take["Action"] == ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    assert _named(template, take["Resource"]) == "Queue"
+
+
+def test_recorded_work_and_the_sweep_reach_the_queue(template):
+    for name in ("PublicDoor", "Work", "Events"):
+        told = _functions(template)[name]["Environment"]["Variables"]
+        assert (_named(template, told["QUEUE"]), _named(template, told["SCHEDULE_ROLE"])) == (
+            "Queue", "SchedulesRole")
+    send, later, hand = _statements(template, "StartWork")
+    assert (send["Action"], _named(template, send["Resource"])) == ("sqs:SendMessage", "Queue")
+    assert later["Action"] == "scheduler:CreateSchedule"
+    assert _text(later["Resource"]).endswith("AWS::AccountId:schedule/default/*")
+    assert (hand["Action"], _named(template, hand["Resource"]), hand["Condition"]) == (
+        "iam:PassRole", "SchedulesRole",
+        {"StringEquals": {"iam:PassedToService": "scheduler.amazonaws.com"}})
+    role = _only(template, "AWS::IAM::Role", "SchedulesRole")["Properties"]
+    [trust] = role["AssumeRolePolicyDocument"]["Statement"]
+    assert (trust["Principal"], trust["Condition"]) == (
+        {"Service": "scheduler.amazonaws.com"},
+        {"StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}}})
+    assert [policy["PolicyDocument"]["Statement"] for policy in role["Policies"]] == [[send]]
+
+    sweep = _only(template, "AWS::Scheduler::Schedule")["Properties"]
+    assert sweep["ScheduleExpression"] == "rate(1 hour)"
+    assert _named(template, sweep["Target"]["RoleArn"]) == "SchedulesRole"
+    assert _text(sweep["Target"]["Arn"]).endswith(":scheduler:::aws-sdk:sqs:sendMessage")
+    message = json.loads(_text(sweep["Target"]["Input"]))
+    assert message.pop("QueueUrl").startswith("Queue")
+    assert json.loads(message.pop("MessageBody")) == {"kind": "sweep"}
+    assert message == {"MessageGroupId": "sweep",
+                       "MessageDeduplicationId": "<aws.scheduler.execution-id>"}
+
+
+def test_her_work_may_ask_one_model_through_its_global_profile(template):
+    profile, models = _statements(template, "Model")
+    ask = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    assert profile["Action"] == models["Action"] == ask
+    here = "arn:AWS::Partition:bedrock:AWS::Region:"
+    named = "global.amazon.nova-2-lite-v1:0"
+    assert _text(profile["Resource"]) == f"{here}AWS::AccountId:inference-profile/{named}"
+    assert [_text(each) for each in models["Resource"]] == [
+        f"{here}:foundation-model/amazon.nova-2-lite-v1:0",
+        "arn:AWS::Partition:bedrock:::foundation-model/amazon.nova-2-lite-v1:0"]
+    assert models["Condition"] == {
+        "StringEquals": {"bedrock:InferenceProfileArn": profile["Resource"]}}
+
+
+def test_nobody_reaches_the_bridges_door_by_an_address(template):
+    """Only a role that is given the right to invoke it may. The one address and the two rights
+    the stack gives are the web API's."""
+    assert _functions(template)["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9110"
+    for kind in ("AWS::Lambda::Url", "AWS::Lambda::Permission"):
+        assert "Events" not in json.dumps(_all(template, kind))
+    assert "lambda:InvokeFunction" not in json.dumps(
+        [_all(template, kind) for kind in ("AWS::IAM::ManagedPolicy", "AWS::IAM::Role")])

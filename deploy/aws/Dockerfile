@@ -15,4 +15,4 @@ COPY start.py /opt/nora/start.py
 RUN ["/app/.venv/bin/python", "-m", "compileall", "-q", "/app/nora", "/app/plugins", "/app/.venv/lib"]
 
 ENTRYPOINT ["/app/.venv/bin/python", "/opt/nora/start.py"]
-CMD ["public-door"]
+CMD ["nora.app.public_door_process"]

@@ -303,28 +303,65 @@ RIE = "public.ecr.aws/lambda/provided@sha256:87fa2d8d5dd053118eca3762b14764beb05
 GATEWAY = "madeup.execute-api.ap-southeast-1.amazonaws.com"
 MEDIA_KEY = b64encode(b"made-up media key, 32 bytes long").decode()
 
-# Secrets Manager, and the address where CloudFormation waits for an answer.
+# Secrets Manager, the queue, the address where CloudFormation waits for an answer, a model that wants to say
+# one thing, and Telegram's bridge, which tells what it was given to send.
 AWS = """
-import json, os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import json, os, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class Aws(BaseHTTPRequestHandler):
     told = b""
+    queue = []
     def do_POST(self):
-        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["SecretId"]
-        self.say(json.dumps({"SecretString": json.loads(os.environ["HELD"])[asked]}).encode())
+        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers.get("X-Amz-Target") == "AmazonSQS.SendMessage":
+            Aws.queue.append(asked)
+            said = {"MessageId": "1"}
+        elif self.path.startswith("/schedules/"):
+            said = {"ScheduleArn": "made-up"}
+        elif self.path == "/v1/actions":
+            if asked["op"] == "send":
+                Aws.told += asked["request"]["text"].encode()
+            said = {"state": "confirmed", "platform_ms": int(time.time() * 1000), "platform_ref": "9"}
+        elif self.path == "/v1/chat/completions":
+            return self.speak(asked)
+        else:
+            said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
+        self.say(json.dumps(said).encode())
     def do_PUT(self):
         Aws.told = self.rfile.read(int(self.headers["Content-Length"])); self.say(b"")
     def do_GET(self):
-        self.say(Aws.told)
+        self.say({"/v1/self": b'{"primary": "7000000001", "aliases": []}',
+                  "/v1/health": b'{"ok": true}',
+                  "/queue": json.dumps(Aws.queue).encode()}.get(self.path, Aws.told))
+    def speak(self, asked):
+        may = "message_send" in [tool["function"]["name"] for tool in asked.get("tools") or ()]
+        call = {"index": 0, "id": "one", "type": "function", "function": {
+            "name": "message_send", "arguments": '{"text": "made-up answer"}'}}
+        first, last = ({"tool_calls": [call]}, "tool_calls") if (
+            may and asked["messages"][-1]["role"] != "tool") else ({"content": "done"}, "stop")
+        self.say(b"".join(b"data: %s\\n\\n" % json.dumps({
+            "id": "c", "object": "chat.completion.chunk", "created": 1, "model": "m", "choices": [
+                {"index": 0, "delta": {"role": "assistant", **delta}, "finish_reason": end}],
+        }).encode() for delta, end in ((first, None), ({}, last))) + b"data: [DONE]\\n\\n")
     def say(self, body):
         self.send_response(200); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Type", "application/json")
         self.end_headers(); self.wfile.write(body)
-HTTPServer(("", 9000), Aws).serve_forever()
+ThreadingHTTPServer(("", 9000), Aws).serve_forever()
 """
 # The gateway: the door it chose in the header, and the path whole.
-PASS_ON = """events {} http { server { listen 443 ssl; ssl_certificate /gateway.pem;
+PASS_ON = """events {} http { server_names_hash_bucket_size 128; server { listen 443 ssl; server_name GATEWAY; ssl_certificate /gateway.pem;
 ssl_certificate_key /gateway.key; location ~ ^/([^/]+)/ { proxy_set_header x-nora-door $1;
-proxy_pass http://ROUTER:8080$request_uri; } } resolver 127.0.0.11; }"""
+proxy_pass http://ROUTER:8080$request_uri; } } resolver 127.0.0.11;
+server { listen 443 ssl; server_name *.ap-southeast-1.amazonaws.com; ssl_certificate /aws.pem;
+ssl_certificate_key /aws.key; location / { proxy_pass http://NAME-aws:9000; }
+location /FILES { return 200; } } }"""  # the bucket, which is there
+SERVICES = [f"{name}.ap-southeast-1.amazonaws.com" for name in ("s3", "sqs", "scheduler")]
+MADE = {"SignInApi": f"https://{GATEWAY}",  # what the stack fills in, once made
+        "Queue": f"arn:aws:sqs:ap-southeast-1:{'0' * 12}:made-up.fifo",
+        "SchedulesRole": f"arn:aws:iam::{'0' * 12}:role/made-up"}
+# What AWS's library trusts, in place of the system's own.
+AWS_TRUSTS = "/app/.venv/lib/python3.12/site-packages/certifi/cacert.pem"
 
 
 @pytest.fixture(scope="session")
@@ -362,37 +399,43 @@ def run(template, image, emulator, database):
     """Start one of the template's functions, on a disk it cannot write to, as nobody it knows."""
     made = []
 
-    def _run(which: str, files: dict | None = None, address: str | None = None, router: str = ""):
+    def _run(which: str, files: dict | None = None, address: str | None = None, router: str = "",
+             friend: str = ""):
         network, there = database["network"], database["authority"].parent
         name = f"nora-aws-fn-{uuid.uuid4().hex[:8]}"
         made.extend((name, f"{name}-aws", f"{name}-gateway"))
         held = {"NoraFiles": json.dumps(files or _files()),
                 "DatabaseAddressSecret": address or OWNER.format(host="db.test")}
         docker("run", "-d", "--name", f"{name}-aws", "--network", network, "--network-alias",
-               f"{name}-aws", "-e", f"HELD={json.dumps(held)}", "--entrypoint",
+               f"{name}-aws", *(("--network-alias", friend) if friend else ()), "-e", f"HELD={json.dumps(held)}", "--entrypoint",
                "/app/.venv/bin/python", image, "-c", AWS)
         if router:
             if not (there / "gateway.pem").exists():
                 _signed(there, "gateway", GATEWAY)
+                _signed(there, "aws", "*.ap-southeast-1.amazonaws.com")
             docker("create", "--name", f"{name}-gateway", "--network", network,
-                   "--network-alias", GATEWAY, "nginx:stable-alpine", "nginx", "-c", "/pass.conf",
+                   *(x for host in (GATEWAY, *SERVICES)
+                                      for x in ("--network-alias", host)), "nginx:stable-alpine", "nginx", "-c", "/pass.conf",
                    "-g", "daemon off;")
-            (there / "pass.conf").write_text(PASS_ON.replace("ROUTER", router))
-            for file in ("pass.conf", "gateway.pem", "gateway.key"):
+            (there / "pass.conf").write_text(PASS_ON.replace("ROUTER", router).replace("NAME", name)
+                .replace("GATEWAY", GATEWAY))
+            for file in ("pass.conf", "gateway.pem", "gateway.key", "aws.pem", "aws.key"):
                 docker("cp", str(there / file), f"{name}-gateway:/{file}")
             docker("start", f"{name}-gateway")
         [function] = [r["Properties"] for i, r in template["Resources"].items()
                       if r["Type"] == "AWS::Lambda::Function" and i == which]
         env = {key: value if isinstance(value, str) else
-               f"https://{GATEWAY}" if "Fn::GetAtt" in value else
-               re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
+               MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
+               if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
                for key, value in function["Environment"]["Variables"].items()}
         env |= {"AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
                 "AWS_ENDPOINT_URL_SECRETS_MANAGER": f"http://{name}-aws:9000",
                 "AWS_LAMBDA_FUNCTION_TIMEOUT": str(function["Timeout"]),
                 "AWS_LAMBDA_FUNCTION_MEMORY_SIZE": str(function["MemorySize"])}
+        # Without a way to look up a name outside, nothing here can call AWS.
         docker("create", "--name", name, "--network", network, "-p", "127.0.0.1::8000",
+               "--dns", "127.0.0.1", "-v", f"{database['authority']}:{AWS_TRUSTS}:ro",
                "--read-only", "--tmpfs", "/tmp:mode=1777", "--user", "993:990", "--cpus", "1",
                "--memory", f"{function['MemorySize']}m",
                "-v", f"{emulator}:/rie:ro", "-v", f"{database['authority']}:{AUTHORITIES}:ro",
@@ -412,6 +455,20 @@ class CallFailedError(Exception):
     """The emulator's answer when the function did not start, and the function's log."""
 
 
+def _call(method: str, path: str, body: str = "", **headers: str) -> dict:
+    """An HTTP call as the function hears of it."""
+    return {"version": "2.0", "rawPath": path, "rawQueryString": "",
+            "headers": {"host": "x", **headers}, "body": body, "isBase64Encoded": False,
+            "requestContext": {"http": {"method": method, "path": path, "protocol": "HTTP/1.1",
+                                        "sourceIp": "127.0.0.1", "userAgent": "test"},
+                               "domainName": "x", "requestId": "1", "timeEpoch": 1}}
+
+
+def _nudge(**body: str) -> dict:
+    """A message as the queue hands it to the function."""
+    return {"Records": [{"messageId": "1", "eventSource": "aws:sqs", "body": json.dumps(body)}]}
+
+
 class Function:
     def __init__(self, name: str):
         self.name = name
@@ -429,22 +486,17 @@ class Function:
 
     def get(self, path: str) -> tuple[int, bytes]:
         """A call as the function's address passes it on; the answer is its head, then its body."""
-        said = self.invoke({
-            "version": "2.0", "rawPath": path, "rawQueryString": "", "headers": {"host": "x"},
-            "requestContext": {"http": {"method": "GET", "path": path, "protocol": "HTTP/1.1",
-                                        "sourceIp": "127.0.0.1", "userAgent": "test"},
-                               "domainName": "x", "requestId": "1", "timeEpoch": 1},
-            "isBase64Encoded": False})
+        said = self.invoke(_call("GET", path))
         head, _, body = said.partition(b"\0" * 8)
         return json.loads(head)["statusCode"], body
 
     def log(self) -> str:
         return docker("logs", self.name)
 
-    def told(self) -> str:
+    def told(self, what: str = "") -> str:
         return docker(
             "exec", f"{self.name}-aws", "/app/.venv/bin/python", "-c", "import urllib.request as u;"
-            "print(u.urlopen('http://127.0.0.1:9000').read().decode())").strip()
+            f"print(u.urlopen('http://127.0.0.1:9000/{what}').read().decode())").strip()
 
     def deploy(self, kind: str = "Create") -> dict:
         """What CloudFormation hears when it calls the function."""
@@ -507,3 +559,142 @@ def test_the_log_says_which_setting_keeps_the_door_shut(run, change, reason):
     with pytest.raises(CallFailedError):
         door.get("/live")
     assert reason in door.log() and _kept_quiet(door.log())
+
+
+ROOM = "-1009000000001"
+# What the guide says to put into config.toml for her to answer on Telegram, with Bedrock's model.
+ANSWERS = """
+[platforms.signal]
+enabled = false
+[platforms.telegram]
+enabled = true
+base_url = "http://bridge.test:9000"
+account_key = "made-up-bot"
+[obs.tracing]
+enabled = false
+[media]
+comprehension = false
+[providers.aws]
+api = "bedrock-converse"
+region = "ap-southeast-1"
+[llm]
+provider = "aws"
+model = "global.amazon.nova-2-lite-v1:0"
+reasoning_effort = "none"
+[dreamer]
+model = "global.amazon.nova-2-lite-v1:0"
+max_tokens = 16000
+[judge]
+model = "global.amazon.ergo-1.0"
+[lessons]
+check_max_tokens = 8192
+[api.public]
+portal_origin = "https://portal.example"
+[api.services.telegram-bridge]
+contracts = ["intake"]
+kinds = ["intake.event"]
+sources = ["telegram"]
+platform_account = "telegram:made-up-bot"
+recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
+"""
+
+
+def _hand_over(files: dict, database: dict, image: str) -> None:
+    """The people and their rights into the sign-in service, as the guide does once."""
+    address = OWNER.format(host="db.test").partition("?")[0].partition("://")[2]
+    said = docker(
+        "run", "--rm", "-i", "--network", database["network"], "--dns", "127.0.0.1",
+        "-v", f"{HERE.parents[1] / 'scripts'}:/app/scripts:ro",
+        "-v", f"{database['authority']}:{AUTHORITIES}:ro",
+        "-e", "AWS_ACCESS_KEY_ID=made-up", "-e", "AWS_SECRET_ACCESS_KEY=made-up-role-key",
+        "-e", f"DATABASE_URL=postgresql+asyncpg://{address}?sslmode=verify-full",
+        "--entrypoint", "/app/.venv/bin/python", image, "-c",
+        "import json, pathlib, runpy, sys\n"
+        "for name, text in json.load(sys.stdin).items():\n"
+        "    pathlib.Path('/tmp', name).write_text(text)\n"
+        "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
+        "/app/scripts/managed_identity_handoff.py", "apply", "--identity", "/tmp/identity.toml",
+        "--policy", "/tmp/policy.toml", "--region", "ap-southeast-1",
+        "--kratos-admin-url", f"https://{GATEWAY}/kratos-admin",
+        "--keto-read-url", f"https://{GATEWAY}/keto-read",
+        "--keto-write-url", f"https://{GATEWAY}/keto-write", input=json.dumps(files))
+    assert "import: complete" in said, said
+
+
+def test_a_message_handed_over_is_answered_when_the_queue_says_so(
+    start, run, database, image, capsys,
+):
+    """Both functions as the stack starts them. Only the model, the bridge and AWS are stand-ins."""
+    task = start()
+    task.serve()
+    assert run("Migrate").deploy()["Status"] == "SUCCESS"
+    # The example's config.toml with those tables put in, and what `nora auth service` makes. Her
+    # work asks a stand-in for its model, because nothing here speaks as Bedrock does.
+    asks_here = ANSWERS.replace('"bedrock-converse"\nregion = "ap-southeast-1"', (
+        '"openai-chat-completions"\nbase_url = "http://bridge.test:9000/v1"\n'
+        'api_key_env = "NORA_BRIDGE_TOKEN"'))
+    config, here, credential, recogniser = json.loads(docker(
+        "run", "--rm", "-w", "/opt/nora", "--entrypoint", "/app/.venv/bin/python", image, "-c",
+        "import json, start, sys, tomlkit; from nora.web.v1 import services\n"
+        "def put(ours):\n"
+        "    config = tomlkit.parse(sys.argv[1]); start._put(config, tomlkit.parse(ours))\n"
+        "    return tomlkit.dumps(config)\n"
+        "print(json.dumps([*map(put, sys.argv[2:]), *services.issue_service_credential()]))",
+        (HERE.parents[1] / "config.example.toml").read_text(), ANSWERS, asks_here))
+    files = _files(**{
+        "config.toml": config, "policy.toml": f"""default = "deny"
+[units.home]
+workspace = "default"
+primary = true
+[[conversations]]
+platform = "telegram"
+id = "{ROOM}"
+unit = "home"
+label = "Home"
+persons = ["ash"]
+""", "identity.toml": """[persons.ash]
+name = "Ash"
+[[persons.ash.telegram]]
+user_id = "5000000101"
+""", "secret.toml": f"""[credentials]
+MEDIA_ENCRYPTION_KEY = "{MEDIA_KEY}"
+NORA_BRIDGE_TOKEN = "made-up"
+NORA_SERVICE_TELEGRAM_BRIDGE = "{recogniser}"
+"""})
+    now = int(time.time() * 1000)
+    event = {
+        "v": 1, "platform": "telegram", "account_key": "made-up-bot", "kind": "message",
+        "source_key": "\x1f".join(("telegram", "made-up-bot", ROOM, "message", "1")),
+        "event_id": "v1:one",
+        "conversation_id": ROOM, "conversation_type": "group", "sender_id": "5000000101",
+        "sender_name": "Ash", "sent_ms": now, "received_ms": now, "queued_ms": now,
+        "time_quality": "upstream", "admission_rev": 1, "message": {
+            "platform": "telegram", "conversation_id": ROOM, "conversation_type": "group",
+            "sender_id": "5000000101", "sender_name": "Ash", "timestamp": now,
+            "body": "Nora, hello", "raw": {}, "message_id": "1"}}
+    events = run("Events", files=files, router=f"{task.name}-router", friend="bridge.test")
+    _hand_over(files, database, image)
+    said = json.loads(events.invoke(_call(
+        "POST", "/v1/intake/operations",
+        json.dumps({"id": "v1:one", "kind": "event", "envelope": event}),
+        authorization=f"Bearer {credential}", **{"content-type": "application/json"})))
+    assert said["statusCode"] == 200, (said, events.log())
+    assert json.loads(said["body"])["outcome"] == "complete", said
+    [nudge] = [json.loads(sent["MessageBody"]) for sent in json.loads(events.told("queue"))]
+    assert nudge == {"kind": "room", "key": f"telegram:{ROOM}"}
+    docker("rm", "-f", "-v", events.name, f"{events.name}-aws", f"{events.name}-gateway")
+
+    work = run("Work", files={**files, "config.toml": here}, router=f"{task.name}-router",
+               friend="bridge.test")
+    began = time.monotonic()
+    assert json.loads(work.invoke(_nudge(**nudge))) == {"state": "done"}, work.log()
+    answered = time.monotonic() - began
+    assert work.told() == "made-up answer"
+    began = time.monotonic()
+    assert json.loads(work.invoke(_nudge(kind="sweep")))["state"] in ("done", "later")
+    swept = time.monotonic() - began
+    # Reminders are off here, so what is left is not known: the run fails and the message stays.
+    assert "errorType" in json.loads(work.invoke(_nudge(kind="reminder", key="home")))
+    with capsys.disabled():
+        print(f"\nanswer from a cold start {answered:.1f} s, a sweep {swept:.1f} s, "
+              + docker("stats", "--no-stream", "--format", "{{.MemUsage}}", work.name).strip())

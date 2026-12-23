@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 from aws_cdk import (
+    Acknowledgment,
     App,
     CfnCustomResource,
     CfnOutput,
@@ -16,6 +17,7 @@ from aws_cdk import (
     RemovalPolicy,
     SecretValue,
     Stack,
+    Validations,
 )
 from aws_cdk import aws_apigatewayv2 as gateway
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
@@ -26,8 +28,10 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as functions
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_secretsmanager as secrets
 from aws_cdk import aws_servicediscovery as discovery
+from aws_cdk import aws_sqs as sqs
 
 app = App(outdir="cdk.out", analytics_reporting=False)
 # The other synthesizers name roles or a bucket that only a bootstrapped account has.
@@ -327,6 +331,45 @@ CfnOutput(stack, "SignInAdminPolicy",
           value=sign_in_admin.managed_policy_arn,
           description="Lets a role also make and change people and rights.")
 
+# --- What starts Nora's work: one queue, whose messages say only where recorded work waits.
+
+LONGEST = 1800  # seconds: AWS lets no function run longer
+queue = sqs.Queue(
+    stack, "Queue", fifo=True,
+    # Every run is paid for. A message whose run failed comes back once, when the longest run would
+    # have ended, and then it is too old. The work itself is recorded, and the sweep finds it.
+    visibility_timeout=Duration.seconds(LONGEST), retention_period=Duration.hours(1))
+
+
+def may(actions: list[str], *resources: str, **conditions: dict) -> iam.PolicyStatement:
+    return iam.PolicyStatement(actions=actions, resources=list(resources),
+                               conditions=conditions or None)
+
+
+send = may(["sqs:SendMessage"], queue.queue_arn)
+schedules = iam.Role(
+    stack, "SchedulesRole", assumed_by=iam.ServicePrincipal(
+        "scheduler.amazonaws.com",
+        conditions={"StringEquals": {"aws:SourceAccount": stack.account}}),
+    inline_policies={"Send": iam.PolicyDocument(statements=[send])})
+# Work that is due now goes on the queue; work due later gets a schedule that puts it there.
+start_work = iam.ManagedPolicy(stack, "StartWork", statements=[
+    send,
+    may(["scheduler:CreateSchedule"], stack.format_arn(
+        service="scheduler", resource="schedule", resource_name="default/*")),
+    may(["iam:PassRole"], schedules.role_arn,
+        StringEquals={"iam:PassedToService": "scheduler.amazonaws.com"})])
+scheduler.CfnSchedule(
+    stack, "Sweep", schedule_expression="rate(1 hour)",
+    flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+    # The short way to name a queue cannot give the message an id, which this queue asks for.
+    target=scheduler.CfnSchedule.TargetProperty(
+        arn=f"arn:{stack.partition}:scheduler:::aws-sdk:sqs:sendMessage",
+        role_arn=schedules.role_arn, input=stack.to_json_string({
+            "QueueUrl": queue.queue_url, "MessageBody": '{"kind":"sweep"}',
+            "MessageGroupId": "sweep",
+            "MessageDeduplicationId": "<aws.scheduler.execution-id>"})))
+
 # --- Nora's own image, as functions outside the network.
 
 image = CfnParameter(
@@ -338,22 +381,20 @@ nora_files = CfnParameter(
 function_log = logs.LogGroup(
     stack, "FunctionLog", retention=logs.RetentionDays.ONE_MONTH,
     removal_policy=RemovalPolicy.RETAIN)
+run_nora = iam.ManagedPolicy(stack, "RunNora", statements=[
+    may(["secretsmanager:GetSecretValue"], nora_files.value_as_string, database_address.secret_arn),
+    may(["logs:CreateLogStream", "logs:PutLogEvents"], function_log.log_group_arn)])
 
 
 def function(
     name: str, *command: str, seconds: int, memory: int = 1769,
-    rights: list[iam.IManagedPolicy] | None = None, environment: dict[str, str] | None = None,
+    rights: tuple[iam.IManagedPolicy, ...] = (), environment: dict[str, str] | None = None,
 ) -> functions.CfnFunction:
-    """One command of Nora's image, with a role of its own: her files, the database, its log."""
+    """One command of Nora's image, with a role of its own: her files, the database, its log and
+    `rights`."""
     role = iam.Role(
         stack, f"{name}Role", assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
-        managed_policies=rights, inline_policies={"Own": iam.PolicyDocument(statements=[
-            iam.PolicyStatement(
-                actions=["secretsmanager:GetSecretValue"],
-                resources=[nora_files.value_as_string, database_address.secret_arn]),
-            iam.PolicyStatement(
-                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
-                resources=[function_log.log_group_arn])])})
+        managed_policies=[run_nora, *rights])
     return functions.CfnFunction(
         stack, name, package_type="Image", architectures=["arm64"], role=role.role_arn,
         code=functions.CfnFunction.CodeProperty(image_uri=image.value_as_string),
@@ -364,7 +405,9 @@ def function(
         environment=functions.CfnFunction.EnvironmentProperty(variables={
             "FILES_SECRET": nora_files.value_as_string,
             "DATABASE_SECRET": database_address.secret_arn,
-            "BUCKET": files.bucket_name, "SIGN_IN": api.api_endpoint, **(environment or {})}))
+            "BUCKET": files.bucket_name, "SIGN_IN": api.api_endpoint,
+            "QUEUE": queue.queue_arn, "SCHEDULE_ROLE": schedules.role_arn,
+            **(environment or {})}))
 
 
 # CloudFormation calls it for each new image and shows its answer, before the others change.
@@ -375,7 +418,8 @@ schema.add_property_override("Image", image.value_as_string)
 
 # No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
 door = function(
-    "PublicDoor", "public-door", seconds=60, rights=[door_files, sign_in_admin],
+    "PublicDoor", "nora.app.public_door_process", seconds=60,
+    rights=(door_files, sign_in_admin, start_work),
     # A whole answer may be 6 MB; one that is streamed, 200 MB.
     environment={"AWS_LWA_INVOKE_MODE": "response_stream"})
 door.add_resource_dependency(schema)
@@ -391,5 +435,46 @@ functions.CfnPermission(
     action="lambda:InvokeFunction", invoked_via_function_url=True)
 CfnOutput(stack, "PublicDoorAddress", value=address_of_door.attr_function_url,
           description="Where Nora's web API answers.")
+
+# Bedrock asks for all three: the profile, the model here, and the model wherever it then runs.
+MODEL = "amazon.nova-2-lite-v1:0"
+profile = stack.format_arn(
+    service="bedrock", resource="inference-profile", resource_name=f"global.{MODEL}")
+ask = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+model = iam.ManagedPolicy(stack, "Model", statements=[
+    may(ask, profile),
+    may(ask, *(stack.format_arn(service="bedrock", region=region, account="",
+                                resource="foundation-model", resource_name=MODEL)
+               for region in (stack.region, "")),
+        StringEquals={"bedrock:InferenceProfileArn": profile})])
+take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
+    ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
+work = function(
+    "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
+    rights=(write, sign_in_admin, start_work, take_work, model),
+    environment={"AWS_LWA_PASS_THROUGH_PATH": "/work",
+                 # Her answer when she does not know what is left: the message is not used up.
+                 "AWS_LWA_ERROR_STATUS_CODES": "503"})
+Validations.of(work).acknowledge(Acknowledgment(
+    id="CloudFormation-Validate::E3717",
+    reason="AWS raised the limit from 900 seconds to 1800, and CDK's own rule is older."))
+work.add_resource_dependency(schema)
+functions.CfnEventSourceMapping(
+    stack, "WorkFromQueue", function_name=work.ref, event_source_arn=queue.queue_arn,
+    batch_size=1,
+    # The least AWS takes. It bounds the bill and the connections to a small database.
+    scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=2))
+
+# The door a platform's bridge hands its messages to. It has no address: a role that may invoke
+# it does, and none may until it is given that right.
+events = function(
+    "Events", "nora", "work-door", seconds=60,
+    rights=(write, sign_in_admin, start_work),
+    environment={"AWS_LWA_PORT": "9110"})  # Nora's private door
+events.add_resource_dependency(schema)
+CfnOutput(stack, "EventsFunction", value=events.attr_arn,
+          description="What the role of a platform's bridge may invoke.")
+CfnOutput(stack, "WorkQueue", value=queue.queue_url,
+          description="Where a message starts recorded work.")
 
 app.synth()

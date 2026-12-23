@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tomllib
@@ -40,7 +41,14 @@ def settings() -> dict:
             "kratos_public_url": f"{sign_in}/kratos-public",
             "keto_read_url": f"{sign_in}/keto-read",
             "keto_write_url": f"{sign_in}/keto-write"}},
-        "api": {"public": {"enabled": True, "host": "127.0.0.1", "port": 8080}},
+        "api": {"public": {
+            "enabled": True, "host": "127.0.0.1", "port": 8080,
+            # A stream would hold a run, which is paid for by the second, for each open page.
+            "live_changes": False}},
+        "work_queue": {"queue": os.environ["QUEUE"],
+                       "schedule_role": os.environ["SCHEDULE_ROLE"]},
+        # Their jobs live in the process that started them, and a function's ends with its call.
+        "subagent": {"enabled": False}, "computer": {"enabled": False},
     }
 
 
@@ -68,17 +76,15 @@ def write_files() -> None:
     os.environ["DATABASE_URL"] = f"postgresql+asyncpg://{address}?sslmode=verify-full"
 
 
-def nora(*command: str) -> list[str]:
-    return [sys.executable, "-m", "nora", "--config", str(HERE / "config.toml"), *command]
-
-
 def migrate() -> str:
     """Bring the database to this image's schema; the reason when that fails, else nothing."""
     try:
         write_files()
     except Exception as exc:  # whatever it is, the stack has to hear it
         return _said(exc)
-    ran = subprocess.run(nora("migrate"), capture_output=True, text=True)
+    ran = subprocess.run(
+        [sys.executable, "-m", "nora", "--config", str(HERE / "config.toml"), "migrate"],
+        capture_output=True, text=True)
     print(ran.stdout, ran.stderr, flush=True)
     # Its last words, which start with the reason and can end with the whole schema.
     said = ran.stderr.rpartition("\nerror: ")[2] or "it was killed"
@@ -122,4 +128,6 @@ if __name__ == "__main__":
         write_files()
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
-    os.execv(sys.executable, nora(*sys.argv[1:]))
+    # In this process, because a second Python would load again what this one holds.
+    sys.argv = [sys.argv[1], "--config", str(HERE / "config.toml"), *sys.argv[2:]]
+    runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)

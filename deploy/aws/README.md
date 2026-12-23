@@ -18,10 +18,14 @@ makes:
 - **Nora's web API** ([`nora public-door`](../../docs/operations/configuration.md#the-public-api-door))
   as a Lambda function with an address of its own, and a second function that brings her database's
   schema up to date before each new image is used.
+- **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
+  (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
+  a sign-in code. Once an hour a schedule has it look for work whose message was lost.
+- **a door for a platform's bridge** as a fourth function, which takes the messages people write.
 
-The rest of Nora does not run here yet: no function answers a message or sends a sign-in code. For a
-Nora on a machine of yours it makes no role: attach the rights to the one the machine has. She signs
-her calls to the sign-in service as that role.
+No bridge runs here yet, so nobody can write to her through this stack alone: you hand her a message
+as [below](#hand-her-a-message). For a Nora on a machine of yours it makes no role: attach the rights
+to the one the machine has. She signs her calls to the sign-in service as that role.
 
 ## What it costs
 
@@ -35,13 +39,20 @@ At list price, a month of 730 hours, with nobody signing in:
 | [the private name the gateway finds it by](https://aws.amazon.com/route53/pricing/) | $0.50 | $0.50 |
 | the secret with Nora's files | $0.40 | $0.40 |
 | [her last two images](https://aws.amazon.com/ecr/pricing/), 0.4 GB each | $0.08 | $0.08 |
-| **together** | **$15.23** | **$13.44** |
+| the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
+| **together** | **$15.40** | **$13.61** |
 
-The [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A thousand
-calls cost less than $0.01. A start is paid as well: a thousand of them, at 9 seconds each, cost about
-$0.21. On top come [calls](https://aws.amazon.com/api-gateway/pricing/), at about $1 a million, logs, which
+The [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
+thousand calls of the web API cost less than $0.01. A start is paid as well: a thousand of them, at 6
+to 10 seconds each, cost $0.14 to $0.23. A thousand messages that she answers in 10 seconds each cost
+about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
+for them. AWS asks the queue for messages about 650,000 times a month, and
+[the first million](https://aws.amazon.com/sqs/pricing/) are free.
+
+On top come [calls](https://aws.amazon.com/api-gateway/pricing/), at about $1 a million, logs, which
 are kept for 30 days, and the files, at about $0.025 a month for each GB
-[in S3](https://aws.amazon.com/s3/pricing/). The database is paid where you have it.
+[in S3](https://aws.amazon.com/s3/pricing/). The database is paid where you have it, and the hourly
+look wakes one that sleeps.
 
 ## Deploy
 
@@ -81,10 +92,65 @@ The rule keeps the last two images and deletes older ones, so do not push a thir
 still uses the first.
 
 **2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in
-one secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml` needs `portal_origin` in `[api.public]`, and `[media]`
-its key in `secret.toml`. Leave out `endpoint` in `[media.rustfs]` and the two keys
+one secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml`
+needs `portal_origin` in `[api.public]`, and `[media]` its key in `secret.toml`. Leave out `endpoint` in `[media.rustfs]` and the two keys
 `kratos_admin_key_env` and `keto_key_env`, and set `enabled = false` in `[obs.tracing]`. The
-database, the bucket and the sign-in service are filled in for you. In the folder with the files:
+database, the bucket, the queue and the sign-in service are filled in for you, and `[subagent]` and
+`[computer]` are off. For her to answer on Telegram with Amazon's model, `config.toml` also needs these
+values, in the tables that are there:
+
+```toml
+[platforms.signal]
+enabled = false
+
+[platforms.telegram]
+enabled = true
+base_url = "https://BRIDGE"        # where her work reaches the bridge
+account_key = "ANY-NAME"
+
+[providers.aws]
+api = "bedrock-converse"
+region = "REGION"
+
+[llm]
+provider = "aws"
+model = "global.amazon.nova-2-lite-v1:0"
+reasoning_effort = "none"
+
+[dreamer]
+model = "global.amazon.nova-2-lite-v1:0"
+max_tokens = 16000
+
+[judge]                            # must be another model than the one that reflects
+model = "global.amazon.ergo-1.0"
+
+[lessons]
+check_max_tokens = 8192
+
+[media]
+comprehension = false
+
+[heartbeat]
+enabled = true                     # for reminders
+
+[api.services.telegram-bridge]
+contracts = ["intake"]
+kinds = ["intake.event"]
+sources = ["telegram"]
+platform_account = "telegram:ANY-NAME"
+recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
+```
+
+`nora auth service` makes the bridge's credential and its recogniser. The recogniser goes into
+`secret.toml` as `NORA_SERVICE_TELEGRAM_BRIDGE`, beside `NORA_BRIDGE_TOKEN`, the token of the bridge's
+own door. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
+there and says no reminder. A reminder also needs `proactive = true` on the room.
+
+**The stack lets her call Nova 2 Lite and no other model.** What checks a lesson she learned, and
+reviews a reflection, is named above because she does not start without it, but AWS refuses her calls to
+it, so those two checks answer that they failed.
+
+In the folder with the files:
 
 ```bash
 python3 -c 'import json, sys; print(json.dumps({name: "".join(
@@ -112,6 +178,11 @@ Then deploy it in one of two ways:
 
   A later one keeps every value you leave out.
 
+**4. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
+over once, [as described there](../../docs/engineering/managed-identity-handoff.md), with `--region` and
+the four addresses of `SignInToml`. Until then she takes a message, answers nobody, and her log
+says `unmapped sender`.
+
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
 may run 1,000, and Neon's smallest database takes about 105 connections. On such an account, keep
 the web API to 5 at once; the stack leaves this as you set it:
@@ -128,11 +199,44 @@ group whose name starts with `Nora-SignInLog`. The usual one is a wrong address.
 whose first try failed before you make it again: CloudFormation cannot update it.
 
 When the database's schema cannot be brought up to date, the stack fails at `Schema` and shows why.
-What keeps the web API from starting is in the log group whose name starts with `Nora-FunctionLog`.
+What keeps a function from starting is in the log group whose name starts with `Nora-FunctionLog`.
 `PublicDoorAddress` is where it answers: `/live`, and `/ready` once the database and the sign-in
 service answer too.
 
-For a Nora on a machine of yours, the stack's other outputs say what is left to do:
+## Hand her a message
+
+This is what a bridge does. `event.json` holds one message as
+`{"id": "ID", "kind": "event", "envelope": {…}}`; [`test_run.py`](test_run.py) shows a whole one.
+`CREDENTIAL` is what `nora auth service` printed:
+
+```bash
+python3 -c 'import json, sys; print(json.dumps({"version": "2.0", "rawPath": "/v1/intake/operations",
+  "rawQueryString": "", "headers": {"host": "nora", "content-type": "application/json",
+  "authorization": "Bearer " + sys.argv[1]}, "body": open("event.json").read(),
+  "isBase64Encoded": False, "requestContext": {"http": {"method": "POST", "protocol": "HTTP/1.1",
+  "path": "/v1/intake/operations", "sourceIp": "127.0.0.1", "userAgent": "x"}, "domainName": "nora",
+  "requestId": "1", "timeEpoch": 1}}))' CREDENTIAL > call.json
+aws lambda invoke --function-name EVENTS_FUNCTION --cli-binary-format raw-in-base64-out \
+  --payload file://call.json answer.json && cat answer.json
+```
+
+The answer holds `"outcome": "complete"`, and seconds later her reply arrives at `base_url`. To start work
+without a message, put what [the work door](../../docs/operations/work-door.md) takes on the queue:
+
+```bash
+aws sqs send-message --queue-url WORK_QUEUE --message-group-id sweep \
+  --message-deduplication-id "$(uuidgen)" --message-body '{"kind": "sweep"}'
+```
+
+`EVENTS_FUNCTION` and `WORK_QUEUE` are the outputs `EventsFunction` and `WorkQueue`.
+
+At most two pieces of work run at once, each for at most 30 minutes, and one room's follow each other. A
+message whose run failed is tried once more after 30 minutes, and work under the same key waits until
+then. After an hour the message is gone; the work stays recorded, and the hourly look finds it.
+
+## For a Nora on a machine of yours
+
+The stack's other outputs say what is left to do:
 
 1. Attach `WritePolicy` to the role Nora runs as, and `DoorPolicy` to the public door's role if it
    has its own.
@@ -153,6 +257,11 @@ again. A function that is running does not either, nor a change to Nora's files;
 configuration, such as its description, starts it anew.
 
 ## How it is kept closed
+
+- **The door for a bridge has no address.** Only a role that you allow to invoke its function reaches it,
+  and Nora then asks for the bridge's own credential as well.
+- **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
+  the sign-in service, put work on the queue, and call the one model.
 
 - The pasted address goes into AWS Secrets Manager, and only the task's first step reads it. AWS
   makes every other credential, and each service gets its own alone.
