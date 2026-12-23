@@ -263,6 +263,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
  'app/computer_task_acts.py': {'ComputerTaskActs._publish self._redis.xadd': 1},
+ 'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
  'app/social_poller.py': {'SocialPoller._keep self._blobs.put': 1},
  'app/summons.py': {'SummonsOccasion._answer self._client.post card.shortcode': 1,
