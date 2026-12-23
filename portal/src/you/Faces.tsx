@@ -42,16 +42,18 @@ export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean;
 }
 
 /** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, and where it stands already. */
-const TAKEN = ".begins, .world, #c-recognition";
+const TAKEN = ".begins, .world, .faceq";
 
 /** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. */
 function useRoom() {
   const [room, setRoom] = useState(false);
   useEffect(() => {
     const main = document.querySelector("main")!;
-    const look = () => setRoom((was) => !main.querySelector(TAKEN) && (was || !main.querySelector(".tacked")));
+    // A page may keep a side that is not shown, which takes nothing.
+    const seen = (what: string) => [...main.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
+    const look = () => setRoom((was) => !seen(TAKEN) && (was || !seen(".tacked")));
     const watch = new MutationObserver(look);
-    watch.observe(main, { childList: true, subtree: true });
+    watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden"] });
     look();
     return () => watch.disconnect();
   }, []);
@@ -63,11 +65,12 @@ const put = store<{ stay: string; closed: boolean } | null>(null);
 
 /** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent. */
 export function FacesAsked() {
-  const { person } = session.use(), read = useQuery(q.recognition).data?.payload;
+  const { person } = session.use(), { data, isError } = useQuery(q.recognition);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { turn, busy, failure } = useRecognition(), here = put.use();
   /** What they said, told on the page where they said it. */
-  const [said, setSaid] = useState<{ to: "on" | "off"; path: string } | null>(null);
+  const [said, setSaid] = useState<"on" | "off" | null>(null);
+  useEffect(() => setSaid(null), [path]);
   if (person === null) return null;
   const stay = facesAsked.stay(person);
   const close = () => {
@@ -77,12 +80,13 @@ export function FacesAsked() {
   };
   const answer = async (to: "on" | "off") => {
     if (!(await turn(to))) return;
-    setSaid({ to, path });
+    setSaid(to);
     requestAnimationFrame(() => settle(document.querySelector<HTMLElement>(".faceask .ib")));
   };
-  if (said) return said.path === path ? <Card title={t(said.to === "on" ? "faces.saidYes" : "faces.saidNo")} close={close} label={t("faces.done")}><p role="status">{t(said.to === "on" ? "faces.afterYes" : "faces.afterNo")}</p></Card> : null;
+  if (said) return <Card title={t(said === "on" ? "faces.saidYes" : "faces.saidNo")} close={close} label={t("faces.done")}><p role="status">{t(said === "on" ? "faces.afterYes" : "faces.afterNo")}</p></Card>;
   const open = here?.stay === stay ? !here.closed : !facesAsked.of(stay);
-  return read?.state === "unanswered" && open ? (
+  // A failed answer is told here, also when she cannot be read right after.
+  return data?.payload?.state === "unanswered" && (!isError || failure) && open ? (
     <Put stay={stay}>
       <Card title={t("faces.title")} close={close} label={t("faces.close")}>
         <FaceAnswers by="faces-title" busy={busy} onAnswer={(to) => void answer(to)} />
@@ -105,7 +109,7 @@ function Put({ stay, children }: { stay: string; children: ReactNode }) {
 
 function Card({ title, label, close, children }: { title: string; label: string; close: () => void; children: ReactNode }) {
   return (
-    <section className="faceask" aria-labelledby="faces-title">
+    <section className="faceask" aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
       <header>
         <ScanFace className="i" aria-hidden="true" />
         <h2 id="faces-title">{title}</h2>

@@ -1186,7 +1186,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .leave > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 /* whether Nora may learn a face: over the foot of a page, or in its place under You */
-.faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
+.faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); max-height: calc(100dvh - 104px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; overflow-y: auto; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
 .faceask header { display: flex; align-items: center; gap: 10px; }
 .faceask header > .i { color: var(--soft); }
 .faceask h2 { flex: 1; font-size: 18px; line-height: 1.25; }
@@ -1199,6 +1199,15 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .yesno .b { min-height: 44px; }
 @media (max-width: 639px) { .faceask { bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0 16px calc(84px + env(safe-area-inset-bottom)); } }
+/* What the keyboard comes to is brought above it. */
+:root:has(.faceask) { scroll-padding-bottom: 340px; }
+@media (max-width: 639px) { :root:has(.faceask) { scroll-padding-bottom: calc(430px + env(safe-area-inset-bottom)); } }
+/* On a short screen, or one drawn very large, it takes the lower half at most and is scrolled in itself. */
+@media (max-height: 600px) {
+  .faceask { bottom: 8px; max-height: 50dvh; margin-bottom: 8px; }
+  :root:has(.faceask) { scroll-padding-bottom: calc(50dvh + 16px); }
+}
+@media (max-height: 600px) and (max-width: 639px) { .faceask { width: auto; margin: 0 88px 8px 8px; padding: 12px 14px 14px; } }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }

@@ -16,12 +16,12 @@ vi.mock("glisse", () => ({
   Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
 }));
 
-let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null } | null, sent: string[], refuses: boolean, client: ReturnType<typeof newCache>;
+let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
 /** The pages under the question: a full one, and what a first day shows. */
 async function open(at = "/") {
   const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
   const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
-  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/loading", <div className="tacked" />)]), history: createMemoryHistory({ initialEntries: [at] }) });
+  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />)]), history: createMemoryHistory({ initialEntries: [at] }) });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={(client = newCache())}><RouterProvider router={router as never} /></QueryClientProvider>); });
   await vi.waitFor(() => act(async () => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
   await rest();
@@ -34,12 +34,13 @@ const press = (name: string) => act(async () => { [...box.querySelectorAll("butt
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  recognition = { state: "unanswered", since: null }; sent = []; refuses = false;
+  recognition = { state: "unanswered", since: null }; sent = []; refuses = fails = unread = false;
   signedOut(); askAgain();
   present({ person: people.you, operator: false });
-  vi.spyOn(api, "GET").mockImplementation((async () => ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", recognition }] } }, response: new Response() })) as never);
+  vi.spyOn(api, "GET").mockImplementation((async () => unread ? { error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", recognition }] } }, response: new Response() })) as never);
   vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { kind: string } }) => {
     sent.push(body.kind);
+    if (fails) return { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) };
     if (refuses) return { error: { error: "fresh_proof_required", step: "sign_in" }, response: new Response(null, { status: 403 }) };
     recognition = { state: body.kind === "turn_on_recognition" ? "on" : "off", since: null };
     return { data: { outcome: "complete" }, response: new Response() };
@@ -103,8 +104,50 @@ test.each([["Yes", "faces.saidYes", "faces.afterYes"], ["No", "faces.saidNo", "f
   await press(name);
   expect([card()?.textContent?.includes(t(title)), card()?.textContent?.includes(t(after)), card()!.querySelector(".yesno")]).toEqual([true, true, null]);
   await vi.waitFor(() => expect(card()!.contains(document.activeElement)).toBe(true));
-  await go("/first");
+  await go("/you");
   expect(card()).toBeNull();
+  await go("/");
+  expect(card()).toBeNull();
+});
+
+test.each([[false], [true]])("an answer that did not reach her is not told as said, and the question stays with the fault (she cannot be read either: %s)", async (silent) => {
+  await open();
+  fails = true; unread = silent;
+  await press("Yes");
+  await rest();
+  expect([card()?.textContent?.includes(t("faces.title")), card()?.textContent?.includes(t("act.unreached")), card()?.textContent?.includes(t("faces.saidYes"))]).toEqual([true, true, false]);
+});
+
+test("nobody is asked on what was read before, once it cannot be read again", async () => {
+  await open();
+  unread = true;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["recognition"] }); });
+  await rest();
+  expect([client.getQueryState(["recognition"])?.status, card()]).toEqual(["error", null]);
+});
+
+test("Escape in the card closes it like its cross, and closes nothing else", async () => {
+  await open();
+  let prevented = false;
+  const on = (e: Event) => { prevented = e.defaultPrevented; };
+  document.addEventListener("keydown", on);
+  await act(async () => { card()!.querySelector(".yesno button")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  document.removeEventListener("keydown", on);
+  expect([card(), sent, prevented]).toEqual([null, [], true]);
+});
+
+test("under You it waits only where the question itself is seen", async () => {
+  const go = await open("/you/control");
+  expect(card()).toBeNull();
+  await go("/you");
+  expect(card()).not.toBeNull();
+});
+
+test("signing out takes the note that they were asked off the device", async () => {
+  facesAsked.keep(facesAsked.stay(people.you.id));
+  expect(localStorage.getItem("nora/faces-asked")).not.toBeNull();
+  signedOut();
+  expect(localStorage.getItem("nora/faces-asked")).toBeNull();
 });
 
 test("it never stands beside what a first day shows, nor before the page is there, and is not counted as put until it is seen", async () => {
