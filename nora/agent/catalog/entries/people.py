@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.model import ForPeople, NativeTool
 
 TOOLS = {
     "activity_read": NativeTool(
         8,
         tool_class="look",
-        for_people="Sees who in the room is online, playing or in a voice channel now.",
+        for_people=ForPeople(
+            "people", "Who is online",
+            "Sees who in the room is online, playing or in a voice channel now.",
+        ),
         time_shiftable=False,
         source_tier="confirmed",
         cacheable=False,
@@ -20,7 +23,10 @@ TOOLS = {
     "activity_query": NativeTool(
         8,
         tool_class="look",
-        for_people="Looks back at what somebody in the room played, and when.",
+        for_people=ForPeople(
+            "people", "What somebody played",
+            "Looks back at what somebody in the room played, and when.",
+        ),
         as_of=True,
         time_shiftable=True,
         source_tier="confirmed",
@@ -35,7 +41,10 @@ TOOLS = {
     "member_list": NativeTool(
         2,
         tool_class="look",
-        for_people="Lists who is in the room.",
+        for_people=ForPeople(
+            "people", "Who is in the room",
+            "Lists who is in the room.",
+        ),
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
@@ -47,7 +56,10 @@ TOOLS = {
     "member_search": NativeTool(
         8,
         tool_class="look",
-        for_people="Works out who a name or nickname means.",
+        for_people=ForPeople(
+            "people", "Names and nicknames",
+            "Works out who a name or nickname means.",
+        ),
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -59,7 +71,10 @@ TOOLS = {
     "member_update": NativeTool(
         8,
         tool_class="people",
-        for_people="Manages the members of a room when somebody who may do so asks.",
+        for_people=ForPeople(
+            "people", "Manage members",
+            "Manages the members of a room when somebody who may do so asks.",
+        ),
         source_tier="confirmed",
         cacheable=False,
         read_only=False,
@@ -72,7 +87,10 @@ TOOLS = {
     "recognition_cancel": NativeTool(
         2,
         tool_class="people",
-        for_people="Turns face recognition off for the person who asks.",
+        for_people=ForPeople(
+            "people", "Turn face recognition off",
+            "Turns face recognition off for the person who asks.",
+        ),
         source_tier="confirmed",
         cacheable=False,
         read_only=False,

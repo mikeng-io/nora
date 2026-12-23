@@ -5,7 +5,9 @@ description: >-
   yourself in a scene, a photo or sticker turned into something else, a GIF. Not for finding
   or resending an image you already made, or for reading a photo someone
   sent: those are lookups, and loading this costs a turn.
-for_people: When she draws a picture, or changes one.
+for_people:
+  title: Making a picture
+  when: When she draws a picture, or changes one.
 tools: [image_create]
 ---
 

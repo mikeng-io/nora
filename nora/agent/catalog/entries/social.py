@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.model import ForPeople, NativeTool
 from nora.agent.link_owners import LinkInput
 from nora.infra.social.policy import NETWORK_READ_POLICY
 
@@ -8,7 +8,10 @@ TOOLS = {
     "social_read": NativeTool(
         6,
         tool_class="look",
-        for_people="Reads the recorded stories and posts of people who let her follow them.",
+        for_people=ForPeople(
+            "social", "Recorded stories and posts",
+            "Reads the recorded stories and posts of people who let her follow them.",
+        ),
         time_shiftable=True,
         source_tier="remembered",
         cacheable=False,
@@ -22,7 +25,10 @@ TOOLS = {
     "web_search": NativeTool(
         8,
         tool_class="look",
-        for_people="Looks something up on the web.",
+        for_people=ForPeople(
+            "web", "Search the web",
+            "Looks something up on the web.",
+        ),
         room_disclosed=True,
         same_from_any_room=True,
         outside=True,
@@ -38,7 +44,10 @@ TOOLS = {
     "web_fetch": NativeTool(
         10,
         tool_class="look",
-        for_people="Opens a web page and reads it.",
+        for_people=ForPeople(
+            "web", "Read a web page",
+            "Opens a web page and reads it.",
+        ),
         room_disclosed=True,
         outside=True,
         source_tier="web",
@@ -54,7 +63,10 @@ TOOLS = {
     "social_fetch": NativeTool(
         sum(row[0] for row in NETWORK_READ_POLICY.values()),
         tool_class="look",
-        for_people="Opens a post or an account on a social network.",
+        for_people=ForPeople(
+            "social", "Open a post or an account",
+            "Opens a post or an account on a social network.",
+        ),
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -69,7 +81,10 @@ TOOLS = {
     "social_search": NativeTool(
         sum(row[1] for row in NETWORK_READ_POLICY.values()),
         tool_class="look",
-        for_people="Searches a social network for accounts or posts.",
+        for_people=ForPeople(
+            "social", "Search a social network",
+            "Searches a social network for accounts or posts.",
+        ),
         same_from_any_room=True,
         outside=True,
         time_shiftable=False,
@@ -85,7 +100,10 @@ TOOLS = {
     "social_engage": NativeTool(
         4,
         tool_class="noticed",
-        for_people="Likes or saves a post on a social network.",
+        for_people=ForPeople(
+            "social", "Like or save a post",
+            "Likes or saves a post on a social network.",
+        ),
         # The post to act on is one `social_fetch` owns; another network's link goes back.
         link_inputs=(LinkInput("link", verb="engaged", accepts=("social_fetch",)),),
         outside=True,
@@ -102,7 +120,10 @@ TOOLS = {
     "social_relation": NativeTool(
         4,
         tool_class="noticed",
-        for_people="Follows or unfollows an account on a social network.",
+        for_people=ForPeople(
+            "social", "Follow an account",
+            "Follows or unfollows an account on a social network.",
+        ),
         outside=True,
         time_shiftable=False,
         source_tier="web",

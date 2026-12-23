@@ -18,6 +18,23 @@ ToolClass = Literal[
 TOOL_CLASSES: frozenset[str] = frozenset(get_args(ToolClass))
 
 
+#: What a tool is about, as people see her tools grouped; `other` for what fits no group.
+ToolGroup = Literal[
+    "chat", "memory", "people", "places", "web", "social", "media", "music", "documents",
+    "computer", "jobs", "other",
+]
+
+
+@dataclass(frozen=True)
+class ForPeople:
+    """A tool in words for the people she serves, in plain English and never shown to the model."""
+
+    group: ToolGroup
+    title: str
+    #: What it does, in one sentence.
+    does: str
+
+
 @dataclass(frozen=True)
 class NativeTool:
     """Keep budgets, tool class and terminal status together so no tool misses an access decision.
@@ -39,9 +56,9 @@ class NativeTool:
     per_pass: bool = False
     # Prefer the closest available source over open web results.
     source_tier: str | None = None
-    # What the tool does, in one plain sentence for the people she serves (`system` `tools`), never
-    # shown to the model. Empty leaves the tool listed by its name alone.
-    for_people: str = field(default="", kw_only=True)
+    # What people read of the tool (`system` `tools`); a tool without it is her own plumbing and is
+    # told to nobody.
+    for_people: ForPeople | None = field(default=None, kw_only=True)
     # Do not cache results whose disclosure depends on the room or person at call time.
     cacheable: bool = False
     # Background research may look but cannot act outside the turn.

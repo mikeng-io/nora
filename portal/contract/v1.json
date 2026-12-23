@@ -3781,7 +3781,7 @@
       "title": "Learned At"
      },
      "name": {
-      "description": "Unique in the answer.",
+      "description": "Its own name, such as `rain-report`; unique in the answer.",
       "title": "Name",
       "type": "string"
      },
@@ -3814,6 +3814,11 @@
       "description": "How a learned skill has done since, counted only from what this person may see: `new` until it was put to use, `weakened` when it failed more often than it worked. Null for an authored one.",
       "title": "State"
      },
+     "title": {
+      "description": "What people call it: for an authored skill a few plain English words, for a learned one its name with its hyphens as spaces.",
+      "title": "Title",
+      "type": "string"
+     },
      "unit": {
       "anyOf": [
        {
@@ -3841,6 +3846,7 @@
     },
     "required": [
      "name",
+     "title",
      "kind",
      "when",
      "unit",
@@ -3863,17 +3869,43 @@
         "type": "null"
        }
       ],
-      "description": "What it does, in one plain English sentence. Null when it has none.",
+      "description": "What it does, in one plain English sentence. Null when it may not be told.",
       "title": "Description"
+     },
+     "group": {
+      "description": "What it is about; `other` for what fits no group.",
+      "enum": [
+       "chat",
+       "memory",
+       "people",
+       "places",
+       "web",
+       "social",
+       "media",
+       "music",
+       "documents",
+       "computer",
+       "jobs",
+       "other"
+      ],
+      "title": "Group",
+      "type": "string"
      },
      "name": {
       "description": "Its own name, such as `web_search`: what the list orders by.",
       "title": "Name",
       "type": "string"
+     },
+     "title": {
+      "description": "What people call it, in a few plain English words.",
+      "title": "Title",
+      "type": "string"
      }
     },
     "required": [
      "name",
+     "title",
+     "group",
      "description"
     ],
     "title": "SystemTool",
@@ -14136,7 +14168,7 @@
   },
   "/v1/system/tools": {
    "get": {
-    "description": "Every tool this installation's settings switch on, whole and in one page. Not listed: a tool that only a key switches on, and the tools of an outside tool server.",
+    "description": "Every tool this installation's settings switch on, whole and in one page. Not listed: her own plumbing, a tool that only a key switches on, and the tools of an outside tool server.",
     "operationId": "list_tools",
     "responses": {
      "200": {

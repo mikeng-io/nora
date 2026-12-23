@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.agent.catalog.entries import CORE_TOOL_NAMES, NATIVE_TOOLS
 from nora.agent.catalog.groups import COMPUTER_TOOLS, DOCUMENT_TOOLS, SUBAGENT_TOOLS, VIDEO_TOOLS
+from nora.agent.catalog.model import NativeTool, ToolGroup
 from nora.agent.egress import LeakGuard
 from nora.agent.surface import MUSIC_TOOLS
 from nora.app.composition_skills import known_tools, skill_dirs
@@ -55,7 +56,7 @@ _SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
     (_SCOPED_COMPUTER, lambda c: c.computer.scoped.enabled),
     (frozenset({"web_browse"}),
      lambda c: c.computer.scoped.enabled and c.computer.browse.enabled),
-    (SUBAGENT_TOOLS | {"checkpoint_update"}, lambda c: c.subagent.enabled),
+    (SUBAGENT_TOOLS, lambda c: c.subagent.enabled),
     (VIDEO_TOOLS, lambda c: c.video_gen.enabled),
     (frozenset({"image_create"}), lambda c: c.image_gen.enabled),
     (frozenset({"media_fetch", "media_search"}), lambda c: c.media.enabled),
@@ -75,7 +76,6 @@ _SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
      lambda c: _acts_socially(c) and c.social.actions.tier2_enabled),
     (MUSIC_TOOLS, lambda c: c.api.public.enabled or (
         c.music.enabled and c.platforms.discord.enabled)),
-    (frozenset({"tool_load"}), lambda c: c.llm.defer_tools),
 )
 
 
@@ -84,13 +84,13 @@ def _acts_socially(cfg: Config) -> bool:
     return actions.enabled and "instagram" in actions.enabled_networks
 
 
-def tools_switched_on(cfg: Config) -> dict[str, str]:
-    """Each tool the settings switch on, core's and each enabled plugin's, with its sentence for
-    people. A plugin that is not enabled contributes none."""
+def tools_switched_on(cfg: Config) -> dict[str, NativeTool]:
+    """Each tool the settings switch on, core's and each enabled plugin's, by name. A plugin that
+    is not enabled contributes none."""
     off = ONLY_A_KEY.union(*(names for names, on in _SWITCHES if not on(cfg)))
-    tools = {name: NATIVE_TOOLS[name].for_people for name in CORE_TOOL_NAMES - off}
+    tools = {name: NATIVE_TOOLS[name] for name in CORE_TOOL_NAMES - off}
     for active in cfg.active_plugins:
-        tools.update({name: tool.for_people for name, tool in active.plugin.tools.items()})
+        tools.update(active.plugin.tools)
     return dict(sorted(tools.items()))
 
 
@@ -102,7 +102,7 @@ LearnedShown = Callable[[str, str], Awaitable[Read[Page["ShownSkill"]]]]
 class Herself:
     """What this installation switched on and wrote, and the reads and guards it is told under."""
 
-    tools: Mapping[str, str]
+    tools: Mapping[str, NativeTool]
     authored: tuple[Skill, ...]
     doctrine: DoctrineStore
     canary: str
@@ -137,14 +137,19 @@ class SystemTool(BaseModel):
     """One tool that is switched on. Never its instruction, its settings or its limits."""
 
     name: str = Field(description="Its own name, such as `web_search`: what the list orders by.")
+    title: str = Field(description="What people call it, in a few plain English words.")
+    group: ToolGroup = Field(description="What it is about; `other` for what fits no group.")
     description: str | None = Field(
-        description="What it does, in one plain English sentence. Null when it has none.")
+        description="What it does, in one plain English sentence. Null when it may not be told.")
 
 
 class SystemSkill(BaseModel):
     """One skill she can use: one written for her, or one she learned in a unit."""
 
-    name: str = Field(description="Unique in the answer.")
+    name: str = Field(description="Its own name, such as `rain-report`; unique in the answer.")
+    title: str = Field(description=(
+        "What people call it: for an authored skill a few plain English words, for a learned one "
+        "its name with its hyphens as spaces."))
     kind: Literal["authored", "learned"]
     when: str | None = Field(description=(
         "When it is used: one plain English sentence, or for a learned skill Nora's own words, in "
@@ -178,6 +183,11 @@ class SkillsQuery(BaseModel):
         return value
 
 
+def _spoken(name: str) -> str:
+    """A name as words, where nobody wrote a title: `rain-report` is «Rain report»."""
+    return name.replace("-", " ").replace("_", " ").capitalize()
+
+
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -197,8 +207,11 @@ def system_tools_route(
         observed_at = clock()
         try:
             told = herself.screen()
-            items = tuple(SystemTool(name=name, description=told(words))
-                          for name, words in herself.tools.items())
+            items = tuple(
+                SystemTool(name=name, group=words.group, description=told(words.does),
+                           title=told(words.title) or _spoken(name))
+                for name, tool in herself.tools.items()
+                if (words := tool.for_people) is not None)
         except Exception as exc:  # noqa: BLE001 — unscreened words are never sent
             return _unavailable(_TOOLS, observed_at, exc)
         return Read(outcome=ReadOutcome.OK, payload=Page(items=items, order="name"),
@@ -208,7 +221,8 @@ def system_tools_route(
         contract=ContractName.SYSTEM, collection="tools", stable_name="tools",
         item_type=SystemTool, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="Every tool this installation's settings switch on, whole and in one page. Not "
-        "listed: a tool that only a key switches on, and the tools of an outside tool server.",
+        "listed: her own plumbing, a tool that only a key switches on, and the tools of an outside "
+        "tool server.",
     )
 
 
@@ -225,7 +239,9 @@ def system_skills_route(
         try:
             told = herself.screen()
             items = [
-                SystemSkill(name=skill.name, kind="authored", when=told(skill.for_people),
+                SystemSkill(name=skill.name, kind="authored",
+                            title=told(skill.for_people.get("title", "")) or _spoken(skill.name),
+                            when=told(skill.for_people.get("when", "")),
                             unit=None, learned_at=None, rests_on=None, state=None)
                 for skill in herself.authored if herself.can_use(skill)]
             if unit is None:
@@ -240,7 +256,8 @@ def system_skills_route(
         if found.payload is None:
             return replace(found, payload=None)
         items += [
-            SystemSkill(name=skill.name, kind="learned", when=told(skill.when),
+            SystemSkill(name=skill.name, kind="learned", title=_spoken(skill.name),
+                        when=told(skill.when),
                         unit=unit, learned_at=skill.learned_at, rests_on=skill.rests_on,
                         state=skill.state)
             for skill in sorted(found.payload.items, key=lambda skill: skill.name)

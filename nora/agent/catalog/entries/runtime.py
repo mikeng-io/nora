@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.model import ForPeople, NativeTool
 
 TOOLS = {
     "clock_read": NativeTool(
         8,
         tool_class="look",
-        for_people="Checks the current date and time.",
         room_disclosed=True,
         same_from_any_room=True,
         as_of=True,
@@ -21,7 +20,10 @@ TOOLS = {
     "math_run": NativeTool(
         16,
         tool_class="look",
-        for_people="Works out a calculation exactly.",
+        for_people=ForPeople(
+            "other", "Work out a sum",
+            "Works out a calculation exactly.",
+        ),
         room_disclosed=True,
         same_from_any_room=True,
         as_of=True,
@@ -35,7 +37,6 @@ TOOLS = {
     "tool_load": NativeTool(
         6,
         tool_class="runtime",
-        for_people="Fetches a tool that she does not keep at hand.",
         terminal=False,
         time_shiftable=None,
         read_only=True,
@@ -49,7 +50,6 @@ TOOLS = {
     "skills": NativeTool(
         4,
         tool_class="runtime",
-        for_people="Opens one of her skills when a task calls for it.",
         terminal=False,
         time_shiftable=None,
         per_pass=True,

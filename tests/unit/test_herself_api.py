@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from nora.agent.catalog.entries import CORE_TOOL_NAMES, NATIVE_TOOLS
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.model import ForPeople, NativeTool
 from nora.agent.plugins import ActivePlugin, NoSettings, Plugin
 from nora.agent.registry import ToolRegistry
 from nora.app import herself_api
@@ -41,7 +41,7 @@ EVERYTHING_OFF = {
     "search.enabled": False, "external_files.enabled": False, "route.enabled": False,
     "presence.enabled": False, "online.enabled": False, "platforms.discord.enabled": False,
     "social.enabled": False, "social.instagram.enabled": False, "social.actions.enabled": False,
-    "music.enabled": False, "api.public.enabled": False, "llm.defer_tools": False,
+    "music.enabled": False, "api.public.enabled": False,
 }
 SOCIAL_ACTS = {"social.actions.enabled": True, "social.actions.enabled_networks": ("instagram",)}
 #: What the settings below turn on beyond an installation with everything off.
@@ -53,7 +53,7 @@ SWITCHES: list[tuple[dict[str, Any], set[str]]] = [
         "computer_import", "computer_session_list"}),
     ({"computer.scoped.enabled": True, "computer.browse.enabled": True}, set()),
     ({"subagent.enabled": True}, {"subagent_create", "subagent_list", "subagent_read",
-                                  "subagent_cancel", "checkpoint_update"}),
+                                  "subagent_cancel"}),
     ({"video_gen.enabled": True}, {"video_create"}),
     ({"image_gen.enabled": True}, {"image_create"}),
     ({"media.enabled": True}, {"media_fetch", "media_search"}),
@@ -71,7 +71,6 @@ SWITCHES: list[tuple[dict[str, Any], set[str]]] = [
     ({"music.enabled": True, "platforms.discord.enabled": True}, {
         "music_play", "music_cancel", "music_update", "music_read",
         "activity_read", "activity_query"}),
-    ({"llm.defer_tools": True}, {"tool_load"}),
 ]
 
 
@@ -110,12 +109,10 @@ def test_a_tool_that_only_a_key_switches_on_is_never_listed(example_config, monk
 
 def test_only_an_enabled_plugins_tools_are_listed(quiet, monkeypatch):
     sample = Plugin(name="sample", tools={
-        "sample_read": NativeTool(1, tool_class="look", for_people="Reads the generated feed."),
-        "sample_list": NativeTool(1, tool_class="look")})
-    assert not {"sample_read", "sample_list"} & set(tools_switched_on(quiet))
+        "sample_read": NativeTool(1, tool_class="look")})
+    assert "sample_read" not in tools_switched_on(quiet)
     monkeypatch.setattr(Config, "active_plugins", (ActivePlugin(sample, NoSettings()),))
-    listed = tools_switched_on(quiet)
-    assert (listed["sample_read"], listed["sample_list"]) == ("Reads the generated feed.", "")
+    assert "sample_read" in tools_switched_on(quiet)
 
 
 def test_a_plugin_joined_to_her_running_catalogue_is_not_taken_from_there(quiet, monkeypatch):
@@ -123,8 +120,13 @@ def test_a_plugin_joined_to_her_running_catalogue_is_not_taken_from_there(quiet,
     assert "sample_read" not in tools_switched_on(quiet)
 
 
+def _tool(does: str = "", title: str = "Generated") -> NativeTool:
+    return NativeTool(1, tool_class="look", for_people=ForPeople("other", title, does))
+
+
 def _herself(doctrine, *, tools=None, authored=(), learns=True) -> Herself:
-    return Herself(tools=tools or {}, authored=tuple(authored), doctrine=doctrine,
+    tools = {name: _tool(does) for name, does in (tools or {}).items()}
+    return Herself(tools=tools, authored=tuple(authored), doctrine=doctrine,
                    canary=DOCTRINE_CANARY, learns=learns)
 
 
@@ -136,10 +138,18 @@ def test_every_shipped_tool_and_skill_has_one_plain_sentence_for_people(doctrine
     told = _herself(doctrine).screen()
     described = {e["name"]: " ".join(e.get("description", "").split())
                  for e in ToolRegistry().catalog()}
-    words = {name: NATIVE_TOOLS[name].for_people for name in CORE_TOOL_NAMES}
-    words |= {skill.name: skill.for_people for skill in _shipped_skills()}
+    words = {name: (tool.title, tool.does) for name in CORE_TOOL_NAMES
+             if (tool := NATIVE_TOOLS[name].for_people) is not None}
+    # Her own plumbing alone goes without words, and so is told to nobody.
+    assert CORE_TOOL_NAMES - words.keys() == {
+        "tool_load", "skills", "checkpoint_update", "version_list", "version_read", "clock_read"}
+    words |= {skill.name: (skill.for_people["title"], skill.for_people["when"])
+              for skill in _shipped_skills()}
     described |= {skill.name: skill.description for skill in _shipped_skills()}
-    for name, sentence in words.items():
+    titles = [title for title, _ in words.values()]
+    assert len(set(titles)) == len(titles)
+    for name, (title, sentence) in words.items():
+        assert told(title) == title and "." not in title and "_" not in title, name
         assert sentence.endswith(".") and sentence.count(".") == 1, name
         assert "_" not in sentence and "`" not in sentence and "you" not in sentence.lower(), name
         assert sentence.rstrip(".") not in described.get(name, ""), name
@@ -161,6 +171,17 @@ async def test_words_that_hold_a_line_of_her_doctrine_are_not_told(doctrine):
     read = await _tools(_herself(doctrine, tools=tools))
     assert {tool.name: tool.description for tool in read.payload.items} == {
         **dict.fromkeys((*lines, "canary")), "plain": "Looks something up."}
+
+
+async def test_a_tool_has_a_group_and_a_title_and_her_plumbing_is_not_told(doctrine):
+    herself = _herself(doctrine)
+    herself = replace(herself, tools={
+        "generated_read": _tool("Reads.", title="Read it"),
+        "leaky_read": _tool("Reads.", title=f"Say {DOCTRINE_CANARY}"),
+        "tool_load": NATIVE_TOOLS["tool_load"]})
+    assert [tool.model_dump() for tool in (await _tools(herself)).payload.items] == [
+        {"name": "generated_read", "title": "Read it", "group": "other", "description": "Reads."},
+        {"name": "leaky_read", "title": "Leaky read", "group": "other", "description": "Reads."}]
 
 
 async def test_words_that_cannot_be_screened_are_not_sent():
@@ -203,7 +224,7 @@ async def test_a_skill_that_needs_a_tool_that_is_off_is_not_listed(doctrine):
     found = _read(_shown("rain-report"), _shown("clips", tools=("video_create",)))
     names = [skill.name for skill in (await _skills(herself, "unit-a", found)).payload.items]
     assert names == ["navigation", "rain-report"]
-    with_images = replace(herself, tools={"web_fetch": "", "image_create": ""})
+    with_images = replace(herself, tools={"web_fetch": _tool(), "image_create": _tool()})
     assert "image-generation" in [
         skill.name for skill in (await _skills(with_images)).payload.items]
 
@@ -212,10 +233,13 @@ async def test_a_learned_skill_says_where_when_and_how_it_stands(doctrine):
     herself = _herself(doctrine, tools={"web_fetch": ""}, authored=_shipped_skills())
     page = (await _skills(herself, "unit-a", _read(_shown("rain-report"), complete=False))).payload
     authored, learned = page.items
+    assert (authored.title, authored.when) == (
+        "Planning a journey", "When somebody plans how to get somewhere and when to leave.")
     assert (authored.kind, authored.unit, authored.learned_at, authored.state) == (
         "authored", None, None, None)
     assert learned.model_dump() == {
-        "name": "rain-report", "kind": "learned", "when": "Someone asks for rain.",
+        "name": "rain-report", "title": "Rain report", "kind": "learned",
+        "when": "Someone asks for rain.",
         "unit": "unit-a", "learned_at": AT, "rests_on": 3, "state": "holding"}
     assert (page.order, page.complete) == ("kind,name", False)
 

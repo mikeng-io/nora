@@ -421,13 +421,9 @@ def public_routes(
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        graph = thread_graph(access)
-        for route in (threads_route, holdings_route):
-            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
-                                screen=screen, room_label=room_label))
-        if herself is not None:
-            routes += herself_routes(herself, LearnedSkillReads(
-                graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+        routes += _member_graph_routes(
+            graph=thread_graph(access), access=access, bindings=bindings, screen=screen,
+            room_label=room_label, herself=herself)
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
@@ -435,6 +431,19 @@ def public_routes(
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
+
+
+def _member_graph_routes(
+    *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
+    room_label: Callable[[str, str], str] | None, herself: Herself | None,
+) -> list[CollectionRoute[Any]]:
+    """What is read of the graph under the member authority, the skills Nora learned included."""
+    routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
+                    room_label=room_label) for route in (threads_route, holdings_route)]
+    if herself is not None:
+        routes += herself_routes(herself, LearnedSkillReads(
+            graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
+    return routes
 
 
 def _management_routes(
