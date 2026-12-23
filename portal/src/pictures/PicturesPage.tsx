@@ -43,7 +43,8 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
   const words = useDeferredValue(text.trim()), narrowed = !!(person || month || words);
   // Who is to be picked comes from all of them, so that whoever is no longer named is not offered either.
   const every = itemsOf(useInfiniteQuery(picturesQuery({ unit })).data);
-  const pages = useInfiniteQuery(picturesQuery({ unit, person, month, words })), { hasNextPage, isFetching, isError, fetchNextPage } = pages;
+  // While somebody types, what was found stays and pales, so that it does not come and go with every letter. For anybody else, for another month and where nothing was found it is no answer.
+  const pages = useInfiniteQuery({ ...picturesQuery({ unit, person, month, words }), placeholderData: (before, of) => (before && itemsOf(before).length && String(of?.queryKey.slice(0, 4)) === String(["pictures", unit, person ?? "", month ?? ""]) ? before : undefined) }), { hasNextPage, isFetching, isError, fetchNextPage } = pages;
   const items = itemsOf(pages.data), people = seenIn([...every, ...items]), names = useNames();
   const navigate = useNavigate(), router = useRouter();
   const [held, setHeld] = useState(open);
@@ -80,12 +81,14 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
       {/* A search looks through some at a time, so one that found nothing yet may still find something further on. */}
       {!items.length && !isError && (pages.isPending || hasNextPage) && <Waiting what={t("pictures.title")} like="wall" many={8} />}
       {pages.data && !items.length && !hasNextPage && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
-      {byMonth(items).map(([m, some]) => (
-        <section className="month" key={m}>
-          <h2>{monthName(m)}</h2>
-          <ul className="wall">{some.map((i) => <Tile key={i.id} item={i} search={search} held={i.id === held && !open} take={setHeld} />)}</ul>
-        </section>
-      ))}
+      <div className="hangs" aria-busy={pages.isPlaceholderData || undefined}>
+        {byMonth(items).map(([m, some]) => (
+          <section className="month" key={m}>
+            <h2>{monthName(m)}</h2>
+            <ul className="wall">{some.map((i) => <Tile key={i.id} item={i} search={search} held={i.id === held && !open} take={setHeld} />)}</ul>
+          </section>
+        ))}
+      </div>
       {hasNextPage && <More come={come} busy={isFetching} failed={isError} next={() => void fetchNextPage()} />}
       {open && (
         <Look

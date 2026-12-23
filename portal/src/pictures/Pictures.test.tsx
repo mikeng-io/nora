@@ -228,6 +228,15 @@ test("what was found for other words is no answer to these, and one letter is a 
   await type("umbrella");
   expect([all(".nothing").length, all(".shot").length, all(".tacked").length]).toEqual([0, 0, 1]);
   await type("");
+  // What was found stays while somebody types on, as what it is, and for nobody else.
+  const wall = () => [all(".shot").length > 0, all(".hangs[aria-busy=true]").length, all(".tacked").length];
+  expect(wall()).toEqual([true, 0, 0]);
+  await type("umbrellas");
+  expect(wall()).toEqual([true, 1, 0]);
+  await act(async () => all(".picking .chip")[1]!.click());
+  expect(wall()).toEqual([false, 0, 1]);
+  await act(async () => all(".picking .chip")[1]!.click());
+  await type("");
   demo.answers.set("now");
   await look("5");
   expect(vi.mocked(mediaList).mock.calls.map(([asked]) => asked.words)).toContain("5");

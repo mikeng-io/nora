@@ -1777,6 +1777,7 @@ section > .kept:first-child { margin-top: 0; }
 }
 
 /* Pictures: a wall on which each keeps its own shape. A row is as high as it needs to be full. */
+.hangs { transition: opacity .2s; } .hangs[aria-busy=true] { opacity: .35; transition-delay: .3s; }
 .month { margin-top: 36px; container-type: inline-size; }
 .month > h2 { margin-bottom: 12px; font-size: 22px; letter-spacing: calc(-.02em * var(--tight)); }
 .wall { --tall: clamp(132px, 30cqi, 230px); display: flex; flex-wrap: wrap; gap: 8px; }
