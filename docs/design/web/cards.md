@@ -50,8 +50,8 @@ see now.
   comes from the record.
 - A Compare that carries an offer takes its options and their names from the offer. What she
   adds beside each, such as how long it takes, is hers and stands as her own words.
-- A record the reader may not see, or that is gone, shows as unavailable. The rest
-  of the card stands.
+- A record the reader may not see, or that is gone, shows as unavailable. One that Nora has no
+  route for yet is left out. The rest of the card stands, and a lone link stands without a frame.
 - A record shows its current state and its age. Her words stay as she wrote them,
   so a card may have moved on from its sentence; it says when it has.
 

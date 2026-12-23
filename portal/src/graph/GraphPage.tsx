@@ -177,7 +177,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   };
 
   const far = useCallback((s: Scene) => {
-    root.current?.toggleAttribute("data-far", s.eye.day < s.whole.day * 1.25 && s.wound < 0.2 && s.now);
+    const near = s.eye.day >= s.whole.day * 1.25 || !s.now;
+    root.current?.toggleAttribute("data-near", near);
+    root.current?.toggleAttribute("data-far", !near && s.wound < 0.2);
     if (latest.current.over && latest.current.over.t > s.moment) setOver(null);
     if (late.current && document.activeElement === stage.current) late.current.focus({ preventScroll: true });
     if (document.activeElement !== stage.current) late.current = null;

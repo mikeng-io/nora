@@ -1,4 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -600,4 +602,24 @@ test("where nothing can be drawn a row is still laid out for the room there is",
   vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 390, 844));
   await act(async () => sized.forEach((call) => call()));
   expect(find(".graph").hasAttribute("data-slim")).toBe(true);
+});
+
+test("the title stands from the first moment until the eye comes near or a row is opened, and what the marks are is said once all lies still", async () => {
+  // What shows them is one rule of the styles.
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8"), shows = /^(\.graph.*\.ghead.*) \{ opacity: 1;/m.exec(css)![1]!;
+  const shown = () => [".ghead", ".legend"].map((what) => !!find(what)?.matches(shows));
+  const seen: boolean[] = [];
+  const pictures = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(((draw: FrameRequestCallback) => setTimeout(() => { draw(performance.now()); seen.push(shown()[0]!); }, 16)) as never);
+  await open(matter(), {}, { takes: 300 });
+  pictures.mockRestore();
+  expect([seen.length > 50, seen.every(Boolean), shown()]).toEqual([true, true, [true, true]]);
+  find(".gstage").focus();
+  for (let i = 0; i < 6; i++) await press("+");
+  expect(shown()).toEqual([false, false]);
+  await click(find("[aria-label='Show all of it']"));
+  await pass(3_000);
+  expect(shown()).toEqual([true, true]);
+  await act(async () => go({ row: "belief" }));
+  await pass(100);
+  expect(shown()).toEqual([false, false]);
 });
