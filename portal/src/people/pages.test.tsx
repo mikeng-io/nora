@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 /** The page's modules, afresh, over the sample or over Nora as she answers on master; `before` changes what they answer. */
-async function open(page: "person" | "room", id: string, { real = false, before }: { real?: boolean; before?: (m: Awaited<ReturnType<typeof modules>>) => void } = {}) {
+async function open(page: "person" | "room", id: string, { real = false, waits = true, before }: { real?: boolean; waits?: boolean; before?: (m: Awaited<ReturnType<typeof modules>>) => void } = {}) {
   if (real) vi.stubEnv("VITE_NORA_DATA", "api");
   const m = await modules();
   if (real) vi.stubGlobal("fetch", (asked: Request) => m.sampleFetch(asked));
@@ -35,6 +35,7 @@ async function open(page: "person" | "room", id: string, { real = false, before 
   /** The frame's read of where people are, without which nobody is anywhere. */
   const Beside = () => (m.useSignalRead(), null);
   await act(async () => root.render(<QueryClientProvider client={client}><Beside />{page === "person" ? <m.PersonPage id={id} /> : <m.RoomPage id={id} />}</QueryClientProvider>));
+  if (!waits) return m;
   await sees(() => expect([client.isFetching(), !!box.querySelector("h1, .nothing")]).toEqual([0, true]));
   // What one read found may set another off, and an answer is told a moment after it came.
   await act(async () => { await new Promise((told) => setTimeout(told)); });
@@ -100,6 +101,32 @@ test("where no route gives a person, their page is their name, the threads that 
     vi.resetModules();
   }
   root = createRoot(box);
+});
+
+/** The threads' own answer, changed or held back before the page has it. */
+const threadsAnswer = (change: (payload: object) => object, held?: Promise<void>) => (m: Awaited<ReturnType<typeof modules>>) => {
+  const get = m.client.api.GET.bind(m.client.api) as (...a: unknown[]) => Promise<{ data: { payload: object }; response: Response }>;
+  vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
+    const answer = await get(path, ...rest);
+    if (path !== "/v1/graph/threads") return answer;
+    await held;
+    return { ...answer, data: { ...answer.data, payload: change(answer.data.payload) } };
+  }) as never);
+};
+
+test("threads that were not all read are not called none", async () => {
+  await open("person", "person-you", { before: threadsAnswer((payload) => ({ ...payload, items: [], complete: false })) });
+  expect(all("p", section("Threads")!)).toEqual(["There is more than could be shown here."]);
+});
+
+test("that nothing more can be shown is said only once the threads have answered", async () => {
+  let answer!: () => void;
+  const held = new Promise<void>((now) => { answer = now; });
+  await open("person", "person-you", { real: true, waits: false, before: threadsAnswer((payload) => payload, held) });
+  await sees(() => expect([all("h1"), section("Threads")?.querySelector(".tacked") != null]).toEqual([["Ines"], true]));
+  expect(all(".in > p")).toEqual([]);
+  await act(async () => answer());
+  await sees(() => expect(all(".in > p")).toEqual(["Nothing more can be shown here yet."]));
 });
 
 test("a large room shows its first eight people, and the rest on request with the keyboard on the first of them", async () => {

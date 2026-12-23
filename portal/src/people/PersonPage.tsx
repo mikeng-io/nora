@@ -49,8 +49,9 @@ export function PersonPage({ id }: { id: string }) {
       <h2>{t("nav.threads")}</h2>
       <ReadNotice error={threads.error} what={t("read.threads")} />
       {!threads.all && !threads.error && theirs.length === 0 && <Waiting what={t("read.threads")} many={2} />}
-      {threads.all && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
+      {threads.all && !threads.partly && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
       <ThreadLinks threads={theirs} />
+      {threads.partly && <p className="small soft">{t("read.partly")}</p>}
     </section>
   );
   return (
@@ -81,7 +82,7 @@ export function PersonPage({ id }: { id: string }) {
           </div>
           {unserved ? <>
             {about}
-            <p className="soft blk">{t("person.unserved")}</p>
+            {(threads.all || !!threads.error) && <p className="soft blk">{t("person.unserved")}</p>}
           </> : <>
             <NotYet parts={[[weekRead.error, "circle.coming"], [weekRead.error, "circle.places"], [membersError, mine ? "circle.rooms" : "person.rooms"]]} />
             <div className="cols of-person">
