@@ -78,6 +78,8 @@ class FakeBindingStore(BindingStore):
         self.operations: dict[str, OperationRecord] = {}
         self.scoped_names: dict[tuple[str, Scope], tuple[str, str]] = {}
         self.observations: dict[tuple[str, str, Scope], SourceObservation] = {}
+        self.sign_ins_ended: dict[str, int] = {}
+        self.announced: list[str] = []
         self.down = False
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
@@ -348,7 +350,22 @@ class FakeBindingStore(BindingStore):
             display_name=person.display_name,
             revision=person.revision + 1, registered_at=person.registered_at,
         )
+        if lifecycle is PersonLifecycle.SUSPENDED:
+            await self.end_client_sign_ins(person_id)
         return complete()
+
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        self._up()
+        self.sign_ins_ended[person_id] = self.sign_ins_ended.get(person_id, 0) + 1
+        return complete()
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        self._up()
+        return self.sign_ins_ended.get(person_id, 0) if person_id in self.people else None
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        self._up()
+        self.announced.append(person_id)
 
     async def set_display_name(
         self, *, person_id: str, display_name: str
@@ -401,7 +418,7 @@ class FakeBindingStore(BindingStore):
             state=AccountState.REVOKED, label=held.label,
             revision=held.revision + 1,
         )
-        return complete()
+        return await self.end_client_sign_ins(held.person_id)
 
     async def set_membership(
         self, *, person_id: str, scope: Scope,

@@ -39,13 +39,13 @@ class HttpStatus(Enum):
 class HttpResult:
     """One answered call: the mapped status, the parsed JSON body when one
     validated, a machine-readable detail for the failure statuses, and where an
-    answer the caller declared points: its `Location` and its `Link` (never logged)."""
+    answer the caller declared points: its `Location` (never logged)."""
 
     status: HttpStatus
     body: Any = None
     detail: str = ""
     location: str | None = field(default=None, repr=False)
-    link: str | None = field(default=None, repr=False)
+    next_page: str | None = None  # the page token of the answer's `Link: rel="next"`
 
 
 async def request(
@@ -89,8 +89,10 @@ async def request(
             allow_redirects=False,
         ) as response:
             status = response.status
+            link = response.links.get("next")
+            following = None if link is None else link.get("url")
             raw = await response.read()
-            location, link = response.headers.get("Location"), response.headers.get("Link")
+            location = response.headers.get("Location")
     except (TimeoutError, aiohttp.ClientError, ConnectionError, OSError) as exc:
         return HttpResult(
             HttpStatus.UNAVAILABLE, detail=f"transport:{type(exc).__name__}"
@@ -111,4 +113,6 @@ async def request(
     mapped = expected_map.get(status)
     if mapped is None:
         return HttpResult(HttpStatus.UNAVAILABLE, body=body, detail=f"status:{status}")
-    return HttpResult(mapped, body=body, detail=f"status:{status}", link=link)
+    return HttpResult(
+        mapped, body=body, detail=f"status:{status}",
+        next_page=following.query.get("page_token") if isinstance(following, URL) else None)

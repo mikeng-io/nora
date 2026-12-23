@@ -25,6 +25,9 @@ MANAGED_PERSON = sa.Table(
               server_default=sa.func.now()),
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
+    # How often all of the person's client sign-ins were ended. An approval carries the count
+    # it was given at, and only one that carries the present count is accepted.
+    sa.Column("client_sign_ins_ended", sa.BigInteger, nullable=False, server_default="0"),
     sa.CheckConstraint(
         "lifecycle IN ('active','suspended')",
         name="ck_managed_person_lifecycle"),

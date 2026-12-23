@@ -23,7 +23,7 @@ from nora.domain.authentication import PersonSession
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.sessions import Issuer, SessionAuthority
 from nora.web.v1 import CollectionRoute
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
@@ -81,14 +81,16 @@ def sessions_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[SessionItem]:
-    """Declare the `management` `sessions` collection and one-item read route for a person."""
+    """Declare the `management` `sessions` collection and one-item read route for a person;
+    `issuer` lets a client sign-in ask too."""
 
     async def _list_sessions(request: ReadRequest) -> Read[Page[SessionItem]]:
         observed_at = clock()
         outcome, found = await list_own_sessions(
-            request.caller, bindings=bindings, sessions=sessions,
+            request.caller, bindings=bindings, sessions=sessions, issuer=issuer,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return Read(
@@ -112,7 +114,7 @@ def sessions_route(
     async def _get_session(request: ReadRequest) -> Read[SessionItem]:
         observed_at = clock()
         outcome, found = await list_own_sessions(
-            request.caller, bindings=bindings, sessions=sessions,
+            request.caller, bindings=bindings, sessions=sessions, issuer=issuer,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return Read(

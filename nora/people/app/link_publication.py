@@ -53,6 +53,7 @@ from nora.people.app.managed_ops import (
     _person_authority,
     _step_done,
     bound_records,
+    end_every_sign_in,
 )
 from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.people.domain.statement_record import StatementRecord
@@ -649,7 +650,7 @@ class LinkPublicationService:
 
     async def _sessions_dropped(self, person_id: str) -> Outcome:
         """Require the registry's positive session-revocation read-back."""
-        return await self._registry.drop_sessions(external_id=person_id)
+        return await end_every_sign_in(self._bindings, self._registry, person_id)
 
     async def _release_holds(self, record: OperationRecord) -> Outcome:
         """Clear only this operation's holds at a safe preparation or completed-effect boundary."""

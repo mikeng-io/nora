@@ -219,7 +219,8 @@ ORY_OWN_RECORDS = {
     "infra/ory/http.py": {"request session.request method": 1},
     "infra/ory/hydra.py": {
         "HydraClient.introspect request": 1, "HydraClient._put request": 1,
-        "HydraClient.consent_request request": 1,
+        "HydraClient.consent_request request": 1, "HydraClient.client_sign_ins request": 1,
+        "HydraClient.end_client_sign_in request": 1,
     },
     "infra/ory/keto.py": {
         "KetoClient.batch_check request": 1,
@@ -376,6 +377,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                               'SqlMusicQueueStore._move_to_front sa.update MUSIC_QUEUE': 2,
                               'SqlMusicQueueStore._pop_next sa.delete MUSIC_QUEUE': 1},
  'infra/sql/music_session.py': {'SqlMusicSessionStore.delete sa.delete MUSIC_SESSION': 1},
+ 'infra/sql/managed_client_sign_ins.py': {'SqlClientSignIns.announce_client_sign_ins publish': 1},
  'infra/sql/observation_heads.py': {'SqlObservationHeadWriter._retire sa.delete ST': 1},
  'infra/sql/presence.py': {'PresenceStore._write_place_heads sa.delete table': 1,
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1,
@@ -443,6 +445,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'music/app/fetching.py': {'Fetching._drop self._blobs.delete': 1,
                            'Fetching._sound self._blobs.put': 1},
  'people/adapters/people_in_reach.py': {'SqlPeopleInReach.choose publish': 1},
+ # A person's change notice is queued on the transaction that ends their client sign-ins.
+ 'people/adapters/client_sign_in_endings.py': {'client_sign_ins_ended publish': 1},
  'platform/bridge/client.py': {"BridgeAdapter._post session.post f'{self._endpoint.base_url}{path}'": 1,
                                "BridgeAdapter._put_bytes session.put f'{self._endpoint.base_url}{path}'": 1,
                                "BridgeRoster.roster s.post f'{self._endpoint.base_url}/v1/reads'": 1},

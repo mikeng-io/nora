@@ -111,7 +111,7 @@ from nora.people import (
     resource_metadata,
     resources_route,
     rooms_route,
-    sessions_route,
+    sign_in_routes,
     sign_in_steps,
     statements_route,
     subjects_route,
@@ -292,6 +292,8 @@ def build_public_door(
             and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
+            bindings=bindings, kinds=frozenset(f"{o.contract.value}.{spec.kind}"
+                                               for o in operations for spec in o.kinds),
             fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))
@@ -375,14 +377,14 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None,
-    places: DoorPlaces | None = None,
+    places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
         accounts_route(bindings=bindings, links=links),
-        sessions_route(bindings=bindings, sessions=sessions),
+        *sign_in_routes(bindings=bindings, sessions=sessions, issuer=issuer),
         *(() if proofs is None else (proofs_route(proofs),)),
     ]
     if links is not None:
@@ -592,6 +594,7 @@ def public_operations(
     grants: GrantOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
     places: DoorPlaces | None = None,
+    issuer: Issuer | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
     `statements` that say who manages and whether the door takes `codes`; a portal message is
@@ -606,6 +609,7 @@ def public_operations(
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             looks=None if people is None else people.looks, links=links, grants=grants,
             social=social, proofs=proofs,
+            issuer=issuer,
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=FreshProof(

@@ -6,9 +6,17 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from nora.domain.api import (
     SERVICE_CREDENTIAL_PREFIX,
@@ -36,7 +44,7 @@ class ServiceConfig(BaseModel):
 
 class PublicDoorConfig(BaseModel):
     """`[api.public]`: off unless enabled; where it listens, the portal origin it binds a browser
-    to, and its own share of the database."""
+    to, the URLs a client signs in by, and its own share of the database."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -45,8 +53,31 @@ class PublicDoorConfig(BaseModel):
     # 0 lets the system choose a free port.
     port: int = Field(default=9111, ge=0, le=65535)
     portal_origin: str = ""
+    # Nora's own public URL, which every client sign-in's token names as its audience, and her
+    # issuer's as its own metadata states it, empty for the same URL.
+    url: str = ""
+    issuer_url: str = ""
     pool_size: int = Field(default=4, ge=1, le=32)
     statement_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+
+    @field_validator("url", "issuer_url")
+    @classmethod
+    def _public_url(cls, value: str, info: ValidationInfo) -> str:
+        if not value:
+            return value
+        parsed = urlsplit(value)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or "@" in parsed.netloc
+                or parsed.query or parsed.fragment or any(ch.isspace() for ch in value)):
+            raise ValueError(f"{info.field_name} must be an http(s) URL without credentials")
+        if info.field_name == "url" and value != f"{parsed.scheme}://{parsed.netloc}":
+            raise ValueError("url must be an origin: no path and no final slash")
+        return value
+
+    @model_validator(mode="after")
+    def _issuer_needs_url(self) -> PublicDoorConfig:
+        if self.issuer_url and not self.url:
+            raise ValueError("issuer_url needs url")
+        return self
 
 
 class NotificationsConfig(BaseModel):

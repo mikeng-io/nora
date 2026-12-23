@@ -96,7 +96,7 @@ if TYPE_CHECKING:
     from nora.doctrine.loader import DoctrineStore
     from nora.domain.blobs import CheckedBlobs
     from nora.domain.managed_ports import BindingStore
-    from nora.people import ManagedServices
+    from nora.people import Issuer, ManagedServices
     from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door")
@@ -173,6 +173,10 @@ class DoorParts:
     places: Any = None
     #: Passes the web app's crash reports on to Sentry; None lets each one go.
     page_faults: PageFaultSender | None = None
+    #: Client sign-ins, with Nora's own public URL and her issuer's; None while they are off.
+    issuer: Issuer | None = None
+    url: str | None = None
+    issuer_url: str | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -346,6 +350,7 @@ def _parts(
     )
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
+    issuer = wires["people"].issuer(ory, shared.session)
     doctrine = shared.doctrine
     positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
     return DoorParts(
@@ -414,6 +419,8 @@ def _parts(
                 authority=shared.managed.authority),
             location_unit=functools.partial(location_unit_for, policy)),
         page_faults=page_faults,
+        issuer=issuer, url=cfg.api.public.url if issuer else None,
+        issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
         owned=tuple(owned),
     )
 
@@ -448,6 +455,7 @@ def public_door(parts: DoorParts) -> web.Application:
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
+        issuer=parts.issuer,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -464,6 +472,7 @@ def public_door(parts: DoorParts) -> web.Application:
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
         social=parts.social, proofs=parts.proofs, places=parts.places,
+        issuer=parts.issuer,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -481,4 +490,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
         reports=(page_faults_route(parts.page_faults),),
+        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url,
+        statements=managed.statements,
+        fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

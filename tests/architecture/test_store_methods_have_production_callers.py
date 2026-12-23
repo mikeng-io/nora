@@ -238,10 +238,10 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # Binding adapters and holder services share these verbs; this AST gate
         # cannot attribute them to one implementation and reports them unchecked.
         "account_for", "account_record", "accounts_for", "accounts_on",
-        "add_alias", "all_statements", "begin_commit",
+        "add_alias", "all_statements", "announce_client_sign_ins", "begin_commit",
         "bind_identifiers", "blocked_subjects", "bound_accounts", "canonical_person",
-        "challenge", "change", "clear_blocks", "consolidate",
-        "correlate_kratos", "decide", "drop_membership_support",
+        "challenge", "change", "clear_blocks", "client_sign_ins_ended", "consolidate",
+        "correlate_kratos", "decide", "drop_membership_support", "end_client_sign_ins",
         "expire", "former_persons", "hold_identity",
         "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
@@ -323,7 +323,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
 # own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
-        "account_links.py", "managed_identity.py", "statement_record.py",
+        "account_links.py", "managed_client_sign_ins.py", "managed_identity.py",
+        "statement_record.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",

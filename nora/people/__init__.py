@@ -1,4 +1,5 @@
 from nora.people import wire as wire
+from nora.people.adapters.client_sign_ins_api import ClientSignInItem as ClientSignInItem
 from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
 )
@@ -135,3 +136,4 @@ from nora.people.wire import DoorPeople as DoorPeople
 from nora.people.wire import link_notices as link_notices
 from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services
+from nora.people.wire import sign_in_routes as sign_in_routes

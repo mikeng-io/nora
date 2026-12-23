@@ -1,7 +1,7 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session», turning
+"""The `management` operations on Nora's API: ending a session or a client sign-in, turning
 recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
 own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
-Every `management` kind a person makes needs fresh proof, except ending their own session and
+Every kind a person makes needs fresh proof, except ending their own session or client sign-in and
 turning recognition or social reading off, which only take away, and a look, which gives nothing."""
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ from nora.people.app.social_choice import (
     SocialChoiceOperations,
 )
 from nora.people.domain.people_in_reach import Look
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.sessions import Issuer, SessionAuthority
 from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
@@ -78,7 +78,7 @@ ManagementOperationOutcome = Literal[
 
 class EndSessionOperation(BaseModel):
     """Typed request body for `end_session`: the subject is one of the asking person's
-    session ids, the one they are using included."""
+    session ids or client sign-in ids, the one they are using included."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -320,12 +320,13 @@ def management_operations_route(
     links: PortalLinks | None = None,
     proofs: OwnProofs | None = None,
     grants: GrantOperations | None = None,
+    issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
     Without `recognition`, `social`, `looks`, `links`, `proofs` or `grants` their kinds answer
-    unavailable. `codes` is whether the door takes a sign-in code."""
-    ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
+    unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
+    ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
         codes=codes, clock=clock,

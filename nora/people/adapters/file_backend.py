@@ -196,6 +196,15 @@ class FileBindingStore(BindingStore):
     async def revoke_binding(self, *, account: Identifier) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        return denied(_OPERATOR_MAINTAINED)
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        return None  # file mode has no client sign-in
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        """File mode has no page to tell."""
+
     async def set_membership(
         self, *, person_id: str, scope: Scope,
         member: bool, source: str,

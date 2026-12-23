@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol, runtime_checkable
 
 from nora.domain.authentication import (
+    Approval,
+    ClientSignIn,
     ConsentRequest,
     IssuedToken,
     OpenedSession,
@@ -18,6 +20,8 @@ from nora.domain.otp_account import VerifiedAccountCode
 
 #: Told of a person whose sessions Nora has ended: the one session, or None for all of them.
 SessionsEnded = Callable[[str, str | None], Awaitable[None]]
+#: The journal kind that owes the issuer the clearing of what was ended here.
+CLEAR_CLIENT_SIGN_INS = "clear_client_sign_ins"
 
 
 @runtime_checkable
@@ -71,14 +75,25 @@ class Issuer(Protocol):
 
     async def accept_consent(
         self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
-        approved_with: str,
+        approved_with: str, approval: Approval,
     ) -> tuple[Outcome, str | None]:
         """Approve `scopes` for `audience`, recording the approving session and marking
-        every token of the approval."""
+        every token with `approval`."""
         ...
 
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:
         """Refuse it."""
+        ...
+
+    async def client_sign_ins(
+        self, *, subject: str,
+    ) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:
+        """Every client sign-in `subject` approved and has not ended, and nobody else's."""
+        ...
+
+    async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
+        """End `sign_in_id`, which the caller has found among the person's own: the issuer does
+        not check whose it is."""
         ...
 
 

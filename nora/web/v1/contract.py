@@ -36,7 +36,7 @@ from .envelope import (
 from .envelope import (
     register_schema_defs as _register_defs,
 )
-from .operations import OperationRoute, add_operation_paths
+from .operations import OperationRoute, add_operation_paths, close_operation_kind_names
 from .reports import ReportRoute, add_report_paths
 from .responses import FRESH_PROOF_PROPERTIES
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
@@ -443,5 +443,5 @@ def build_contract_document(
         "openapi": "3.1.0",
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
-        "components": {"schemas": schemas},
+        "components": {"schemas": close_operation_kind_names(schemas, operations)},
     }

@@ -807,6 +807,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # keto_key_env = ""
 # timeout_seconds = 5.0
 
+# hydra_admin_url = "http://hydra:4445"   # the issuer of client sign-ins; unset: there are none
+
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
 
 # sign_in_providers = ["discord"]   # platforms whose own sign-in opens the portal; none by default.
@@ -852,6 +854,10 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # port = 9111
 
 # portal_origin = "https://portal.example"   # the portal's exact origin
+
+# url = "https://nora.example"        # her own public URL; with [identity.managed] hydra_admin_url
+# issuer_url = "https://nora.example"   # as Hydra's metadata states it; unset: the same as url
+
 # pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
 

@@ -14,8 +14,13 @@ if TYPE_CHECKING:
     from nora.config_identity import ManagedOryConfig
     from nora.domain.changes import ChangeAudience
     from nora.domain.managed import ObservationFreshness
-    from nora.domain.managed_ports import LinkChallengeDelivery, StatementReads, TopologySource
-    from nora.infra.ory import KratosClient
+    from nora.domain.managed_ports import (
+        BindingStore,
+        LinkChallengeDelivery,
+        StatementReads,
+        TopologySource,
+    )
+    from nora.infra.ory import HydraClient, KratosClient
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
@@ -29,7 +34,12 @@ if TYPE_CHECKING:
     from nora.people.app.social_choice import SocialChoiceOperations
     from nora.people.domain.proofs import ProofAuthority
     from nora.people.domain.recognition import LearnedErasure
-    from nora.people.domain.sessions import SessionAuthority, SessionOpener, SessionsEnded
+    from nora.people.domain.sessions import (
+        Issuer,
+        SessionAuthority,
+        SessionOpener,
+        SessionsEnded,
+    )
     from nora.policy import Policy
     from nora.web.v1 import CollectionRoute
 
@@ -146,6 +156,26 @@ def file_services(persons, policy):
     )
 
 
+def issuer(managed: ManagedOryConfig, session: ClientSession) -> HydraClient | None:
+    """The issuer of client sign-ins, or None while `hydra_admin_url` is unset."""
+    from nora.infra.ory import HydraClient
+
+    if not managed.hydra_admin_url:
+        return None
+    return HydraClient(session, managed.hydra_admin_url, timeout_seconds=managed.timeout_seconds)
+
+
+def sign_in_routes(
+    *, bindings: BindingStore, sessions: SessionAuthority, issuer: Issuer | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """What the asking person is signed in with: their sessions and their client sign-ins."""
+    from nora.people.adapters.client_sign_ins_api import client_sign_ins_route
+    from nora.people.adapters.sessions_api import sessions_route
+
+    return (sessions_route(bindings=bindings, sessions=sessions, issuer=issuer),
+            client_sign_ins_route(bindings=bindings, sessions=sessions, issuer=issuer))
+
+
 def managed_services(
     *, managed: ManagedOryConfig, session: ClientSession, policy: Policy,
     engine: AsyncEngine, credentials: Mapping[str, str],
@@ -165,11 +195,13 @@ def managed_services(
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
     from nora.infra.sql.statement_record import SqlStatementRecord
+    from nora.people.adapters.client_sign_in_endings import client_sign_ins_ended
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
+    from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
     from nora.people.app.managed import ManagedServices
 
     def key(name):
@@ -194,12 +226,15 @@ def managed_services(
         api_key=key(managed.kratos_admin_key_env),
     )
     topology = FileTopologySource(policy, keeps_rooms=keeps_rooms)
+    hydra = issuer(managed, session)
+    bindings = SqlBindingStore(
+        engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
+        linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
+        sign_ins_ended=None if hydra is None else client_sign_ins_ended,
+        lock_engine=lock_engine,
+    )
     return ManagedServices(
-        bindings=SqlBindingStore(
-            engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
-            linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
-            lock_engine=lock_engine,
-        ),
+        bindings=bindings,
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
         topology=topology,
@@ -209,6 +244,7 @@ def managed_services(
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
+        client_sign_ins=None if hydra is None else ClientSignInCleanup(bindings, hydra),
     )
 
 

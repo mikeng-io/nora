@@ -367,6 +367,110 @@
     "title": "ClaimSource",
     "type": "object"
    },
+   "ClientSignInItem": {
+    "description": "One client the asking person let call Nora for them: no token and nothing of the device.",
+    "properties": {
+     "approved_at": {
+      "format": "date-time",
+      "title": "Approved At",
+      "type": "string"
+     },
+     "claimed_name": {
+      "description": "What the client called itself when it was approved: its own claim.",
+      "title": "Claimed Name",
+      "type": "string"
+     },
+     "current": {
+      "description": "Whether this answer was asked for through it.",
+      "title": "Current",
+      "type": "boolean"
+     },
+     "id": {
+      "description": "Names it in `end_session`, which ends it.",
+      "title": "Id",
+      "type": "string"
+     },
+     "kinds": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "files.archive",
+          "files.delete",
+          "files.publish",
+          "files.restore",
+          "files.revise",
+          "intake.dispute",
+          "intake.forget",
+          "intake.message",
+          "intake.remove_place",
+          "intake.rename_place",
+          "intake.save_place",
+          "intake.stop",
+          "management.add_notified_device",
+          "management.add_proof",
+          "management.approve_link",
+          "management.end_session",
+          "management.grant",
+          "management.link",
+          "management.link_code",
+          "management.profile",
+          "management.refuse_link",
+          "management.remove_notified_device",
+          "management.remove_proof",
+          "management.renew_notified_device",
+          "management.retract",
+          "management.turn_off_recognition",
+          "management.turn_off_social_reading",
+          "management.turn_on_recognition",
+          "management.turn_on_social_reading",
+          "management.unlink",
+          "music.add",
+          "music.go_past",
+          "music.pause",
+          "music.play_on",
+          "music.put_next",
+          "music.remove",
+          "music.report",
+          "music.resume",
+          "music.stop_on"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The `contract.kind` operations it may submit. Null: every one the person may.",
+      "title": "Kinds"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Not recorded by the issuer: always null.",
+      "title": "Last Used At"
+     }
+    },
+    "required": [
+     "id",
+     "claimed_name",
+     "kinds",
+     "approved_at",
+     "current"
+    ],
+    "title": "ClientSignInItem",
+    "type": "object"
+   },
    "Coordinate": {
     "additionalProperties": false,
     "description": "Geographic coordinate, returned only by the map read.",
@@ -3092,6 +3196,45 @@
      "complete"
     ],
     "title": "PagePayload[ClaimItem]",
+    "type": "object"
+   },
+   "PagePayload_ClientSignInItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ClientSignInItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ClientSignInItem]",
     "type": "object"
    },
    "PagePayload_DocumentItem_": {
@@ -7001,6 +7144,118 @@
     "title": "ReadEnvelope[PagePayload[ClaimItem]]",
     "type": "object"
    },
+   "client_sign_ins.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ClientSignInItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ClientSignInItem]",
+    "type": "object"
+   },
+   "client_sign_ins.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ClientSignInItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ClientSignInItem]]",
+    "type": "object"
+   },
    "computer_exports.item": {
     "properties": {
      "from": {
@@ -8633,7 +8888,7 @@
    },
    "management_operations.end_session": {
     "additionalProperties": false,
-    "description": "Typed request body for `end_session`: the subject is one of the asking person's\nsession ids, the one they are using included.",
+    "description": "Typed request body for `end_session`: the subject is one of the asking person's\nsession ids or client sign-in ids, the one they are using included.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -13749,7 +14004,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -14956,7 +15211,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -15485,6 +15740,196 @@
     "x-nora-contract": "management",
     "x-nora-kind": "list",
     "x-nora-name": "access_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/client-sign-ins": {
+   "get": {
+    "operationId": "list_client_sign_ins",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/client_sign_ins.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/client_sign_ins.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "client-sign-ins",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "client_sign_ins",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/client-sign-ins/{id}": {
+   "get": {
+    "operationId": "get_client_sign_ins",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/client_sign_ins.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/client_sign_ins.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "client-sign-ins",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "client_sign_ins",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -16300,7 +16745,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -18469,7 +18914,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {

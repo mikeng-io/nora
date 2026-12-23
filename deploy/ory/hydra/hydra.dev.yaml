@@ -19,6 +19,8 @@ urls:
   consent: http://127.0.0.1:4455/sign-in/issuer/consent
   device:
     verification: http://127.0.0.1:4455/sign-in/issuer/code
+    # Where an approved device's browser ends, with the client's id as `client_id`.
+    success: http://127.0.0.1:4455/sign-in/issuer/approved
 # Clients register themselves: a registration grants nothing until a person
 # approves it in the browser.
 oidc:

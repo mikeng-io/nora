@@ -12,7 +12,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Generic, TypeVar, Union
 
 from aiohttp import web
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+)
 
 from nora.domain.api import (
     OPERATION_OUTCOMES,
@@ -43,6 +50,10 @@ from .routes import STABLE_NAME_RE, ItemHandler
 log = logging.getLogger("nora.web.v1.operations")
 
 PayloadT = TypeVar("PayloadT")
+
+_KIND_MARK = "x-nora-operation-kind"
+OperationKindName = Annotated[str, WithJsonSchema({"type": "string", _KIND_MARK: True})]
+"""A `contract.kind` name; the contract document closes it to the kinds its door serves."""
 
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PERSON_HEADER = "Nora-Person"
@@ -430,10 +441,11 @@ def _make_submit_view(
             return web.json_response({"error": "bad_request"}, status=400)
 
         kind: str = payload.kind
-        if caller.kind not in kind_callers[kind] or (
-            caller.service is not None and not caller.service.submits(route.contract, kind)
-        ):
+        allowed = caller.may_submit(route.contract, kind)
+        if caller.kind not in kind_callers[kind] or (caller.service is not None and not allowed):
             return web.json_response({"error": "not_found"}, status=404)
+        if not allowed:  # the person approved this client for other kinds
+            return web.json_response({"error": "forbidden"}, status=403)
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
@@ -618,7 +630,8 @@ def add_operation_paths(
                     "401": _UNAUTHORIZED,
                     "403": {
                         "description": (
-                            "Request origin refused for a browser session; `different_person` when "
+                            "Request origin refused for a browser session, or a kind the "
+                            "client sign-in's approval does not name; `different_person` when "
                             "`Nora-Person` names somebody else; or a kind needing fresh proof "
                             "without it: `steps` names each that would do. Such an operation is "
                             "not recorded: the same id is sent again after the proof."
@@ -680,3 +693,15 @@ def add_operation_paths(
                 },
             },
         }
+
+
+def close_operation_kind_names(schema: Any, operations: Sequence[OperationRoute]) -> Any:
+    """`schema`, every `OperationKindName` in it closed in place to `operations`' kinds."""
+    if isinstance(schema, dict) and schema.pop(_KIND_MARK, None):
+        schema["enum"] = sorted(
+            f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds)
+    parts = schema.values() if isinstance(schema, dict) else schema
+    if isinstance(schema, (dict, list)):
+        for part in parts:
+            close_operation_kind_names(part, operations)
+    return schema
