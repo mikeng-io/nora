@@ -771,6 +771,20 @@ test("a recording that cannot begin leaves no microphone on", async () => {
   expect([track.stop.mock.calls.length, c.el.querySelector(".speaking [role=alert]")!.textContent]).toEqual([1, "The microphone could not be used. Another app may have it."]);
 });
 
+test("the address that a voice note is played from is a sound's, whatever its bytes were called, and is given back", async () => {
+  const made: Blob[] = [], freed: string[] = [];
+  [URL.createObjectURL, URL.revokeObjectURL] = [(it) => `blob:${made.push(it as Blob)}`, (url) => void freed.push(url)];
+  more = TAKES;
+  await page([]);
+  const { bringFiles, soundOf } = await import("./files"), { takeOff, unsent } = await import("./unsent");
+  for (const type of ["audio/mp4", "text/html"]) await act(async () => bringFiles([new File(["<b>said</b>"], "", { type })], { size: 1_000, count: 10, media_types: null, voice_seconds: null }, true));
+  const keys = unsent.get().files.map((f) => f.key);
+  expect([...keys, ...keys].map(soundOf)).toEqual(["blob:1", "blob:2", "blob:1", "blob:2"]);
+  expect(made.map((b) => [b.type, b.size])).toEqual([["audio/mp4", 11], ["audio/webm", 11]]);
+  await act(async () => takeOff(...keys));
+  expect(freed).toEqual(["blob:1", "blob:2"]);
+});
+
 test("a name goes to Nora without the marks she refuses, and with a plain one where nothing is left", async () => {
   more = TAKES;
   const c = await page([]);

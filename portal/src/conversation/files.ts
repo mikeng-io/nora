@@ -44,10 +44,11 @@ export const keepSeat = (recording: number) => { seat = recording; };
 export const giveSeat = (recording: number) => { if (seat === recording) seat = 0; };
 
 export const thumbOf = (key: string) => bytes.get(key)?.thumb;
+/** The same bytes as a sound, whatever they were called: an address of them can be played, and never opened as a page. */
+const asSound = (file: Blob) => new Blob([file], { type: /^audio\/[\w.+-]+$/.test(file.type) ? file.type : "audio/webm" });
 export function soundOf(key: string): string | undefined {
   const has = bytes.get(key);
-  // The scheme is written here, so that whoever plays it, or reads this code, can see that it leads to nothing but what this page holds.
-  return has && `blob:${(has.sound ??= URL.createObjectURL(has.file)).slice("blob:".length)}`;
+  return has && (has.sound ??= URL.createObjectURL(asSound(has.file)));
 }
 
 /** What is neither beside the words nor in a message that waits is let go of, with whatever of it is under way. */
