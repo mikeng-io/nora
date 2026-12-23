@@ -13,6 +13,8 @@ import { askAgain, present } from "../shell/session";
 import DocumentsPage from "./DocumentsPage";
 import FilePage from "./FilePage";
 
+/** How Nora answers when a file's bytes are asked for. */
+const bytes = (status: number) => vi.stubGlobal("fetch", async () => new Response(null, { status }));
 let box: HTMLElement, root: Root, near: (() => void)[];
 type Tab = "archived" | "files" | undefined;
 async function open(address: string) {
@@ -41,6 +43,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("scrollTo", () => {});
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
+  bytes(206);
   askAgain();
   present({ person: people.you, operator: false });
   document.body.append((box = document.createElement("div")));
@@ -134,17 +137,44 @@ test("only a plain picture opens in a tab of its own, and what may hold a script
   root = createRoot(box);
 }, 60_000);
 
-test.each([
-  ["gone", 404, "file.notThere", [false, false]],
-  ["there and not to be shown", 206, "file.failed", [false, true]],
-  ["not to be read now", 503, undefined, [false, true]],
-] as const)("when a picture does not load, its bytes are %s: that is said, and no button stands there that cannot work", async (_, status, says, [opens, keeps]) => {
+const picture = () => box.querySelector(".onefile img"), lose = () => act(async () => void picture()!.dispatchEvent(new Event("error")));
+const buttons = () => [!!box.querySelector(".onefile a[target]"), !!box.querySelector("a[download]")];
+
+test("a picture that did not load is tried once more when its bytes are there, and then no more", async () => {
   await open("/artifacts/file-view");
-  await shows(() => expect(box.querySelector(".onefile img")).not.toBeNull());
-  vi.stubGlobal("fetch", async () => new Response(null, { status }));
-  await act(async () => void box.querySelector(".onefile img")!.dispatchEvent(new Event("error")));
-  await shows(() => expect(box.textContent).toContain(says ? t(says) : t("read.cantRead", { what: t("read.file") })));
-  expect([!!box.querySelector(".onefile a[target]"), !!box.querySelector("a[download]")]).toEqual([opens, keeps]);
+  await shows(() => expect(picture()).not.toBeNull());
+  await lose();
+  await shows(() => expect([!!picture(), buttons()]).toEqual([true, [true, true]]));
+  await lose();
+  await shows(() => expect(box.textContent).toContain(t("file.failed")));
+  expect([picture(), buttons()]).toEqual([null, [false, true]]);
+});
+
+test("a picture whose bytes could not be asked for comes after Try again", async () => {
+  await open("/artifacts/file-view");
+  await shows(() => expect(picture()).not.toBeNull());
+  bytes(503);
+  await lose();
+  await shows(() => expect(box.textContent).toContain(t("read.cantRead", { what: t("read.file") })));
+  expect([picture(), buttons()]).toEqual([null, [false, true]]);
+  bytes(206);
+  await act(async () => box.querySelector<HTMLElement>(".note.bad button")!.click());
+  await shows(() => expect([!!picture(), box.querySelector(".note.bad")]).toEqual([true, null]));
+});
+
+test("a file whose bytes are gone says so and offers nothing, a picture as well as one that is only to keep", async () => {
+  await open("/artifacts/file-view");
+  await shows(() => expect(picture()).not.toBeNull());
+  bytes(404);
+  await lose();
+  await shows(() => expect(box.textContent).toContain(t("file.notThere")));
+  expect(buttons()).toEqual([false, false]);
+  for (const id of ["file-trail", "file-photos"]) {
+    await act(async () => root.unmount());
+    await open(`/artifacts/${id}`);
+    await shows(() => expect(box.textContent).toContain(t("file.notThere")));
+    expect(buttons()).toEqual([false, false]);
+  }
 });
 
 test("a file that is gone says so, and one that cannot be read is not said to be gone", async () => {

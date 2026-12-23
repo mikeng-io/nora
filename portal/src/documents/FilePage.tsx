@@ -28,10 +28,12 @@ export default function FilePage({ id }: { id: string }) {
 function Opened({ file: f }: { file: Schemas["ExportDetail"] }) {
   const kind = kindOf(f.media_type), { icon: Icon, name } = KIND[kind];
   const url = blobUrl(f.blob.key), shown = isShown(f.media_type);
-  const [failed, setFailed] = useState(false), lost = () => setFailed(true);
-  // What shows a picture or plays a sound never says why it could not, so its bytes are asked for once more.
-  const why = useQuery({ queryKey: ["file-bytes", f.blob.key], enabled: failed && url !== null, gcTime: 0, queryFn: ({ signal }) => isThere(url!, signal) });
-  const gone = why.data === false, when = age(f.created_at);
+  const [losses, setLosses] = useState(0), lost = () => setLosses((n) => n + 1);
+  // What shows a picture or plays a sound never says why it could not, and a download tells the page nothing, so it is asked whether the bytes are there.
+  const held = useQuery({ queryKey: ["file-bytes", f.blob.key], enabled: url !== null && (!shown || losses > 0), gcTime: 0, queryFn: ({ signal }) => isThere(url!, signal) });
+  // If they are, it is tried once more, and no more than that.
+  const failed = losses > 1 || (losses === 1 && !held.data);
+  const gone = held.data === false, when = age(f.created_at);
   return (
     <article className="onefile" data-shown={(shown && !gone) || undefined}>
       <header>
@@ -46,10 +48,10 @@ function Opened({ file: f }: { file: Schemas["ExportDetail"] }) {
           <a className="b pri" href={url} download={f.title}><Download className="i" aria-hidden="true" />{t("file.download")}</a>
         </div>}
       </header>
-      <ReadNotice error={why.error} what={t("read.file")} />
+      <ReadNotice error={held.error} what={t("read.file")} />
       {gone ? <NotThere>{t("file.notThere")}</NotThere>
         : !url || !shown ? <p className="small soft">{t("file.onlyKept")}</p>
-        : failed ? why.data && <p className="soft" role="status">{t("file.failed")}</p>
+        : failed ? held.data && <p className="soft" role="status">{t("file.failed")}</p>
         : kind === "picture" ? <img src={url} alt={f.title} onError={lost} />
         : kind === "sound" ? <audio src={url} controls preload="metadata" onError={lost} />
         : <video src={url} controls playsInline preload="metadata" onError={lost} />}
