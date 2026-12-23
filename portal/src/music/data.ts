@@ -10,7 +10,7 @@ import { settled, submit, type Asked } from "../api/submit";
 import { session } from "../shell/session";
 import type { Loudness } from "./levels";
 
-/** The list as a page reads it. `now.at` is where the song is at the moment of the answer, in seconds. */
+/** The list as a page reads it. `now.played_seconds` is where the song is at the moment of the answer. */
 export type Music = Schemas["MusicListItem"];
 /** A song in its place on the list. The same song added twice has two places. */
 export type Entry = Schemas["MusicEntry"];
@@ -23,7 +23,7 @@ export type Do = Operation extends infer O ? (O extends Operation ? Omit<O, "uni
 /** A song that stands on the list was added, whether or not that was answered. */
 const seen = (unit: string, list: Music | null) => {
   const { person } = session.get();
-  if (person) for (const { song } of [...(list?.now ? [list.now.song] : []), ...(list?.next ?? [])]) settled("/v1/music/operations", person, { kind: "add", song, unit });
+  if (person) for (const { song } of [...(list?.now ? [list.now.song] : []), ...(list?.next ?? [])]) settled("/v1/music/operations", person, { kind: "add", subject: song, unit });
   return list;
 };
 const listOf = async (unit: string): Promise<Read<Music>> => {

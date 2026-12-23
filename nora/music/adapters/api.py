@@ -35,7 +35,14 @@ from nora.music.domain.model import (
 )
 from nora.music.domain.ports import PersonNames
 from nora.music.domain.rules import Song
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, OperationKindSpec, OperationRoute
+from nora.web.v1 import (
+    BlobPayload,
+    BlobRoute,
+    CollectionRoute,
+    OperationKindSpec,
+    OperationRoute,
+    PersonRef,
+)
 
 T = TypeVar("T")
 U = TypeVar("U")
@@ -45,7 +52,7 @@ _PICTURE_TYPE = "image/jpeg"
 #: Before a song's id, the key of its picture; the id alone is the key of its sound.
 _PICTURE_KEY = "picture-"
 _MOST_NUMBER = 2**53 - 1
-Unit = Annotated[str, StringConstraints(min_length=1, max_length=200,
+Unit = Annotated[str, StringConstraints(min_length=1, max_length=128,
                                         pattern=r"^[^\s\x00](?:[^\x00]*[^\s\x00])?$")]
 Device = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Words = Annotated[str, StringConstraints(min_length=1, max_length=WORDS_MAX,
@@ -69,13 +76,6 @@ class MusicSongQuery(BaseModel):
     words: Words
 
 
-class MusicPerson(BaseModel):
-    """Somebody of the unit, by Nora's id and the name they go by."""
-
-    id: str
-    name: str
-
-
 class MusicEntry(BaseModel):
     """A song on the list: `id` is its place on the list, `song` the song and its sound's key,
     `picture` its picture's, which may not be there. Nobody added the one Nora picked."""
@@ -83,17 +83,17 @@ class MusicEntry(BaseModel):
     id: str
     song: str
     title: str
-    by: str | None = None
+    artist: str | None = None
     seconds: int
     picture: str
-    added_by: MusicPerson | None = None
+    added_by: PersonRef | None = None
 
 
 class MusicNow(BaseModel):
-    """What sounds now, and where it is at the moment of the answer, in seconds."""
+    """What sounds now, and how far it has played at the moment of the answer."""
 
     song: MusicEntry
-    at: float
+    played_seconds: float
     paused: bool
 
 
@@ -101,7 +101,7 @@ class MusicPlayer(BaseModel):
     """The device that plays. `quiet` when it has not been heard from."""
 
     device: str
-    person: MusicPerson
+    person: PersonRef
     quiet: bool
 
 
@@ -121,11 +121,11 @@ class MusicSongItem(BaseModel):
 
     id: str
     title: str
-    by: str | None = None
+    artist: str | None = None
     seconds: int
     picture: str
     played_at: datetime | None = None
-    added_by: MusicPerson | None = None
+    added_by: PersonRef | None = None
 
 
 class MusicLoudness(BaseModel):
@@ -155,17 +155,17 @@ class _Op(BaseModel):
 
 
 class AddMusicOperation(_Op):
-    """Adds a song found by a query."""
+    """Adds a song found by a query; `subject` is the song."""
 
     kind: Literal["add"]
-    song: UUID
+    subject: UUID
 
 
 class GoPastMusicOperation(_Op):
-    """Goes on from the song on the list at `entry`, because it ended or was skipped."""
+    """Goes on from the song on the list at `subject`, because it ended or was skipped."""
 
     kind: Literal["go_past"]
-    entry: UUID
+    subject: UUID
 
 
 class PauseMusicOperation(_Op):
@@ -185,48 +185,50 @@ class ResumeMusicOperation(_Op):
 
 
 class PutNextMusicOperation(_Op):
-    """Puts the song at `entry` first of what comes next."""
+    """Puts the song at `subject` first of what comes next."""
 
     kind: Literal["put_next"]
-    entry: UUID
+    subject: UUID
 
 
 class RemoveMusicOperation(_Op):
-    """Removes the song at `entry` from what comes next."""
+    """Removes the song at `subject` from what comes next."""
 
     kind: Literal["remove"]
-    entry: UUID
+    subject: UUID
 
 
 class PlayOnMusicOperation(_Op):
-    """Makes `device` the one that plays and begins a playing, named by this operation's id."""
+    """Makes the device `subject` the one that plays and begins a playing, named by this
+    operation's id."""
 
     kind: Literal["play_on"]
-    device: Device
+    subject: Device
 
 
 class StopOnMusicOperation(_Op):
-    """Stops the music on `device`, leaving the song where it was."""
+    """Stops the music on the device `subject`, leaving the song where it was."""
 
     kind: Literal["stop_on"]
-    device: Device
+    subject: Device
 
 
 class ReportMusicOperation(_Op):
-    """Where the playing device is: replaces the report before it. `number` only rises."""
+    """How far the playing `subject` is in the song at `entry`: replaces the report before it.
+    `number` only rises."""
 
     kind: Literal["report"]
-    playing: UUID
+    subject: UUID
     number: Annotated[int, Field(ge=1, le=_MOST_NUMBER)]
     entry: UUID | None = None
-    at: Annotated[float, Field(ge=0, le=LONGEST_SECONDS)]
+    played_seconds: Annotated[float, Field(ge=0, le=LONGEST_SECONDS)]
 
 
 class MusicOperationItem(BaseModel):
     """How an operation ended; `list` is how things stand, when it is answered to a member."""
 
     id: str
-    kind: str
+    kind: OperationKind
     unit: str
     outcome: Literal["complete", "rejected"]
     reason: Reason | None = None
@@ -244,13 +246,13 @@ _KINDS: tuple[tuple[str, type[_Op]], ...] = (
 )
 
 
-def _person(person_id: str | None, names: dict[str, str]) -> MusicPerson | None:
-    return None if person_id is None else MusicPerson(id=person_id, name=names.get(person_id, ""))
+def _person(person_id: str | None, names: dict[str, str]) -> PersonRef | None:
+    return None if person_id is None else PersonRef(id=person_id, name=names.get(person_id) or None)
 
 
 def _entry(song: Song, names: dict[str, str]) -> MusicEntry:
     f = song.found
-    return MusicEntry(id=song.id, song=f.track, title=f.title, by=f.by, seconds=f.seconds,
+    return MusicEntry(id=song.id, song=f.track, title=f.title, artist=f.by, seconds=f.seconds,
                       picture=f"{_PICTURE_KEY}{f.track}",
                       added_by=_person(song.added_by, names))
 
@@ -258,18 +260,18 @@ def _entry(song: Song, names: dict[str, str]) -> MusicEntry:
 def to_list_item(view: ListView) -> MusicListItem:
     """A unit's list as the contract says it, worked out at the moment of the answer."""
     m, names = view.held.music, view.names
-    now = m.now and MusicNow(song=_entry(m.now.song, names), at=m.reached(view.now),
+    now = m.now and MusicNow(song=_entry(m.now.song, names), played_seconds=m.reached(view.now),
                              paused=m.now.paused)
     player = m.player and MusicPlayer(
-        device=m.player.device, person=_person(m.player.person, names) or MusicPerson(
-            id=m.player.person, name=""), quiet=m.quiet(view.now))
+        device=m.player.device, person=_person(m.player.person, names) or PersonRef(
+            id=m.player.person, name=None), quiet=m.quiet(view.now))
     return MusicListItem(unit=view.unit, revision=m.turn, now=now or None,
                          next=[_entry(s, names) for s in m.next], player=player or None)
 
 
 def _song_fields(view: SongView) -> dict[str, Any]:
     s = view.song
-    return {"id": s.id, "title": s.title, "by": s.by, "seconds": s.seconds,
+    return {"id": s.id, "title": s.title, "artist": s.by, "seconds": s.seconds,
             "picture": f"{_PICTURE_KEY}{s.id}", "played_at": s.played_at,
             "added_by": _person(s.last_added_by, view.names)}
 
@@ -343,16 +345,23 @@ def music_routes(reads: MusicReads) -> tuple[CollectionRoute[Any], CollectionRou
     return lists, songs
 
 
-def _ask(body: _Op) -> Ask:
-    def _text(name: str) -> str | None:
-        value = getattr(body, name, None)
-        return None if value is None else str(value)
+#: What the `subject` of each kind is to the rules; a pause and a resume are of the unit's list.
+_SUBJECTS: dict[OperationKind, str] = {
+    "add": "song", "go_past": "entry", "put_next": "entry", "remove": "entry",
+    "play_on": "device", "stop_on": "device", "report": "playing",
+}
 
+
+def _ask(body: _Op) -> Ask:
+    named: dict[str, Any] = {
+        name: str(value) for name in ("entry", "playing")
+        if (value := getattr(body, name, None)) is not None
+    }
+    if body.kind in _SUBJECTS:
+        named[_SUBJECTS[body.kind]] = str(getattr(body, "subject"))  # noqa: B009
     return Ask(
-        id=str(body.id), kind=body.kind, unit=body.unit,
-        song=_text("song"), entry=_text("entry"), device=_text("device"),
-        playing=_text("playing"), number=getattr(body, "number", None),
-        at=getattr(body, "at", None),
+        id=str(body.id), kind=body.kind, unit=body.unit, number=getattr(body, "number", None),
+        at=getattr(body, "played_seconds", None), **named,
     )
 
 

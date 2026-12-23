@@ -46,7 +46,7 @@ def _now(body: dict[str, Any]) -> dict[str, Any]:
 async def _three(client: Any) -> list[dict[str, Any]]:
     songs = await _find(client)
     for song, person in zip(songs[:3], ("mei", "theo", "mei"), strict=True):
-        await _submit(client, person, op("add", song=song["id"]))
+        await _submit(client, person, op("add", subject=song["id"]))
     return songs
 
 
@@ -70,10 +70,10 @@ async def test_a_member_changes_the_music_and_each_change_is_recorded_as_theirs(
         s["picture"] for s in songs[:3]]
     first, second, third = listed["now"]["song"]["id"], *(e["id"] for e in listed["next"])
     steps = [
-        ("theo", op("go_past", entry=first)), ("mei", op("pause")), ("theo", op("resume")),
-        ("mei", op("add", song=songs[3]["id"])), ("theo", op("put_next", entry=third)),
-        ("mei", op("remove", entry=third)), ("theo", op("play_on", device="phone-1")),
-        ("theo", op("stop_on", device="phone-1")),
+        ("theo", op("go_past", subject=first)), ("mei", op("pause")), ("theo", op("resume")),
+        ("mei", op("add", subject=songs[3]["id"])), ("theo", op("put_next", subject=third)),
+        ("mei", op("remove", subject=third)), ("theo", op("play_on", subject="phone-1")),
+        ("theo", op("stop_on", subject="phone-1")),
     ]
     revisions = []
     for person, body in steps:
@@ -101,11 +101,11 @@ async def test_an_outsider_changes_nothing_and_hears_what_a_unit_that_is_not_the
     songs = await _three(client)
     before = _now(await _list(client))
     fields: dict[str, Any] = {
-        "add": {"song": songs[3]["id"]}, "go_past": {"entry": before["now"]["song"]["id"]},
-        "put_next": {"entry": before["next"][1]["id"]},
-        "remove": {"entry": before["next"][0]["id"]}, "play_on": {"device": "phone-9"},
-        "stop_on": {"device": "phone-9"},
-        "report": {"playing": str(uuid4()), "number": 1, "at": 1.0},
+        "add": {"subject": songs[3]["id"]}, "go_past": {"subject": before["now"]["song"]["id"]},
+        "put_next": {"subject": before["next"][1]["id"]},
+        "remove": {"subject": before["next"][0]["id"]}, "play_on": {"subject": "phone-9"},
+        "stop_on": {"subject": "phone-9"},
+        "report": {"subject": str(uuid4()), "number": 1, "played_seconds": 1.0},
     }.get(kind, {})
     outsider = await _submit(client, OUTSIDER, op(kind, **fields))
     nowhere = await _submit(client, "mei", op(kind, unit=NOWHERE, **fields))
@@ -144,7 +144,7 @@ async def test_changes_made_at_the_same_moment_are_all_kept(
 ) -> None:
     client = await _client(aiohttp_client, world)
     songs = await _find(client)
-    await asyncio.gather(*(_submit(client, person, op("add", song=song["id"]))
+    await asyncio.gather(*(_submit(client, person, op("add", subject=song["id"]))
                            for song in songs for person in ("mei", "theo")))
     listed = _now(await _list(client))
     assert 1 + len(listed["next"]) == 2 * len(songs)
@@ -155,12 +155,12 @@ async def test_a_report_answers_under_the_revision_the_list_is_stored_under(
 ) -> None:
     client = await _client(aiohttp_client, world)
     await _three(client)
-    playing = op("play_on", device="phone-1")
+    playing = op("play_on", subject="phone-1")
     await _submit(client, "mei", playing)
     stored = _now(await _list(client))["revision"]
     for number in (1, 2):
-        told = await _submit(client, "mei", op("report", playing=playing["id"], number=number,
-                                               at=float(number)))
+        told = await _submit(client, "mei", op("report", subject=playing["id"], number=number,
+                                               played_seconds=float(number)))
         assert told["payload"]["list"]["revision"] == stored
 
 
@@ -185,12 +185,13 @@ async def test_somebody_removed_from_the_unit_loses_it_on_their_next_call(
     client = await _client(aiohttp_client, world)
     songs = await _three(client)
     await world.fetching().once()
-    playing = op("play_on", device="phone-1")
+    playing = op("play_on", subject="phone-1")
     await _submit(client, "mei", playing)
-    report = op("report", playing=playing["id"], number=1, at=3.0)
+    report = op("report", subject=playing["id"], number=1, played_seconds=3.0)
     assert (await _submit(client, "mei", report))["outcome"] == "complete"
     world.members["mei"].discard(UNIT)
-    later = await _submit(client, "mei", op("report", playing=playing["id"], number=2, at=5.0))
+    later = await _submit(client, "mei", op("report", subject=playing["id"], number=2,
+                                            played_seconds=5.0))
     assert (later["payload"]["reason"], later["payload"]["list"]) == ("no_such_list", None)
     again = await _submit(client, "mei", report)
     assert again["payload"]["reason"] == "no_such_list"
@@ -204,11 +205,11 @@ async def test_somebody_removed_from_the_unit_loses_it_on_their_next_call(
 async def test_the_same_operation_twice_does_it_once(aiohttp_client: Any, world: World) -> None:
     client = await _client(aiohttp_client, world)
     songs = await _find(client)
-    add = op("add", song=songs[0]["id"])
+    add = op("add", subject=songs[0]["id"])
     first, second = await _submit(client, "mei", add), await _submit(client, "mei", add)
     assert first["payload"]["revision"] == second["payload"]["revision"] == 1
     assert _now(await _list(client))["revision"] == 1
-    clash = await _submit(client, "mei", {**add, "song": songs[1]["id"]})
+    clash = await _submit(client, "mei", {**add, "subject": songs[1]["id"]})
     assert clash["payload"]["reason"] == "operation_conflict"
     assert clash["payload"]["list"]["revision"] == 1
 
@@ -220,8 +221,8 @@ async def test_two_people_who_go_past_one_song_at_once_skip_one_song(
     songs = await _three(client)
     entry = _now(await _list(client))["now"]["song"]["id"]
     answers = await asyncio.gather(
-        _submit(client, "mei", op("go_past", entry=entry)),
-        _submit(client, "theo", op("go_past", entry=entry)),
+        _submit(client, "mei", op("go_past", subject=entry)),
+        _submit(client, "theo", op("go_past", subject=entry)),
     )
     assert [a["outcome"] for a in answers] == ["complete", "complete"]
     listed = _now(await _list(client))
@@ -237,7 +238,7 @@ async def test_the_list_and_what_was_played_read_back_from_a_new_store(
     client = await _client(aiohttp_client, world)
     songs = await _three(client)
     entry = _now(await _list(client))["now"]["song"]["id"]
-    await _submit(client, "theo", op("go_past", entry=entry))
+    await _submit(client, "theo", op("go_past", subject=entry))
     before = _now(await _list(client))
     for engine in world.engines:
         await engine.dispose()
@@ -256,7 +257,7 @@ async def test_a_sound_on_its_way_is_unavailable_and_a_song_off_the_list_is_not_
 ) -> None:
     client = await _client(aiohttp_client, world)
     songs = await _find(client)
-    await _submit(client, "mei", op("add", song=songs[0]["id"]))
+    await _submit(client, "mei", op("add", subject=songs[0]["id"]))
     on_its_way = await client.get(f"/v1/music/blobs/{songs[0]['id']}", headers=as_("mei"))
     detail = await client.get(f"/v1/music/songs/{songs[0]['id']}", headers=as_("mei"))
     assert (on_its_way.status, world.maker.made) == (503, [])
@@ -277,7 +278,7 @@ async def test_what_a_phone_did_by_itself_told_late_is_answered_with_the_list_an
 ) -> None:
     client = await _client(aiohttp_client, world)
     await _three(client)
-    first, second = op("play_on", device="one"), op("play_on", device="two")
+    first, second = op("play_on", subject="one"), op("play_on", subject="two")
     await _submit(client, "mei", first)
     await _submit(client, "theo", second)
     late = await _submit(client, "mei", op("pause", playing=first["id"]))
@@ -286,8 +287,8 @@ async def test_what_a_phone_did_by_itself_told_late_is_answered_with_the_list_an
     paused = await _submit(client, "theo", op("pause", playing=second["id"]))
     assert paused["payload"]["list"]["now"]["paused"] is True
     entry = paused["payload"]["list"]["now"]["song"]["id"]
-    await _submit(client, "theo", op("go_past", entry=entry))
-    behind = await _submit(client, "mei", op("go_past", entry=entry))
+    await _submit(client, "theo", op("go_past", subject=entry))
+    behind = await _submit(client, "mei", op("go_past", subject=entry))
     assert behind["outcome"] == "complete"
     assert behind["payload"]["list"]["revision"] == behind["payload"]["revision"]
 
@@ -297,18 +298,18 @@ async def test_a_report_old_equal_under_another_identity_of_an_ended_or_anothers
 ) -> None:
     client = await _client(aiohttp_client, world)
     await _three(client)
-    playing = op("play_on", device="one")
+    playing = op("play_on", subject="one")
     entry = (await _submit(client, "mei", playing))["payload"]["list"]["now"]["song"]["id"]
-    kept = op("report", playing=playing["id"], number=5, entry=entry, at=30.0)
+    kept = op("report", subject=playing["id"], number=5, entry=entry, played_seconds=30.0)
     assert (await _submit(client, "mei", kept))["outcome"] == "complete"
     store = world.store()
     before = await store.held(UNIT)
     refused = [
-        ("mei", op("report", playing=playing["id"], number=4, entry=entry, at=90.0),
+        ("mei", op("report", subject=playing["id"], number=4, entry=entry, played_seconds=90.0),
          "stale_report"),
-        ("mei", op("report", playing=playing["id"], number=5, entry=entry, at=90.0),
+        ("mei", op("report", subject=playing["id"], number=5, entry=entry, played_seconds=90.0),
          "stale_report"),
-        ("theo", op("report", playing=playing["id"], number=6, entry=entry, at=90.0),
+        ("theo", op("report", subject=playing["id"], number=6, entry=entry, played_seconds=90.0),
          "ended_playing"),
     ]
     for person, report, reason in refused:
@@ -320,9 +321,9 @@ async def test_a_report_old_equal_under_another_identity_of_an_ended_or_anothers
     after = await store.held(UNIT)
     assert after == before and after is not None and after.music.now is not None
     assert (after.music.now.at, after.report and after.report.id) == (30.0, kept["id"])
-    await _submit(client, "theo", op("play_on", device="two"))
-    ended = await _submit(client, "mei", op("report", playing=playing["id"], number=7,
-                                            entry=entry, at=90.0))
+    await _submit(client, "theo", op("play_on", subject="two"))
+    ended = await _submit(client, "mei", op("report", subject=playing["id"], number=7,
+                                            entry=entry, played_seconds=90.0))
     assert (ended["payload"]["reason"], ended["payload"]["list"]["player"]["device"]) == (
         "ended_playing", "two")
     moved = await store.held(UNIT)

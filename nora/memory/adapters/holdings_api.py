@@ -18,7 +18,13 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id
+from nora.memory.adapters.api import (
+    ClaimListParams,
+    _map_page_read,
+    _viewer_id,
+    person_ref,
+    room_ref,
+)
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     RoomLabel,
@@ -28,7 +34,7 @@ from nora.memory.app.api_reads import (
 from nora.memory.app.holdings import HoldingReads, ShownHolding, Words
 from nora.memory.app.member_reads import MemberAccess, MemberGraph
 from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 HOLDINGS_DESCRIPTION = (
     "What Nora holds, as the signed-in person may see it: what happened and what was counted, "
@@ -69,20 +75,6 @@ class HoldingListParams(ClaimListParams):
         return self
 
 
-class HoldingPerson(BaseModel):
-    """An active person a row concerns."""
-
-    id: str
-    name: str
-
-
-class HoldingRoom(BaseModel):
-    """The shared room a row came from, under the id the rooms list gives it."""
-
-    id: str
-    name: str | None = None
-
-
 class HoldingLine(BaseModel):
     """An edge leaving the row, to a row the viewer may see; the other end may lie outside
     the page, or be of a kind this read does not send, and keeps its id."""
@@ -109,8 +101,8 @@ class Holding(BaseModel):
         "what came from outside, a platform's report, or Nora's own reaction or removal, "
         "which the store does not mark. Always null for an aggregate, a claim and an "
         "intention."))
-    people: list[HoldingPerson]
-    room: HoldingRoom | None = None
+    people: list[PersonRef]
+    room: RoomRef | None = None
     state: HoldingState | None = Field(None, description=(
         "A claim's or an intention's state; null for an item or an aggregate."))
     reasoning: str | None = None
@@ -137,15 +129,11 @@ class HoldingDetail(Holding):
     thread: str | None = None
 
 
-def _person(person: Any) -> HoldingPerson:
-    return HoldingPerson(id=person.id, name=person.name)
-
-
 def _fields(shown: ShownHolding) -> dict[str, Any]:
     return {
         "id": shown.id, "kind": shown.kind, "form": shown.form, "at": shown.at, "by": shown.by,
-        "people": [_person(p) for p in shown.people],
-        "room": HoldingRoom(id=shown.room.id, name=shown.room.name) if shown.room else None,
+        "people": [person_ref(p) for p in shown.people],
+        "room": room_ref(shown.room),
         "state": shown.state, "reasoning": shown.reasoning, "confidence": shown.confidence,
         "due_at": shown.due_at, "ended_at": shown.ended_at, "ending": shown.ending,
         "lines": [HoldingLine(type=line.type, to=line.to) for line in shown.lines],  # type: ignore[arg-type]
