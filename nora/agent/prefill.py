@@ -11,7 +11,7 @@ from typing import Any
 from nora.domain.composed import Composed, compose_body, legacy_composed
 from nora.domain.identity import room_handle, sender_handle
 
-from ..domain.asked_about import AboutMissing, AskedAbout
+from ..domain.asked_about import AskedAbout
 from ..domain.blocks import (
     BlockKey,
     ContextBlock,
@@ -25,6 +25,7 @@ from ..domain.computer_context import ComputerView
 from ..domain.context_data import RoomLine
 from ..domain.external_files import render_file_links
 from ..domain.framing import (
+    ABOUT_MISSING,
     CLOSING_LINE,
     SPOKEN_TURN,
     TAG_HEADER,
@@ -273,13 +274,6 @@ def _replying_to_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
     )
 
 
-_MISSING: Mapping[AboutMissing, str] = {
-    "unread": "it could not be read just now",
-    "not_shown": "it is gone or cannot be shown in this room",
-    "nothing_to_read": "a person or a place has no text of its own here",
-}
-
-
 def _asked_about_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
     """What the person had open, as code resolved it; one that did not resolve says only why."""
     about, found = ctx.message.about, ctx.asked_about or AskedAbout(missing="unread")
@@ -288,7 +282,7 @@ def _asked_about_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
     if found.missing is not None:
         return ContextBlock(
             name="asked_about", attrs=(("kind", about.kind), ("status", "unavailable"),
-                                       ("why", _MISSING[found.missing])),
+                                       ("why", ABOUT_MISSING[found.missing])),
             body=compose_body(""), when_empty="self_close")
     record = (graph_handles({found.graph_id})[found.graph_id] if found.graph_id is not None
               else about.id)
