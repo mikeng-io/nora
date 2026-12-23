@@ -372,3 +372,41 @@ test("what the conversation was asked about goes with the belief that is forgott
   await press(inSlip(TEA.text!, "Forget it"));
   await sees(() => expect(talk.about.get()).toBeNull());
 });
+
+test("a belief whose first try was not heard stays when another is left at the proof, and is as Nora tells it while she lists it", async () => {
+  const { held, client } = await open(off, [silence, asks], [TEA, RUN]);
+  held.beliefs = [{ ...TEA, state: "disputed", disputed_at: "2026-11-21T09:00:00Z" }, RUN];
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).textContent).toContain(OTHERS));
+  held.beliefs = [RUN];
+  await act(async () => client.invalidateQueries({ queryKey: ["claims"] }));
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(button("close")).toBeDefined());
+  await press(button("close"));
+  await sees(() => expect(inSlip(TEA.text!, "Forget it")?.disabled).toBe(false));
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+});
+
+test("a belief that Nora hides before her answer is here stays until it is", async () => {
+  const { held, client } = await open(off, [silence], [TEA, RUN]);
+  const { api } = await import("../api/client");
+  let answer = () => {};
+  const late = new Promise<void>((go) => { answer = go; }), post = vi.mocked(api.POST).getMockImplementation() as (...a: unknown[]) => unknown;
+  vi.mocked(api.POST).mockImplementation(((...a: unknown[]) => late.then(() => post(...a))) as never);
+  await press(inSlip(TEA.text!, "That's wrong"));
+  held.beliefs = [RUN];
+  await act(async () => client.invalidateQueries({ queryKey: ["claims"] }));
+  expect(slips()).toEqual([TEA.text, RUN.text]);
+  await act(async () => answer());
+  await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")?.textContent).toContain("Nora did not answer"));
+});
+
+test("a belief that Nora refuses to speak about is not kept", async () => {
+  const { held } = await open(off, [silence, { status: 200, body: { outcome: "rejected" } }], [TEA, RUN]);
+  held.beliefs = [RUN];
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")).not.toBeNull());
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slips()).toEqual([RUN.text]));
+});

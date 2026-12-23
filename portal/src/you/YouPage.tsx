@@ -67,10 +67,11 @@ type Claims = Schemas["claims.list"];
 const without = (id: string) => (said?: Claims): Claims | undefined => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((c) => c.id !== id) } } : said;
 /** What stays on the page for this visit though Nora hides it: called wrong, so that it can still be forgotten, or spoken about without an answer, so that it can be tried again. */
 type Kept = ReadonlyMap<string, { claim: Claim; wrong: boolean }>;
-/** The list with what is kept, each where it stood. */
+/** The list with what is kept, each where it stood; one that Nora still lists is as she tells it. */
 function withKept(said: Claims, kept: Kept): Claims {
   if (!kept.size) return said;
-  const items = [...(said.payload?.items ?? []).filter((c) => !kept.has(c.id)), ...[...kept.values()].map((k) => k.claim)].sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
+  const listed = said.payload?.items ?? [], gone = [...kept.values()].map((k) => k.claim).filter((c) => !listed.some((l) => l.id === c.id));
+  const items = [...listed, ...gone].sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
   return { ...said, payload: { complete: true, next_cursor: null, order: "default", ...said.payload, items } };
 }
 
@@ -119,6 +120,8 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
   const tell = async (kind: "dispute" | "forget") => {
     const id = unheard.current[kind] ?? crypto.randomUUID();
     let answer = "unavailable";
+    // Nora may hide it before her answer is here.
+    keep(wrong);
     const done = await act(async (person) => {
       const told = await withProof(() => acted(api.POST("/v1/intake/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind, unit: claim.unit, subject: claim.id } })));
       answer = told.outcome;
@@ -136,7 +139,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
       if (kind === "forget" && talk.about.get()?.id === claim.id) talk.about.set(null);
       // What rests on it may not stay on another page either.
       for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
-    } else keep(unheard.current[kind] || wrong ? wrong : null);
+    } else keep(wrong || Object.keys(unheard.current).length ? wrong : null);
     await client.invalidateQueries({ queryKey: ["claims"] });
   };
   return (
