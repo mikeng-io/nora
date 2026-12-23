@@ -20,7 +20,7 @@ from nora.agent.catalog.model import NativeTool, ToolGroup
 from nora.agent.egress import LeakGuard
 from nora.agent.surface import MUSIC_TOOLS
 from nora.app.composition_skills import known_tools, skill_dirs
-from nora.doctrine.loader import AUDIENCES
+from nora.doctrine.loader import AUDIENCES, Doctrine, render_section
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -127,10 +127,12 @@ class Herself:
     def screen(self) -> Callable[[str], str | None]:
         """The words as they may be told: None for none, and for any that hold a line of the
         doctrine, whichever audience it is written for, or its canary."""
-        guards = [LeakGuard(self.doctrine.get(applies_to=audience), self.canary)
-                  for audience in AUDIENCES]
-        return lambda text: (
-            text if text and not any(guard.check(text) for guard in guards) else None)
+        sections = {section.name: section for audience in AUDIENCES
+                    for section in self.doctrine.get(applies_to=audience).sections}
+        text = "\n".join(render_section(kind=s.kind, name=s.name, description=s.description,
+                                        body=s.body) for s in sections.values())
+        guard = LeakGuard(Doctrine((), text, text, "", "", 0), self.canary)
+        return lambda words: words if words and guard.check(words) is None else None
 
 
 class SystemTool(BaseModel):
