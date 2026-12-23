@@ -599,3 +599,10 @@ def test_render_presence_members_is_paste_ready():
 def test_render_presence_members_notes_an_empty_result():
     from nora.app.report import render_presence_members
     assert any("No circles" in line for line in render_presence_members([]))
+
+
+async def test_recognise_is_reached_through_the_command_line(env, capsys):
+    assert await invoke(env, "persons", "recognise", "nobody") == 0
+    assert "nothing changed" in capsys.readouterr().out
+    assert await invoke(env, "persons", "recognise", "stranger") == 1
+    assert "no person 'stranger'" in capsys.readouterr().err

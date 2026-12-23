@@ -23,6 +23,7 @@ type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
 async function open(view: View = "people", { proven = true, until = ".soul, .room, .weft", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
+  const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
   const { sampleProposed: nora } = await import("../api/sample/proposed");
   const { standing } = await import("../api/sample/manage");
@@ -38,7 +39,7 @@ async function open(view: View = "people", { proven = true, until = ".soul, .roo
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view={view} /></QueryClientProvider>));
+  await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view={view} /><ProofAsked /></QueryClientProvider>));
   // Who is there and what stands for them are two reads, and the page shows the first that comes.
   await sees(() => { expect(box.querySelector(until)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
   await act(async () => { await new Promise((told) => setTimeout(told)); });

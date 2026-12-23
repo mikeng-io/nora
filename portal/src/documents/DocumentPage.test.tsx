@@ -25,7 +25,7 @@ async function open(address: string) {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
   let moves = 0;
   router.subscribe("onBeforeNavigate", () => { moves++; });
-  return { at: () => router.state.location.href, moves: () => moves, go: (to: string) => act(async () => { router.history.push(to); }) };
+  return { client, at: () => router.state.location.href, moves: () => moves, go: (to: string) => act(async () => { router.history.push(to); }) };
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
 const named = (name: string, tag = "button, a") => [...box.querySelectorAll<HTMLElement>(tag)].find((e) => (e.getAttribute("aria-label") ?? e.textContent) === name)!;
@@ -69,8 +69,24 @@ test("the tab is called by the document that is read, and by the place of any ot
   await go("/documents/none");
   await shows(() => expect(title()).toBeUndefined());
   expect(document.title).toBe("Documents · Nora");
-  await go("/nowhere");
-  expect(document.title).toBe("There is no page here · Nora");
+});
+
+test("the tab keeps a document's name for as long as that document shows, and no longer", async () => {
+  const { client, go } = await open("/documents/doc-hill"), item = merged.documentItem("doc-hill")!;
+  await shows(() => expect(document.title).toBe("The Peak on Sunday · Nora"));
+  await act(async () => setLanguage("zh-Hant-HK"));
+  expect(document.title).toBe("The Peak on Sunday · Nora");
+  await act(async () => setLanguage("en"));
+  const answers = vi.spyOn(merged, "documentItem").mockReturnValue(null);
+  await act(async () => void client.invalidateQueries());
+  await shows(() => expect(box.textContent).toContain("This document is not there for you."));
+  expect(document.title).toBe("Documents · Nora");
+  answers.mockReturnValue(item);
+  await act(async () => void client.invalidateQueries());
+  await shows(() => expect(document.title).toBe("The Peak on Sunday · Nora"));
+  await go("/documents/doc-hill?version=9");
+  await shows(() => expect(box.textContent).toContain("This version is not there for you."));
+  expect(document.title).toBe("Documents · Nora");
 });
 
 test("an older version says that it is one, and leads to the one that holds now", async () => {

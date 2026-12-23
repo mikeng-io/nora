@@ -11,7 +11,7 @@ from typing import cast
 
 import discord
 
-from nora.domain.activity import Activity, ActivityObservation, Availability
+from nora.domain.activity import Activity, ActivityObservation, Availability, SourceAnswer
 from nora.domain.ports import DiscordPresenceSource, DiscordPresenceState, VoicePresenceSource
 from nora.platform.bridge.cache import find_members
 from nora.platform.discord.adapter import DiscordAdapter
@@ -28,9 +28,14 @@ class DiscordActivity:
         self._presence = presence
         self._voice = voice
 
-    async def observations(self, accounts: frozenset[str]) -> AsyncIterator[ActivityObservation]:
+    async def observations(
+        self, accounts: frozenset[str],
+    ) -> AsyncIterator[ActivityObservation | SourceAnswer]:
         presence = await self._presence.presence(member_ids=accounts) if self._presence else {}
         voice = await self._voice.in_voice(member_ids=accounts) if self._voice else {}
+        for asked, found in ((self._presence, presence), (self._voice, voice)):
+            if asked and accounts:
+                yield SourceAnswer("unavailable" if found is None else "ok")
         at = datetime.now(UTC)
         for account in sorted(accounts):
             state = (presence or {}).get(account)
@@ -66,7 +71,7 @@ class DiscordPresence:
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None:
         """Live per-member presence for `member_ids`, keyed by Discord user
-        id. None when there is no live client or the scan failed; a member
+        id. None when the gateway is not connected or the scan failed; a member
         the client cannot see is simply absent."""
         if not member_ids:
             return {}
@@ -79,7 +84,7 @@ class DiscordPresence:
     def _scan(
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None:
-        client = self._adapter.current_client()
+        client = self._adapter.live_client()
         members = find_members(client, member_ids, accepts=lambda _: True)
         if members is None:
             return None

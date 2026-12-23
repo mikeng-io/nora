@@ -1,7 +1,7 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./contract.gen";
 import { sampled } from "./demo";
-import type { Act } from "./proposed";
+import type { Act, ProofStep } from "./proposed";
 import { sampleFetch } from "./sample/fetch";
 
 export type Schemas = components["schemas"];
@@ -76,6 +76,8 @@ export async function read<T extends { outcome: ReadOutcome; when: string }>(
 export async function acted(call: Promise<Answer<{ outcome: Schemas["OperationOutcome"] }>>): Promise<Act> {
   const { data, error, response } = await call;
   if (response.status === 401 || (error as { error?: string } | undefined)?.error === "different_person") throw new SignedOut();
+  const refused = error as { error?: string; step?: ProofStep } | undefined;
+  if (refused?.error === "fresh_proof_required") return { outcome: "denied", reason: "needs_proof", ...(refused.step && { step: refused.step }) };
   // One she could not read was never taken, and the same again would not be either.
   const outcome = response.status === 400 || response.status === 413 ? "rejected" : data?.outcome;
   return { outcome: outcome === "complete" || outcome === "denied" || outcome === "rejected" ? outcome : "unavailable" };

@@ -8,7 +8,9 @@ import { sampleProposed } from "./sample/proposed";
 
 export type Outcome = "ok" | "nothing_found" | "unavailable";
 export type Read<T> = { outcome: Outcome; when: string; payload: T | null };
-export type Act = { outcome: "complete" | "denied" | "rejected" | "unavailable"; reason?: string };
+/** How somebody proves again that it is them: by signing in, or with the passkey or second factor that they set up. */
+export type ProofStep = "sign_in" | "second_factor";
+export type Act = { outcome: "complete" | "denied" | "rejected" | "unavailable"; reason?: string; step?: ProofStep };
 
 export type Person = { id: string; name: string };
 
@@ -131,7 +133,7 @@ export type Interruption = { state: Exclude<PartState, "ok">; reason: Reason | n
 export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
 /** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. `still` is what is allowed after a statement was taken back. */
-export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; still?: Action[] };
+export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; step?: ProofStep; still?: Action[] };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

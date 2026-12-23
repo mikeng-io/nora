@@ -77,6 +77,7 @@ from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
+from nora.people.app.management_reach import read_while_managing as read_while_managing
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
 from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
 from nora.people.app.portal_access import PortalScopes as PortalScopes

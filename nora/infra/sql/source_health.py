@@ -42,8 +42,9 @@ class SqlSourceHealthLog:
                     conn, source=source, scope=scope, event=event, outcome=outcome,
                     at_ms=at_ms, detail=detail, units=units,
                 )
-        except Exception:
-            log.exception("source health row not written (%s %s %s)", source, event, outcome)
+        except Exception as exc:  # noqa: BLE001 — the error's own text carries the row's detail
+            log.error("source health row not written (%s %s %s): %s",
+                      source, event, outcome, type(exc).__name__)
             return False
         return True
 

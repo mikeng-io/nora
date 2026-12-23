@@ -55,7 +55,14 @@ export const routes: [string, RegExp, Handler][] = [
     return json(merged.documentSearch(body.query));
   }],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string };
+    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
+    if (op.kind !== "end_session") {
+      const on = op.kind === "turn_on_recognition";
+      if (on && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
+      sampleState.recognition = { state: on ? "on" : "off", since: new Date().toISOString() };
+      announce("you");
+      return json({ ...ok({ id: op.id, kind: op.kind, subject: null, outcome: "complete", reason: null }), outcome: "complete" });
+    }
     sampleState.endedSessions.add(op.subject);
     if (op.subject === "session-here") demo.signedIn.set(false);
     announce("you");
@@ -87,6 +94,7 @@ export const routes: [string, RegExp, Handler][] = [
     const body = (await r.json()) as { code: string };
     if (body.code.trim() !== "246810") return json({ error: "That code is not right, or it has expired." }, 401);
     demo.signedIn.set(true);
+    sampleState.signedInAgain = true;
     return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
   }],
 ];

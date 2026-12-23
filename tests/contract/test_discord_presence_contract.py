@@ -83,7 +83,7 @@ class _RealAdapter:
 
     async def start(self) -> None:
         self.client: object = _scene()
-        adapter = SimpleNamespace(current_client=lambda: self.client)
+        adapter = SimpleNamespace(live_client=lambda: self.client)
         self.source = DiscordPresence(adapter=adapter)  # type: ignore[arg-type]
 
     async def stop(self) -> None:
@@ -211,7 +211,7 @@ async def test_an_adapter_that_throws_is_none(real) -> None:
     def _boom() -> object:
         raise RuntimeError("gateway gone")
 
-    adapter = SimpleNamespace(current_client=_boom)
+    adapter = SimpleNamespace(live_client=_boom)
     source = DiscordPresence(adapter=adapter)  # type: ignore[arg-type]
     assert await source.presence(member_ids=frozenset({"42"})) is None
 
@@ -221,7 +221,7 @@ async def test_a_member_object_without_activities_still_answers(real) -> None:
     checked status answer, never a scan failure."""
     guild = _Guild({47: SimpleNamespace(status=discord.Status.online, activities=None)})
     adapter = SimpleNamespace(
-        current_client=lambda: SimpleNamespace(guilds=[guild]),
+        live_client=lambda: SimpleNamespace(guilds=[guild]),
     )
     source = DiscordPresence(adapter=adapter)  # type: ignore[arg-type]
     out = await source.presence(member_ids=frozenset({"47"}))

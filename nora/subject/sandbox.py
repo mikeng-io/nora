@@ -17,7 +17,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.prefill import render_transcript
 from nora.documents.check import check_document
@@ -28,13 +28,13 @@ from nora.domain.models import TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, history
+from nora.infra.sql.engine import create_sync_engine
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
     current_revision,
     head_revision,
     revision_is_known,
     run_migrations,
-    sync_url_for,
 )
 from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
@@ -117,7 +117,7 @@ async def _blank_template(
     # Concurrent runs share the blank: one creates it while the others wait, and nobody
     # terminates its connections or clones it while another run does.
     async with template_clone_lock_async(url):
-        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        admin = create_sql_engine(_maintenance(source_url), autocommit=True)
         quote = admin.dialect.identifier_preparer.quote_identifier
         try:
             async with admin.connect() as conn:
@@ -147,7 +147,7 @@ async def _blank_template(
         # cleanup can distinguish abandoned copies because pg_database has no creation timestamp.
         private_name = f"{name}_run_{new_run_id()}"
         private_url = _sibling(source_url, private_name)
-        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        admin = create_sql_engine(_maintenance(source_url), autocommit=True)
         try:
             async with admin.connect() as conn:
                 await conn.execute(sa.text(
@@ -175,7 +175,7 @@ async def _migrate_new_blank(
     try:
         await migrate_blank(url)
     except (Exception, asyncio.CancelledError):
-        admin = create_async_engine(_maintenance(url), isolation_level="AUTOCOMMIT")
+        admin = create_sql_engine(_maintenance(url), autocommit=True)
         name = admin.dialect.identifier_preparer.quote_identifier(make_url(url).database or "")
         try:
             async with admin.connect() as conn:
@@ -189,7 +189,7 @@ async def close_private_blank_templates() -> None:
     """Drop private templates once at run end because cases share them. Attempt every drop
     independently so a cleanup failure neither stops the rest nor changes the measurement."""
     for source_url, private_name in list(_private_blanks.items()):
-        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        admin = create_sql_engine(_maintenance(source_url), autocommit=True)
         quote = admin.dialect.identifier_preparer.quote_identifier
         try:
             async with admin.connect() as conn:
@@ -235,7 +235,7 @@ async def sweep_stale_private_blank_templates(
     cutoff = (now or datetime.now(UTC)) - older_than
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"
-    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    admin = create_sql_engine(_maintenance(source_url), autocommit=True)
     quote = admin.dialect.identifier_preparer.quote_identifier
     swept: list[str] = []
     try:
@@ -264,7 +264,7 @@ async def sweep_stale_private_blank_templates(
 
 def _exists(url: str) -> bool:
     """Check through postgres because a failed direct connection cannot prove absence."""
-    admin = sa.create_engine(sync_url_for(_maintenance(url)))
+    admin = create_sync_engine(_maintenance(url))
     try:
         with admin.connect() as conn:
             return bool(conn.execute(
@@ -357,7 +357,7 @@ async def sandbox_database(
     if template is None:
         template = await _blank_template(source_url, migrate_blank=migrate_blank)
     name = name or f"{make_url(source_url).database}_sb_{uuid.uuid4().hex[:12]}"
-    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    admin = create_sql_engine(_maintenance(source_url), autocommit=True)
     quote = admin.dialect.identifier_preparer.quote_identifier
     created = False
 
@@ -701,7 +701,7 @@ async def restored_room(
             held = await history.message_ids_as_of(conn, platform, conversation_id, at)
     finally:
         await source.dispose()
-    target = create_async_engine(subject.database_url)
+    target = create_sql_engine(subject.database_url)
     try:
         async with target.connect() as conn:
             restored = {int(i) for i in (await conn.execute(

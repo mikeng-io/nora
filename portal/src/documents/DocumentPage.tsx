@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { ChevronLeft, History, MessageCircle, Paperclip, Presentation, Printer } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { lazy, Suspense, useMemo, useRef, type CSSProperties } from "react";
 import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { NotThere, Waiting } from "../shell/states";
+import { useOwnName } from "../shell/tab";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import type { Reading } from "./address";
@@ -35,8 +36,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
   const sheet = useRef<HTMLDivElement>(null);
   const paper = usePaper([id, version, slide === undefined].join()), busy = preparing.use();
   // The name of the tab is also what a saved print is called.
-  const title = shown?.title;
-  useEffect(() => { if (title) document.title = `${title} · Nora`; }, [title]);
+  useOwnName(shown?.title);
 
   const router = useRouter();
   const navigate = useNavigate();

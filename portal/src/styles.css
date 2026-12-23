@@ -153,8 +153,8 @@ p.danger { color: var(--bad); }
 .mus-song h2 { font-size: clamp(24px, 6cqw, 34px); line-height: 1.12; letter-spacing: calc(-.02em * var(--tight)); }
 .mus-song > p { margin-top: 4px; }
 .mus h2, .mus li b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mus-whose { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--soft); font-size: 13px; }
-.mus-whose .av { width: 20px; height: 20px; }
+.mus-song .cloth { width: 72px; border-radius: 12px; margin-bottom: 14px; }
+.mus-song > .mus-whose { margin-top: 10px; color: var(--soft); font-size: 13px; }
 /* The song as a length of thread, as thick as it is loud. Copper is drawn in a window that is slid along it. */
 .mus-along { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; width: min(100%, 420px); margin-top: 20px; }
 .mus-along .mono { justify-self: start; }
@@ -196,8 +196,8 @@ p.danger { color: var(--bad); }
 .found .take::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .found .take:hover { background: none; }
 .found .song .ib:not(.take) { position: relative; z-index: 1; color: var(--soft); }
-.found .cloth { width: 56px; overflow: hidden; }
-.pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .24s var(--in); }
+.found .cloth { width: 56px; }
+.pic { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; opacity: 0; transition: opacity .24s var(--in); }
 .pic.there { opacity: 1; }
 .found .done .cloth { opacity: .5; }
 .found .done .take { color: var(--ok); }
@@ -1481,11 +1481,12 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
-  /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. */
+  /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. Both weigh less than the
+     library's rules for a row under a pointer or a sliding finger, whose highlight they would cover. */
   .rail .lg-menu-item { min-height: 34px; font-weight: 500; }
-  .rail .lg-menu-item:has([aria-current]) { background: var(--p4); color: var(--copper-t); }
+  .rail .lg-menu-item:where(:has([aria-current])) { background: var(--p4); color: var(--copper-t); }
   .rail .lg-menu-separator { margin: 2px; border: 0; }
-  .rail .lg-menu-separator + .lg-menu-item { min-height: 40px; background: var(--petal-w); font-weight: 600; }
+  .rail .lg-menu-item:where(.lg-menu-separator + *) { min-height: 40px; background: var(--petal-w); font-weight: 600; }
   @media (max-height: 520px) { .rail .lg-menu { zoom: 1; } .rail .lg-menu-item { min-height: 28px; padding-block: 3px; } }
   .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; } .rail .lg-menu-icon img { width: 24px; height: 24px; margin: -2px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
@@ -1738,6 +1739,7 @@ section > .kept:first-child { margin-top: 0; }
 
 .proof { display: grid; gap: 16px; padding: 4px 4px 8px; }
 .proof .b { justify-self: start; min-height: 44px; }
+.proof form { display: grid; gap: 12px; }
 
 @container (max-width: 700px) {
   .person1 { grid-template-columns: minmax(0, 1fr); padding: 18px; }

@@ -155,8 +155,9 @@ preference is unavailable to the reader, and a changed preference stops later
 input from reaching a model. Only the holder may clear their preference.
 
 The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
-the same way. Its holder may turn it off from any room by asking Nora, and only they may turn
-it on again.
+the same way. Its holder may turn it off from any room by asking Nora, and turns it on again with
+fresh proof. An installation that does not run [these stores](#where-each-fact-is-held) yet has no sign-in to
+prove it with, so there, and only there, the operator turns it on at the host when the person asks.
 
 ## Lifecycle
 

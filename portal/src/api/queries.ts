@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, every, read, Unavailable, Unserved } from "./client";
+import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
 import { sampled } from "./demo";
 import { holders, keepers, places, standing } from "./managed";
 import { portalLines } from "./messages";
@@ -13,8 +13,16 @@ export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   return answer;
 }
 
+/** Whether Nora recognises the one who asks in pictures. She leaves it out when she could not read it, which is never "off". */
+async function recognised(): Promise<Read<Schemas["RecognitionItem"]>> {
+  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
+  const recognition = payload?.items.length === 1 ? payload.items[0]!.recognition : null;
+  if (!recognition) throw new Unavailable(when);
+  return { outcome, when, payload: recognition };
+}
+
 /** Who is signed in. Nora names one person, the one who asks; anything else says nobody. */
-async function own(): Promise<Read<Me>> {
+export async function own(): Promise<Read<Me>> {
   const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
   const [person, ...others] = payload?.items ?? [];
   if (!person || others.length) throw new Unavailable(when);
@@ -25,6 +33,7 @@ async function own(): Promise<Read<Me>> {
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
   people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
+  recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
