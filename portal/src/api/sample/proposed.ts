@@ -1,39 +1,35 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
-import type {
-  Act, Answer, LngLat, Person, ClientGrant, Draft, Look, MapEvent, MapPlace,
-  Offer, Read, ThreadExtra, Whole,
-} from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, LineCard, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
-import { demo } from "../demo";
-import { ago, at, page, people, rooms } from "./common";
-import { peakMoment, sampleEvents, samplePlace, samplePlaces } from "./days";
-import { sampleManage } from "./manage";
-import { blobs, mediaOf } from "./pictures";
-import { announce, sampleState } from "./state";
+import { ago, page, people, rooms } from "./common";
+import { peakMoment } from "./days";
+import { propose } from "./drafts";
+import { goWith } from "./files";
+import { blobs, mediaOf, type Picture } from "./pictures";
+import { announce, sampleState, type AddedEvent } from "./state";
 import { threadRoom } from "./threads";
-import { now as clockNow } from "../../now";
+import { now as clockNow, nowMs } from "../../now";
+import { calendar, writtenDay } from "../../time";
 
 const { you, theo, mei, ravi } = people;
 
-function read<T>(payload: T | null): Read<T> {
-  return { outcome: payload === null ? "nothing_found" : "ok", when: clockNow().toISOString(), payload };
-}
-
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null };
+type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null; attachments: SaidLine["attachments"] };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): LineCard => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
   ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, card: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
+
+const file = (id: string, kind: SaidLine["attachments"][number]["kind"], name: string | null, media_type: string, size: number, hash = "0".repeat(64)): SaidLine["attachments"][number] =>
+  ({ id: `att-${id}`, kind, name, sent_at: ago(24), blob: { key: id, hash, media_type, size, width: null, height: null } });
+const photo = (key: Picture, name: string) => file(key, "image", name, "image/png", 1_240_000, blobs().find((b) => b.key === key)!.hash);
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -42,6 +38,8 @@ let lines: SaidLine[] = [
   line("h4", "nora", ago(24 * 10 + 1.88), "Then I'll leave it until you say."),
   line("h5", "person", ago(24 * 4 + 1), "can you put sunday's walk in one page, last time everyone asked me the same thing"),
   line("h6", "nora", ago(24 * 4 + 0.9), "Done. The way up, who brings what, and when you should be back down.", { card: card({ type: "Open", props: { kind: "document", id: "doc-hill" } }) }),
+  line("v1", "person", ago(24 * 3 + 1), "", { attachments: [file("file-tune", "voice", null, "audio/wav", 16_044)] }),
+  line("v2", "nora", ago(24 * 3 + 0.9), "I heard it: two notes and no words. Did you mean to say something?"),
   line("h7", "person", ago(24 * 2 + 3), "how many days in kyoto are still empty"),
   line("h8", "nora", ago(24 * 2 + 2.9), "Two of the five. Day three has only the tram, and day one is the river and an early night.", {
     card: card(
@@ -49,7 +47,7 @@ let lines: SaidLine[] = [
       { type: "Open", props: { kind: "document", id: "doc-kyoto" } },
     ),
   }),
-  line("l1", "person", ago(29.2), "can you find somewhere for wednesday, 8 people, not loud"),
+  line("l1", "person", ago(29.2), "can you find somewhere for wednesday, 8 people, not loud. last time looked like this", { attachments: [photo("street", "the street.png"), photo("harbour", "the harbour.png"), file("file-kyoto", "file", "who is coming.csv", "text/csv", 4_100)] }),
   line("l2", "nora", ago(29), "Two that fit. Harbour Lane is the quiet one. Kiln Street is closer, but you would be shouting by nine.", {
     card: card(
       { type: "Compare", props: { offer: "offer-dinner", options: [
@@ -68,7 +66,6 @@ const PAGE = 6;
 /** She takes one message after the other, each in a turn of its own. */
 let turns: Promise<void> = Promise.resolve();
 let seq = 5;
-const drafts = new Map<string, Draft>();
 
 const SUGGESTED = (Object.keys(en) as MessageKey[]).filter((k) => k.startsWith("talk.suggest."));
 /** What was asked, in English when it is one of the suggestions in another language. */
@@ -77,13 +74,31 @@ function inEnglish(text: string): string {
   return key ? en[key] : text;
 }
 
-function reply({ text, about, reply_to }: Said): { text: string; card?: LineCard } {
+/** An event asked for in the words that the map writes, which is all that Nora is told of it. */
+function eventIn(said: string): AddedEvent | null {
+  for (const key of ["add.message", "add.messageAlone"] as const) {
+    const m = new RegExp(`^${t(key).replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, "(?<$1>.+?)")}$`).exec(said)?.groups;
+    const date = m && [0, 1, 2, 3].map((d) => calendar.dateAt(nowMs() + d * 86_400_000)).find((d) => writtenDay(d, true) === m.day), room = Object.values(rooms).find((r) => r.name === m?.room);
+    if (!m || !date || !room) continue;
+    const [from, to] = [m.from!, m.to!].map((time) => new Date(calendar.instant(date, time)).toISOString()) as [string, string];
+    return { thread: `thread-added-${seq++}`, title: m.title!, room: room.id, from, to, where: m.where!, invited: [you, theo, mei, ravi].filter((p) => m.names?.includes(p.name)).map((p) => p.id) };
+  }
+  return null;
+}
+
+function reply({ text, about, reply_to, attachments }: Said, own: string): { text: string; card?: LineCard } {
+  const event = eventIn(text);
+  if (event) {
+    sampleState.events.push(event);
+    threadRoom[event.thread] = event.room;
+    announce("threads");
+    return { text: event.invited.length ? "I have it. I will ask them, and tell you who comes." : "I have it, and I will remind you.", card: card({ type: "Open", props: { kind: "thread", id: event.thread } }) };
+  }
   const answers = reply_to ? reply_to.part ?? lines.find((l) => l.id === reply_to.message_id)?.text ?? "" : "";
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
-    const id = `draft-${seq}`;
-    drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
-    return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
+    propose(`I'll be about ${/half/.test(asked) ? "half an hour" : "20 minutes"} late on Wednesday. Start without waiting.`, own);
+    return { text: "This is what I would send. Say yes and it goes exactly like this." };
   }
   if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
@@ -102,6 +117,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: LineCard
       card: card({ type: "Map", props: { at: clockNow().toISOString(), people: [theo.id] } }),
     };
   }
+  if (attachments.length) return { text: attachments.length > 1 ? `I have all ${attachments.length} of them, in the order you sent them.` : "I have it." };
   if (reply_to) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
   if (about) return { text: "What would you like changed? I will tell you when it is." };
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
@@ -124,7 +140,7 @@ async function answer(said: Said, own: string) {
     stands(own, "working", step);
     await pause(1500);
   }
-  const { text, ...more } = reply(said);
+  const { text, ...more } = reply(said, own);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   stands(own, "answered");
 }
@@ -137,178 +153,24 @@ export function sampleLines(cursor: string | null) {
 }
 
 /** Records the message once, then the sample answers it the way a pass would: step by step, then whole. */
-export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
+export function sampleSay({ id, text, about = null, reply_to = null, attachments: named = [] }: { id: string; text: string; attachments?: Parameters<typeof goWith>[0] } & Partial<Omit<Said, "attachments">>): { line: string; at: string } | null {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.sent_at };
-  const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
+  const at = clockNow().toISOString(), attachments = goWith(named, at);
+  if (!attachments) return null;
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, attachments, answer: { state: "waiting", step: null } })];
   announce("conversation");
-  turns = turns.then(() => answer({ text, about, reply_to }, own));
+  turns = turns.then(() => answer({ text, about, reply_to, attachments }, own));
   return { line: own, at };
 }
 
 /* threads */
 
-/** Why a place is not changed: it is gone, not the viewer's, or changed since they saw it. */
-function notAsSeen(id: string, revision: number): Act | null {
-  const place = samplePlaces().find((p) => p.id === id);
-  const reason = !place ? "no_such_place" : place.revision === null ? "not_yours" : place.revision !== revision ? "stale_revision" : null;
-  return reason && { outcome: "rejected", reason };
-}
-
-const roomName = (id: string | null) => Object.values(rooms).find((r) => r.id === id)?.name ?? null;
-
-function offer(): Offer {
-  const by = (option: string) => [mei, ravi, theo, you].filter((p) => sampleState.picks.get(p.id) === option);
-  return {
-    id: "offer-dinner",
-    thread: "thread-dinner",
-    question: "Which place?",
-    room: rooms.hikers.name,
-    open_until: at(0, 20),
-    mine: sampleState.picks.get(you.id) ?? null,
-    options: [
-      { id: "harbour", label: "Harbour Lane", detail: "Quiet, by the pier", place: samplePlace("pier"), picked_by: by("harbour") },
-      { id: "kiln", label: "Kiln Street", detail: "Closer, and louder", place: samplePlace("kiln"), picked_by: by("kiln") },
-    ],
-  };
-}
-
 export const sampleProposed = {
-  async draft(id: string): Promise<Read<Draft>> {
-    return read(drafts.get(id) ?? null);
-  },
-  /** Takes the yes to exactly the words that were read, once. They are sent a moment later. */
-  async approveDraft(id: string): Promise<Act> {
-    if (demo.offline.get()) return { outcome: "unavailable" };
-    const draft = drafts.get(id);
-    if (draft?.state !== "waiting") return { outcome: "rejected", reason: "not_waiting" };
-    const stands = (state: Draft["state"]) => (drafts.set(id, { ...draft, state }), announce("conversation"));
-    stands("approved");
-    void pause(1500).then(() => stands("sent"));
-    return complete;
-  },
-
-  async threadExtra(id: string): Promise<Read<ThreadExtra>> {
-    if (!(id in threadRoom)) return read<ThreadExtra>(null);
-    return read({
-      thread: id,
-      offer: id === "thread-dinner" ? "offer-dinner" : null,
-      stoppable: id === "thread-passport",
-    });
-  },
-  async offer(id: string): Promise<Read<Offer>> {
-    return read(id === "offer-dinner" ? offer() : null);
-  },
-  async pick(offerId: string, option: string): Promise<Act> {
-    if (offerId !== "offer-dinner") return { outcome: "rejected", reason: "no_such_offer" };
-    await pause(250);
-    sampleState.picks.set(you.id, option);
-    announce("offers");
-    announce("conversation");
-    return complete;
-  },
-  async stop(threadId: string): Promise<Act> {
-    await pause(250);
-    sampleState.stopped.add(threadId);
-    announce("threads");
-    return complete;
-  },
   /** A sample control: another person answers the offer, so a change arrives in place. */
   theoPicks() {
-    sampleState.picks.set(theo.id, "harbour");
+    sampleState.picks.set(`offer-dinner/${theo.id}`, "harbour");
     announce("offers");
-    announce("threads");
-    announce("conversation");
   },
-
-  /* What lies on the map. */
-  async mapPlaces(): Promise<Read<Whole<MapPlace>>> {
-    return read({ items: samplePlaces(), complete: true });
-  },
-  async mapEvents(): Promise<Read<Whole<MapEvent>>> {
-    return read({ items: sampleEvents(), complete: true });
-  },
-  async answerEvent(thread: string, answer: Answer): Promise<Act> {
-    await pause(150);
-    sampleState.answers.set(`${thread}/${you.id}`, answer);
-    announce("map");
-    return complete;
-  },
-  async addPlace({ name, note, at, room }: { name: string; note: string; at: LngLat; room: string }): Promise<Act & { id: string }> {
-    await pause(250);
-    const id = `place-added-${seq++}`;
-    sampleState.places.push({ id, name, kind: "saved", use: null, by: [you], note: note || null, circle: roomName(room), at, radius_m: 60, revision: 1 });
-    announce("map");
-    return { ...complete, id };
-  },
-  /** Renames a place the viewer saved, or removes it; `revision` is the one they saw. */
-  async renamePlace(id: string, name: string, revision: number): Promise<Act> {
-    await pause(250);
-    const refused = notAsSeen(id, revision);
-    if (refused) return refused;
-    sampleState.renamed.set(id, { name, revision: revision + 1 });
-    announce("map");
-    return complete;
-  },
-  async removePlace(id: string, revision: number): Promise<Act> {
-    await pause(250);
-    const refused = notAsSeen(id, revision);
-    if (refused) return refused;
-    sampleState.removedPlaces.add(id);
-    announce("map");
-    return complete;
-  },
-  /** Adding an event is a message to Nora. She takes it, holds it as a thread a moment later and answers. */
-  async addEvent(e: { text: string; title: string; from: string; to: string; room: string; invited: string[] }): Promise<Act> {
-    await pause(250);
-    lines = [...lines, line(`l${seq++}`, "person", clockNow().toISOString(), e.text)];
-    announce("conversation");
-    void pause(2500).then(() => {
-      const id = `thread-added-${seq++}`;
-      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, to: e.to, invited: e.invited });
-      threadRoom[id] = e.room;
-      lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), e.invited.length ? "I have it. I will ask them, and tell you who comes." : "I have it, and I will remind you.", { card: card({ type: "Open", props: { kind: "thread", id } }) })];
-      announce("threads");
-      announce("conversation");
-    });
-    return complete;
-  },
-  async people(): Promise<Read<Person[]>> {
-    return read([you, theo, mei, ravi]);
-  },
-  async person(id: string): Promise<Read<Person>> {
-    return read([you, theo, mei, ravi].find((p) => p.id === id) ?? null);
-  },
-  async looks(): Promise<Read<{ person: string; look: Look }[]>> {
-    return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
-  },
-  async setLook(look: Look): Promise<Act> {
-    sampleState.looks.set(you.id, look);
-    announce("people");
-    return complete;
-  },
-  async roomPeople(room: string): Promise<Read<Person[]>> {
-    if (room === rooms.hikers.id) return read([you, theo, mei, ravi]);
-    if (room === rooms.flat.id) return read([you, theo]);
-    return read<Person[]>(null);
-  },
-  async roomThreads(room: string): Promise<Read<string[]>> {
-    return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-
-  async clients(): Promise<Read<ClientGrant[]>> {
-    return read([
-      { id: "grant-cli", claimed_name: "nora on Ines's laptop", kinds: null, approved_at: ago(24 * 10), current: true },
-      { id: "grant-notes", claimed_name: "Trail notes", kinds: ["files.publish", "files.revise", "intake.message"], approved_at: ago(24 * 31), current: false },
-    ].filter((g) => !sampleState.endedGrants.has(g.id)));
-  },
-  async endClient(id: string): Promise<Act> {
-    sampleState.endedGrants.add(id);
-    announce("you");
-    return complete;
-  },
-
-  ...sampleManage,
 };

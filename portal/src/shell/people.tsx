@@ -1,21 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId } from "react";
-import type { Look } from "../api/proposed";
 import { q } from "../api/queries";
 import { inLanguage, t, type MessageKey } from "../i18n";
-import { face, hue, looks } from "./looks";
+import { face, hue, looks, type Look } from "./looks";
 import { useMe } from "./session";
 
 export { hue };
 
 /** `name` is null when Nora cannot tell it. */
 type Person = { id: string; name: string | null };
-export const nameOf = ({ name }: Pick<Person, "name">) => name ?? t("manage.unnamed");
+export const nameOf = ({ name }: Pick<Person, "name">, inside = false) => name ?? t(inside ? "graph.somebodyInside" : "graph.somebody");
 
 /** Draws everyone as they chose to be drawn. */
 export function useLooks() {
-  const chosen = useQuery(q.looks).data?.payload;
-  useEffect(() => looks.set(new Map(chosen?.map((c) => [c.person, c.look]))), [chosen]);
+  const seen = useQuery(q.people).data?.payload?.items;
+  useEffect(() => looks.set(new Map(seen?.flatMap(({ id, look }) => (look ? [[id, look]] : [])))), [seen]);
 }
 
 /** A person's picture, beside their name unless it is `alone`. `look` shows them as they would be, before they have chosen it. */
@@ -36,11 +35,11 @@ export function Avatar({ person, large = false, alone = false, look }: { person:
 export function Avatars({ people }: { people: Person[] }) {
   const rest = people.slice(4);
   return (
-    <span className="avs" {...(people.length > 0 && { role: "img", "aria-label": list().format(people.map(nameOf)) })}>
+    <span className="avs" {...(people.length > 0 && { role: "img", "aria-label": list().format(people.map((p, i) => nameOf(p, i > 0))) })}>
       {people.slice(0, 4).map((p) => (
         <Avatar key={p.id} person={p} />
       ))}
-      {rest.length > 0 && <span className="av av-rest" aria-hidden="true" title={list().format(rest.map(nameOf))}>+{rest.length}</span>}
+      {rest.length > 0 && <span className="av av-rest" aria-hidden="true" title={list().format(rest.map((p, i) => nameOf(p, i > 0)))}>+{rest.length}</span>}
     </span>
   );
 }
@@ -50,7 +49,7 @@ export const list = inLanguage((l) => new Intl.ListFormat(l, { style: "long", ty
 
 /** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
 export function namesOf(people: Pick<Person, "id" | "name">[], me: string | undefined, inside = false): string {
-  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : nameOf(p))));
+  const n = list().format(people.map((p) => (p.id === me ? t("people.you") : nameOf(p, true))));
   return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);
 }
 export function useNames(): (people: Pick<Person, "id" | "name">[], inside?: boolean) => string {

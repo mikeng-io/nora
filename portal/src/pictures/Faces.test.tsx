@@ -8,7 +8,7 @@ import { people } from "../api/sample/common";
 import { routes } from "../api/sample/fetch";
 import { announce, sampleState } from "../api/sample/state";
 import { t } from "../i18n";
-import { askAgain, present } from "../shell/session";
+import { askAgain, facesAsked, present } from "../shell/session";
 import { useLiveChanges } from "../shell/live";
 import { Control } from "../you/Control";
 import { choosingOf, type Choosing } from "./data";
@@ -127,6 +127,10 @@ test("whoever has not said yes is told why it is refused, and led to where they 
   await press("A face without a name");
   await press("That's me");
   expect([faces(), said()!.includes(t("face.needsYes")), box.querySelector(".offace a")?.getAttribute("href")]).toEqual([[["A face without a name", "unnamed"]], true, "/you?view=control"]);
+  const asked = () => facesAsked.of(facesAsked.stay(people.you.id));
+  expect(asked()).toBe(false);
+  await act(async () => box.querySelector<HTMLElement>(".offace a")!.click());
+  expect(asked()).toBe(true);
 });
 
 test("what they say after something else is a new word, never an earlier try that got no answer", async () => {

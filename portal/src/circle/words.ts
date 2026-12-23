@@ -39,7 +39,7 @@ function now(week: Week, track: Track, ms: number): Said {
   return place ? { line: place, age } : { line: minutes(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]), age: "" };
 }
 
-/** Where anyone is now and how old that is, on a page that is not the map. Someone the read of positions leaves out does not share with the viewer. */
+/** Where anyone is now and how old that is, on a page that is not the map. Of someone whom the read of positions leaves out nothing is said, not even that they do not share. */
 export function useWhereNow(): (person: string, ms: number) => string {
   const week = useWeek();
   const { down, sharing } = signal.use();
@@ -48,8 +48,7 @@ export function useWhereNow(): (person: string, ms: number) => string {
     if (track) return told(whereabouts(week, track, ms, true));
     const how = sharing?.get(person);
     if (how === "not_sharing") return t("circle.notSharing");
-    if (!sharing) return down === null ? "" : t("circle.cantCheck");
-    return t(how || down !== null ? "circle.cantCheck" : "circle.notSharing");
+    return how || down !== null ? t("circle.cantCheck") : "";
   };
 }
 

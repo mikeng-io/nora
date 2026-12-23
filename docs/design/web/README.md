@@ -177,10 +177,10 @@ picks is meant there too.
 ## What stays on the device
 
 The device keeps the app itself, what the person has typed but not sent, with
-which record it is about and which words of hers it answers but never what either says, what they
+which record it is about and which words of hers it answers but never what either says, the names of the files chosen with it, what they
 ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
 is open beside the page, which line of hers they last looked at, by its id alone, which sign-in code a tab waits for, never
-the number it went to, which [platform's sign-in](sign-in.md#at-a-platforms-own-sign-in) a tab went to until it comes back, who was signed in last, and that they were asked about their [face](gallery.md#what-a-person-can-do). A [link code](../identity/linking.md) and an authenticator app's secret are on the page
+the number it went to, which [platform's sign-in](sign-in.md#at-a-platforms-own-sign-in) a tab went to and the page to go back to until it comes back, the address at which [notices](chat.md) reach this browser, who was signed in last, and that they were asked about their [face](gallery.md#what-a-person-can-do). A [link code](../identity/linking.md) and an authenticator app's secret are on the page
 alone, and never in an address, in the history or on the device. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither

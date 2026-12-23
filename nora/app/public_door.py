@@ -552,7 +552,8 @@ def public_door(parts: DoorParts) -> web.Application:
                              screen=parts.screen, blobs=parts.shared.blobs))
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
-                           thread_graph=parts.thread_graph, people=parts.people.audiences,
+                           thread_graph=parts.thread_graph, gallery=gallery,
+                           people=parts.people.audiences,
                            music=parts.music and parts.music.audience, looked_at=parts.looked_at,
                            places=parts.places and parts.places.audience)
     return build_public_door(

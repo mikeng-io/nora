@@ -1,18 +1,12 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
+import { api, every, read, Unavailable, type Schemas, type ThreadItem } from "./client";
 import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
-import { nowMs, pace } from "../now";
+import { t } from "../i18n";
+import { now, nowMs, pace } from "../now";
 import { dayOfDate, onDay } from "../time";
-import { proposed, type Me, type Read } from "./proposed";
-
-/** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
-export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
-  const answer = await call;
-  if (answer.outcome === "unavailable") throw new (sampled ? Unavailable : Unserved)(answer.when);
-  return answer;
-}
+import type { MapPlace, Me, Read, Whole } from "./proposed";
 
 /** The asker, marked by Nora: they come first, so one is enough and she works out nobody else. */
 async function asker() {
@@ -53,7 +47,15 @@ export async function own(): Promise<Read<Me>> {
   const { outcome, when, person } = await asker();
   if (!person) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? person.id }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? t("nav.you") }, operator: sampled } };
+}
+
+/** Everyone the viewer may see, themselves first and each with how they are drawn. While Nora cannot tell whom they see, it is they alone and not `complete`. */
+const everybody = () => every((cursor) => read(api.GET("/v1/management/identities", { params: { query: { limit: 50, ...(cursor && { cursor }) } } })));
+
+async function placesKept() {
+  const got = await every((cursor) => read(api.GET("/v1/presence/places", { params: { query: { limit: 50, ...(cursor && { cursor }) } } })));
+  return { ...got, payload: got.payload && { ...got.payload, items: got.payload.items.map((p): MapPlace => ({ ...p, at: [p.coordinate.longitude, p.coordinate.latitude] })) } };
 }
 
 /** Many parts of a page watch what is on the map. One that appears because a read failed must not set it off again, or the two go round without end. */
@@ -73,13 +75,25 @@ const dayList = <T extends { when: string; payload: { complete: boolean } | null
   ...WATCHED,
 });
 
+/** The open threads with an event that is not over, of each group that their rooms are in. */
+async function coming(client: QueryClient): Promise<Read<Whole<ThreadItem>>> {
+  const { when, payload } = await client.fetchQuery(q.rooms), since = now().toISOString();
+  const lists = await Promise.all([...new Set(payload?.items.map((r) => r.unit))].map((unit) => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, since, ...(cursor && { cursor }) } } })))));
+  return {
+    outcome: "ok", when: lists[0]?.when ?? when,
+    payload: { items: lists.flatMap((l) => l.payload?.items ?? []), complete: payload?.complete !== false && lists.every((l) => l.payload?.complete !== false) },
+  };
+}
+
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
-  people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
-  person: (id: string) => queryOptions({ queryKey: ["people", id], queryFn: () => proposal(proposed.person(id)) }),
+  people: queryOptions({ queryKey: ["people"], queryFn: everybody }),
+  person: (id: string) => queryOptions({ queryKey: ["people", id], queryFn: () => read(api.GET("/v1/management/identities/{id}", { params: { path: { id } } })) }),
   recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
+  /** The browsers of theirs that are told when Nora writes to the portal. */
+  notified: queryOptions({ queryKey: ["notified-devices"], queryFn: () => read(api.GET("/v1/management/notified-devices")) }),
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")), ...WATCHED }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
@@ -106,11 +120,10 @@ export const q = {
       queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions/{n}", { params: { path: { id, n: String(n) } } })),
     }),
 
-  /** How those the viewer may see chose to be drawn. */
-  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()) }),
   /* What lies on the map, each by itself, so that one that is missing leaves the others standing. A day is asked for by its date. */
-  mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: () => proposal(proposed.mapPlaces()), ...WATCHED }),
-  mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: () => proposal(proposed.mapEvents()), ...WATCHED }),
+  mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: placesKept, ...WATCHED }),
+  /** What is coming in all of the person's groups. That something is over is told by no notice. */
+  mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: ({ client }) => coming(client), refetchInterval: () => (5 * 60_000) / pace(), ...WATCHED }),
   stays: (date: string) => dayList(date, "stays", (query, signal) => read(api.GET("/v1/presence/stays", { params: { query }, signal }))),
   /** Each with its line, for a day is asked for by its date; the page draws the line of one person alone. */
   trips: (date: string) => dayList(date, "trips", (query, signal) => read(api.GET("/v1/presence/trips", { params: { query }, signal }))),
@@ -124,11 +137,16 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.payload?.before ?? null,
   }),
-  threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
-  draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => proposal(proposed.draft(id)) }),
-  offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
-  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
-  roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
+  /** That one which is on its way can no longer arrive is told by its time alone. */
+  draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => read(api.GET("/v1/graph/drafts/{id}", { params: { path: { id } } })), refetchInterval: ({ state }) => state.data?.payload?.state === "approved" && 10_000 }),
+  /** The person's own newest drafts. */
+  drafts: queryOptions({ queryKey: ["draft", "newest"], queryFn: () => read(api.GET("/v1/graph/drafts", { params: { query: { limit: 50 } } })) }),
+  /** What others pick is told by no notice, so an open question is read again now and then. */
+  offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => read(api.GET("/v1/graph/offers/{id}", { params: { path: { id } } })), refetchInterval: ({ state }) => state.data?.payload?.state === "open" && 30_000 }),
+  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => every((cursor) => read(api.GET("/v1/management/rooms/{id}/members", { params: { path: { id: room }, query: { limit: 50, ...(cursor && { cursor }) } } }))) }),
+  roomThreads: (unit: string, room: string) => queryOptions({ queryKey: ["room-threads", unit, room], queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, room, ...(cursor && { cursor }) } } }))) }),
+  /** The rooms where the viewer sees somebody. */
+  roomsWith: (person: string) => queryOptions({ queryKey: ["rooms", "with", person], queryFn: () => read(api.GET("/v1/management/rooms", { params: { query: { person } } })) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
   /** What she can do. This list and the next come whole in one page, and their routes take no cursor. */
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => read(api.GET("/v1/system/tools")) }),
@@ -141,7 +159,8 @@ export const q = {
   /** What Nora made and sent, newest first. */
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
-  clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
+  /** The apps that act for the one who asks. No notice tells of a new one, so they are read again whenever the page is looked at. */
+  clients: queryOptions({ queryKey: ["clients"], queryFn: () => read(api.GET("/v1/management/client-sign-ins")), refetchOnWindowFocus: "always" }),
   /** Their passkeys and their authenticator app. */
   proofs: queryOptions({ queryKey: ["proofs"], queryFn: () => read(api.GET("/v1/management/proofs")) }),
   links: queryOptions({ queryKey: ["links"], queryFn: () => read(api.GET("/v1/management/links")), refetchInterval: ({ state }) => lapses(state.data) }),

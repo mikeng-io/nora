@@ -7,6 +7,7 @@ import { t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
+import { facesLed } from "../you/Faces";
 import { marksQuery, say, shownMarks, wrote, type Mark } from "./marks";
 
 const WHY = { recognition_off: "face.needsYes", already_named: "face.others", no_such_mark: "face.gone", no_such_medium: "face.gone", taken_back: "face.takenBack" } as const satisfies Record<string, MessageKey>;
@@ -76,7 +77,7 @@ export function OfFace({ picture, people, marks, picked, framed }: { picture: st
         {words && <p>{words}</p>}
         {told && <p className="small soft">{t(told)}</p>}
         {why}
-        {answered && unasked && <Link className="b sm" to="/you" search={{ view: "control" }}>{t("face.answer")}</Link>}
+        {answered && unasked && <Link className="b sm" to="/you" search={{ view: "control" }} onClick={() => facesLed(me.id)}>{t("face.answer")}</Link>}
         {(claim || own) && (
           <div className="saysof">
             {claim && <button type="button" className="b sm" aria-disabled={busy} onClick={() => void tell(mark.id)}>{t("face.me")}</button>}

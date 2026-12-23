@@ -3,27 +3,30 @@
 
 import { nowMs } from "../../now";
 import { demo } from "../demo";
-import type { Answer, Look, MapPlace } from "../proposed";
+import type { components } from "../contract.gen";
 
-export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music" | "pictures";
-/** An event Nora was asked for from the map while the page was open: a thread, and nothing on the map yet. */
-export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; invited: string[] };
+export type Topic = "threads" | "conversation" | "offers" | "drafts" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music" | "pictures";
+/** An event that Nora was asked for while the page was open. */
+export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; where: string; invited: string[] };
 
 export const sampleState = {
   stopped: new Set<string>(),
-  picks: new Map<string, string>([["person-mei", "harbour"], ["person-ravi", "kiln"]]),
-  /** What each person answered to an invitation, by thread and person. */
-  answers: new Map<string, Answer>(),
+  /** What each person picked, by offer and person. */
+  picks: new Map<string, string>([
+    ["offer-dinner/person-mei", "harbour"], ["offer-dinner/person-ravi", "kiln"],
+    ["offer-thread-football/person-theo", "going"], ["offer-thread-football/person-ravi", "going"], ["offer-thread-football/person-mei", "no"],
+    ["offer-thread-print/person-mei", "going"], ["offer-thread-print/person-you", "going"], ["offer-thread-print/person-theo", "maybe"],
+  ]),
   events: [] as AddedEvent[],
-  places: [] as MapPlace[],
-  renamed: new Map<string, Pick<MapPlace, "name" | "revision">>(),
-  removedPlaces: new Set<string>(),
+  /** Places as they were saved, renamed or, with null, removed. */
+  places: new Map<string, components["schemas"]["PlaceItem"] | null>(),
+  placeOperations: new Map<string, components["schemas"]["PlaceOperationItem"]>(),
   /** Beliefs their person called wrong or had forgotten: Nora hides both at once. */
   hidden: new Set<string>(),
   /** What became of each such operation, by its id, so that a second try is answered like the first. */
   intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
-  endedGrants: new Set<string>(),
+  notified: [{ id: "bell-laptop", label: "Firefox, Linux", session: "session-laptop", added_at: "2026-12-01T09:00:00Z" }] as { id: string; label: string; session: string; added_at: string }[],
   /** What they prove themselves with, less when it was added. */
   proofs: [{ id: "passkey:0a1b2c3d4e5f", kind: "passkey", label: "This phone", daysAgo: 30 }] as { id: string; kind: "passkey" | "second_factor"; label: string | null; daysAgo: number }[],
   unlinked: new Set<string>(),
@@ -37,7 +40,7 @@ export const sampleState = {
   faces: new Map<string, number | "no">(),
   /** The pictures they took away from what their face was learned from. */
   unlearned: new Set<string>(),
-  looks: new Map<string, Look>(),
+  looks: new Map<string, components["schemas"]["LookItem"]>(),
   /** What was put away, taken away or brought back while the page was open. */
   documents: new Map<string, "active" | "archived" | "deleted">(),
   /** For each document the versions that were made current again, in that order. */

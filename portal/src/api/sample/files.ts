@@ -1,4 +1,5 @@
 // The files that the sample's Nora made and sent: one of each kind the page tells apart.
+import { attempt } from "../../shell/store";
 import type { Schemas } from "../client";
 import { ago, ok, page, roomRef, rooms } from "./common";
 import { samplePicture } from "./pictures";
@@ -21,12 +22,33 @@ const HELD: Record<string, () => string> = {
 const opened = new Map<string, string>();
 /** The bytes of a sample file, by the key its read gave, under an address that a tab of its own takes as it takes Nora's. */
 export function sampleFile(key: string): string | null {
+  if (sent.has(key)) return opened.get(key)!;
   const text = HELD[key]?.();
   if (!text || !URL.createObjectURL) return text ?? null;
   const [, type, coded, data] = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(text)!;
   const bytes = coded ? Uint8Array.from(atob(data!), (c) => c.charCodeAt(0)) : decodeURIComponent(data!);
-  if (!opened.has(key)) opened.set(key, URL.createObjectURL(new Blob([bytes], { type: type! })));
+  if (!opened.has(key)) opened.set(key, attempt(() => URL.createObjectURL(new Blob([bytes], { type: type! })), text));
   return opened.get(key)!;
+}
+
+/** The types this Nora knows by how a file begins; any other is a file of no type. */
+const BEGINS: [string, RegExp][] = [["image/png", /^\x89PNG/], ["image/jpeg", /^\xff\xd8\xff/], ["image/gif", /^GIF8/], ["image/webp", /^RIFF.{4}WEBP/s], ["audio/wav", /^RIFF.{4}WAVE/s], ["application/pdf", /^%PDF/], ["audio/webm", /^\x1a\x45\xdf\xa3/], ["audio/ogg", /^OggS/], ["audio/mp4", /^.{4}ftyp(M4A|iso5|isom)/s], ["video/mp4", /^.{4}ftyp/s], ["video/quicktime", /^.{4}ftypqt/s], ["application/zip", /^PK/]];
+/** What was sent in from this page, until the page is left; each goes with one message. */
+const sent = new Map<string, Schemas["BlobRef"]>(), spent = new Set<string>();
+export function takeFile(key: string, bytes: ArrayBuffer): Schemas["file_uploads.envelope"] {
+  const head = String.fromCharCode(...new Uint8Array(bytes.slice(0, 16))), media_type = BEGINS.find(([, begins]) => begins.test(head))?.[0] ?? "application/octet-stream";
+  if (!sent.has(key)) {
+    sent.set(key, { key, hash: key.replaceAll("-", "").padEnd(64, "0"), media_type, size: bytes.byteLength, width: null, height: null });
+    opened.set(key, attempt(() => URL.createObjectURL(new Blob([bytes], { type: media_type })), ""));
+  }
+  return ok(sent.get(key)!);
+}
+const INLINE = /^(image|audio|video)\//;
+const kindOf = (type: string, voice: boolean): Schemas["MessageAttachment"]["kind"] => (!INLINE.test(type) ? "file" : voice && type.startsWith("audio/") ? "voice" : type.split("/")[0] as "image" | "audio" | "video");
+/** The files a message names, as its line gives them back; null when one of them is not theirs to send, or went already. */
+export function goWith(named: { key: string; name?: string | null; voice?: boolean }[], sent_at: string): Schemas["MessageAttachment"][] | null {
+  if (named.some(({ key }) => !sent.has(key) || spent.has(key))) return null;
+  return named.map(({ key, name = null, voice = false }) => { spent.add(key); const blob = sent.get(key)!; return { id: `sent-${key}`, kind: kindOf(blob.media_type, voice), name, sent_at, blob }; });
 }
 
 const items = (): Schemas["ExportItem"][] => [

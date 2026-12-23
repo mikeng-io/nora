@@ -10,16 +10,16 @@ import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import type { Who } from "./access";
 import { told } from "./Board";
+import { inWords } from "./parts";
 
 /** So many are shown at first. */
 const FEW = 5;
 /** What was taken back at once has times a little apart, in ms. */
 const APART = 2_000;
 const DID: Record<`${Change["kind"]} ${Change["effect"]}`, MessageKey> = { "given allow": "manage.change.given", "taken_back allow": "manage.change.taken", "given deny": "manage.change.shut", "taken_back deny": "manage.change.back" };
-const ACTIONS: Record<Action, MessageKey> = { speak: "manage.choice.talk", view: "manage.choice.look", direct: "manage.privately", manage_members: "manage.keeps.members", manage_grants: "manage.keeps.grants", delegate: "manage.keeps.delegate" };
 
 /** Who talks sees as well, so the two together are one word. */
-const what = (actions: Action[]) => listed((Object.keys(ACTIONS) as Action[]).filter((a) => actions.includes(a) && (a !== "view" || !actions.includes("speak"))).map((a) => t(ACTIONS[a])));
+const what = (actions: Action[]) => listed(inWords(actions.filter((a) => a !== "view" || !actions.includes("speak"))));
 
 type Act = { change: Change; actions: Action[] };
 /** What was done at once in one place is one change, however many statements it took. */

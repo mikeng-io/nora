@@ -22,7 +22,7 @@ const said = { id: "op", text: "hello", about: { kind: "thread" as const, id: "t
 test("the room is read newest first and shown in the order it was said", async () => {
   const { portalLines, asked } = await room([[200, { outcome: "ok", when: "w", from, payload: { items: [item("b", "nora", null, [{ key: "k", media_type: "image/png" }]), item("a", "person", "hi")], order: "", complete: true, next_cursor: "older" } }]]);
   const { payload } = await portalLines("here");
-  expect(payload!.lines.map((l) => [l.id, l.from, l.text, l.files])).toEqual([["a", "person", "hi", 0], ["b", "nora", "", 1]]);
+  expect(payload!.lines.map((l) => [l.id, l.from, l.text, l.files])).toEqual([["a", "person", "hi", []], ["b", "nora", "", [{ key: "k", media_type: "image/png" }]]]);
   expect(payload!.before).toBe("older");
   expect(Object.fromEntries(asked[0]!.url.searchParams)).toEqual({ room: "portal", cursor: "here" });
 });

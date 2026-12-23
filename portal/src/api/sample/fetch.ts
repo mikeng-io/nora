@@ -1,18 +1,21 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import type { Schemas } from "../client";
 import { answered, demo } from "../demo";
+import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
-import { fileItem, files } from "./files";
+import { approve, draftItem, draftList } from "./drafts";
+import { fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { changeList, holderList, peopleList, resourceList, sampleManage, statementList } from "./manage";
+import { access, changeList, holderList, peopleList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
+import { offerItem, pickOffer } from "./offers";
 import { markList, mediaItem, mediaList, referenceList, sayOfFace } from "./photos";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
-import { sampleThreads } from "./threads";
+import { sampleComing, sampleThreads } from "./threads";
 import { samplePlaces } from "./days";
 import type { components } from "../contract.gen";
 import { nowMs } from "../../now";
@@ -38,10 +41,24 @@ async function named({ kind, id }: components["schemas"]["About"]): Promise<stri
   }
 }
 
-/** She wants fresh proof first, with what this person has set up, or with a code where that is nothing. */
-function unproven(): Response {
+/** What became of an act on a matter: a stop, a yes to a draft or a pick. */
+function operated(kind: "stop" | "approval" | "pick", { id, subject, unit, option }: { id: string; subject: string; unit?: string; option?: string }) {
+  const end = <P extends { reason?: string | null }>(did: P) => {
+    const outcome = did.reason ? "rejected" as const : "complete" as const;
+    return { ...ok({ id, kind, subject, ...did, outcome, recorded_at: new Date().toISOString() }), outcome };
+  };
+  if (kind === "approval") return end(approve(subject));
+  if (kind === "pick") return end({ option, reason: pickOffer(subject, option!) });
+  const thread = sampleThreads().find((th) => th.id === subject);
+  const reason = !thread ? "no_such_thread" : thread.state !== "open" ? "already_ended" : !thread.stoppable ? "owed_to_no_one_person" : null;
+  if (!reason) { sampleState.stopped.add(subject); announce("threads"); }
+  return end({ unit, reason });
+}
+
+/** She wants fresh proof first, with what this person has set up, or with a code where that is nothing. Who may do what is changed with nothing weaker (`strong`). */
+function unproven(strong = false): Response {
   const kinds = [...new Set(sampleState.proofs.map((p) => p.kind))];
-  return json({ error: "fresh_proof_required", ...(kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
+  return json({ error: "fresh_proof_required", ...(strong && !kinds.length ? { step: "second_factor", steps: [], reason: "set_up_at_host" } : kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
 }
 
 const CODE = "246810";
@@ -107,13 +124,17 @@ type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<R
 
 /** What the sample answers, by the paths of the contract. */
 export const routes: [string, RegExp, Handler][] = [
-  ["GET", /^\/v1\/management\/rooms$/, () => json(merged.roomList())],
+  ["GET", /^\/v1\/management\/rooms$/, (_m, _r, url) => json(circle.roomList(url.searchParams.get("person")))],
+  ["GET", /^\/v1\/management\/rooms\/([^/]+)\/members$/, (m) => json(circle.roomMembers(decodeURIComponent(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/management\/rooms\/([^/]+)$/, (m) => json(merged.roomItem(m[1]!) ?? nothing())],
-  ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
+  ["GET", /^\/v1\/management\/identities$/, (_m, _r, url) => json(circle.identities(Number(url.searchParams.get("limit") ?? 25)))],
+  ["GET", /^\/v1\/management\/identities\/([^/]+)$/, (m) => json(circle.identityItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
+  ["GET", /^\/v1\/management\/client-sign-ins$/, () => json(merged.clientSignIns())],
   ["GET", /^\/v1\/management\/proofs$/, () => json(merged.proofs())],
   ["GET", /^\/v1\/management\/links$/, () => json(merged.links())],
+  ["GET", /^\/v1\/management\/notified-devices$/, () => json(merged.notifiedDevices())],
   ["GET", /^\/v1\/management\/resources$/, () => json(resourceList())],
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
@@ -122,7 +143,7 @@ export const routes: [string, RegExp, Handler][] = [
     return paged((collection === "people" ? peopleList : holderList)(within, { named: words, cursor, limit }));
   }],
   // The sample's days are made on this device's own clock, so that is the one it names.
-  ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400 }], "id")))],
+  ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null } }], "id")))],
   ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
@@ -140,6 +161,7 @@ export const routes: [string, RegExp, Handler][] = [
     const found = (await told()).holding(decodeURIComponent(m[1]!));
     return json(found ? ok(found) : nothing());
   }],
+  ["GET", /^\/v1\/presence\/places$/, () => json(circle.places())],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
   ["GET", /^\/v1\/presence\/(stays|trips|times-together)$/, (m, _r, url) => {
     const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
@@ -161,15 +183,27 @@ export const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
   ["GET", /^\/v1\/files\/exports$/, () => json(files())],
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
-  ["POST", /^\/v1\/management\/operations$/, async (_m, r) => manage((await r.json()) as Managed)],
+  ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
+  ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
+    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
+    if (op.kind === "profile") return json(circle.wear(op));
+    if (op.kind === "add_notified_device" && !sampleState.signedInAgain) return unproven();
+    if (op.kind === "add_notified_device" || op.kind === "renew_notified_device" || op.kind === "remove_notified_device") return json(merged.changeDevice(op));
+    if (op.kind !== "grant" && op.kind !== "retract") return manage(op);
+    const said = await access.change(op);
+    if (said === "unproven") return unproven(true);
+    return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, recorded_at: new Date().toISOString(), ...said }), outcome: said.outcome }, said.outcome === "unavailable" || said.outcome === "uncertain" ? 503 : 200);
+  }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const all = (await r.json()) as S["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string } | S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"];
+    const all = (await r.json()) as S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"] | S["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };
     if (all.kind === "name_own_face" || all.kind === "refuse_name" || all.kind === "remove_reference") {
       const came = sayOfFace(all);
       return json({ ...ok({ ...all, ...came, recorded_at: new Date().toISOString() }), outcome: came.outcome });
     }
     const { kind, ...said } = all;
+    if (/_place$/.test(kind)) return json(circle.onPlace({ kind, ...said } as unknown as Parameters<typeof circle.onPlace>[0]));
+    if ("subject" in said && !("unit" in said && kind !== "stop")) return json(operated(kind as "stop" | "approval" | "pick", said));
     if ("subject" in said) {
       if (kind === "forget" && !sampleState.signedInAgain) return unproven();
       const { id, unit, subject } = said;
@@ -180,7 +214,9 @@ export const routes: [string, RegExp, Handler][] = [
       return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
     }
     const { about } = said;
-    const { line, at } = sampleSay({ ...said, about: about && { ...about, name: await named(about) } });
+    const taken = sampleSay({ ...said, about: about && { ...about, name: await named(about) } });
+    if (!taken) return json({ ...ok(null), outcome: "rejected" });
+    const { line, at } = taken;
     return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
@@ -188,11 +224,15 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/music\/songs\/([^/]+)$/, (m) => json(sampleMusic.song(m[1]!))],
   ["POST", /^\/v1\/music\/queries$/, async (_m, r) => json(sampleMusic.find(((await r.json()) as { words: string }).words))],
   ["POST", /^\/v1\/music\/operations$/, async (_m, r) => json(sampleMusic.operate((await r.json()) as Parameters<typeof sampleMusic.operate>[0]))],
-  ["GET", /^\/v1\/graph\/threads$/, () => {
-    const items = sampleThreads()
-      .filter((t) => t.state === "open")
+  ["GET", /^\/v1\/graph\/drafts$/, () => { const all = draftList(); return json(all.length ? ok(page(all, "made_at desc,id desc")) : nothing()); }],
+  ["GET", /^\/v1\/graph\/drafts\/([^/]+)$/, (m) => { const found = draftItem(decodeURIComponent(m[1]!)); return json(found ? ok(found) : nothing()); }],
+  ["GET", /^\/v1\/graph\/offers\/([^/]+)$/, (m) => { const found = offerItem(decodeURIComponent(m[1]!)); return json(found ? ok(found) : nothing()); }],
+  ["GET", /^\/v1\/graph\/threads$/, (_m, _r, url) => {
+    const [since, until, room] = ["since", "until", "room"].map((name) => url.searchParams.get(name)) as [string | null, string | null, string | null];
+    const items = (since || until ? sampleComing(since, until) : sampleThreads())
+      .filter((t) => t.state === "open" && (!room || t.room?.id === room))
       .map(({ rests_on: _r, happened: _h, ...item }) => item);
-    return json(ok(page(items, "owed_soonest")));
+    return json(ok(page(items, since || until ? "event_begins_at,id" : "owed_soonest")));
   }],
   ["GET", /^\/v1\/graph\/threads\/([^/]+)$/, (m) => {
     const found = sampleThreads().find((t) => t.id === decodeURIComponent(m[1]!));
@@ -221,7 +261,7 @@ export const routes: [string, RegExp, Handler][] = [
     if (shown.kind !== "passkey" && shown.code !== CODE) return json({ error: "refused" }, 403);
     sampleState.signedInAgain = true;
     // Manage keeps its own proof until its operations have a route.
-    await sampleManage.prove();
+    await access.prove();
     return json({ until: new Date(Date.now() + 5 * 60_000).toISOString() });
   }],
   ["POST", /^\/v1\/sign-in\/new-proof$/, async (_m, r) => {
@@ -243,7 +283,7 @@ export async function sampleFetch(input: Request): Promise<Response> {
     const match = pattern.exec(url.pathname);
     if (!match || method !== input.method) continue;
     // Who is here and in which rooms is known in any case, or there would be no page to look at.
-    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities|rooms)$/.test(url.pathname)) return handle(match, input, url);
+    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities\?limit=1|rooms)$/.test(url.pathname + url.search)) return handle(match, input, url);
     const answer = await answered(() => handle(match, input, url));
     const how = demo.answers.get();
     if (!answer.ok || how === "now" || how === "late") return answer;

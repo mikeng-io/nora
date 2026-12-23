@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bell, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
 import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -12,6 +12,7 @@ import { NightSwitch, ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
+import { Notify } from "./Notify";
 
 /** The page is said anew at once, and the hand stays on the choice. */
 function speak(next: Language) {
@@ -25,7 +26,6 @@ function speak(next: Language) {
 
 /** What this device does: its look, its language and whether it is told when Nora writes. */
 export function SettingsPage() {
-  const [notify, setNotify] = useState(false);
   const drifts = moving.use();
   return (
     <div className="in wide">
@@ -44,11 +44,7 @@ export function SettingsPage() {
               {Object.entries(LANGUAGES).map(([tag, name]) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
             </Select>
           </Row>
-          {sampled && (
-            <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
-              <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
-            </Row>
-          )}
+          <Notify />
           <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
             <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
           </Row>
