@@ -5,24 +5,38 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { live } from "../api/changes";
 import { q } from "../api/queries";
 import { sampleMusic } from "../api/sample/music";
-import { music, type Music } from "./data";
+import { session } from "../shell/session";
+import { change, music, type Music } from "./data";
 import MusicPage, { Played } from "./MusicPage";
+import { here, local, refused } from "./speaker";
 
 vi.mock("./Dance", () => ({ Dance: () => null }));
+vi.mock("./data", async (real) => ({ ...(await real<typeof import("./data")>()), change: vi.fn() }));
+// This tab played before it was loaded again.
+vi.hoisted(() => sessionStorage.setItem("nora/played-here", "the-page-before"));
 
 let player: Music["player"];
+let empty = false;
 const list = vi.fn(async () => {
   const read = sampleMusic.lists("u");
-  return { ...read, payload: { ...read.payload.items[0]!, player } };
+  return { ...read, payload: { ...read.payload.items[0]!, player, ...(empty && { now: null, next: [] }) } };
 });
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   list.mockClear();
+  empty = false;
+  vi.mocked(change).mockReset();
   vi.spyOn(music, "list").mockImplementation(((unit: string) => ({ queryKey: ["music", unit], queryFn: list })) as never);
   live.set(true);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); live.set(false); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); live.set(false); here.set(null); local.set(null); refused.set(false); });
+
+/** What was played, page by page, in place of the read. */
+function shelf(page: (cursor: string | null) => Promise<unknown>) {
+  const real = music.played;
+  vi.spyOn(music, "played").mockImplementation((unit: string) => ({ ...real(unit), queryFn: ({ pageParam }: { pageParam: string | null }) => page(pageParam) }) as never);
+}
 
 /** How often the page reads the list again in twelve seconds, once it has opened. */
 async function reads() {
@@ -47,12 +61,12 @@ test("with notices the list is read again only while a device plays, because not
 
 test("what was played says how long it is, whose it is and who added it, and a press adds it again", async () => {
   const songs = [{ id: "a", title: "Paper Boats", by: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", by: null, seconds: 65, added_by: null }];
-  vi.spyOn(music, "played").mockImplementation(((unit: string) => ({ queryKey: ["music-songs", unit], queryFn: async () => ({ payload: { items: songs } }) })) as never);
+  shelf(async () => ({ payload: { items: songs, next_cursor: null } }));
   const at = document.body.appendChild(document.createElement("div")), root = createRoot(at), add = vi.fn(async () => true);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { networkMode: "always" } } })}><Played unit="u" revision="" add={add} /></QueryClientProvider>));
   await act(async () => { await vi.advanceTimersByTimeAsync(20); });
   const told = [...at.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), document.getElementById(b.getAttribute("aria-describedby")!)!.textContent]);
-  expect(told).toEqual([["Play Paper Boats again", "The Low Tide0:48 · Theo"], ["Play Kettle again", "1:05 · Nora's pick"]]);
+  expect(told).toEqual([["Add Paper Boats again", "The Low Tide0:48 · Theo"], ["Add Kettle again", "1:05 · Nora's pick"]]);
   await act(async () => at.querySelectorAll("button")[1]!.click());
   expect(add.mock.calls).toEqual([["b"]]);
   await act(async () => root.unmount());
@@ -64,7 +78,7 @@ test("the song that plays, those that come next and those that were played all s
   const at = document.body.appendChild(document.createElement("div")), root = createRoot(at);
   const client = new QueryClient({ defaultOptions: { queries: { networkMode: "always", retry: false } } });
   client.setQueryData(q.rooms.queryKey, { payload: { items: [{ id: "r", platform: "signal", unit: "u", name: "Barbecue" }] } } as never);
-  vi.spyOn(music, "played").mockImplementation(((unit: string) => ({ queryKey: ["music-songs", unit], queryFn: async () => sampleMusic.songs() })) as never);
+  shelf(async () => sampleMusic.songs());
   await act(async () => root.render(<QueryClientProvider client={client}><MusicPage /></QueryClientProvider>));
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
   const shown = (where: string) => [at.querySelectorAll(`${where} .cloth`).length, at.querySelectorAll(`${where} .pic`).length];
@@ -72,4 +86,151 @@ test("the song that plays, those that come next and those that were played all s
   expect([shown(".mus-song"), shown(".strung"), shown(".shelf")]).toEqual([[1, 1], [2, 2], [2, 2]]);
   await act(async () => root.unmount());
   at.remove();
+});
+
+/** The page as somebody signed in has it, once its reads have answered. */
+async function open() {
+  session.set({ person: "you", me: { person: { id: "you", name: "Ines" } } as never, sure: true, asking: 0 });
+  const at = document.body.appendChild(document.createElement("div")), root = createRoot(at);
+  const client = new QueryClient({ defaultOptions: { queries: { networkMode: "always", retry: false } } });
+  client.setQueryData(q.rooms.queryKey, { payload: { items: [{ id: "r", platform: "signal", unit: "u", name: "Barbecue" }] } } as never);
+  await act(async () => root.render(<QueryClientProvider client={client}><MusicPage /></QueryClientProvider>));
+  const rest = () => act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  await rest();
+  return {
+    at, rest,
+    button: (label: string) => at.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!,
+    press: async (on: HTMLElement) => { await act(async () => on.click()); await rest(); },
+    said: (where: string) => [...at.querySelectorAll(`${where} [role=alert]`)].map((p) => p.textContent),
+    end: async () => { await act(async () => root.unmount()); at.remove(); },
+  };
+}
+/** Answers that wait until they are given. */
+function held() {
+  const give: ((answer: Awaited<ReturnType<typeof change>>) => void)[] = [];
+  vi.mocked(change).mockImplementation(() => new Promise((done) => give.push(done)));
+  return async (answer: Partial<Awaited<ReturnType<typeof change>>>) => { await act(async () => { give.shift()!({ outcome: "complete", list: null, ...answer }); await vi.advanceTimersByTimeAsync(100); }); };
+}
+const kinds = () => vi.mocked(change).mock.calls.map(([, d]) => d.kind);
+const somebody = (device: string) => ({ device, person: { id: "theo", name: "Theo" }, quiet: false }) as Music["player"];
+
+test("a row being removed is dimmed and not removed twice, and what was not done is said under Next", async () => {
+  player = null;
+  const answer = held(), page = await open();
+  const remove = () => page.at.querySelector<HTMLButtonElement>(".strung li:first-child button:last-child")!;
+  await page.press(remove());
+  await page.press(remove());
+  expect([kinds(), page.at.querySelector(".strung li")!.className, remove().getAttribute("aria-disabled")]).toEqual([["remove"], "song going", "true"]);
+  list.mockClear();
+  await answer({ outcome: "unavailable" });
+  expect([page.said(".mus-list .blk:first-child"), page.said(".mus-said"), page.at.querySelector(".strung li")!.className]).toEqual([["Nora did not answer. Try again."], [], "song"]);
+  // How things stand is read again, for it may have been done.
+  expect(list).toHaveBeenCalled();
+  await page.end();
+});
+
+test("a song of the shelf is added once while unanswered, and a full list is said to be full under it", async () => {
+  player = null;
+  shelf(async () => sampleMusic.songs());
+  const answer = held(), page = await open();
+  const cloth = () => page.at.querySelector<HTMLButtonElement>(".shelf button")!;
+  await page.press(cloth());
+  await page.press(cloth());
+  expect([kinds(), cloth().getAttribute("aria-busy")]).toEqual([["add"], "true"]);
+  await answer({ outcome: "rejected", reason: "list_full" });
+  expect(page.said(".mus-list .blk:last-child")).toEqual(["The list is full. Remove a song to add another."]);
+  await page.end();
+});
+
+test("what was done is said to whoever does not see the page", async () => {
+  player = null;
+  vi.mocked(change).mockResolvedValue({ outcome: "complete", list: null });
+  const page = await open();
+  const title = page.at.querySelector(".strung b")!.textContent;
+  await page.press(page.button(`Remove ${title}`));
+  const status = () => page.at.querySelector(".mus-said [role=status]")!.textContent;
+  expect(status()).toBe(`${title} is removed`);
+  player = somebody("other");
+  await page.end();
+});
+
+test("on another phone the key shows at once what was asked, and is not sent twice", async () => {
+  player = somebody("other");
+  const answer = held(), page = await open();
+  await page.press(page.button("Pause"));
+  expect(page.button("Resume")).not.toBeNull();
+  await page.press(page.button("Resume"));
+  expect(kinds()).toEqual(["pause"]);
+  await answer({ outcome: "unavailable" });
+  expect([page.button("Pause") !== null, page.said(".mus-now")]).toEqual([true, ["Nora did not answer. Try again."]]);
+  await page.end();
+});
+
+test("on the device that plays, the page shows what sounds there, ahead of Nora's list", async () => {
+  player = somebody("this");
+  vi.spyOn(music, "loudness").mockImplementation(((song: string) => ({ queryKey: ["music-loudness", song], queryFn: async () => ({ payload: null }) })) as never);
+  const page = await open();
+  const entry = { id: "e", song: "s", title: "Sounding Here", by: null, seconds: 60, picture: "none", added_by: null };
+  await act(async () => { here.set("u"); local.set({ entry, paused: false }); });
+  await page.rest();
+  const seen = () => [page.at.querySelector(".mus-song h2")!.textContent, page.at.querySelector(".mus-play")!.getAttribute("aria-label"), page.at.querySelector(".mus-where")!.textContent];
+  // Its sound is not there yet, and that is said in place of where it plays.
+  expect(seen()).toEqual(["Sounding Here", "Pause", "Getting the song…Stop"]);
+  await act(async () => local.set({ entry, paused: true }));
+  expect(seen()).toEqual(["Sounding Here", "Resume", "Playing on this deviceStop"]);
+  await act(async () => refused.set(true));
+  expect(page.said(".mus-now")).toEqual(["That could not be done. Nothing changed."]);
+  await page.end();
+});
+
+test("a phone that was loaded again says the music stopped here, not that it plays elsewhere", async () => {
+  player = somebody("the-page-before");
+  const page = await open();
+  expect(page.at.querySelector(".mus-where")!.textContent).toBe("The music stopped here when the page was loaded again.Play here");
+  await page.end();
+});
+
+test("with nothing on the list, what is promised depends on whether a device plays", async () => {
+  empty = true;
+  for (const [who, words] of [[null, "Add a song, then press Play here on the device with the speaker."], [somebody("other"), "Add a song and it starts."]] as const) {
+    player = who;
+    const page = await open();
+    expect(page.at.querySelector(".mus-song p")!.textContent).toBe(words);
+    await page.end();
+  }
+});
+
+test("older songs are shown when asked for, one page after another", async () => {
+  player = null;
+  const song = (id: string) => ({ id, title: id, by: null, seconds: 60, added_by: null, picture: "none", played_at: null });
+  const asked: (string | null)[] = [];
+  shelf(async (cursor) => (asked.push(cursor), { payload: cursor ? { items: [song("b"), song("c")], next_cursor: null } : { items: [song("a"), song("b")], next_cursor: "more" } }));
+  const page = await open();
+  const titles = () => [...page.at.querySelectorAll(".shelf b")].map((b) => b.textContent);
+  expect(titles()).toEqual(["a", "b"]);
+  await page.press(page.at.querySelector<HTMLButtonElement>(".mus-older")!);
+  expect([titles(), asked.includes("more"), page.at.querySelector(".mus-older")]).toEqual([["a", "b", "c"], true, null]);
+  await page.end();
+});
+
+test("a song that was added and could not be put first is said so in what was found", async () => {
+  player = null;
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(music, "found").mockImplementation(((unit: string, words: string) => ({ queryKey: ["music-found", unit, words], queryFn: async () => sampleMusic.find(words) })) as never);
+  const found = sampleMusic.find("sunday").payload.items[0]!;
+  const added = { ...sampleMusic.lists("u").payload.items[0]!, player: null };
+  const entry = { ...added.next[0]!, id: "new", song: found.id, title: found.title };
+  vi.mocked(change).mockImplementation(async (_unit, d) => (d.kind === "add" ? { outcome: "complete", list: { ...added, next: [...added.next, entry] } } : { outcome: "unavailable", list: null }));
+  const page = await open();
+  const field = page.at.querySelector<HTMLInputElement>("#music-search")!;
+  await act(async () => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "sunday");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  for (const _ of [1, 2, 3, 4, 5, 6]) await page.rest();
+  await page.press(page.button(`Play ${found.title} next`));
+  expect([kinds(), page.said(".found"), page.said(".mus-now"), page.said(".mus-list")]).toEqual([["add", "put_next"], ["Only part of this was done. Look at what stands now before you try again."], [], []]);
+  vi.unstubAllGlobals();
+  await page.end();
 });

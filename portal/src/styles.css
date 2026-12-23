@@ -145,7 +145,8 @@ p.danger { color: var(--bad); }
 .mus-now { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; text-align: center; }
 .mus-add { margin-top: 16px; }
 .mus-list { margin-top: 32px; min-width: 0; }
-.dance { position: relative; display: grid; place-items: center; width: min(100%, 460px); aspect-ratio: 1; margin: -8px 0 -28px; color: var(--petal); pointer-events: none; }
+/* The picture gives way, so that playing and skipping are in sight on every window from 600px high. */
+.dance { position: relative; display: grid; place-items: center; width: min(100%, 460px, max(112px, calc(100svh - 540px))); aspect-ratio: 1; margin: -8px 0 -28px; color: var(--petal); pointer-events: none; }
 .dance > * { grid-area: 1 / 1; }
 .dance canvas { width: 100%; height: 100%; }
 .dance img { width: 25%; will-change: transform; }
@@ -172,6 +173,20 @@ p.danger { color: var(--bad); }
 .mus-play svg.i { width: 26px; height: 26px; }
 .mus-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; margin-top: 16px; min-height: 44px; max-width: 44ch; }
 .mus-where svg.i { width: 17px; height: 17px; color: var(--copper-t); }
+/* What was not done is said in the part where it was pressed, and what is being done shows on what was pressed. */
+.mus-now > .danger { margin-top: 12px; }
+.mus-list .danger { margin-bottom: 8px; }
+.mus-keys [aria-busy=true], .mus-keys [aria-disabled=true], .shelf [aria-busy=true], .strung .going { opacity: .45; }
+.mus-older { margin-top: 20px; }
+/* On a short window the song's own cloth and the air around it give way too. */
+@media (max-height: 680px) { .mus-song .cloth { width: 40px; margin-bottom: 8px; } .mus-along, .mus-keys { margin-top: 8px; } }
+/* While this device sounds, the Music entry says so from every page; beside it in the wide menu, a key stops it. */
+.nav > svg.mus-sounds { margin-left: auto; width: 16px; height: 16px; color: var(--copper-t); }
+.lg-menu-item svg.mus-sounds { display: inline-block; width: 14px; height: 14px; margin-left: 10px; vertical-align: -2px; }
+.nav-music { position: relative; display: grid; }
+.nav-music:has(.mus-key) svg.mus-sounds { margin-right: 26px; }
+.nav-music > .mus-key { position: absolute; right: 3px; top: calc(50% - 15px); width: 30px; height: 30px; }
+.mus-key svg.i { width: 16px; height: 16px; }
 
 /* finding a song: a field, and what it finds on a pane over the page */
 .mus-add { position: relative; z-index: 8; }
@@ -241,9 +256,6 @@ p.danger { color: var(--bad); }
 .shelf b { font-size: 14px; font-weight: 550; line-height: 1.3; }
 .shelf .small, .shelf .small > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .shelf .small > span:not(:last-child) { white-space: nowrap; }
-/* On a short phone the picture gives way, so that pausing and skipping stay clear of the bar. */
-@media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
-@media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }
 @container (min-width: 760px) {
   /* What a search finds runs down beside the player; the rows above it have heights of their own, so they take none of it. */
   .mus { grid-template: "top add" minmax(48px, max-content) "said add" minmax(0, max-content) "now add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
@@ -1493,7 +1505,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   }
 }
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 680px) { .nav, .find { height: 42px; } }
-@media (min-width: 640px) and (max-width: 1099px) { .nav > .lamp { position: absolute; right: 8px; top: 8px; } }
+@media (min-width: 640px) and (max-width: 1099px) { .nav > .lamp { position: absolute; right: 8px; top: 8px; } .nav > svg.mus-sounds { position: absolute; right: 3px; top: 3px; width: 13px; height: 13px; } }
 @media (max-width: 639px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto 16px calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }

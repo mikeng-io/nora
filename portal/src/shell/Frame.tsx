@@ -10,6 +10,7 @@ import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
+import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
 import { Glaze } from "./Glaze";
@@ -179,13 +180,16 @@ function Rail({ inert }: { inert: boolean }) {
       </button>
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
         const here = isAt(p, path);
-        return (
+        const entry = (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
             {p.to === "/status" && <Lamp />}
+            {p.to === "/music" && <SoundMark />}
           </Link>
         );
+        // A key cannot stand inside a link. On the page itself there are keys already.
+        return p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
       })}
       <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}>
         <img className="nv" src={emblem} alt="" />
