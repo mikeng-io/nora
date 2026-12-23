@@ -33,7 +33,7 @@ function Documents() {
   const [text, setText] = useState("");
   const query = useDeferredValue(text.trim());
   const all = useQuery(q.documents);
-  const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1, placeholderData: (prev) => prev });
+  const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1 });
   const list = query.length > 1 ? found : all;
   const items = list.data?.payload?.items ?? [];
   return (
