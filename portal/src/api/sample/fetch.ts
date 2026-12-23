@@ -3,12 +3,15 @@ import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
+import { skillList, toolList } from "./herself";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
+import { samplePlaces } from "./days";
+import type { components } from "../contract.gen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -19,6 +22,17 @@ const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "inval
 
 /** What Nora holds is much, so it is told only when somebody asks for it. */
 const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
+
+/** What a thing somebody asks about is called now, as Nora reads it back. */
+async function named({ kind, id }: components["schemas"]["About"]): Promise<string | null> {
+  switch (kind) {
+    case "thread": return sampleThreads().find((th) => th.id === id)?.text ?? null;
+    case "person": return Object.values(people).find((p) => p.id === id)?.name ?? null;
+    case "place": return samplePlaces().find((p) => p.id === id)?.name ?? null;
+    case "document": return merged.documentItem(id)?.payload?.title ?? null;
+    case "row": return (await told()).holding(id)?.text ?? null;
+  }
+}
 
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
@@ -38,6 +52,8 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
+  ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],
+  ["GET", /^\/v1\/system\/skills$/, (_m, _r, url) => json(skillList(url.searchParams.get("unit")))],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/graph\/holdings$/, async (_m, _r, url) => {
     const { holdings, holdingWords } = await told(), asked = url.searchParams, unit = asked.get("unit")!, ids = asked.get("ids");
@@ -77,7 +93,7 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, ...said } = (await r.json()) as { id: string; kind: "message" } & Parameters<typeof sampleSay>[0] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
     if ("subject" in said) {
       if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
       const { id, unit, subject } = said;
@@ -87,7 +103,8 @@ export const routes: [string, RegExp, Handler][] = [
       if (done.outcome === "complete") { sampleState.hidden.add(subject); announce("you"); }
       return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
     }
-    const { line, at } = sampleSay(said);
+    const { about } = said;
+    const { line, at } = sampleSay({ ...said, about: about && { ...about, name: await named(about) } });
     return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import socket
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractContextManager
 
 import aiohttp
@@ -15,17 +15,16 @@ import sqlalchemy as sa
 from aiohttp import web
 from aiohttp.abc import AbstractResolver, ResolveResult
 from aiohttp.test_utils import TestServer
-from opentelemetry import baggage, context, propagate, trace
+from opentelemetry import baggage, context, trace
 from opentelemetry.instrumentation._semconv import _OpenTelemetrySemanticConventionStability
-from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
-from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
-from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Span
 
+from nora.config import TracingConfig
 from nora.infra.sql.engine import create_sql_engine
-from nora.obs.bootstrap import span_exporter, start_tracing
+from nora.obs import bootstrap
+from nora.obs.trace_context import NoraPropagator
 from nora.obs.tracing import instrument_aiohttp_app
 from nora.obs.tracing import span as nora_span
 
@@ -64,22 +63,20 @@ def _assert_nothing_private(spans: Sequence[ReadableSpan], *names: str) -> None:
 
 
 @pytest.fixture(params=["", "http,database"], ids=["older-names", "stable-names"])
-def leaving(registered_trace_providers, monkeypatch, request) -> Iterator[Leaving]:
+def leaving(registered_trace_providers, monkeypatch, request) -> Leaving:
     """Start tracing as a process does and answer the spans that left it, under either set of
     attribute names a deployment can choose."""
     monkeypatch.setenv("OTEL_SEMCONV_STABILITY_OPT_IN", request.param)
     chosen = _OpenTelemetrySemanticConventionStability
     monkeypatch.setattr(chosen, "_initialized", False)
     monkeypatch.setattr(chosen, "_OTEL_SEMCONV_STABILITY_SIGNAL_MAPPING", {})
-    propagator, sent = propagate.get_global_textmap(), InMemorySpanExporter()
-    start_tracing(sent, service_name="nora", service_version="1.2.3")
+    sent = InMemorySpanExporter()
+    monkeypatch.setattr(bootstrap, "span_exporter", lambda *_, **__: sent)
+    bootstrap.start_tracing(TracingConfig(enabled=True, exporter="console", endpoint=""),
+                            service_name="nora", service_version="1.2.3", environment="",
+                            credentials={})
     monkeypatch.setattr(trace, "get_tracer_provider", lambda: registered_trace_providers[0])
-    try:
-        yield Leaving(registered_trace_providers[0], sent)
-    finally:
-        for used in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor()):
-            used.uninstrument()
-        propagate.set_global_textmap(propagator)
+    return Leaving(registered_trace_providers[0], sent)
 
 
 @pytest.fixture
@@ -134,18 +131,18 @@ async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_
         "service.name": "nora", "service.version": "1.2.3"}.items()
 
 
+#: The real one, taken before a test puts one in memory in its place.
+written_to = bootstrap.span_exporter
+
+
 def test_the_file_exporter_writes_the_spans_of_the_process(tmp_path, leaving):
     written = tmp_path / "spans.jsonl"
-    exporter = span_exporter("file", str(written))
+    exporter = written_to(
+        TracingConfig(enabled=True, exporter="file", endpoint=str(written)), {})
     with leaving.work():
         pass
     exporter.export(leaving.all())
     assert json.loads(written.read_text(encoding="utf-8"))["name"] == "work"
-
-
-def test_an_unknown_exporter_is_refused():
-    with pytest.raises(ValueError, match="unknown tracing exporter"):
-        span_exporter("elsewhere", "")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(("path", "route"), [
@@ -199,6 +196,17 @@ async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):
     assert ours.keys() == {"discord-bridge", "host.docker.internal", "127.0.0.1"}
     assert {int(header.split("-")[2], 16) for header in ours.values()} < calls
     assert not [host for host, headers in heard.items() if "baggage" in headers]
+
+
+def test_a_process_strangers_call_sends_its_trace_and_joins_none(leaving):
+    named = {"traceparent": f"00-{'ab' * 16}-{'cd' * 8}-01"}
+    ours, strangers = NoraPropagator(), NoraPropagator(strangers_call=True)
+    assert trace.get_current_span(ours.extract(named)).get_span_context().is_valid
+    assert not trace.get_current_span(strangers.extract(named)).get_span_context().is_valid
+    sent: dict[str, str] = {}
+    with leaving.work() as work:
+        strangers.inject(sent)
+    assert sent["traceparent"].split("-")[1] == f"{work.get_span_context().trace_id:032x}"
 
 
 async def test_a_statement_leaves_with_its_placeholders(leaving, clean_pg_url):

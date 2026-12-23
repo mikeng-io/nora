@@ -81,7 +81,8 @@ its trace is not evidence.
   a queue command has no key, an error has a type and no text. On Nora's own spans a
   database error keeps its first line, without the row or value it quotes.
 - The trace context goes only to Nora's own services. A third party gets none, and
-  baggage crosses no process.
+  baggage crosses no process. A process strangers call joins no trace a caller names,
+  and no error of its spans keeps its words.
 - Withholding content is a decision about fields: transcript, tool results and
   the doctrine are different disclosures, and a switch that cannot tell them
   apart removes the evidence along with the exposure.

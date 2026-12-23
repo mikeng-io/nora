@@ -130,8 +130,8 @@ module does not import a higher layer for a tracer. An Agent call gets no second
 model wrapper and no overlapping OpenAI auto-instrumentor.
 
 `nora.obs.bootstrap.start_tracing` is that one start: provider, exporter, propagator
-and the stock instrumentors. Nora, presence and analytics call it from their
-composition root; the Discord and Signal bridges still use `setup_agent_tracing`,
+and the stock instrumentors. Nora, presence, analytics and the public door call it
+from their composition root; the Discord and Signal bridges still use `setup_agent_tracing`,
 which traces no library.
 Main Nora's startup cannot initialize presence, analytics or a bridge process.
 Cover application HTTP routes and measured DB/client gaps with standard OTel
@@ -407,9 +407,10 @@ so no area writes a span by hand around one query or one call:
 Calls made with `httpx`, `urllib` or `boto3`, and the synchronous `psycopg` engine
 of the migrations, have no span of their own.
 
-What these spans may hold is in `nora/obs/library_spans.py`: a path segment that is
+What these spans may hold is in `nora/obs/span_content.py`: a path segment that is
 not a known route word leaves as `*`, literals in a statement as `?`, and an error as
-its type. A new route word is added there; until then it reads `*`. To see a host's
+its type. A new route word is added there; until then it reads `*`. Whose trace is
+joined, and who is sent ours, is in `nora/obs/trace_context.py`. To see a host's
 stable attribute names (`url.full`, `db.query.text`) instead of the older ones, add
 `http,database` to `OTEL_SEMCONV_STABILITY_OPT_IN`.
 

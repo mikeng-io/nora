@@ -31,6 +31,8 @@ from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
+from nora.infra.version import VersionManifest
+from nora.obs import bootstrap
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.persons import PersonsError
@@ -58,6 +60,15 @@ Probe = Callable[[], Awaitable[bool]]
 
 class PublicDoorStartupError(Exception):
     """The door will not start with this configuration; the message names the setting."""
+
+
+def start_tracing(cfg: Config) -> None:
+    """Send the door's spans where `[obs.tracing]` says, as the service `public-door`."""
+    running = VersionManifest().current().entry
+    bootstrap.start_tracing(
+        cfg.obs.tracing, service_name="public-door",
+        service_version=running.version if running is not None else "",
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials, strangers_call=True)
 
 
 def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
@@ -307,13 +318,15 @@ class PublicDoorProcess:
         log.info("public door listening on port %s", self.port)
 
     async def run(self) -> None:
-        """Start, then reload policy and identity and ask readiness again until cancelled."""
+        """Start, then reload policy and identity, ask readiness again and keep the accounts that
+        sign people in, until cancelled."""
         await self.start()
         if self.reload is None or self.readiness is None:
             raise RuntimeError("the public door did not start")
         loop = asyncio.get_running_loop()
         self._tasks = (loop.create_task(self._reloading(self.reload)),
-                       loop.create_task(self.readiness.run(self._readiness_seconds)))
+                       loop.create_task(self.readiness.run(self._readiness_seconds)),
+                       loop.create_task(self.parts.providers.run()))
         await asyncio.gather(*self._tasks)
 
     async def _reloading(self, reload: ReloadFiles) -> None:

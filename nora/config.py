@@ -1715,6 +1715,8 @@ class ErrorsConfig(BaseModel):
     # into one issue. Free-form; `""` records `unknown` rather than nothing,
     # since an unlabelled issue is worse than a wrongly labelled one.
     environment: str = ""
+    # Whether the web app's crash reports go to the same Sentry; needs `enabled` as well.
+    page_faults: bool = False
 
 
 class ObsConfig(BaseModel):

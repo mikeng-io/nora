@@ -26,15 +26,20 @@ def proves_same_origin(request: web.Request, portal_origin: str | None) -> bool:
 async def read_bounded_body(
     request: web.Request, *, limit: int = SIGN_IN_MAX_BODY_BYTES,
 ) -> bytes | None:
-    """Read at most `limit` bytes; refuse a larger body before reading it whole."""
+    """Read at most `limit` bytes; refuse a larger body before reading it whole. One that is not
+    what its headers say, such as a corrupt gzip, is a bad request."""
     content_length = request.content_length
     if content_length is not None and content_length > limit:
         return None
     chunks: list[bytes] = []
     total = 0
-    async for chunk in request.content.iter_chunked(min(limit + 1, 4096)):
-        total += len(chunk)
-        if total > limit:
-            return None
-        chunks.append(chunk)
+    try:
+        async for chunk in request.content.iter_chunked(min(limit + 1, 4096)):
+            total += len(chunk)
+            if total > limit:
+                return None
+            chunks.append(chunk)
+    except web.RequestPayloadError:
+        raise web.HTTPBadRequest(
+            text='{"error": "bad_request"}', content_type="application/json") from None
     return b"".join(chunks)

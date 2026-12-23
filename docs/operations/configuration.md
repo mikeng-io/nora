@@ -217,6 +217,15 @@ anyone at its root and name nothing; while it is not ready, every other request 
 unavailable. Policy and identity reload as they do in Nora. It records the circle
 audiences it serves, as Nora does. It keeps metrics but does not serve them.
 
+Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
+span for each, named by its route. A span holds the method, the route's template, the
+status, the time and the door's own address, and nothing the caller sent: no header,
+query, id, body or person. What a request asks of the database, Kratos and Keto stands
+under it, without values. The door joins no trace a caller names. `/live`, `/ready` and
+requests refused while it is not ready have no span. The span of a file or of the live
+stream `/v1/changes` leaves when that ends, for the stream within an hour. A collector that is away holds up no request. It can
+make a stop up to 6 s longer, after the port is closed.
+
 It works beside a running Nora that shares its database and loads the same
 settings. It records and she acts:
 
@@ -226,6 +235,10 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
+  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
+  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
+  first. The door gives Kratos the accounts itself, at its start and every minute.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
   runner answers it. Every Nora runs these turns; no setting turns them off. They
   need a primary unit in the policy, and without one a message is unavailable and
@@ -235,6 +248,19 @@ settings. It records and she acts:
   `waiting`, and she answers it when she is back. If she is killed in the middle of
   an answer, it reads `working` until her lease on it ends (`[bridges]
   lease_seconds`), and then it is answered.
+
+**Crash reports of the web app** go to Sentry only when `[obs.errors]` has both
+`enabled = true` and `page_faults = true`, and the variable its `dsn_env` names
+resolves for the door. All of it is off by default. The web app sends a report to the
+door either way and gets the same answer; while this is off, the door lets it go. What
+goes to Sentry is the kind of error, how it was noticed, the file, line and column in
+the web app's own code, the page's pattern without the record it showed, the version,
+the browser and its major version, the language, whether the device was online, and
+`environment`. Who sent it, their address and their browser's own line do not, nor the
+host's name. Sentry sees the connection come from Nora, and each report tells it not to
+put that address in the event. At most 30 wait to be sent: more are dropped, and so is
+what is left one second into a stop. This switches on no error reporting for the door
+itself.
 
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.

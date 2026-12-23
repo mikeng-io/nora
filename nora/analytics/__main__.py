@@ -17,7 +17,7 @@ from aiohttp import web
 
 from .. import config
 from ..config import ConfigError
-from ..obs.bootstrap import span_exporter, start_tracing
+from ..obs.bootstrap import start_tracing
 from ..obs.health import serve
 from ..obs.logging import setup_logging
 from .composition import AnalyticsDependencies, AnalyticsStartupError, open_rollup
@@ -124,17 +124,9 @@ async def _run(config_path: Path, *, rebuild: bool = False) -> None:
         credentials=cfg.credentials, environment=cfg.obs.errors.environment,
         release=_release,
     )
-    if cfg.obs.tracing.enabled:
-        try:
-            start_tracing(
-                span_exporter(
-                    cfg.obs.tracing.exporter, cfg.obs.tracing.endpoint,
-                    headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials),
-                service_name="analytics", service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+    start_tracing(
+        cfg.obs.tracing, service_name="analytics", service_version=_release,
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
     async with open_rollup(cfg) as deps:
         await _run_built(deps, rebuild=rebuild)
 

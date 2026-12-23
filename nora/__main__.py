@@ -27,7 +27,7 @@ from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
-from .obs.bootstrap import span_exporter, start_tracing
+from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
@@ -91,18 +91,9 @@ async def build_app(config_path: Path) -> App:
         environment=cfg.obs.errors.environment,
         release=_release,
     )
-    if cfg.obs.tracing.enabled:
-        try:
-            start_tracing(
-                span_exporter(
-                    cfg.obs.tracing.exporter, cfg.obs.tracing.endpoint,
-                    headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials),
-                service_name="nora", service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            # Tracing is never load-bearing: a bad exporter must not take the app down.
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+    start_tracing(
+        cfg.obs.tracing, service_name="nora", service_version=_release,
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
     try:
         deps = await build_dependencies(cfg, boot_config=(config_path, source))
@@ -444,13 +435,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def _public_door(args: argparse.Namespace) -> int:
     """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
-    from .app.public_door_process import PublicDoorStartupError, public_door_process
+    from .app.public_door_process import (
+        PublicDoorStartupError,
+        public_door_process,
+        start_tracing,
+    )
 
     try:
         process = public_door_process(Path(args.config))
         logging_cfg = process.cfg.obs.logging
         setup_logging(level=logging_cfg.level, format=logging_cfg.format,
                       secrets=process.cfg.redaction_values())
+        start_tracing(process.cfg)
         await run_until_stopped(process)
     except PublicDoorStartupError as exc:
         print(f"public door not started: {exc}", file=sys.stderr)

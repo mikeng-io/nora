@@ -28,6 +28,8 @@ from opentelemetry.util.types import Attributes
 
 from nora.secret import resolve
 
+from .span_content import request_as_told
+
 log = logging.getLogger("nora.tracing")
 
 # Private, process-local context; never propagated as network baggage.
@@ -221,23 +223,11 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
-def _keep_only_the_route(request: Any) -> None:
-    """Name the server span's path by its route template and drop the query."""
-    resource = getattr(request.match_info.route, "resource", None)
-    route = resource.canonical if resource is not None else "/{unmatched}"
-    server_span = trace.get_current_span()
-    recorded = getattr(server_span, "attributes", None) or {}
-    url = f"{request.scheme}://{request.host}{route}"
-    for key, value in (("http.target", route), ("http.url", url),
-                       ("url.path", route), ("url.query", "")):
-        if key in recorded:
-            server_span.set_attribute(key, value)
-
-
 def instrument_aiohttp_app(app: object) -> None:
-    """Initialize contrib before attaching middleware because bare middleware lacks required state.
-    Filter health and metrics per app because contrib exclusions are global. Missing tracing must
-    not prevent startup."""
+    """Give each request of `app` one server span, around its other middlewares, so a refused
+    request has one as well. A stream's ends when the stream does. Missing tracing must not
+    prevent startup."""
+    # Filtered per app because contrib exclusions are global.
     excluded_paths = frozenset({"/health", "/metrics"})
     try:
 
@@ -247,6 +237,7 @@ def instrument_aiohttp_app(app: object) -> None:
             create_aiohttp_middleware,
         )
 
+        # Initialize contrib first because bare middleware lacks required state.
         instrumentor = AioHttpServerInstrumentor()
         if not instrumentor.is_instrumented_by_opentelemetry:
             instrumentor.instrument(
@@ -264,15 +255,18 @@ def instrument_aiohttp_app(app: object) -> None:
         ):
             if request.path in excluded_paths:
                 return await handler(request)
+            try:
+                told = request_as_told(request)
+            except Exception:
+                log.debug("request not traced", exc_info=True)
+                return await handler(request)
 
-            async def _traced(traced: web.Request) -> web.StreamResponse:
-                # A caller may put anything in a path or a query, and spans leave the process.
-                _keep_only_the_route(traced)
-                return await handler(traced)
+            async def _traced(_told: web.Request) -> web.StreamResponse:
+                return await handler(request)
 
-            return await otel_middleware(request, _traced)
+            return await otel_middleware(told, _traced)
 
-        app.middlewares.append(_nora_middleware)  # type: ignore[attr-defined]
+        app.middlewares.insert(0, _nora_middleware)  # type: ignore[attr-defined]
     except Exception:
         log.debug("aiohttp server tracing not installed", exc_info=True)
 

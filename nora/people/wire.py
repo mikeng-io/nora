@@ -11,11 +11,15 @@ if TYPE_CHECKING:
 
     from nora.config_identity import ManagedOryConfig
     from nora.domain.managed import ObservationFreshness
-    from nora.domain.managed_ports import LinkChallengeDelivery
+    from nora.domain.managed_ports import LinkChallengeDelivery, StatementReads, TopologySource
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.managed_authority import AuthorityService
+    from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.domain.recognition import LearnedErasure
+    from nora.people.domain.sessions import SessionAuthority, SessionOpener
     from nora.policy import Policy
+    from nora.web.v1 import CollectionRoute
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
@@ -208,3 +212,37 @@ def holder_links(
         services.registration,
         signal_delivery=signal_delivery,
     )
+
+
+def manage_people_routes(
+    *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
+    sessions: SessionAuthority, services: Mapping[str, frozenset[str]] | None,
+) -> list[CollectionRoute[Any]]:
+    """Who is within a resource somebody manages, and what changed in who holds it."""
+    from nora.people.adapters.management_people_api import access_changes_route, people_route
+
+    return [
+        people_route(topology=topology, authority=authority, reads=reads, sessions=sessions,
+                     services=services),
+        access_changes_route(topology=topology, authority=authority, reads=reads,
+                             services=services),
+    ]
+
+
+def provider_sign_in(
+    services: ManagedServices, *, cfg: Any, session: ClientSession, sessions: SessionAuthority,
+    opener: SessionOpener, admin_key: str | None,
+) -> ProviderSignIn:
+    """Signing in at the platforms this configuration names, through its Kratos."""
+    from nora.infra.ory import KratosProviderClient
+    from nora.people.app.authentication import AccountSessions
+    from nora.people.app.provider_sign_in import ProviderSignIn
+
+    ory = cfg.identity.managed
+    return ProviderSignIn(
+        providers=ory.sign_in_providers, sessions=sessions, opener=opener,
+        authority=KratosProviderClient(
+            session, ory.kratos_public_url, ory.kratos_admin_url,
+            timeout_seconds=ory.timeout_seconds, api_key=admin_key),
+        account_sessions=AccountSessions(services.bindings, services.registry),
+        bindings=services.bindings, portal_origin=cfg.api.public.portal_origin)

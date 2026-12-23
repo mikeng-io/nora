@@ -1,23 +1,18 @@
-"""What a library's span may hold when it leaves the process: which call it was, how long it took
-and how it ended, never a value that was in it. Nora's own spans lose only the values a database
-error quotes, and those of the model calls pass unchanged."""
+"""What a span may carry when it leaves the process. A library's says which call it was, how long
+it took and how it ended, never a value that was in it. Nora's own spans lose only the values a
+database error quotes, and those of the model calls pass unchanged."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from contextvars import ContextVar
-from ipaddress import ip_address
 from typing import Any
 
-import aiohttp
 import yarl
-from opentelemetry.context import Context
-from opentelemetry.propagators.textmap import CarrierT, Setter, default_setter
+from aiohttp import web
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
-from opentelemetry.trace import Span, Status, get_current_span
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+from opentelemetry.trace import Status
 
 _LIBRARIES = "opentelemetry.instrumentation."
 _OURS = "nora"
@@ -40,8 +35,6 @@ _STATEMENTS = ("db.statement", "db.query.text")
 #: Quoted text, dollar-quoted text and long numbers. A placeholder such as `$1` stays.
 _LITERAL = re.compile(r"'(?:[^']|'')*'|\$([A-Za-z_]\w*|)\$.*?\$\1\$|\b\d{5,}\b", re.DOTALL)
 
-_to_a_third_party: ContextVar[bool] = ContextVar("nora_request_to_a_third_party", default=False)
-
 
 def route_of(url: yarl.URL) -> str:
     """Answer the scheme, host, port and route of an address, without user, query or fragment."""
@@ -51,35 +44,16 @@ def route_of(url: yarl.URL) -> str:
     return f"{url.origin()}{route}"
 
 
-def _is_ours(host: str | None) -> bool:
-    """Whether a host is on this deployment's own network: a third party has a public name."""
-    if not host:
-        return False
-    try:
-        return not ip_address(host).is_global
-    except ValueError:
-        return "." not in host or host == "host.docker.internal"
-
-
-def note_destination(_span: Span, params: aiohttp.TraceRequestStartParams) -> None:
-    """Tell the propagator whose service the request goes to. The aiohttp instrumentor calls this
-    directly before it injects."""
-    _to_a_third_party.set(not _is_ours(params.url.host))
-
-
-class OwnServicesPropagator(TraceContextTextMapPropagator):
-    """The W3C trace context, kept from every request to a third party. The context of a call that
-    is not recorded stays here too, because the service called would then record nothing."""
-
-    def inject(
-        self, carrier: CarrierT, context: Context | None = None,
-        setter: Setter[CarrierT] = default_setter,
-    ) -> None:
-        withheld = _to_a_third_party.get()
-        _to_a_third_party.set(False)
-        calling = get_current_span(context).get_span_context()
-        if not withheld and calling.trace_flags.sampled:
-            super().inject(carrier, context, setter)
+def request_as_told(request: web.Request) -> web.Request:
+    """A request that came in, as its route template, this server's own address and the headers
+    that name a trace. The rest is a caller's own words, which may hold anything."""
+    resource = getattr(request.match_info.route, "resource", None)
+    route = resource.canonical if resource is not None else "/{unmatched}"
+    # Without a `Host` header aiohttp names the address the request arrived on.
+    return request.clone(
+        rel_url=type(request.rel_url).build(path=route, encoded=True),
+        headers={name: request.headers[name] for name in ("traceparent", "tracestate")
+                 if name in request.headers})
 
 
 def _type_only(event: Event) -> Event:
@@ -100,22 +74,21 @@ def _without_the_row(event: Event) -> Event:
     return Event(event.name, told, event.timestamp)
 
 
-def _without_values(span: ReadableSpan) -> ReadableSpan:
+def _without_values(span: ReadableSpan, *, strangers_call: bool) -> ReadableSpan:
     """Answer the span as it may leave."""
     scope = span.instrumentation_scope
     name = scope.name if scope is not None else ""
+    library = name.startswith(_LIBRARIES)
+    if not (library or strangers_call or (name.startswith(_OURS) and span.events)):
+        return span
     attributes: dict[str, Any] = dict(span.attributes or {})
-    status = span.status
-    if name.startswith(_LIBRARIES):
+    events, status = [_without_the_row(event) for event in span.events], span.status
+    if library or strangers_call:
+        events, status = [_type_only(event) for event in span.events], Status(status.status_code)
+    if library:
         for key in _STATEMENTS:
             if key in attributes:
                 attributes[key] = _LITERAL.sub("?", str(attributes[key]))
-        events = [_type_only(event) for event in span.events]
-        status = Status(status.status_code)
-    elif name.startswith(_OURS) and span.events:
-        events = [_without_the_row(event) for event in span.events]
-    else:
-        return span
     return ReadableSpan(
         name=span.name, context=span.context, parent=span.parent, resource=span.resource,
         attributes=attributes, events=events, links=span.links, kind=span.kind, status=status,
@@ -123,13 +96,15 @@ def _without_values(span: ReadableSpan) -> ReadableSpan:
 
 
 class ValueFreeExporter(SpanExporter):
-    """Hand spans to the real exporter once the libraries' own hold no value."""
+    """Hand spans to the real exporter as they may leave. In a process strangers call, no error of
+    any span keeps its words, since they can quote a request."""
 
-    def __init__(self, exporter: SpanExporter) -> None:
-        self._exporter = exporter
+    def __init__(self, exporter: SpanExporter, *, strangers_call: bool = False) -> None:
+        self._exporter, self._strangers_call = exporter, strangers_call
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        return self._exporter.export([_without_values(span) for span in spans])
+        return self._exporter.export(
+            [_without_values(span, strangers_call=self._strangers_call) for span in spans])
 
     def shutdown(self) -> None:
         self._exporter.shutdown()
