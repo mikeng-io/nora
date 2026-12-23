@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
@@ -17,7 +17,7 @@ import { group, pick } from "../threads/group";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { minuteOf, weekdayOf, writtenDay } from "../time";
 import { beginsAt, type Week } from "./data";
-import { change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf, undrawn } from "./moment";
+import { aimed, change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf, undrawn } from "./moment";
 import { titleOf } from "./Events";
 import { metres } from "./movement";
 import { NAME, NOTE, groupOf, plain, REFUSED } from "./parts";
@@ -32,9 +32,11 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const spotted = pin.use(), noMap = undrawn.use(), at = noMap ? null : spotted;
   const names = useNames();
   const me = useMe()?.person.id;
-  const rooms = useQuery(q.rooms).data?.payload?.items ?? [];
-  const [chosen, setChosen] = useState<string | null>(null);
-  const room = rooms.find((r) => r.id === chosen) ?? rooms[0];
+  // Where it is asked is seen by everybody there, so the room that was shown is never changed for another by itself.
+  const inRooms = useQuery(q.rooms).data, rooms = inRooms?.payload?.items ?? [];
+  const [chosen, setChosen] = useState<string | null>(null), opened = useRef<string | null>(null);
+  opened.current ??= rooms[0]?.id ?? null;
+  const asksIn = chosen ?? opened.current, room = rooms.find((r) => r.id === asksIn), roomGone = !!inRooms && !!asksIn && !room;
   const members = useQuery({ ...q.roomPeople(room?.id ?? ""), enabled: !!room });
   const people = (members.data?.payload?.items ?? []).filter((p) => p.id !== me);
   const client = useQueryClient();
@@ -58,7 +60,9 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   // An event is told in words, so where no place is known to tell it by, or no map to point on, there is no pin to ask for.
   const pinned = kind === "place" || (places.length > 0 && !noMap);
   const known = near && near.away < NEAR ? near.place : null;
-
+  // The map draws the pin for as long as it is asked for here.
+  const aims = pinned && !told;
+  useEffect(() => { aimed.set(aims); return () => aimed.set(false); }, [aims]);
   const kinds = (["event", "place"] as const).filter((k) => k === "event" || week.places !== "unserved");
 
   const save = async () => {
@@ -118,10 +122,12 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
           <input id="add-where" className="input" value={spoken} maxLength={NAME} onChange={(e) => setSpoken(e.target.value)} autoComplete="off" required />
         </div>
       )}
-      {kind === "event" && rooms.length > 1 && (
+      {kind === "event" && roomGone && <p className="small danger" role="alert">{t("add.roomGone")}</p>}
+      {kind === "event" && rooms.length > (roomGone ? 0 : 1) && (
         <div className="field">
           <label htmlFor="add-room">{t("add.room")}</label>
-          <Select id="add-room" value={room?.id} onChange={(e) => setChosen(e.target.value)}>
+          <Select id="add-room" value={room?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
+            {!room && <option value="" disabled>{t("add.chooseRoom")}</option>}
             {rooms.map((r) => <option key={r.id} value={r.id}>{r.name ?? t("room.unnamed")}</option>)}
           </Select>
         </div>
@@ -157,7 +163,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
             <Length label={t("add.time")} value={time} onChange={setTime} first={6 * 60} busy={busyOn(week, day)} />
             {met(week, day, time) && <p className="small soft swap">{t("add.met", { what: met(week, day, time)! })}</p>}
           </div>
-          <div className="field" role="group" aria-labelledby="add-who">
+          {!roomGone && <div className="field" role="group" aria-labelledby="add-who">
             <span id="add-who" className="lab">{t("add.invite")}</span>
             <Held read={members} what={t("read.people")}>{() => <div className="quickopts">
               {people.map((p) => {
@@ -170,13 +176,13 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
                 );
               })}
             </div>}</Held>
-          </div>
+          </div>}
         </>
       )}
       {kind === "event" ? <p className="small soft">{t("add.eventNote")}</p> : unit ? <p className="small">{t("add.placeNote", { group: groupOf(unit.rooms) })}</p> : !groups ? !inThem.error && <Waiting what={t("read.rooms")} many={1} /> : !groups.length && <p className="small soft">{t("add.noGroup")}</p>}
       {failure}
       <div className="quickopts">
-        {(kind === "event" || !groups || groups.length > 0) && <button className="b pri" disabled={busy || (pinned && !at) || (kind === "place" && !unit)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>}
+        {(kind === "event" || !groups || groups.length > 0) && <button className="b pri" disabled={busy || (pinned && !at) || !(kind === "place" ? unit : room)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>}
         <button type="button" className="b q" onClick={showEveryone}>{t("add.cancel")}</button>
       </div>
     </form>

@@ -54,6 +54,8 @@ const hearing = async (said: string[]) => {
   const { api } = await import("../api/client");
   vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { kind: string; text: string } }) => (expect(body.kind).toBe("message"), said.push(body.text), { data: { outcome: "complete", payload: null }, response: new Response() })) as never);
 };
+/** A spot where Nora knows no place, some way from Mei's studio. */
+const nowhere = async (): Promise<[number, number]> => { const [x, y] = (await sample()).samplePlace("studio").at; return [x - 0.01, y - 0.01]; };
 /** Begins to add something with the pin at a spot, as if the city were drawn, which no test can. */
 async function pinned({ moment }: Page, kind: "event" | "place", at: [number, number] | null) {
   await vi.waitFor(() => act(async () => expect(moment.undrawn.get()).toBe(true)), 5_000);
@@ -377,7 +379,7 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12)? Nora stops using it too.");
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")?.textContent).toMatch(/^This place was changed meanwhile/)), 3_000);
-  await settled();
+  await vi.waitFor(() => act(async () => expect(client.getQueryData<{ payload: { items: { id: string; revision: number }[] } }>(["map", "places"])!.payload.items.find((p) => p.id === "place-coffee")!.revision).toBe(9)), 3_000);
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect([page.moment.view.get().place, words().includes("Tide Tea")]).toEqual([null, false])), 3_000);
 });
@@ -498,7 +500,7 @@ test("an event at a spot with no name asks what it is called, and Nora is told t
   const said: string[] = [];
   await show(page);
   await says("Theo");
-  await pinned(page, "event", [114.17, 22.26]);
+  await pinned(page, "event", await nowhere());
   await says("Where is it?");
   await vi.waitFor(() => act(async () => expect(words()).toContain("Mei")), 3_000);
   expect(["name", "where"].map((id) => box.querySelector<HTMLInputElement>(`#add-${id}`)!.maxLength)).toEqual([80, 80]);
@@ -548,6 +550,64 @@ test("what is asked for in a room names no place that only another circle keeps"
   expect([said.length, said[0]!.includes("Flat 12"), said[0]!.includes("Lucky Noodles")]).toEqual([1, false, true]);
 });
 
+/** Nora's rooms as somebody else would have them. */
+const roomsAre = async (page: Page, to: (rooms: Room[]) => Room[]) => {
+  const { roomList } = await import("../api/sample/circle"), all = roomList();
+  return answering(page, /^\/v1\/management\/rooms$/, () => new Response(JSON.stringify({ ...all, payload: { ...all.payload!, items: to(all.payload!.items) } })));
+};
+type Room = { id: string; unit: string; name: string | null };
+
+test("where the room an event was for goes, it is never asked in another by itself, and what was typed stays", async () => {
+  const page = await load(), said: string[] = [];
+  await hearing(said);
+  await show(page);
+  await says("Theo");
+  await pinned(page, "event", await nowhere());
+  await says("Where is it?");
+  await settled();
+  const room = () => box.querySelector<HTMLSelectElement>("#add-room")!, shown = room().value;
+  await type("#add-name", "Picnic");
+  await type("#add-where", "the old reservoir");
+  await roomsAre(page, (all) => all.filter((r) => r.id !== shown));
+  await act(async () => void client.invalidateQueries({ queryKey: ["rooms"] }));
+  await says("The room you chose is not there for you any more.");
+  expect([room().value, button("Tell Nora").disabled, box.querySelector<HTMLInputElement>("#add-name")!.value, box.querySelector("[aria-labelledby=add-who]")]).toEqual(["", true, "Picnic", null]);
+  await act(async () => box.querySelector<HTMLFormElement>(".addf")!.requestSubmit());
+  expect(said).toEqual([]);
+  await act(async () => { room().value = [...room().options].at(-1)!.value; room().dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(words()).not.toContain("not there for you any more");
+  await press(button("Tell Nora"));
+  await says("Nora has it");
+  expect([said.length, said[0]!.includes("Flat 12")]).toEqual([1, true]);
+});
+
+test("two rooms of one name share no place that only one of them keeps", async () => {
+  const page = await load(), { samplePlace } = await sample();
+  await roomsAre(page, (all) => all.map((r) => ({ ...r, name: "Flat 12" })));
+  await show(page);
+  await says("Flat 12");
+  await pinned(page, "event", [...samplePlace("flat").at]);
+  await says("from Lucky Noodles");
+  expect(words()).not.toContain("At Flat 12.");
+});
+
+test("the map draws a pin only while the form asks for one: not for a room that knows none of the places", async () => {
+  const page = await load(), on = () => [words().includes("until the pin"), !!box.querySelector(".map[data-adding]")];
+  await roomsAre(page, (all) => [...all, { ...all[0]!, id: "elsewhere", unit: "elsewhere", name: "Elsewhere" }]);
+  await show(page);
+  await says("Theo");
+  await pinned(page, "event", await nowhere());
+  await says("until the pin");
+  expect(on()).toEqual([true, true]);
+  const room = box.querySelector<HTMLSelectElement>("#add-room")!;
+  await act(async () => { room.value = "elsewhere"; room.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(on()).toEqual([false, false]);
+  await quiet(page, { adding: "place" });
+  expect(on()).toEqual([true, true]);
+  await quiet(page, { adding: null });
+  expect(on()).toEqual([false, false]);
+});
+
 test("on a device elsewhere the days of the bar and an hour that is picked are the group's own", async () => {
   const page = await load(), { zone } = await import("../zone"), { writtenDay } = await import("../time"), { dateOf } = page.moment;
   zone.set("Pacific/Kiritimati");
@@ -558,7 +618,7 @@ test("on a device elsewhere the days of the bar and an hour that is picked are t
   await press(button("Earlier days"));
   const days = [...box.querySelectorAll<HTMLElement>(".day")].filter((d) => /\d/.test(d.textContent!));
   expect([days.length, days.filter((d) => d.textContent!.match(/\d+/)![0] !== d.ariaLabel!.match(/\d+/)![0]).map((d) => d.ariaLabel)]).toEqual([7, []]);
-  await pinned(page, "event", [114.17, 22.26]);
+  await pinned(page, "event", await nowhere());
   await says("Where is it?");
   await type("#add-name", "Picnic");
   await type("#add-where", "the old reservoir");

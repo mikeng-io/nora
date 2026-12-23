@@ -12,7 +12,7 @@ import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
-import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
+import { aimed, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
 import { titleOf } from "./Events";
 import { EventIcon, PlaceIcon } from "./parts";
 import { placesOf } from "../threads/event";
@@ -38,8 +38,7 @@ export function CityMap() {
   const offline = useOffline();
   const waits = !!failed && offline;
   const adding = v.adding;
-  // Until a place is known, no words tell where the pin is.
-  const pin = adding === "place" || week.read.places.length ? adding : null;
+  const pin = aimed.use() ? adding : null;
   const named = t(pin ? "circle.mapPin" : "circle.mapName");
 
   // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.

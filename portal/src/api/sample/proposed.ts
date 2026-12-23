@@ -174,8 +174,6 @@ export const sampleProposed = {
     announce("offers");
   },
 
-  /* What lies on the map. */
-
   async passkeys(): Promise<Read<Passkey[]>> {
     return read([{ id: "pk-phone", label: "This phone", added_at: ago(24 * 30) }].filter((p) => !sampleState.removedPasskeys.has(p.id)));
   },

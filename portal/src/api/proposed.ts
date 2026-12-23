@@ -5,7 +5,6 @@ import { answered, demo, sampled } from "./demo";
 import type { components } from "./contract.gen";
 import { sampleProposed } from "./sample/proposed";
 
-
 export type Outcome = "ok" | "nothing_found" | "unavailable";
 export type Read<T> = { outcome: Outcome; when: string; payload: T | null };
 /** How somebody proves again that it is them: by signing in, or with the passkey or second factor that they set up. */
@@ -17,10 +16,6 @@ export type Person = { id: string; name: string };
 
 /** What a portal message was asked about, carried as a reference and never as text. */
 export type AskedAbout = { kind: "thread" | "person" | "place" | "document" | "row"; id: string; label: string };
-
-/** Which step a running pass is at, in plain words; never its content. */
-
-/* What lies on the map and has no route yet, each a read of its own (docs/design/web/map.md). */
 
 /** Longitude, then latitude. */
 export type LngLat = [number, number];

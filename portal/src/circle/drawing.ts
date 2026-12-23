@@ -12,7 +12,7 @@ import { bunches, bunchesAt } from "./bunch";
 import type { Week } from "./data";
 import { ground } from "./ground";
 import { knownUntil, lostSince, whereAt, whereNow } from "./signal";
-import { atTime, instant, spot, view, type View } from "./moment";
+import { aimed, atTime, instant, spot, view, type View } from "./moment";
 import { metres, runAt, type Live, type Track } from "./movement";
 
 /** How far apart two pictures stand, in pixels: people who happen to be near each other, and people who are together. */
@@ -325,7 +325,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     }
   }
 
-  city.onPress((at) => view.get().adding && city.follow(at));
+  city.onPress((at) => aimed.get() && city.follow(at));
 
   return {
     frame, compose, changed, reread,

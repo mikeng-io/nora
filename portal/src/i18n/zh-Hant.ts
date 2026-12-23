@@ -501,6 +501,8 @@ export const hant: Catalogue = {
   "add.noGroup": "地點是為群組儲存的，而你在這裏還未加入任何群組。",
   "add.groupGone": "你選的群組已經不在了。請重新選擇為哪個群組儲存。",
   "add.chooseGroup": "選擇群組",
+  "add.roomGone": "你選的聊天室已經不在了。請重新選擇在哪裏問。",
+  "add.chooseRoom": "選擇聊天室",
   "add.needsMap": "選位置要用地圖，但這裏未能顯示地圖。",
   "add.whereAt": "在{place}",
   "add.whereWords": "在{where}，離{place}大約{distance}",

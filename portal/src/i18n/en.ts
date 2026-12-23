@@ -503,6 +503,8 @@ export const en = {
   "add.noGroup": "A place is saved for a group, and you are in none here yet.",
   "add.groupGone": "The group you chose is not there for you any more. Choose who this place is for.",
   "add.chooseGroup": "Choose a group",
+  "add.roomGone": "The room you chose is not there for you any more. Choose where to ask this.",
+  "add.chooseRoom": "Choose a room",
   "add.needsMap": "Choosing the spot needs the map, which can't be shown here.",
   "add.whereAt": "at {place}",
   "add.whereWords": "at {where}, about {distance} from {place}",
