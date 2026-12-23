@@ -80,7 +80,7 @@ class Issuer(Protocol):
     async def client_sign_ins(
         self, *, subject: str,
     ) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:
-        """Every client sign-in `subject` approved and has not ended."""
+        """Every client sign-in `subject` approved and has not ended, and nobody else's."""
         ...
 
     async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:

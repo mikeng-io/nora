@@ -19,20 +19,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
+from uuid import uuid4
 
 import aiohttp
 import pytest
 
-from nora.app.api import build_public_door, public_routes
+from nora.app.api import build_public_door, public_operations, public_routes
 from nora.clients import run_get, run_login, run_logout, signed_in_token
 from nora.clients.login import _file_for, _unregister
 from nora.domain.api import SESSION_COOKIE_NAME
-from nora.domain.managed import PersonLifecycle
+from nora.domain.managed import OutcomeStatus, PersonLifecycle
 from nora.infra.ory import HydraClient, KratosClient, KratosPublicClient
 from nora.infra.ory.hydra import APPROVAL_MARK
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import KratosSessionAuthority
+from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.testing.managed import FakeBindingStore
 from tests.integration.managed_ory import _docker, hydra_service, kratos_service
 from tests.integration.test_person_caller_ory import (
@@ -103,6 +105,7 @@ class _World:
     beta: _Browser
     stale: _Browser  # alpha, at a door where a proof is fresh for one millisecond
     kratos_url: str
+    registry: KratosIdentityRegistry
 
     async def status_with(self, credential: str) -> int:
         async with self.http.get(f"{self.server}/v1/management/identities",
@@ -156,11 +159,16 @@ async def _world(tmp_path: Path) -> AsyncIterator[_World]:
             port, stale_port = _free_port(), _free_port()
             server = f"http://127.0.0.1:{port}"
 
+            issuer = HydraClient(http, hydra.admin_url)
+
             def door(fresh_seconds: float) -> Any:
                 return build_public_door(
-                    routes=public_routes(bindings=bindings, sessions=sessions),
+                    routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
+                    operations=public_operations(
+                        bindings=bindings, sessions=sessions, issuer=issuer,
+                        fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
-                    portal_origin=PORTAL, issuer=HydraClient(http, hydra.admin_url),
+                    portal_origin=PORTAL, issuer=issuer,
                     issuer_url=hydra.public_url, resource_url=server,
                     fresh_proof_seconds=fresh_seconds)
 
@@ -170,7 +178,8 @@ async def _world(tmp_path: Path) -> AsyncIterator[_World]:
                 yield _World(http, bindings, server, hydra, _Browser(http, server, alpha),
                              _Browser(http, server, beta),
                              _Browser(http, f"http://127.0.0.1:{stale_port}", alpha),
-                             kratos.public_url)
+                             kratos.public_url,
+                             KratosIdentityRegistry(KratosClient(http, kratos.admin_url), issuer))
             finally:
                 for runner in runners:
                     await runner.cleanup()
@@ -188,10 +197,11 @@ async def _code_from(output: io.StringIO) -> tuple[str, str]:
     raise AssertionError(f"nora login showed no code: {output.getvalue()!r}")
 
 
-async def _approve(world: _World, consent: str) -> None:
+async def _approve(world: _World, consent: str, **named: Any) -> None:
     status, shown = await world.alpha.post("consent", {"challenge": consent})
     assert status == 200, shown
-    decision = {"challenge": consent, "client_id": shown["client"]["id"], "approve": True}
+    decision = {"challenge": consent, "client_id": shown["client"]["id"], "approve": True,
+                **named}
     status, approved = await world.alpha.post("decision", decision)
     assert status == 200, approved
     async with world.http.get(approved["redirect_to"], allow_redirects=False) as done:
@@ -387,7 +397,7 @@ async def test_only_a_command_line_a_person_approved_speaks_for_them(tmp_path: P
             assert resp.status == 200, await resp.text()
             lengthened = (await resp.json())["access_token"]
         seen = await world.introspect(lengthened)
-        assert seen["exp"] - seen["iat"] > 3600 and seen["ext"] == {APPROVAL_MARK: True}
+        assert seen["exp"] - seen["iat"] > 3600 and seen["ext"][APPROVAL_MARK]["kinds"] == "all"
         assert await world.status_with(lengthened) == 401
 
         # A consent no person gave through Nora carries no mark, whatever its audience.
@@ -433,9 +443,77 @@ async def test_only_a_command_line_a_person_approved_speaks_for_them(tmp_path: P
                 f"{world.hydra.admin_url}/admin/oauth2/auth/requests/consent/accept",
                 params={"consent_challenge": consent},
                 json={"grant_access_token_audience": ["https://other.example"],
-                      "session": {"access_token": {APPROVAL_MARK: True}}}) as resp:
+                      "session": {"access_token": {APPROVAL_MARK: {
+                          "sign_in": "elsewhere", "kinds": "all"}}}}) as resp:
             accepted = await resp.json()
         async with world.http.get(accepted["redirect_to"], allow_redirects=False):
             pass
         tokens = await world.poll(elsewhere["client_id"], flow["device_code"])
         assert await world.status_with(tokens["access_token"]) == 401
+
+
+async def _signed_in(world: _World, **named: Any) -> str:
+    """The token of a new command line alpha approved."""
+    client = await world.register(
+        client_name="nora command line", grant_types=[DEVICE_GRANT, "refresh_token"],
+        token_endpoint_auth_method="none", scope="offline_access")
+    flow = await world.device(client["client_id"])
+    await _approve(world, await world.alpha.to_consent(
+        flow["verification_uri"], flow["user_code"]), **named)
+    token: str = (await world.poll(client["client_id"], flow["device_code"]))["access_token"]
+    return token
+
+
+async def test_a_person_sees_the_clients_they_approved_and_ends_one(tmp_path: Path) -> None:
+    async with _world(tmp_path) as world:
+        async def read(token: str) -> list[dict[str, Any]]:
+            async with world.http.get(f"{world.server}/v1/management/client-sign-ins",
+                                      headers={"Authorization": f"Bearer {token}"}) as resp:
+                assert resp.status == 200, await resp.text()
+                items: list[dict[str, Any]] = (await resp.json())["payload"]["items"]
+                return items
+
+        async def end(token: str, subject: str) -> tuple[int, dict[str, Any]]:
+            async with world.http.post(
+                    f"{world.server}/v1/management/operations",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"id": str(uuid4()), "kind": "end_session", "subject": subject}) as resp:
+                return resp.status, await resp.json()
+
+        whole = await _signed_in(world)
+        limited = await _signed_in(world, kinds=["management.turn_off_recognition"])
+        listed = await read(world.alpha.token)
+        assert [(i["claimed_name"], i["kinds"]) for i in listed] == [
+            ("nora command line", None),
+            ("nora command line", ["management.turn_off_recognition"])]
+        assert await read(world.beta.token) == []
+        assert [i["current"] for i in await read(limited)] == [False, True]
+
+        # Neither the client approved for another kind nor another person ends one.
+        assert await end(limited, listed[0]["id"]) == (403, {"error": "forbidden"})
+        assert (await end(world.beta.token, listed[0]["id"]))[1]["outcome"] == "rejected"
+        assert await world.status_with(whole) == 200
+        status, ended = await end(world.alpha.token, listed[0]["id"])
+        assert (status, ended["outcome"]) == (200, "complete")
+        assert await world.status_with(whole) == 401
+        assert await world.status_with(limited) == 200
+
+        # What ends a suspended person's sessions ends the rest, so none returns with them.
+        dropped = await world.registry.drop_sessions(external_id="person_alpha")
+        assert dropped.status is OutcomeStatus.COMPLETE
+        assert await world.status_with(limited) == 401
+        assert await world.status_with(world.beta.token) == 200
+
+
+async def test_an_approval_names_only_kinds_this_door_serves(tmp_path: Path) -> None:
+    async with _world(tmp_path) as world:
+        client = await world.register(
+            client_name="nora command line", grant_types=[DEVICE_GRANT, "refresh_token"],
+            token_endpoint_auth_method="none", scope="offline_access")
+        flow = await world.device(client["client_id"])
+        consent = await world.alpha.to_consent(flow["verification_uri"], flow["user_code"])
+        decision = {"challenge": consent, "client_id": client["client_id"], "approve": True}
+        assert await world.alpha.post("decision", {**decision, "kinds": ["management.invented"]}) \
+            == (403, {"error": "refused"})
+        assert (await world.poll(client["client_id"], flow["device_code"]))["error"] \
+            == "authorization_pending"

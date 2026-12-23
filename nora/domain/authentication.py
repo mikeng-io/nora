@@ -116,7 +116,6 @@ class ClientSignIn:
     name is the client's own claim."""
 
     approval: Approval
-    subject: str
     claimed_name: str
     approved_at: datetime
 

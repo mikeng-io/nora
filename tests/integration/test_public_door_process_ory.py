@@ -24,7 +24,7 @@ from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
 from tests.builders import override_config
-from tests.integration.managed_ory import _docker
+from tests.integration.managed_ory import _docker, hydra_service
 from tests.integration.public_door_world import (
     POLICY,
     door_config,
@@ -411,3 +411,28 @@ async def test_no_log_line_names_a_key_a_credentialed_url_a_person_or_a_session(
     assert "public door not ready: keto unavailable" in logged
     assert "public door stopped" in logged
     assert [s for s in secrets if s in logged] == []
+
+
+async def test_the_door_takes_its_issuer_from_its_settings_and_stays_ready_without_it(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", clean_pg_url)
+    with hydra_service() as hydra:
+        cfg = door_config(example_config, tmp_path, ory, url="https://nora.example",
+                          issuer_url=hydra.public_url)
+        managed = cfg.identity.managed.model_copy(update={"hydra_admin_url": hydra.admin_url})
+        async with door_world(override_config(cfg, {"identity.managed": managed}),
+                              clean_pg_url) as world:
+            status, named = await world.get("/.well-known/oauth-protected-resource")
+            assert (status, named["resource"], named["authorization_servers"]) == (
+                200, "https://nora.example", [hydra.public_url])
+            listed = "/v1/management/client-sign-ins"
+            client = {"Authorization": "Bearer ory_at_invented"}
+            assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "ok"
+            assert (await world.get(listed, headers=client))[0] == 401
+            _docker("stop", "-t", "0", hydra.container)
+            assert (await world.get(listed, headers=client))[0] == 503
+            assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "unavailable"
+            assert (await world.get("/v1/management/sessions", headers=world.headers))[0] == 200
+            assert await world.process.readiness.check()

@@ -217,10 +217,9 @@ def recognise_services(
 
 @dataclass(frozen=True)
 class Caller:
-    """Authenticated party established once per request. A service caller carries its
-    registration and nothing that recognises its credential. A person asking through a client
-    sign-in carries its id, and `kinds`, the `contract.kind` operations its approval names:
-    `None` is every one of theirs."""
+    """Authenticated party established once per request; a service's carries its registration and
+    nothing that recognises its credential. A client sign-in's carries its id and the
+    `contract.kind` operations its approval names in `kinds`, `None` for all of the person's."""
 
     kind: CallerKind
     person_id: str | None = None

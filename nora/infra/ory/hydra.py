@@ -66,8 +66,7 @@ def _parse_mark(claims: Any) -> Approval | None:
 
 
 def _parse_sign_in(item: Any, subject: str) -> tuple[bool, ClientSignIn | None]:
-    """Whether one recorded consent reads as one of `subject`'s, and the client sign-in it is:
-    None for a consent no person gave through Nora."""
+    """Whether the consent reads as one of `subject`'s, and its client sign-in, if Nora's."""
     if not isinstance(item, dict) or not isinstance(item.get("session"), dict):
         return False, None
     asked = item.get("consent_request")
@@ -83,7 +82,7 @@ def _parse_sign_in(item: Any, subject: str) -> tuple[bool, ClientSignIn | None]:
     name = client.get("client_name") or ""
     if not isinstance(name, str):
         return False, None
-    return True, ClientSignIn(approval, subject, name, handled)
+    return True, ClientSignIn(approval, name, handled)
 
 
 def _parse_token(body: Any) -> IssuedToken | None:

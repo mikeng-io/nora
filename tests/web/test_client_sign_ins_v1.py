@@ -1,0 +1,306 @@
+"""Web tests for client sign-ins on the public door: what their token may do, the
+`client-sign-ins` collection and ending one. The issuer is Hydra's admin client over a server
+that keeps consents as Hydra answers them; the real Hydra is asked in
+`tests/integration/test_client_sign_in_ory.py`."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+import aiohttp
+import pytest
+from aiohttp import web
+
+from nora.app.api import build_public_door, public_operations, public_routes
+from nora.domain.authentication import PersonSession
+from nora.domain.identity import Identifier
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    PersonLifecycle,
+)
+from nora.infra.ory import HydraClient
+from nora.infra.ory.hydra import APPROVAL_MARK
+from nora.obs.metrics import Metrics
+from nora.testing.managed import FakeBindingStore
+from nora.testing.session_authority import FakeSessionAuthority
+
+NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+PORTAL = "https://portal.example"
+NORA = "https://nora.example"
+SIGN_INS = "/v1/management/client-sign-ins"
+SESSIONS = "/v1/management/sessions"
+OPERATIONS = "/v1/management/operations"
+ALICE, BOB = "synthetic-session-alice", "synthetic-session-bob"
+
+
+class _Hydra:
+    """Hydra's admin answers over the consents it holds; each has one token, `ory_at_<id>`."""
+
+    def __init__(self) -> None:
+        self.consents: list[dict[str, Any]] = []
+        self.audience = NORA
+        self.page_size = 100
+        self.down = False
+        self.answers_everybody = False
+        self.keeps_ended = False
+        self.down_after_end = False
+        self.ends: list[dict[str, str]] = []
+
+    def approve(self, sign_in: str, subject: str, *, kinds: Any = "all",
+                name: str = "nora command line", at: str = "2026-12-20T10:00:00.123456789Z",
+                mark: Any = None) -> str:
+        approval = {"sign_in": sign_in, "kinds": kinds} if mark is None else mark
+        self.consents.append({
+            "consent_request_id": sign_in, "handled_at": at,
+            "session": {"access_token": {APPROVAL_MARK: approval}},
+            "consent_request": {"subject": subject, "client": {
+                "client_id": f"client-{sign_in}", "client_name": name}}})
+        return f"ory_at_{sign_in}"
+
+    async def answer(self, request: web.Request) -> web.Response:
+        if self.down:
+            return web.json_response({"error": "down"}, status=503)
+        if request.path == "/admin/oauth2/introspect":
+            token = (await request.post())["token"]
+            held = next((c for c in self.consents
+                         if f"ory_at_{c['consent_request_id']}" == token), None)
+            if held is None:
+                return web.json_response({"active": False})
+            return web.json_response({
+                "active": True, "token_use": "access_token", "iat": 1000, "exp": 4600,
+                "sub": held["consent_request"]["subject"], "aud": [self.audience],
+                "client_id": held["consent_request"]["client"]["client_id"],
+                "ext": held["session"]["access_token"]})
+        if request.method == "DELETE":
+            self.ends.append(dict(request.query))
+            self.down = self.down_after_end
+            if not self.keeps_ended:
+                self.consents = [
+                    c for c in self.consents
+                    if c["consent_request_id"] != request.query.get("consent_request_id")
+                    and c["consent_request"]["subject"] != request.query.get("subject")]
+            return web.Response(status=204)
+        held_by = [c for c in self.consents
+                   if self.answers_everybody
+                   or c["consent_request"]["subject"] == request.query["subject"]]
+        start = int(request.query.get("page_token", "0"))
+        end = start + self.page_size
+        following = (f'<{request.path}?page_token={end}>; rel="next"'
+                     if end < len(held_by) else f'<{request.path}>; rel="first"')
+        return web.json_response(held_by[start:end], headers={"Link": following})
+
+
+class _World:
+    def __init__(self, client: Any, hydra: _Hydra, bindings: FakeBindingStore,
+                 sessions: FakeSessionAuthority) -> None:
+        self.client, self.hydra = client, hydra
+        self.bindings, self.sessions = bindings, sessions
+
+    async def get(self, path: str, token: str) -> tuple[int, dict[str, Any]]:
+        async with self.client.get(path, headers={"Authorization": f"Bearer {token}"}) as resp:
+            return resp.status, await resp.json()
+
+    async def submit(self, token: str, kind: str, **fields: str) -> tuple[int, dict[str, Any]]:
+        async with self.client.post(
+                OPERATIONS, headers={"Authorization": f"Bearer {token}"},
+                json={"id": str(uuid4()), "kind": kind, **fields}) as resp:
+            return resp.status, await resp.json()
+
+    async def end(self, token: str, subject: str) -> tuple[int, dict[str, Any]]:
+        return await self.submit(token, "end_session", subject=subject)
+
+
+@pytest.fixture
+async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
+    hydra, bindings, sessions = _Hydra(), FakeBindingStore(), FakeSessionAuthority()
+    for person, token in (("alice", ALICE), ("bob", BOB)):
+        await bindings.register(
+            person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name=person),
+            account=ManagedAccount(
+                account_id=f"acct-{person}", person_id=person, platform="signal",
+                identifiers=frozenset({Identifier("signal", "uuid", f"sig-{person}")}),
+                state=AccountState.BOUND))
+        sessions.mint(token, PersonSession(
+            f"sess-{person}", person, NOW, NOW + timedelta(hours=24), ("code",)))
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", hydra.answer)
+    server = await aiohttp_server(app)
+    async with aiohttp.ClientSession() as http:
+        issuer = HydraClient(http, str(server.make_url("")).rstrip("/"))
+        door = build_public_door(
+            routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
+            operations=public_operations(
+                bindings=bindings, sessions=sessions, fresh_proof_seconds=300, issuer=issuer),
+            metrics=Metrics(), bindings=bindings, sessions=sessions, portal_origin=PORTAL,
+            issuer=issuer, issuer_url=NORA, resource_url=NORA, fresh_proof_seconds=300)
+        yield _World(await aiohttp_client(door), hydra, bindings, sessions)
+
+
+async def test_a_person_lists_only_their_own_client_sign_ins_oldest_first(world: _World) -> None:
+    world.hydra.approve("later", "alice", at="2026-12-20T11:00:00Z", kinds=["b.b", "a.a"],
+                        name="Nora <official>")
+    world.hydra.approve("first", "alice")
+    world.hydra.approve("bobs", "bob")
+    status, body = await world.get(SIGN_INS, ALICE)
+    assert (status, body["outcome"]) == (200, "ok")
+    page = body["payload"]
+    assert (page["order"], page["complete"], page["next_cursor"]) == ("approved_at,id", True, None)
+    assert page["items"] == [
+        {"id": "first", "claimed_name": "nora command line", "kinds": None, "current": False,
+         "approved_at": "2026-12-20T10:00:00.123456Z", "last_used_at": None},
+        {"id": "later", "claimed_name": "Nora <official>", "kinds": ["a.a", "b.b"],
+         "current": False, "approved_at": "2026-12-20T11:00:00Z", "last_used_at": None}]
+    assert (await world.get(f"{SIGN_INS}/later", ALICE))[1]["payload"] == page["items"][1]
+
+
+async def test_somebody_elses_client_sign_in_answers_as_one_that_does_not_exist(
+    world: _World,
+) -> None:
+    world.hydra.approve("bobs", "bob")
+    reads, ends = [], []
+    for target in ("bobs", "invented"):
+        status, body = await world.get(f"{SIGN_INS}/{target}", ALICE)
+        reads.append((status, body["outcome"], body["payload"], body["from"]))
+        status, body = await world.end(ALICE, target)
+        ends.append((status, body["outcome"], body["payload"]["reason"]))
+    assert reads[0] == reads[1] and reads[0][:3] == (200, "nothing_found", None)
+    assert ends[0] == ends[1] == (200, "rejected", "no_such_session")
+    assert world.hydra.ends == []
+
+
+async def test_an_answer_holding_somebody_elses_consent_is_unavailable(world: _World) -> None:
+    world.hydra.approve("bobs", "bob")
+    world.hydra.answers_everybody = True
+    assert (await world.get(SIGN_INS, ALICE))[1]["outcome"] == "unavailable"
+
+
+async def test_a_list_longer_than_one_page_of_the_issuers_is_whole(world: _World) -> None:
+    world.hydra.page_size = 2
+    names = [f"s{n}" for n in range(5)]
+    for name in names:
+        world.hydra.approve(name, "alice")
+    _, body = await world.get(SIGN_INS, ALICE)
+    assert [item["id"] for item in body["payload"]["items"]] == names
+
+
+async def test_a_consent_nora_did_not_record_is_no_client_sign_in_and_one_misread_is_unavailable(
+    world: _World,
+) -> None:
+    token = world.hydra.approve("foreign", "alice", mark=True)
+    _, body = await world.get(SIGN_INS, ALICE)
+    assert body["outcome"] == "ok" and body["payload"]["items"] == []
+    assert (await world.get(SIGN_INS, token))[0] == 401
+    world.hydra.approve("another", "alice", mark={"sign_in": "not-this-one", "kinds": "all"})
+    assert (await world.get(SIGN_INS, ALICE))[0] == 503
+
+
+async def test_a_client_sign_in_reads_as_the_person_and_ends_itself(world: _World) -> None:
+    token = world.hydra.approve("mine", "alice")
+    world.hydra.approve("bobs", "bob")
+    _, listed = await world.get(SIGN_INS, token)
+    assert [(i["id"], i["current"]) for i in listed["payload"]["items"]] == [("mine", True)]
+    _, sessions = await world.get(SESSIONS, token)
+    assert [i["id"] for i in sessions["payload"]["items"]] == ["sess-alice"]
+    assert (await world.end(token, "mine"))[1]["outcome"] == "complete"
+    assert (await world.get(SESSIONS, token))[0] == 401
+
+
+async def test_ending_one_leaves_the_others_and_refuses_its_token_next(world: _World) -> None:
+    ended, kept = world.hydra.approve("one", "alice"), world.hydra.approve("two", "alice")
+    status, body = await world.end(ALICE, "one")
+    assert (status, body["outcome"], body["payload"]["subject"]) == (200, "complete", "one")
+    assert world.hydra.ends == [{"consent_request_id": "one"}]
+    assert (await world.get(SESSIONS, ended))[0] == 401
+    assert (await world.get(SESSIONS, kept))[0] == 200
+    assert (await world.get(f"{SIGN_INS}/one", ALICE))[1]["outcome"] == "nothing_found"
+
+
+@pytest.mark.parametrize("fault", ["keeps_ended", "down_after_end"])
+async def test_an_end_that_does_not_read_back_is_uncertain(world: _World, fault: str) -> None:
+    world.hydra.approve("one", "alice")
+    setattr(world.hydra, fault, True)
+    status, body = await world.end(ALICE, "one")
+    assert (status, body["outcome"]) == (503, "uncertain")
+    assert len(world.hydra.ends) == 1
+
+
+async def test_without_the_issuer_only_client_sign_ins_are_unavailable(world: _World) -> None:
+    token = world.hydra.approve("one", "alice")
+    world.hydra.down = True
+    assert (await world.get(SESSIONS, token))[0] == 503
+    assert (await world.get(SIGN_INS, ALICE))[1]["outcome"] == "unavailable"
+    assert (await world.end(ALICE, "one"))[1]["outcome"] == "unavailable"
+    assert world.hydra.ends == [] and world.bindings.operations == {}
+    assert (await world.get(SESSIONS, ALICE))[0] == 200
+    assert (await world.end(ALICE, "sess-alice"))[1]["outcome"] == "complete"
+
+
+async def test_a_token_of_another_nora_or_of_someone_suspended_is_not_signed_in(
+    world: _World,
+) -> None:
+    token = world.hydra.approve("one", "alice")
+    world.hydra.audience = "https://another-nora.example"
+    assert (await world.get(SESSIONS, token))[0] == 401
+    world.hydra.audience = NORA
+    assert (await world.get(SESSIONS, token))[0] == 200
+    await world.bindings.set_lifecycle(person_id="alice", lifecycle=PersonLifecycle.SUSPENDED)
+    assert (await world.get(SESSIONS, token))[0] == 401
+
+
+async def test_a_client_submits_only_the_kinds_its_approval_names(world: _World) -> None:
+    world.hydra.approve("target", "alice")
+    limited = world.hydra.approve("limited", "alice", kinds=["intake.message"])
+    assert await world.end(limited, "target") == (403, {"error": "forbidden"})
+    assert (await world.end(limited, "limited"))[0] == 403
+    assert world.hydra.ends == [] and world.bindings.operations == {}
+    assert (await world.get(SIGN_INS, limited))[0] == 200  # reading is not a kind
+    named = world.hydra.approve("named", "alice", kinds=["management.end_session"])
+    assert (await world.end(named, "target"))[1]["outcome"] == "complete"
+
+
+@pytest.mark.parametrize("mark", [
+    {"sign_in": "one"}, {"sign_in": "one", "kinds": None}, {"sign_in": "one", "kinds": [1]},
+    {"sign_in": "", "kinds": "all"}, {"kinds": "all"},
+])
+async def test_an_approval_that_does_not_say_its_kinds_or_its_sign_in_lets_nobody_in(
+    world: _World, mark: dict[str, Any],
+) -> None:
+    assert (await world.get(SESSIONS, world.hydra.approve("one", "alice", mark=mark)))[0] == 401
+
+
+async def test_a_kind_needing_fresh_proof_is_refused_to_a_client_that_may_submit_it(
+    world: _World,
+) -> None:
+    token = world.hydra.approve("one", "alice", kinds=["management.turn_on_recognition"])
+    status, body = await world.submit(token, "turn_on_recognition")
+    assert (status, body["error"]) == (403, "fresh_proof_required")
+
+
+async def test_a_list_whose_asker_was_ended_meanwhile_is_withheld(world: _World) -> None:
+    world.hydra.approve("one", "alice")
+    original = world.sessions.list_sessions
+
+    async def ended_first(*, external_id: str) -> Any:
+        world.sessions.end("sess-alice")
+        return await original(external_id=external_id)
+
+    world.sessions.list_sessions = ended_first  # type: ignore[method-assign]
+    assert (await world.get(SIGN_INS, ALICE))[1]["outcome"] == "unavailable"
+
+
+async def test_a_door_without_an_issuer_has_no_client_sign_ins_to_tell_of(
+    aiohttp_client: Any, world: _World,
+) -> None:
+    door = build_public_door(
+        routes=public_routes(bindings=world.bindings, sessions=world.sessions),
+        metrics=Metrics(), bindings=world.bindings, sessions=world.sessions,
+        portal_origin=PORTAL)
+    token = world.hydra.approve("one", "alice")
+    off = _World(await aiohttp_client(door), world.hydra, world.bindings, world.sessions)
+    assert (await off.get(SIGN_INS, ALICE))[1]["outcome"] == "unavailable"
+    assert (await off.get(SESSIONS, token))[0] == 401
+    assert (await off.get("/.well-known/oauth-protected-resource", ALICE))[0] == 404

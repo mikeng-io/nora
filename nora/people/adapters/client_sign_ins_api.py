@@ -39,6 +39,8 @@ class ClientSignInItem(BaseModel):
     kinds: list[str] | None = Field(
         description="The `contract.kind` operations it may submit. Null: every one the person may.")
     approved_at: datetime
+    last_used_at: datetime | None = Field(
+        default=None, description="Not recorded by the issuer: always null.")
     current: bool = Field(description="Whether this answer was asked for through it.")
 
 

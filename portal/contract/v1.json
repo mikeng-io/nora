@@ -277,6 +277,20 @@
       ],
       "description": "The `contract.kind` operations it may submit. Null: every one the person may.",
       "title": "Kinds"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Not recorded by the issuer: always null.",
+      "title": "Last Used At"
      }
     },
     "required": [

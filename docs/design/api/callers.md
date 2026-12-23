@@ -141,8 +141,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **It is listed under the person's devices and ended there.** A client sign-in is the
   issuer's record of one person's approval of one client. Nora lists a person's own, each
   with the client's claimed name, the kinds its approval names and when it was approved, and
-  ending one withdraws that approval, which ends its tokens. When it was last used is not
-  said, because the issuer does not record it. It records the
+  ending one withdraws that approval, which ends its tokens. When it was last used is
+  unknown, because the issuer does not record it. It records the
   account that approved it and ends as a session does: when it is ended, when the person is
   suspended, and when that account's binding ends or is
   [unlinked](../identity/linking.md#unlinking). Each takes effect on the next request. A

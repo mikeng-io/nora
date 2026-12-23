@@ -85,8 +85,6 @@ async def list_own_client_sign_ins(
     outcome, found = await issuer.client_sign_ins(subject=caller.person_id)
     if outcome.status is not OutcomeStatus.COMPLETE or found is None:
         return unavailable(outcome.detail), None
-    if any(item.subject != caller.person_id for item in found):
-        return unavailable("client-sign-in-owner-mismatch"), None
     outcome, _ = await list_own_sessions(
         caller, bindings=bindings, sessions=sessions, issuer=issuer)
     if outcome.status is not OutcomeStatus.COMPLETE:
