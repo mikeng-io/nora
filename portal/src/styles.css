@@ -50,7 +50,7 @@ body { font: 400 15px/1.6 var(--body); color: var(--ink); -webkit-font-smoothing
 body:lang(zh) { line-height: 1.75; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
-button:disabled { cursor: not-allowed; opacity: .55; }
+button:disabled, :is(.b, .chip, .opt)[aria-disabled=true] { cursor: not-allowed; opacity: .55; }
 a { color: inherit; text-decoration: none; }
 ul, ol { list-style: none; padding: 0; }
 svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -393,6 +393,10 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 @keyframes blink { 0%, 91%, 97%, 100% { scale: 1; } 94% { scale: 1 .1; } }
 .avs { display: inline-flex; }
 .avs .av + .av { margin-left: -6px; }
+.av.av-rest { display: inline-grid; place-items: center; background: var(--p4); color: var(--ink); font: 600 11px/1 var(--body); font-variant-numeric: tabular-nums; }
+/* the faces under a room's name, which lead to the list of its people */
+.who-here { display: inline-flex; margin-top: 12px; padding: 4px; margin-inline: -4px; border-radius: 99px; }
+.who-here:hover { background: var(--p4); }
 .nv { width: 32px; height: 32px; border-radius: 99px; background: var(--petal-w); padding: 4px; flex: none; }
 .nv.on { box-shadow: 0 0 0 2px var(--petal); }
 
@@ -419,7 +423,18 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 @container (max-width: 639px) {
   .cols { grid-template-columns: minmax(0, 1fr); }
   .cols.first > .side { order: -1; }
+  /* A person: where they are, then what is coming and what goes on, then the rest about them. */
+  .cols.of-person > .side { display: contents; }
+  .cols.of-person > .side > .scene { order: -1; }
+  .cols.of-person > .side > .blk { order: 1; margin-top: 0; }
+  /* A room: who is in it comes before its papers. */
+  .cols.of-room > :first-child { display: contents; }
+  .cols.of-room > :first-child > .blk { margin-top: 0; }
+  .cols.of-room > :first-child > .papers { order: 1; }
 }
+.show-all { margin-top: 8px; }
+/* what no route serves yet, said once under a page's head */
+.not-yet { margin: -8px 0 24px; }
 /* documents: each is its own first page, drawn small */
 .leaves { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 24px; margin-top: 20px; }
 .leaf { position: relative; display: grid; gap: 2px; align-content: start; }
@@ -503,6 +518,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .thumb:hover { border-color: var(--p8); }
 .scene { position: relative; display: block; height: 200px; margin-top: 20px; border-radius: 16px; overflow: hidden; border: 1px solid var(--p6); }
 .scene:hover { border-color: var(--p8); }
+.no-picture { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px 16px 44px; text-align: center; font-size: 13px; color: var(--soft); }
+.scene .picture:has(> .no-picture) > .dot { display: none; }
 .scene > span:last-child svg { width: 16px; height: 16px; }
 .scene > span:last-child { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; background: var(--raised); font-size: 13px; font-weight: 500; }
 .will-t { color: var(--copper-t); font-weight: 500; }
@@ -537,11 +554,14 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .opts.seen .opt { flex-direction: column; align-items: stretch; gap: 0; padding: 0; border-radius: 16px; overflow: hidden; }
 .opts.seen .picture { height: 168px; }
 .opts.seen .ol { padding: 12px 16px; min-height: 68px; }
-.opt b { font-weight: 500; display: block; }
+.opt b { font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.opt b .i { width: 16px; height: 16px; }
+.opts + p { margin-top: 8px; }
 .opt .av { box-shadow: 0 0 0 2px var(--raised); }
 .quickopts { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { min-height: 40px; max-width: 100%; padding: 4px 16px; border-radius: 24px; border: 1px solid var(--p7); background: var(--raised); font-weight: 500; line-height: 1.35; display: inline-flex; align-items: center; gap: 8px; transition: background-color .1s var(--in), border-color .16s var(--in); }
 .chip:hover { background: var(--p4); }
+.chip .i { width: 16px; height: 16px; }
 .chip[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 
 /* a thread */
@@ -554,6 +574,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .ev .ask { color: var(--soft); opacity: .75; width: 36px; height: 36px; }
 .ev .ask:hover { opacity: 1; }
 .acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--p6); }
+.acts .leave { flex-basis: 100%; margin-top: 0; }
 .acts .b { max-width: 100%; padding-block: 6px; border-radius: 24px; line-height: 1.35; white-space: normal; }
 .gone { text-decoration: line-through; color: var(--soft); }
 
@@ -633,6 +654,9 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .card:has(> .bk-compare) .bleed { margin: 0; border: 1px solid var(--p6); border-radius: 16px; overflow: clip; }
 .card .bk-compare > li { background: var(--raised); } .card .bk-compare > li > :is(img, .bk-gone) { height: 78px; } .card .bk-compare > li > div { padding: 10px 12px; } .card .bk-compare .bk-facts > div { font-size: 13px; padding: 4px 0; gap: 0 8px; } .card .bk-compare > li > .b { margin: 0 12px 12px; padding: 0 10px; }
 .card blockquote { margin: 0; }
+.card blockquote b { font-weight: 600; }
+.card .st { align-items: flex-start; white-space: normal; }
+.card .st svg { flex: none; margin-top: 2px; }
 .card .to { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 -8px -4px; padding: 0 8px; border-radius: 10px; }
 .card .to:hover { background: var(--p4); }
 .card .to > span:nth-child(2) { flex: 1; min-width: 0; }
@@ -1007,15 +1031,18 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .faces fieldset { border: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
 .faces fieldset:first-child { margin-top: 24px; }
 .faces legend { float: left; font-weight: 500; font-size: 14px; }
-.faces .pick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 4px; }
-.faces .pick button { width: 48px; height: 48px; padding: 0; flex: none; border-radius: 99px; display: grid; place-items: center; transition: background-color .1s var(--in), scale .16s var(--in); }
+/* Ten or nine to choose from, five to a row, all in sight: a row that scrolls hides the last of them from a mouse. */
+.faces .pick { display: grid; grid-template-columns: repeat(5, minmax(0, 48px)); gap: 6px; padding: 4px; }
+.faces .pick button { width: 100%; height: auto; aspect-ratio: 1; padding: 0; border-radius: 99px; display: grid; place-items: center; transition: background-color .1s var(--in), scale .16s var(--in); }
 .faces .pick button:hover { background: var(--raised); }
 .faces .pick button:active { scale: .92; }
 .faces .pick button[aria-pressed=true] { background: var(--raised); box-shadow: 0 0 0 2px var(--ink); }
-.faces .pick .av { width: 40px; height: 40px; background: none; --face-bg: transparent; }
+.faces .pick .av { width: min(40px, 100%); height: auto; aspect-ratio: 1; background: none; --face-bg: transparent; }
+.faces button[aria-disabled=true] { cursor: not-allowed; opacity: .55; }
 .faces .hue::before { content: ""; width: 28px; height: 28px; border-radius: 99px; background: oklch(var(--hue-face) var(--h)); }
 .faces .end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .faces .end p { flex: 1 1 200px; color: color-mix(in oklab, var(--ink) 78%, transparent); }
+@container (max-width: 639px) { .faces fieldset { grid-template-columns: minmax(0, 1fr); } }
 
 .held { margin-top: 36px; }
 .held > header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
