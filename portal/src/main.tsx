@@ -10,6 +10,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { newCache } from "./api/cache";
+import { watched } from "./reports";
 import { router } from "./router";
 
 // Only who is signed in is read here; each person's own reads have a cache of their own.
@@ -20,7 +21,7 @@ if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js").t
   document.addEventListener("visibilitychange", () => { if (!document.hidden) worker.update().catch(() => {}); });
 }, () => {});
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, watched(router)).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

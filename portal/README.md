@@ -112,6 +112,13 @@ signs someone in or out calls its `signedOut` first, a page that another service
 so that every open page of the device asks again.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
 
+## When a page breaks
+
+`src/reports.ts` [tells Nora](../docs/design/web/README.md#when-a-page-breaks) at `POST /v1/system/page-faults`. `watched`
+starts it before the first page is drawn, and `send` is the only way out; over the sample it sends nothing. A new
+field is a new disclosure: `reports.test.ts` compares the whole of what is sent, `main.test.tsx` opens the real
+app. Only files of the built app that the page asked for count as places, so the dev server reports next to nothing.
+
 ## Language
 
 Every word the portal shows is in `src/i18n/en.ts`, read through `t()`, and again in `zh-Hant.ts` and
