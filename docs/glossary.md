@@ -221,6 +221,7 @@
 | Nora's API | the one interface through which every caller, the portal and the command line included, reads Nora or tells her something |  | [design/api/README.md](design/api/README.md) |
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
+| notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |

@@ -21,6 +21,7 @@ from nora.computer import (
     is_export_blob_key,
 )
 from nora.conversation import (
+    DeviceNotifications,
     DirectAccess,
     DirectChangeAudience,
     OwedTurns,
@@ -29,6 +30,8 @@ from nora.conversation import (
     bridge_event_operations_route,
     message_operations_route,
     messages_route,
+    notification_operations_route,
+    notification_routes,
 )
 from nora.documents import (
     DocumentChangeAudience,
@@ -334,6 +337,7 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
+    notifications: DeviceNotifications | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -428,6 +432,7 @@ def public_routes(
         recorded_health=recorded_health,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
+    routes.extend(notification_routes(notifications) if notifications is not None else ())
     return tuple(routes)
 
 
@@ -488,6 +493,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    notifications: DeviceNotifications | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -500,6 +506,12 @@ def public_operations(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
         ))
+        if notifications is not None:
+            routes.append(notification_operations_route(notifications, fresh_proof=FreshProof(
+                bindings=bindings, sessions=sessions,
+                window=timedelta(seconds=fresh_proof_seconds)).missing_step))
+    elif notifications is not None:
+        raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
         owner = documents is not None or any(dep is not None for dep in intake)
