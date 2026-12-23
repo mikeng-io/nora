@@ -21,6 +21,13 @@
   --p9: light-dark(#908572, #6A758A);
   --canvas: var(--p3); --surface: var(--p2); --raised: var(--p1); --soft: var(--p11);
 }
+/* The other night, in the navy of her vest, for a device that chose it. No stronger than the rule above, so more contrast still wins. */
+:root:where([data-night=navy]), :where([data-night=navy]) [data-theme] {
+  --p1: light-dark(#FEFDFA, #1C2234); --p2: light-dark(#FAF9F4, #141929);
+  --p3: light-dark(#F4F1EA, #0E1220); --p4: light-dark(#EDE9E1, #232A3E);
+  --p5: light-dark(#E6E2D8, #2A3249); --p6: light-dark(#DED9CD, #333C56);
+  --p7: light-dark(#D3CCBE, #414B68);
+}
 :root {
   --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12;
   --shadow: 0 8px 24px rgb(26 33 52 / .08);

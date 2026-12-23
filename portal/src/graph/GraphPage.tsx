@@ -7,6 +7,7 @@ import type { HoldingKind } from "../api/holdings";
 import { inLanguage, t } from "../i18n";
 import { talk } from "../conversation/state";
 import { useDark } from "../shell/dark";
+import { night } from "../shell/theme";
 import { useMe } from "../shell/session";
 import { store } from "../shell/store";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -53,7 +54,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const bare = graph?.knots.length === 0, end = !!graph && graph.since <= -FARTHEST, lacks = !!graph && (!graph.whole || (bare && !end && !back));
   // Whatever shows words is drawn again when some came.
   (held?.came ?? quiet).use();
-  const dark = useDark();
+  const dark = useDark(), which = night.use();
   const navigate = useNavigate();
   /** What had the keyboard when a row or a telling was opened. It is given back when that is closed, as soon as it shows again. */
   const from = useRef<HTMLElement | null>(null);
@@ -101,7 +102,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     setReady(graph ? drawn.current : null);
   }, [graph]);
   useEffect(() => held?.came.subscribe(() => drawn.current?.ask()), [held]);
-  useEffect(() => drawn.current?.colour(), [dark]);
+  useEffect(() => drawn.current?.colour(), [dark, which]);
   useEffect(() => { const room = fitted(root.current!); drawn.current?.resize(room); }, [listed, ready, talking]);
   // A row that is read or told lights its own, whatever kind it is.
   const kind = told || knot ? null : hovered ?? pinned;

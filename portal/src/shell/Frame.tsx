@@ -31,7 +31,7 @@ import { attempt } from "./store";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
-import { setTheme, theme, type Theme } from "./theme";
+import { night, setNight, setTheme, theme, type Night, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
@@ -282,4 +282,13 @@ function ThemeSwitch() {
   );
 }
 
-export { ThemeSwitch };
+/** Which dark it is, when it is dark. */
+function NightSwitch() {
+  const current = night.use();
+  const options: Night[] = ["black", "navy"];
+  return (
+    <SegmentedControl aria-label={t("settings.night")} value={current} onValueChange={(o) => setNight(o as Night)} items={options.map((o) => ({ value: o, label: t(`settings.night.${o}`) }))} />
+  );
+}
+
+export { NightSwitch, ThemeSwitch };

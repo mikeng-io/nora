@@ -193,9 +193,9 @@ because a saved print takes its name from there. How far down a page they were i
 a phone that throws the page away. What a chat shows of a link says that it leads to the
 portal, and nothing of what is behind it.
 
-**Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark,
-the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
-stays when they sign out. Another language, or light or dark, is taken up by every page that is open.
+**Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark
+and which dark, the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
+stays when they sign out. Another language, light or dark, or another dark, is taken up by every page that is open.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.
