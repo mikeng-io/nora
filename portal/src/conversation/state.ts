@@ -1,6 +1,6 @@
 import type { AskedAbout } from "../api/proposed";
 import { store } from "../shell/store";
-import { ownStorage } from "./unsent";
+import { ownStorage, point, unsent } from "./unsent";
 
 /** Where the conversation has a place beside the page. On anything narrower it lies over it. */
 export const WIDE = "(min-width: 1100px)";
@@ -17,7 +17,8 @@ export const talk = {
       shown.set(open);
     },
   },
-  about: store<AskedAbout | null>(null),
+  /** It belongs to the words being typed, and is kept with them. */
+  about: { get: () => unsent.get().about, set: (about: AskedAbout | null) => point({ about }), use: () => unsent.use().about },
   wrote: store(false),
 };
 

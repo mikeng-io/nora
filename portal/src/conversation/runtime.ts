@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { live } from "../api/changes";
 import { SignedOut } from "../api/client";
 import { sampled } from "../api/demo";
-import { LONGEST, pickedAgain, send, type PortalLine } from "../api/messages";
+import { LONGEST, pickedAgain, send, type Answering, type PortalLine } from "../api/messages";
 import type { Act, AskedAbout } from "../api/proposed";
 import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
@@ -33,11 +33,15 @@ const asMessage = ({ line, beside, quote }: Entry): ThreadMessageLike => {
   };
 };
 
+/** What the box shows of the words of hers that are answered. `part` is where they stand, once that is known: brought back, they may be on no line that is read yet. */
+type Quote = { text: string; messageId: string; part?: Answering["part"] };
+const answersOf = (quote: Quote | undefined, lines: PortalLine[]): Answering | null =>
+  quote ? (quote.part !== undefined ? { line: quote.messageId, part: quote.part } : answering({ line: quote.messageId, part: quote.text }, lines)) : null;
+
 const take = async (message: AppendMessage, lines: PortalLine[]) => {
   const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim();
   if (!text) return;
-  const quote = message.metadata.custom.quote as { text: string; messageId: string } | undefined;
-  say(text, talk.about.get(), quote ? answering({ line: quote.messageId, part: quote.text }, lines) : null);
+  say(text, talk.about.get(), answersOf(message.metadata.custom.quote as Quote | undefined, lines));
   talk.about.set(null);
 };
 
@@ -124,20 +128,33 @@ export function useConversation(waits: boolean) {
   });
 
   // What is typed is kept on the device as it is typed, and comes back when its writer does.
+  const read = useRef(recorded);
+  read.current = recorded;
   useEffect(() => {
     const box = runtime.thread.composer;
-    const show = () => { if (box.getState().text !== unsent.get().draft) box.setText(unsent.get().draft); };
+    let showing = false;
+    const show = () => {
+      const { draft, answers } = unsent.get(), { text, quote } = box.getState() as { text: string; quote: Quote | undefined };
+      const words = answers && (answered(answers, read.current) || t("talk.quoteKept"));
+      // Her words are put in again once her line is read, but never in place of those that were picked here.
+      const other = answers ? quote?.messageId !== answers.line || (quote.part !== undefined && quote.text !== words) : !!quote;
+      showing = true;
+      if (text !== draft) box.setText(draft);
+      if (other) box.setQuote(answers ? { text: words!, messageId: answers.line, part: answers.part } as Quote : undefined);
+      showing = false;
+    };
     const keep = () => {
-      if (box.getState().text === unsent.get().draft) return;
-      type(box.getState().text);
-      stir("typed");
+      const { text, quote } = box.getState(), { draft } = unsent.get(), answers = answersOf(quote, read.current);
+      if (showing || (text === draft && JSON.stringify(answers) === JSON.stringify(unsent.get().answers))) return;
+      type(text, answers);
+      if (text !== draft) stir("typed");
     };
     show();
     const off = [unsent.subscribe(show), box.subscribe(keep)];
     return () => off.forEach((stop) => stop());
-  }, [runtime]);
+  }, [runtime, recorded]);
 
-  return { runtime, over, room, /** Null where she has said nothing yet, and undefined until that is known. */ newest: room.data && (newest ?? null), arrived: arrived === hers ? newest : undefined };
+  return { runtime, over, room, /** Undefined until they are read. */ lines: room.data && recorded, arrived: arrived === hers ? newest : undefined };
 }
 
 /** Sends what waits, one at a time and oldest first, whichever page it was written in. Sent again after no answer or a closed page, it is still one message. */

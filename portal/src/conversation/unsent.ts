@@ -13,7 +13,10 @@ export type Waiting = {
   tried?: boolean; unanswered?: boolean;
 };
 /** Nothing is written while it is not known who writes, so every word has an owner from its first letter. */
-type Unsent = { who: string | null; draft: string; waiting: Waiting[] };
+type Unsent = Subject & { who: string | null; draft: string; waiting: Waiting[] };
+/** What the words being typed are about, and which words of hers they answer. */
+type Subject = Pick<Waiting, "about" | "answers">;
+const NOTHING: Subject = { about: null, answers: null };
 
 /** Everything the device keeps for a person begins with this, and goes with it at sign-out. */
 const under = (who: string) => `nora/${who}/`;
@@ -31,13 +34,16 @@ const inOrder = (a: Waiting, b: Waiting) => a.at - b.at || (a.id < b.id ? -1 : 1
 function kept(who: string): Unsent {
   const held = attempt(() => Object.entries({ ...localStorage }) as [string, string][], []);
   const waiting = held.flatMap(([key, value]) => (key.startsWith(`${under(who)}said/`) ? attempt(() => [JSON.parse(value) as Waiting], []) : []));
-  return { who, draft: attempt(() => localStorage.getItem(`${under(who)}draft`), null) ?? "", waiting: waiting.sort(inOrder) };
+  const draft = attempt(() => localStorage.getItem(`${under(who)}draft`), null) ?? "";
+  // It comes back with the words it belongs to, and never alone.
+  const subject = draft.trim() ? attempt(() => JSON.parse(localStorage.getItem(`${under(who)}subject`) ?? "null") as Subject | null, null) : null;
+  return { who, draft, ...(subject ?? NOTHING), waiting: waiting.sort(inOrder) };
 }
 
 /** A label is a title or a belief that Nora holds, so only which record it was stays on the device. */
-const bare = (w: Waiting): Waiting => ({ ...w, about: w.about && { ...w.about, label: "" } });
+const bare = <T extends Subject>(w: T): T => ({ ...w, about: w.about && { ...w.about, label: "" } });
 
-const NOBODY: Unsent = { who: null, draft: "", waiting: [] };
+const NOBODY: Unsent = { who: null, draft: "", ...NOTHING, waiting: [] };
 export const unsent = store(NOBODY);
 const put = (waiting: Waiting[]) => unsent.set({ ...unsent.get(), waiting });
 /** One queue for all open pages of a person: what the device keeps, whichever page wrote it, with what only this one knows. A refusal seen by any of them stands. */
@@ -50,10 +56,19 @@ const change = (id: string, to: Partial<Waiting>) => put(unsent.get().waiting.ma
 
 export const holdsText = (u: Unsent) => u.draft.trim() !== "" || u.waiting.some((w) => !w.sent);
 
-export function type(draft: string) {
+export function type(draft: string, answers = unsent.get().answers) {
   if (unsent.get().who === null) return;
   unsent.set({ ...unsent.get(), draft });
+  // Kept first, so that another page which hears of the words finds what they are about.
+  point({ answers });
   keep("draft", draft);
+}
+
+/** Says what the words being typed are about, or which of hers they answer. */
+export function point(to: Partial<Subject>) {
+  const { about, answers } = { ...unsent.get(), ...to };
+  unsent.set({ ...unsent.get(), about, answers });
+  keep("subject", about || answers ? JSON.stringify(bare({ about, answers })) : null);
 }
 
 export function say(text: string, about: AskedAbout | null, answers: Answering | null = null) {
@@ -117,6 +132,10 @@ export const ownStorage = {
 addEventListener("storage", (e) => {
   const { who } = unsent.get();
   if (who === null || (e.key !== null && !e.key.startsWith(under(who)))) return;
-  const now = kept(who), still = new Set(now.waiting.map((w) => w.id));
-  unsent.set({ ...now, waiting: joined(who).filter((w) => w.sent || still.has(w.id)) });
+  const { waiting, ...typed } = kept(who), still = new Set(waiting.map((w) => w.id)), here = unsent.get();
+  // Its name is known only to the page where it was chosen.
+  if (typed.about && typed.about.id === here.about?.id) typed.about = here.about;
+  // What is being typed changes only with a word of it, or this page would lose what it points at before the first.
+  const written = e.key === null || e.key === `${under(who)}draft` || (e.key === `${under(who)}subject` && !!typed.draft);
+  unsent.set({ ...here, ...(written && typed), waiting: joined(who).filter((w) => w.sent || still.has(w.id)) });
 });

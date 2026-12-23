@@ -65,7 +65,7 @@ beforeEach(() => {
   down = false;
   ill = [];
 });
-afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(async () => { vi.restoreAllMocks(); await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 test("a line of hers is answered by its button, unless she said nothing in it", async () => {
   const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }, { id: "2", said_by: "nora", text: null, files: 1 }]);
@@ -170,6 +170,85 @@ test("that she wrote while nobody looked is marked until it is looked at, and ke
   await act(async () => c.talk.open.set(true));
   await c.settled(() => expect([c.talk.wrote.get(), kept(), c.el.querySelector(".wrote")]).toEqual([false, "3", null]));
   expect(Object.values({ ...localStorage }).join()).not.toContain("Tuesday");
+});
+
+const SEEN = "nora/a/seen";
+/** Another window of this person looked at a line. */
+const lookedElsewhere = (id: string) => act(async () => { localStorage.setItem(SEEN, id); dispatchEvent(new StorageEvent("storage", { key: SEEN, newValue: id })); });
+test("two windows that look at once do not write against each other, and an older line never takes the place of a newer", async () => {
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
+  await act(async () => c.talk.open.set(true));
+  await c.settled(() => expect(localStorage.getItem(SEEN)).toBe("1"));
+  // The other has read a reply that this one has not. Looking away and back changes nothing about that.
+  await lookedElsewhere("2");
+  await act(async () => c.talk.open.set(false));
+  expect([localStorage.getItem(SEEN), c.talk.wrote.get()]).toEqual(["2", false]);
+  await act(async () => c.talk.open.set(true));
+  expect(localStorage.getItem(SEEN)).toBe("2");
+  room.push({ id: "2", said_by: "nora", text: "At nine." }, { id: "3", said_by: "nora", text: "With the form." });
+  await c.reread();
+  await c.settled(() => expect(localStorage.getItem(SEEN)).toBe("3"));
+});
+
+test("the mark goes when her newest line was looked at in another window, and not for an older one", async () => {
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
+  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  await c.reread();
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
+  await lookedElsewhere("1");
+  expect(c.talk.wrote.get()).toBe(true);
+  await lookedElsewhere("2");
+  expect(c.talk.wrote.get()).toBe(false);
+});
+
+test("in the open conversation her line is marked while its person has gone back in it, or looks at something else", async () => {
+  const { focusManager } = await import("@tanstack/react-query");
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room), log = c.el.querySelector<HTMLElement>(".log")!;
+  await act(async () => c.talk.open.set(true));
+  let top = 900;
+  Object.defineProperties(log, { scrollHeight: { get: () => 1000 }, clientHeight: { get: () => 100 }, scrollTop: { get: () => top } });
+  const scroll = (to: number) => act(async () => { top = to; log.dispatchEvent(new Event("scroll")); });
+  await scroll(900);
+  await scroll(100);
+  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  await c.reread();
+  await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([true, "1"]));
+  await scroll(900);
+  await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([false, "2"]));
+  await act(async () => focusManager.setFocused(false));
+  room.push({ id: "3", said_by: "nora", text: "With the form." });
+  await c.reread();
+  await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([true, "2"]));
+  await act(async () => focusManager.setFocused(undefined));
+  await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([false, "3"]));
+});
+
+test("a device that keeps nothing still marks what she wrote while the page was open", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("refused"); });
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
+  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  await c.reread();
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
+  await act(async () => c.talk.open.set(true));
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(false));
+});
+
+test("after a reload the words in the box still answer the words of hers that were picked, though her line is read later", async () => {
+  localStorage.setItem("nora/a/draft", "make it ten");
+  localStorage.setItem("nora/a/subject", JSON.stringify({ about: null, answers: { line: "1", part: [10, 14] } }));
+  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine, with the form." }]);
+  await c.settled(() => expect([c.el.querySelector("textarea")!.value, c.el.querySelector(".ctx .cut")?.textContent]).toEqual(["make it ten", "nine"]));
+  await act(async () => c.el.querySelector<HTMLButtonElement>(".comp .b.pri")!.click());
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "make it ten", reply_to: { message_id: "1", part: "nine" } }]));
+  expect([localStorage.getItem("nora/a/draft"), localStorage.getItem("nora/a/subject"), c.el.querySelector(".ctx")]).toEqual([null, null, null]);
+});
+
+test("what is answered is kept as it is picked, and no longer once it is let go", async () => {
+  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }]);
+  await c.press(c.line("Monday"), "Reply to this");
+  expect(localStorage.getItem("nora/a/subject")).toBe('{"about":null,"answers":{"line":"1","part":null}}');
+  await c.press(c.el, "Stop replying to this");
+  expect(localStorage.getItem("nora/a/subject")).toBeNull();
 });
 
 test("her first words in an empty room are marked too", async () => {

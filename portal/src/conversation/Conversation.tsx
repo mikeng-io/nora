@@ -34,7 +34,7 @@ function Whether({ away }: { away: boolean }) {
 export default function Conversation({ onClose, away = false }: { onClose: () => void; away?: boolean }) {
   const { sure } = session.use();
   const step = useProgress();
-  const { runtime, room, over, newest, arrived } = useConversation(useOffline() || !sure);
+  const { runtime, room, over, lines, arrived } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">
@@ -63,7 +63,7 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
             {t("talk.quote")}
           </SelectionToolbarPrimitive.Quote>
         </SelectionToolbarPrimitive.Root>
-        <Seen newest={newest === undefined ? undefined : newest?.id ?? null} />
+        <Seen lines={lines} />
         {/* Read out as it comes, and nothing else is: neither what was read before nor what the person said. */}
         <p className="sr" role="status">{arrived && <span key={arrived.id}>{t("talk.byHer")} {arrived.text || (arrived.files > 0 && tn("talk.files", arrived.files))}</span>}</p>
         <ReadNotice error={room.error} what={t("read.talk")} shownAt={room.data ? room.dataUpdatedAt : undefined} />

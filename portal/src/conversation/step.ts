@@ -11,7 +11,10 @@ declare module "@tanstack/react-router" {
 export function useStep() {
   const { history } = useRouter();
   useEffect(() => {
-    const stepped = () => !!history.location.state.talk, over = () => !matchMedia(WIDE).matches;
+    const beside = matchMedia(WIDE), stepped = () => !!history.location.state.talk, over = () => !beside.matches;
+    // Beside the page there is nothing for Back to close.
+    const widened = () => { if (beside.matches && stepped()) history.back(); };
+    beside.addEventListener("change", widened);
     let at = history.location.pathname;
     // A step that a reload left behind has nothing to close.
     if (stepped() && !talk.open.get()) history.back();
@@ -30,6 +33,6 @@ export function useStep() {
         talk.open.set(stepped());
       }),
     ];
-    return () => off.forEach((stop) => stop());
+    return () => { beside.removeEventListener("change", widened); off.forEach((stop) => stop()); };
   }, [history]);
 }

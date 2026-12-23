@@ -109,7 +109,8 @@ in: the portal translates nobody.
 
 ## What stays on the device
 
-The device keeps the app itself, what the person has typed but not sent, what they
+The device keeps the app itself, what the person has typed but not sent, with
+which record it is about and which words of hers it answers but never what either says, what they
 ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
 is open beside the page, which line of hers they last looked at, by its id alone, and who was
 signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old

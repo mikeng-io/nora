@@ -74,8 +74,8 @@ test("a window that changes its shape closes it, never opens it, and leaves the 
 });
 
 /** The whole portal at an address. */
-async function portal(width: number, at: string) {
-  history.pushState(null, "", at);
+async function portal(width: number, at: string | null) {
+  if (at) history.pushState(null, "", at);
   const resize = windowOf(width);
   const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { talk }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./state")]);
   const el = document.body.appendChild(document.createElement("div"));
@@ -96,6 +96,21 @@ test("over a page Back closes it and the page stays, and so does its own button 
   await act(async () => p.talk.open.set(true));
   await act(async () => p.el.querySelector<HTMLButtonElement>("[aria-label='Close the conversation']")!.click());
   await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.__TSR_index]).toEqual([false, before]));
+});
+
+test("a step that a reload left behind goes, so the next Back is not lost on it", async () => {
+  history.pushState(null, "", "/settings");
+  history.pushState({ talk: true, __TSR_index: 1 }, "", "/settings");
+  const p = await portal(390, null);
+  await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.talk]).toEqual([false, undefined]));
+});
+
+test("a sheet that comes to stand beside the page leaves no step for Back to lose", async () => {
+  const p = await portal(820, "/settings");
+  await act(async () => p.talk.open.set(true));
+  expect(p.router.history.location.state.talk).toBe(true);
+  await act(async () => p.resize(1200));
+  await p.until(() => expect([p.router.history.location.state.talk, p.talk.open.get()]).toEqual([undefined, true]));
 });
 
 test("her name in its head leads to her page, which it no longer covers, and beside a page it stays", async () => {

@@ -25,7 +25,7 @@ export function About({ about }: { about: AskedAbout }) {
   return (
     <span className="about">
       {record?.mark ?? <CornerDownRight className="i" aria-hidden="true" />}
-      <span>{about.label || t("talk.aboutKept")}</span>
+      <span>{about.label || record?.name || t("talk.aboutKept")}</span>
     </span>
   );
 }
