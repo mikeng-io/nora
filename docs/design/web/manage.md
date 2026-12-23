@@ -120,7 +120,8 @@ she was not given.
 - Whether somebody has a private room with Nora, only whether private messages were allowed.
 - That two accounts were linked, or a link that is waiting. That is between their holder and
   Nora ([linking](../identity/linking.md)).
-- A full phone number or handle of somebody else: an account is shown by its label.
+- A full phone number or handle of somebody else, or an account they are seen by only elsewhere:
+  an account is [shown where it is seen](../identity/access.md#reading-access), by its label.
 - The record of an operation somebody else made: it is
   [read by whoever made it](../api/conventions.md#operations). What was given and taken back is
   read from the statements themselves, by whoever [may read them](../identity/access.md#reading-access).

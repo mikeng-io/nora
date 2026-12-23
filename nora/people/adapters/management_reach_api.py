@@ -442,4 +442,6 @@ def subjects_route(
         item_type=HoldingsItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=SubjectsQuery, paged=True,
         query_body_type=SubjectsSearch, query_handler=_list,
+        description="Who holds what within a resource the caller manages, `anyone` first and "
+        "then in the order of `people`: by name with case ignored, the nameless last, then by id.",
     )
