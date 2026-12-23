@@ -166,8 +166,12 @@ What it does not do:
 - A new portal message is never recorded here: sending one answers unavailable.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder.
-- A Discord server in the policy has its channels listed only by a running Nora.
-  Reads that need rooms then answer unavailable, and the door says so once at start.
+- It never lists a Discord server's channels itself. It takes them from the database,
+  where a running Nora stores them and says when she last read them whole. While that is
+  under a minute old the door serves the server's rooms, and a channel added, renamed or
+  removed shows within about 15 seconds. Without it, as when Nora or her bridge has been
+  down for a minute, every read that needs rooms answers unavailable, for every platform,
+  until she lists the server again; the log says so once, naming no server.
 - It has no client sign-in.
 
 Run exactly one of these processes. Locks on an operation's identity and the
