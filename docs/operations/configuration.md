@@ -291,10 +291,10 @@ What it does not do:
   policy first names a server, at start or on a reload.
 - It has no client sign-in.
 
-Run exactly one of these processes. Locks on an operation's identity and the
-count of grant writes are kept in one process, so with a second door, or a Nora
-writing beside it, the same operation id can be taken twice across the two, and a
-change of access made in Nora can show here up to a minute late.
+Run exactly one of these processes. Locks on an operation's identity are kept in
+one process, so with a second door, or a Nora writing beside it, the same operation
+id can be taken twice across the two, and a change of access made in Nora can show
+here up to a minute late.
 
 ### What the status read shows
 
