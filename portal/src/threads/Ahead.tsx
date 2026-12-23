@@ -2,14 +2,14 @@ import { Link } from "@tanstack/react-router";
 import type { ThreadItem } from "../api/client";
 import { startOf } from "../circle/moment";
 import { t } from "../i18n";
-import { nowMs } from "../now";
+import { useNow } from "../now";
 import { Avatars } from "../shell/people";
 import { dayLabel, hourMinute } from "../time";
 import { stepsAhead } from "./data";
 
 /** Everything Nora will do next, across every thread, as knots on one line. */
 export function Ahead({ threads }: { threads: ThreadItem[] }) {
-  const steps = stepsAhead(threads, nowMs());
+  const steps = stepsAhead(threads, useNow());
   if (!steps.length) return null;
   const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
   return (
