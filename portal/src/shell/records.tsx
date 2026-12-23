@@ -21,15 +21,6 @@ export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", 
   return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)), partly: short.length ? t(short.every((kind) => kind === "person") ? "read.notEverybody" : "read.partly") : null };
 }
 
-/** The short form of a document's id, by which Nora's links and cards name it. */
-const handleOf = (id: string) => id.replaceAll("-", "").slice(0, 12);
-
-/** One record by its kind and id, and whether Nora answered at all when it is not there. */
-export function useRecord(kind: Known["kind"], id: string): { record: Known | undefined; error: unknown; answered: boolean } {
-  const { known, reads } = useAll();
-  return { record: known.find((r) => r.kind === kind && (r.id === id || (kind === "document" && handleOf(r.id) === id))), ...reads[kind] };
-}
-
 function useAll() {
   const names = useNames();
   const spoken = useQuery(q.rooms);

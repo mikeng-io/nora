@@ -631,13 +631,13 @@ test("signing out with something unsent takes the keyboard to staying, and gives
   const { unsent } = await import("../conversation/unsent");
   const { sent } = await open(off, [], undefined, ["here"]);
   await sees(() => expect(row("This device")).toHaveLength(1));
-  await act(async () => unsent.set({ who: "person-you", draft: "not sent yet", about: null, answers: null, waiting: [] }));
+  await act(async () => unsent.set({ who: "person-you", draft: "not sent yet", about: null, answers: null, files: [], waiting: [] }));
   await press(button("Sign out"));
   expect(document.activeElement).toBe(button("Stay"));
   await press(button("Stay"));
   expect(document.activeElement).toBe(button("Sign out"));
   expect(sent).toEqual([]);
-  unsent.set({ who: null, draft: "", about: null, answers: null, waiting: [] });
+  unsent.set({ who: null, draft: "", about: null, answers: null, files: [], waiting: [] });
 });
 
 test("this device comes first, the rest of many is asked for, and the keyboard goes on to the next where one is ended", async () => {

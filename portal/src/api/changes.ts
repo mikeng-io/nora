@@ -20,6 +20,7 @@ const READS: Record<string, string[][]> = {
   "management/proofs": [["proofs"]],
   "management/identities": [["people"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"]],
   "management/rooms": [["rooms"], ["room-people"], ["room-threads"]],
+  "management/notified-devices": [["notified-devices"]],
   "system/health": [["health"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],

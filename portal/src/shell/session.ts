@@ -8,6 +8,7 @@ import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { group } from "../threads/group";
+import { hush } from "./push";
 import { attempt, store } from "./store";
 
 type Session = {
@@ -89,6 +90,8 @@ export const neverLeft = () => last() !== null;
 export function signedOut(ended = false) {
   attempt(() => localStorage.removeItem(LAST), undefined);
   attempt(() => localStorage.setItem(TURN, `${ended ? ENDED : ""}${crypto.randomUUID()}`), undefined);
+  // Nora forgets the device with its session; the browser gives up its half, so nothing rings for somebody who left.
+  void hush();
   askAgain();
 }
 

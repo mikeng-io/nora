@@ -6,7 +6,8 @@ import { t, type MessageKey } from "../../i18n";
 import { ago, page, people, rooms } from "./common";
 import { peakMoment } from "./days";
 import { propose } from "./drafts";
-import { blobs, mediaOf } from "./pictures";
+import { goWith } from "./files";
+import { blobs, mediaOf, type Picture } from "./pictures";
 import { announce, sampleState, type AddedEvent } from "./state";
 import { threadRoom } from "./threads";
 import { now as clockNow, nowMs } from "../../now";
@@ -18,13 +19,17 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* the portal room */
 
-type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null };
+type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null; attachments: SaidLine["attachments"] };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): LineCard => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
   ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, card: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
+
+const file = (id: string, kind: SaidLine["attachments"][number]["kind"], name: string | null, media_type: string, size: number, hash = "0".repeat(64)): SaidLine["attachments"][number] =>
+  ({ id: `att-${id}`, kind, name, sent_at: ago(24), blob: { key: id, hash, media_type, size, width: null, height: null } });
+const photo = (key: Picture, name: string) => file(key, "image", name, "image/png", 1_240_000, blobs().find((b) => b.key === key)!.hash);
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -33,6 +38,8 @@ let lines: SaidLine[] = [
   line("h4", "nora", ago(24 * 10 + 1.88), "Then I'll leave it until you say."),
   line("h5", "person", ago(24 * 4 + 1), "can you put sunday's walk in one page, last time everyone asked me the same thing"),
   line("h6", "nora", ago(24 * 4 + 0.9), "Done. The way up, who brings what, and when you should be back down.", { card: card({ type: "Open", props: { kind: "document", id: "doc-hill" } }) }),
+  line("v1", "person", ago(24 * 3 + 1), "", { attachments: [file("file-tune", "voice", null, "audio/wav", 16_044)] }),
+  line("v2", "nora", ago(24 * 3 + 0.9), "I heard it: two notes and no words. Did you mean to say something?"),
   line("h7", "person", ago(24 * 2 + 3), "how many days in kyoto are still empty"),
   line("h8", "nora", ago(24 * 2 + 2.9), "Two of the five. Day three has only the tram, and day one is the river and an early night.", {
     card: card(
@@ -40,7 +47,7 @@ let lines: SaidLine[] = [
       { type: "Open", props: { kind: "document", id: "doc-kyoto" } },
     ),
   }),
-  line("l1", "person", ago(29.2), "can you find somewhere for wednesday, 8 people, not loud"),
+  line("l1", "person", ago(29.2), "can you find somewhere for wednesday, 8 people, not loud. last time looked like this", { attachments: [photo("street", "the street.png"), photo("harbour", "the harbour.png"), file("file-kyoto", "file", "who is coming.csv", "text/csv", 4_100)] }),
   line("l2", "nora", ago(29), "Two that fit. Harbour Lane is the quiet one. Kiln Street is closer, but you would be shouting by nine.", {
     card: card(
       { type: "Compare", props: { offer: "offer-dinner", options: [
@@ -79,7 +86,7 @@ function eventIn(said: string): AddedEvent | null {
   return null;
 }
 
-function reply({ text, about, reply_to }: Said, own: string): { text: string; card?: LineCard } {
+function reply({ text, about, reply_to, attachments }: Said, own: string): { text: string; card?: LineCard } {
   const event = eventIn(text);
   if (event) {
     sampleState.events.push(event);
@@ -110,6 +117,7 @@ function reply({ text, about, reply_to }: Said, own: string): { text: string; ca
       card: card({ type: "Map", props: { at: clockNow().toISOString(), people: [theo.id] } }),
     };
   }
+  if (attachments.length) return { text: attachments.length > 1 ? `I have all ${attachments.length} of them, in the order you sent them.` : "I have it." };
   if (reply_to) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
   if (about) return { text: "What would you like changed? I will tell you when it is." };
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
@@ -145,14 +153,15 @@ export function sampleLines(cursor: string | null) {
 }
 
 /** Records the message once, then the sample answers it the way a pass would: step by step, then whole. */
-export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
+export function sampleSay({ id, text, about = null, reply_to = null, attachments: named = [] }: { id: string; text: string; attachments?: Parameters<typeof goWith>[0] } & Partial<Omit<Said, "attachments">>): { line: string; at: string } | null {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.sent_at };
-  const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
+  const at = clockNow().toISOString(), attachments = goWith(named, at);
+  if (!attachments) return null;
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, attachments, answer: { state: "waiting", step: null } })];
   announce("conversation");
-  turns = turns.then(() => answer({ text, about, reply_to }, own));
+  turns = turns.then(() => answer({ text, about, reply_to, attachments }, own));
   return { line: own, at };
 }
 

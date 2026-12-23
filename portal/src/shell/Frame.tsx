@@ -32,6 +32,7 @@ import { attempt } from "./store";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
+import { useRings } from "./rings";
 import { night, setNight, setTheme, theme, type Night, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
@@ -148,6 +149,7 @@ function Inside({ away }: { away: boolean }) {
   useLooks();
   useSpeaker();
   const me = useMe();
+  useRings(me?.person.id);
   const offline = useOffline();
   const open = talk.open.use();
   const wide = useMedia(WIDE), over = !beside.use();

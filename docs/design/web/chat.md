@@ -67,6 +67,16 @@ and the message names those keys.
 - **One write.** The line, its files and the turn it is owed are recorded together, so a
   line never names a file that did not come. A file goes with one line; its key is then
   spent.
+- **A file goes in as soon as it is chosen**, before the message is sent. One that cannot go
+  says which it is and why while its sender still has the words, and nothing is sent until it is
+  taken off or sent once more. What nobody sends is [let go
+  of](../media/custody.md#sent-in-through-the-portal).
+- **The device keeps the words and which files stood beside them**, never the bytes. After a
+  reload, a file that had not arrived has to be chosen again. A message she would not take can be
+  put back to where it was written, and its files go in anew.
+- **A voice note is recorded on a press**, which is also when the browser asks for the
+  microphone. It stands beside the words to be heard, sent or taken off, and closing the
+  conversation ends the recording.
 - **A key is its sender's own.** One that somebody else sent is an unknown key, and a
   message that names it is *rejected* and records nothing.
 - **She reads them as from any chat.** Once the turn has the room's slot, the files go through the
@@ -201,6 +211,11 @@ nothing; a device that cannot be notified loses no message.
   and removes it. The same browser added again is the same device. A browser that changes hands
   is told for whoever added it last. Where Nora ends a session she forgets its device with it, and
   a regular look forgets the others.
+- **It is chosen in Settings, on the device itself**, and the browser asks only then. Where the
+  browser cannot be told, that is said instead, and that an iPhone must have the portal on its
+  home screen first. Each device stands with its session under You, where any can be taken off.
+- **Signing out takes the device off**: Nora forgets it with the session, and the browser gives
+  its address back.
 - **A browser may renew its address by itself**, with nobody there to prove anything. It may do so
   only for the device of its own session, which gives nobody more than adding it did.
 - **Looking is an open connection.** The portal holds its [live
@@ -215,7 +230,8 @@ nothing; a device that cannot be notified loses no message.
   made again, a few times at most, only when the push service certainly took nothing.
 - **What leaves is that a device got a notice** from this portal's address, and when. The maker of the browser runs its push
   service and learns that much. The notice is empty: no word, name, room or count, so
-  there is nothing in it to seal.
+  there is nothing in it to seal. The device shows fixed words of its own, in the language chosen
+  on it.
 - **She calls only the address a browser registered**, under the rules for any address from
   outside: no private network, and no redirect followed.
 - **It is off until the installation turns it on**, with a key pair of its own made at the

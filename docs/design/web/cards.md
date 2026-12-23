@@ -66,7 +66,8 @@ see now.
 - A record the reader may not see, or that is gone, shows as unavailable. One that Nora has no
   route for yet is left out. The rest of the card stands, and a lone link stands without a frame.
 - A record shows its current state and its age. Her words stay as she wrote them,
-  so a card may have moved on from its sentence; it says when it has.
+  so a card may have moved on from its sentence; it says when it has. A thread that is over and
+  a document that was archived are still found, though no list holds them.
 
 ## What a card can do
 

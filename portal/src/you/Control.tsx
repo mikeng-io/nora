@@ -15,6 +15,7 @@ import { Accounts } from "./Accounts";
 import { useActHere } from "./keyboard";
 import { Ask, leave, Part, Rows, useEachHere } from "./parts";
 import { Proofs } from "./Proofs";
+import { Rings, RingsUnread } from "./Rings";
 
 /** What is yours to control: where Nora knows you, how you get in, and what she may do. What has no route yet is drawn from the sample alone. */
 export function Control() {
@@ -78,10 +79,12 @@ function Devices() {
                 </button>
               )}
             </Row>
+            <Rings session={s.id} />
             {s.current && warned && <Ask note={t("you.unsent")} yes={t("you.signOutDiscard")} no={t("you.stay")} busy={busy && ending === s.id} onYes={() => void end(s.id, true, leaving)} onNo={() => setWarned(false)} />}
           </>
         )}</Rows>
       )}</Held>
+      <RingsUnread />
     </Part>
   );
 }

@@ -26,6 +26,7 @@ export const sampleState = {
   /** What became of each such operation, by its id, so that a second try is answered like the first. */
   intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
+  notified: [{ id: "bell-laptop", label: "Firefox, Linux", session: "session-laptop", added_at: "2026-12-01T09:00:00Z" }] as { id: string; label: string; session: string; added_at: string }[],
   /** What they prove themselves with, less when it was added. */
   proofs: [{ id: "passkey:0a1b2c3d4e5f", kind: "passkey", label: "This phone", daysAgo: 30 }] as { id: string; kind: "passkey" | "second_factor"; label: string | null; daysAgo: number }[],
   unlinked: new Set<string>(),

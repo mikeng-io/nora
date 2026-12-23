@@ -23,13 +23,18 @@ export type Answered = { line: string; part: string | null };
 /** The same before it is sent: from where to where the picked words stand in her line. */
 export type Answering = { line: string; part: [from: number, to: number] | null };
 
+/** A file that goes with a message, by the key it was sent in under. A voice note has no name. */
+export type Carried = { key: string; name: string | null; type: string; size: number; voice: boolean };
+/** A file of a line, as Nora reads it back. */
+export type LineFile = Schemas["MessageAttachment"];
+
 /** Where the answer that a line of theirs is owed stands. It never says why one ended. */
 export type AnswerState = Schemas["MessageAnswer"]["state"];
 /** What she is doing about a line while she works on it. */
 export type AnswerStep = NonNullable<Schemas["MessageAnswer"]["step"]>;
 
 /** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
-export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null; card: LineCard | null };
+export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: LineFile[]; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null; card: LineCard | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
@@ -38,7 +43,7 @@ const stepOf = (step: AnswerStep | null | undefined) => (step && `talk.step.${st
 
 export type SaidLine = Schemas["MessageItem"];
 const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about, card = null }: SaidLine): PortalLine =>
-  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card });
+  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {
@@ -61,9 +66,9 @@ export async function pickedAgain({ line, part }: Answering, atHand: PortalLine[
 export type Sent = { outcome: Exclude<Act["outcome"], "incomplete">; line?: string };
 
 /** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
-export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Sent> {
+export async function send(person: string, { id, text, about, answers, files }: { id: string; text: string; files?: Carried[] } & Pick<PortalLine, "about" | "answers">): Promise<Sent> {
   const answer = await api.POST("/v1/intake/operations", {
-    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(about && { about: { kind: about.kind, id: about.id } }) } as Schemas["message_operations.message"],
+    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(about && { about: { kind: about.kind, id: about.id } }), ...(files && { attachments: files.map(({ key, name, voice }) => ({ key, name, voice })) }) } as Schemas["message_operations.message"],
   });
   const { outcome } = await acted(Promise.resolve(answer));
   // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.

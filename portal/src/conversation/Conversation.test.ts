@@ -4,14 +4,18 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; files?: number; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
-type Op = { text: string; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
+type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; files?: number | object[]; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
+type Op = { text: string; attachments?: { key: string; name: string | null; voice: boolean }[]; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
 /** And whether there are earlier lines, which cannot be read. */
 let down = false, before = false, ill: [id: string, state: string][] = [];
 /** What else can be read of her, by its path, and what was asked for. */
 let more: Record<string, object[] | object | "ill" | "never"> = {}, asked: string[] = [];
+/** The files that were sent to her, and what she answers to the nth. */
+let puts: { key: string; digest: string; bytes: string }[] = [], holds: (nth: number) => [status: number, body: object] = () => [200, {}];
+/** A file of a line, as Nora reads it back. */
+const attached = (kind: string, media_type = "image/png", name: string | null = "a.png", key = `k-${name}`) => ({ id: `f-${key}`, kind, name, sent_at: "2026-12-20T09:00:00Z", blob: { key, hash: key.padEnd(64, "0"), media_type, size: 1_000, width: null, height: null } });
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
 async function page(room: Item[], takes: (op: Op, nth: number) => string = () => "complete") {
@@ -22,6 +26,11 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
       const op = (await r.json()) as Op, outcome = takes(op, posts.push(op));
       return answer({ outcome, payload: outcome === "complete" ? { id: "op", kind: "message", subject: `m${posts.length}`, outcome: "complete", recorded_at: "w" } : null });
     }
+    if (r.method === "PUT") {
+      const key = new URL(r.url).pathname.split("/").at(-1)!, nth = puts.push({ key, digest: r.headers.get("Content-Digest")!, bytes: await r.text() });
+      const [status, body] = holds(nth);
+      return answer(status === 200 ? { outcome: "ok", payload: attached("file", "image/png", null, key).blob } : body, status);
+    }
     if (r.url.endsWith("/system/health") && ill.length) return answer({ outcome: "ok", payload: { items: ill.map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, recorded_since: null })), order: "id", complete: true, next_cursor: null } });
     if (down || r.url.includes("cursor=")) return answer({ outcome: "unavailable", payload: null }, 503);
     const path = new URL(r.url).pathname.replace("/v1/", ""), found = more[path];
@@ -30,7 +39,7 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
     if (found === "ill") return answer({ outcome: "unavailable", payload: null }, 503);
     if (found) return answer({ outcome: "ok", payload: Array.isArray(found) ? { items: found, order: "x", complete: true, next_cursor: null } : found });
     if (!path.endsWith("graph/messages")) return answer({ outcome: "nothing_found", payload: null });
-    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), ...l, platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
+    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), ...l, platform: "portal", reply_to, answer: stands, attachments: typeof files === "number" ? Array.from({ length: files }, (_, n) => attached("image", "image/png", `${n}.png`)) : files }));
     return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: before ? "c" : null } });
   });
   const { default: Conversation } = await import("./Conversation");
@@ -69,16 +78,19 @@ beforeEach(() => {
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
   Element.prototype.scrollTo = Element.prototype.scrollIntoView = () => {};
   Object.defineProperty(navigator, "locks", { configurable: true, value: { request: (_: string, __: unknown, work: () => Promise<void>) => work() } });
+  // The one that vitest puts there cannot read what jsdom holds.
+  [URL.createObjectURL, URL.revokeObjectURL] = [() => "blob:x", () => {}];
   localStorage.clear();
   down = before = false;
   ill = [];
   [more, asked] = [{}, []];
+  [puts, holds] = [[], () => [200, {}]];
 });
 afterEach(async () => { vi.restoreAllMocks(); await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 test("a line of hers is answered by its button, unless she said nothing in it", async () => {
   const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }, { id: "2", author: "nora", text: null, files: 1 }]);
-  expect(c.buttons(c.line("Sent a file"))).not.toContain("Reply to this");
+  expect(c.buttons(c.el.querySelectorAll<HTMLElement>(".m")[1]!)).toEqual(["Open large: 0.png"]);
   // The time beside her words is not hers to be quoted.
   expect(c.line("Monday").querySelector(".from")!.getAttribute("data-aui-quote-selectable")).toBe("false");
   await c.press(c.line("Monday"), "Reply to this");
@@ -393,10 +405,10 @@ test("Send leaves the cursor in the box", async () => {
   expect(c.el.querySelector(".comp .b.pri")!.dispatchEvent(new Event("pointerdown", { bubbles: true, cancelable: true }))).toBe(false);
 });
 
-test("a line with only a file has nothing of hers to copy, and beside her words the note is not one of them", async () => {
+test("a line with only a file has nothing of hers to copy, and beside her words it is not one of them", async () => {
   const c = await page([{ id: "1", author: "nora", text: null, files: 1 }, { id: "2", author: "nora", text: "The form.", files: 2 }]);
-  expect(c.buttons(c.line("Sent a file"))).toEqual([]);
-  expect([...c.line("The form.").querySelectorAll(".bub")].map((b) => b.textContent)).toEqual(["The form.", "Sent 2 files. The portal can't show them yet."]);
+  expect(c.buttons(c.el.querySelector<HTMLElement>(".m")!)).toEqual(["Open large: 0.png"]);
+  expect([...c.line("The form.").querySelectorAll(".bub")].map((b) => b.textContent)).toEqual(["The form."]);
 });
 
 test.each([
@@ -540,4 +552,234 @@ test("what asks again for the names is reached by the arrow keys past the last o
   await act(async () => again().click());
   expect(document.activeElement).toBe(box);
   await comes(() => expect([on(), box.value]).toEqual(["Boiler repair", "why @boil"]));
+});
+
+const TAKES = { "system/installations": [{ id: "installation", timezone: "Asia/Hong_Kong", map_seconds: null, notification_key: null, uploads: { size: 20, count: 3, media_types: null, voice_seconds: null } }] };
+type Page = Awaited<ReturnType<typeof page>>;
+const file = (name: string, holds = name) => new File([holds], name, { type: "text/plain" });
+/** Chooses files the way a browser hands them over. */
+async function choose(c: Page, ...files: File[]) {
+  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
+  const box = c.el.querySelector<HTMLInputElement>("input[type=file]")!;
+  Object.defineProperty(box, "files", { configurable: true, value: files });
+  await act(async () => void box.dispatchEvent(new Event("change", { bubbles: true })));
+}
+const chosen = (c: Page) => [...c.el.querySelectorAll(".chosen li")].map((li) => [li.querySelector("b")!.textContent, li.querySelector("[role=alert]")?.textContent ?? null]);
+const sends = (c: Page) => c.el.querySelector<HTMLButtonElement>(".comp .b.pri")!;
+
+test("files go to Nora when they are chosen, and with the message in that order, with words or without", async () => {
+  more = TAKES;
+  const c = await page([]);
+  await choose(c, file("b.txt"), file("a.txt"));
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  expect(puts.map((p) => p.bytes)).toEqual(["b.txt", "a.txt"]);
+  const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("b.txt"))).toString("base64");
+  expect(puts[0]!.digest).toBe(`sha-256=:${hash}:`);
+  await c.say("these two");
+  await c.settled(() => expect(c.posts).toHaveLength(1));
+  expect(c.posts[0]).toMatchObject({ text: "these two", attachments: [{ key: puts[0]!.key, name: "b.txt", voice: false }, { key: puts[1]!.key, name: "a.txt", voice: false }] });
+  expect(chosen(c)).toEqual([]);
+  await choose(c, file("c.txt"));
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(c.posts[1]).toMatchObject({ text: "", attachments: [{ name: "c.txt" }] }));
+});
+
+test("a file that cannot go says which and why, nothing goes meanwhile, and the words stay", async () => {
+  more = TAKES;
+  holds = (nth) => (nth === 1 ? [400, { error: "digest_mismatch" }] : [200, {}]);
+  const c = await page([]);
+  await choose(c, file("good.txt"), file("big.txt", "x".repeat(21)), file("none.txt", ""), file("fourth.txt"));
+  await c.settled(() => expect(chosen(c)).toEqual([["good.txt", "It was damaged on its way."], ["big.txt", expect.stringContaining("Too large. Nora takes files up to")], ["none.txt", "There is nothing in this file."]]));
+  expect(c.el.querySelector(".chosen > [role=alert]")!.textContent).toBe("Not added: fourth.txt");
+  await c.say("look");
+  expect([c.posts.length, c.el.querySelector("textarea")!.value, sends(c).disabled]).toEqual([0, "look", true]);
+  await c.press(c.el, "Take big.txt off");
+  await c.press(c.el, "Take none.txt off");
+  await c.press(c.el, "Send good.txt once more");
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  // The same file under the same key, whatever became of the first try.
+  expect(new Set(puts.map((p) => p.key)).size).toBe(1);
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "look", attachments: [{ name: "good.txt" }] }]));
+});
+
+test("a message with files that she would not take goes back to the box, words and files, and the files go to her anew", async () => {
+  more = TAKES;
+  const c = await page([], (_, nth) => (nth === 1 ? "rejected" : "complete"));
+  await choose(c, file("a.txt"));
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  await act(async () => c.talk.about.set({ kind: "thread", id: "t1", label: "Dinner" }));
+  await c.say("look");
+  await c.settled(() => expect(c.line("look").textContent).toContain("Its files may have waited too long"));
+  expect(c.buttons(c.line("look"))).toEqual(["Put it back to edit", "Remove it"]);
+  await c.press(c.line("look"), "Put it back to edit");
+  await c.settled(() => expect([c.el.querySelector("textarea")!.value, chosen(c), sends(c).disabled, puts.length]).toEqual(["look", [["a.txt", null]], false, 2]));
+  expect(puts[0]!.key).not.toBe(puts[1]!.key);
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(c.posts[1]).toMatchObject({ text: "look", about: { kind: "thread", id: "t1" }, attachments: [{ key: puts[1]!.key }] }));
+});
+
+test("which files a message had no room for is told to nobody who comes after", async () => {
+  more = TAKES;
+  const c = await page([]);
+  await choose(c, file("1.txt"), file("2.txt"), file("3.txt"), file("private.txt"));
+  await c.settled(() => expect(c.el.textContent).toContain("Not added: private.txt"));
+  await act(async () => (await import("./unsent")).writtenBy("b"));
+  expect(c.el.textContent).not.toContain(".txt");
+});
+
+test("where this Nora takes no files there is no way to add one, and nothing to record with", async () => {
+  vi.stubGlobal("MediaRecorder", class {});
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn() } });
+  more = { "system/installations": [{ ...TAKES["system/installations"][0], uploads: null }] };
+  const c = await page([]);
+  await c.settled(() => expect(asked).toContain("system/installations"));
+  expect(c.buttons(c.el.querySelector<HTMLElement>(".say")!)).toEqual(["What it is about", "Send"]);
+  more = TAKES;
+  await act(async () => root!.unmount());
+  const other = await page([]);
+  await other.settled(() => expect(other.buttons(other.el.querySelector<HTMLElement>(".say")!)).toEqual(["What it is about", "Add files", "Record a voice note", "Send"]));
+});
+
+test("the files of a line stand in the order they were sent: pictures to enlarge, sounds to play, and the rest only to keep", async () => {
+  const c = await page([{ id: "1", author: "person", text: null, files: [attached("file", "application/pdf", "plan.pdf"), attached("image"), attached("image", "image/png", "b.png"), attached("voice", "audio/webm", null)] }]);
+  const line = c.el.querySelector<HTMLElement>(".m .linefiles")!;
+  expect([...line.children].map((e) => e.className)).toEqual(["filed", "bk-pictures", "heard"]);
+  expect(line.querySelector("a")!.getAttribute("href")).toBe("/v1/files/blobs/k-plan.pdf");
+  expect(line.querySelector("a")!.getAttribute("download")).toBe("plan.pdf");
+  expect(c.buttons(line)).toEqual(["Open large: a.png", "Open large: b.png", "Play"]);
+  expect(line.querySelector("[role=group]")!.getAttribute("aria-label")).toBe("Voice note");
+});
+
+/** A microphone, and what a browser records with it. */
+function microphone(allow = true) {
+  const track = { stop: vi.fn() }, ask = vi.fn(async () => { if (!allow) throw new DOMException("no", "NotAllowedError"); return { getTracks: () => [track] }; });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: ask } });
+  const held: (() => void)[] = [];
+  vi.stubGlobal("MediaRecorder", class {
+    state = "inactive"; mimeType = "audio/webm;codecs=opus"; ondataavailable = (_: { data: Blob }) => {}; onstop = () => {};
+    start() { if (more.broken) throw new DOMException("no", "NotSupportedError"); this.state = "recording"; }
+    stop() { this.state = "inactive"; const end = () => { this.ondataavailable({ data: new Blob(["said"]) }); this.onstop(); }; if (more.slow) held.push(end); else end(); }
+  });
+  return { ask, track, /** What a browser that takes its time hands over at last. */ hand: () => act(async () => held.splice(0).forEach((end) => end())) };
+}
+test("the microphone is asked for on a press alone, let go of at the end, and the note waits beside the words", async () => {
+  more = TAKES;
+  const { ask, track } = microphone(), c = await page([]);
+  (await import("./state")).talk.open.set(true);
+  await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note"));
+  expect(ask).not.toHaveBeenCalled();
+  await c.press(c.el, "Record a voice note");
+  expect(c.el.querySelector(".speaking")!.textContent).toContain("Recording, 0:00");
+  // What is being said would not go with the words.
+  await c.say("listen");
+  expect([c.posts, sends(c).disabled]).toEqual([[], true]);
+  await c.press(c.el, "Throw the voice note away");
+  expect([track.stop.mock.calls.length, chosen(c)]).toEqual([1, []]);
+  await c.press(c.el, "Record a voice note");
+  await c.press(c.el, "Finish the voice note");
+  expect(track.stop).toHaveBeenCalledTimes(2);
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "listen", attachments: [{ key: puts[0]!.key, name: null, voice: true }] }]));
+});
+
+test("a browser that keeps the microphone to itself is told of, and closing the conversation ends a recording but loses nothing", async () => {
+  more = TAKES;
+  microphone(false);
+  const c = await page([]), { talk } = await import("./state");
+  talk.open.set(true);
+  await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note"));
+  await c.press(c.el, "Record a voice note");
+  expect(c.el.querySelector(".speaking [role=alert]")!.textContent).toContain("does not let the portal use the microphone");
+  const { track } = microphone();
+  await c.press(c.el, "Record a voice note");
+  await act(async () => talk.open.set(false));
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(chosen(c).map(([name]) => name)).toEqual(["Voice note"]);
+});
+
+test("what is being said by somebody who leaves is given to nobody, and the microphone stops", async () => {
+  more = TAKES;
+  const { ask, track, hand } = microphone(), c = await page([]), { writtenBy } = await import("./unsent"), { talk } = await import("./state");
+  const record = async () => { await act(async () => { writtenBy("a"); talk.open.set(true); }); await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note")); await c.press(c.el, "Record a voice note"); };
+  const left = () => [chosen(c), Object.keys(localStorage).filter((key) => key.includes("/file/")), !!c.el.querySelector(".speaking")];
+  await record();
+  await act(async () => writtenBy("b"));
+  expect([track.stop.mock.calls.length, left()]).toEqual([1, [[], [], false]]);
+  // Finished before they left, and handed over by the browser only after.
+  more = { ...TAKES, slow: {} };
+  await record();
+  await c.press(c.el, "Finish the voice note");
+  await act(async () => writtenBy("b"));
+  await hand();
+  expect([track.stop.mock.calls.length, left()]).toEqual([2, [[], [], false]]);
+  // They left while the browser still asked.
+  let allow = () => {};
+  ask.mockImplementationOnce(() => new Promise((go) => { allow = () => go({ getTracks: () => [track] }); }));
+  await record();
+  await act(async () => writtenBy("b"));
+  await act(async () => allow());
+  expect([track.stop.mock.calls.length, left()]).toEqual([3, [[], [], false]]);
+});
+
+test("a note that is being recorded has its place among the files, a full tray offers none, and one that is finished is kept whatever came meanwhile", async () => {
+  more = TAKES;
+  microphone();
+  const c = await page([]), { choose: put } = await import("./unsent");
+  (await import("./state")).talk.open.set(true);
+  await choose(c, file("1.txt"));
+  await c.press(c.el, "Record a voice note");
+  await choose(c, file("2.txt"), file("3.txt"));
+  expect([chosen(c).map(([name]) => name), c.el.querySelector(".chosen > [role=alert]")!.textContent]).toEqual([["1.txt", "2.txt"], "Not added: 3.txt"]);
+  // Another page of theirs knows nothing of the recording.
+  await act(async () => put([{ key: "elsewhere", name: "4.txt", type: "", size: 1, voice: false }]));
+  await c.press(c.el, "Finish the voice note");
+  expect(chosen(c).map(([name]) => name)).toEqual(["1.txt", "2.txt", "4.txt", "Voice note"]);
+  expect(c.el.querySelector(".chosen")!.textContent).toContain("A message holds 3 files. Take off what is over.");
+  expect(c.buttons(c.el)).not.toContain("Record a voice note");
+  await c.press(c.el, "Take 4.txt off");
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  expect([c.el.querySelector(".chosen > p"), c.buttons(c.el).includes("Record a voice note")]).toEqual([null, false]);
+});
+
+test("a recording that cannot begin leaves no microphone on", async () => {
+  more = { ...TAKES, broken: {} };
+  const { track } = microphone(), c = await page([]);
+  (await import("./state")).talk.open.set(true);
+  await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note"));
+  await c.press(c.el, "Record a voice note");
+  expect([track.stop.mock.calls.length, c.el.querySelector(".speaking [role=alert]")!.textContent]).toEqual([1, "The microphone could not be used. Another app may have it."]);
+});
+
+test("a name goes to Nora without the marks she refuses, and with a plain one where nothing is left", async () => {
+  more = TAKES;
+  const c = await page([]);
+  await choose(c, file("\u200e plan\u202e\u2066.pdf\n"), file("\u200f\u200e"));
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
+  await act(async () => sends(c).click());
+  await c.settled(() => expect(c.posts[0]!.attachments!.map((a) => a.name)).toEqual(["plan.pdf", "File"]));
+  const { named } = await import("./files");
+  // Every one that Nora refuses (nora/conversation/adapters/portal_message.py), and none that belongs to a word or a picture.
+  const refused = [[0, 0x1f], [0x7f, 0x9f], [0x61c, 0x61c], [0x200e, 0x200f], [0x2028, 0x202e], [0x2066, 0x2069], [0xd800, 0xdfff]].flatMap(([from, to]) => Array.from({ length: to! - from! + 1 }, (_, n) => from! + n));
+  expect(refused.filter((code) => named(`a${String.fromCharCode(code)}b`) !== "ab")).toEqual([]);
+  expect(["👩‍🚀 行山.png", "می‌خواهم.txt", "e\u0301.md"].map(named)).toEqual(["👩‍🚀 行山.png", "می‌خواهم.txt", "e\u0301.md"]);
+  expect([...named(`${"長".repeat(300)}.pdf`)]).toHaveLength(255);
+});
+
+test("while Nora is away the whole file is not sent to her every few seconds", async () => {
+  more = TAKES;
+  holds = (nth) => (nth < 5 ? [503, { outcome: "unavailable", payload: null }] : [200, {}]);
+  const c = await page([]);
+  await c.settled(() => expect(c.el.querySelector("input[type=file]")).not.toBeNull());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); for (let n = 0; n < 5; n++) await new Promise((go) => setImmediate(go)); });
+  await choose(c, file("a.txt"));
+  await pass(0);
+  const seen = [puts.length];
+  for (const ms of [5_100, 5_100, 5_100, 20_100, 40_100]) { await pass(ms); seen.push(puts.length); }
+  vi.useRealTimers();
+  expect(seen).toEqual([1, 2, 2, 3, 4, 5]);
+  await c.settled(() => expect(sends(c).disabled).toBe(false));
 });
