@@ -70,7 +70,7 @@ Under **You**, a person sees what Nora learned their face and their things from,
 it, and says whether Nora may recognise them, [which only they can](../media/recognition.md#whose-yes-it-takes).
 Until they answer, the web app asks it once after they sign in, and blocks nothing. What they see there
 tells apart that nobody is recognised here, that they have not answered, their yes and their no. A no
-deletes what was learned of their face. A reference whose picture has expired is still
+deletes the face kept under their name. A reference whose picture has expired is still
 listed, by its date, and can still be removed.
 
 ## Why this shape

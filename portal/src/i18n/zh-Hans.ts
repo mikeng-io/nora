@@ -834,7 +834,7 @@ export const hans: Catalogue = {
   "you.recognition.off": "Nora 不会在照片中说出你是谁",
   "you.recognition.unanswered": "你还没同意，所以 Nora 不会在照片中说出你是谁",
   "you.recognition.not_started": "这个 Nora 不会在照片中认人",
-  "you.recognition.offNote": "Nora 会在所有群组停止认出你，并删除她对你容貌的记录。照片会保留，但不会有你的名字。如果之后再开启，她会从零开始学习。",
+  "you.recognition.offNote": "Nora 会在所有群组停止认出你，并删除记在你名下的长相。照片会保留，但不会有你的名字。如果之后再开启，她会从零开始学习。",
   "you.recognition.offConfirm": "关闭",
   "you.recognition.leave": "保持开启",
   "you.accounts": "Nora 在哪里认得你",

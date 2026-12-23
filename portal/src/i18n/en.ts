@@ -845,7 +845,7 @@ export const en = {
   "you.recognition.off": "Nora does not name you in pictures",
   "you.recognition.unanswered": "Nora does not name you in pictures. You have not said yes",
   "you.recognition.not_started": "This Nora recognises nobody in pictures",
-  "you.recognition.offNote": "Nora stops naming you in every group and deletes what she learned of your face. Pictures stay, without your name. If you turn this on again, she starts learning from nothing.",
+  "you.recognition.offNote": "Nora stops naming you in every group and deletes the face she keeps under your name. Pictures stay, without your name. If you turn this on again, she starts learning from nothing.",
   "you.recognition.offConfirm": "Turn it off",
   "you.recognition.leave": "Leave it on",
   "you.accounts": "Where Nora knows you",

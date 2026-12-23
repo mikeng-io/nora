@@ -250,7 +250,7 @@ function SocialReading() {
   );
 }
 
-/** Whether Nora names you in pictures. Turning it off deletes what she learned of your face, so it is asked once more; turning it on needs proof that it is you. */
+/** Whether Nora names you in pictures. Turning it off deletes the face she keeps under your name, so it is asked once more; turning it on needs proof that it is you. */
 function Recognition() {
   const recognition = useQuery(q.recognition), client = useQueryClient();
   const [asked, setAsked] = useState(false);
