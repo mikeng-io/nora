@@ -87,8 +87,9 @@ the same presentations.
 - **The menu** names every place the person may go to, and which of their groups is shown. A group
   chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
   are here. Manage is left out only once Nora has answered that they look after nothing.
-- **Go to** finds a page, a person, a thread, a place, a room or a document by its name. It sends
-  nothing: words that match nothing can be put into the message to Nora, which its writer sends.
+- **Go to** finds a page, a person, a thread, a place, a room or a document by its name, and of people
+  only those whom this person sees elsewhere too, each once. It sends nothing: words that match
+  nothing can be put into the message to Nora, which its writer sends.
 - **A page that opens takes the focus to its heading**, so a screen reader says where one is, and the
   first stop of the keyboard is a way past the menu. A page that only puts its own address right leaves
   the focus alone.
@@ -110,7 +111,8 @@ among others: it has no route of its own, and a screen puts together what it rea
 - **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
   answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
   What cannot be read can be asked for again. A part that Nora has no route for is no fault: the
-  page says in one quiet line that it cannot be shown yet, and offers nothing.
+  page says in one quiet line that it cannot be shown yet, and offers nothing. A card, whose message
+  says it all in words, and a search among names leave such a part out without a word.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
   it once, and it ends in one of the closed outcomes. Tried again after no answer it is the same
   operation, and once it has ended the page reads again what it changed.

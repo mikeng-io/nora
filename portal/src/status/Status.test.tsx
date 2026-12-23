@@ -316,3 +316,19 @@ test("that Nora does not answer is said only when she was asked properly", async
     expect([head()[0], box.querySelectorAll(".note.bad").length]).toEqual([first, 1]);
   }
 });
+
+test("what it says first leads to the row it speaks of and opens it, and where all is well it leads nowhere", async () => {
+  const reached: Element[] = [];
+  Object.assign(HTMLElement.prototype, { scrollIntoView(this: HTMLElement) { reached.push(this); } });
+  const go = () => act(async () => box.querySelector<HTMLElement>("h2 button")!.click()), row = (id: string) => box.querySelector(`[data-part="${id}"]`)!;
+  past.of = (id) => (id === "files" ? read([]) : nothing);
+  await show([part("platform.signal"), part("files", { state: "unavailable" }), part("social", { state: "degraded" }), part("model")]);
+  await go();
+  expect([reached, row("files").querySelector("details")!.open, document.activeElement]).toEqual([[row("files")], true, row("files").querySelector("summary")]);
+  // One without days before has nothing to open.
+  await show([part("platform.signal"), part("social", { state: "degraded" }), part("model")]);
+  await go();
+  expect([reached.at(-1), document.activeElement]).toEqual([row("social"), row("social").querySelector(".now-is")]);
+  await show([part("platform.signal"), part("model")]);
+  expect(box.querySelector("h2 button")).toBeNull();
+});

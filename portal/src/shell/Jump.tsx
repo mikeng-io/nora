@@ -12,7 +12,7 @@ import { Arches, Reaching, Spool } from "./icons";
 import { composing } from "./keys";
 import { matching, useNamed, type Known } from "./records";
 import { ReadNotice } from "../threads/ReadNotice";
-import { useManageNamed } from "./session";
+import { useManageNamed, useMe } from "./session";
 import { Nothing, Waiting } from "./states";
 import { store } from "./store";
 import { setTheme } from "./theme";
@@ -56,7 +56,7 @@ function Box() {
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
   // Of two that match alike the page goes first, for there are few of them and nothing else leads there by its name.
-  const found = said ? matching([...pages, ...records], said).slice(0, 8) : [...records, ...pages].slice(0, 9);
+  const found = said ? matching([...pages, ...records], said).slice(0, 8) : [...records.filter((r) => r.kind === "person").slice(0, 4), ...records.filter((r) => r.kind !== "person"), ...pages].slice(0, 9);
   const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { add(said); toTalk(); } }] : found;
   const chosen = at === null ? Math.min(0, found.length - 1) : Math.min(at, shown.length - 1);
   useEffect(() => { list.current?.children[chosen]?.scrollIntoView({ block: "nearest" }); }, [chosen]);
@@ -101,12 +101,13 @@ function Box() {
   );
 }
 
-function useItems(known: Known[]): { pages: Item[]; records: Item[] } {
-  const navigate = useNavigate();
+function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known, "kind">)[] } {
+  const navigate = useNavigate(), me = useMe()?.person.id;
   const manages = useManageNamed();
   return useMemo(() => {
     const viewTransition = true;
-    const records = known.map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) }));
+    // The one who looks is found as the page of their own.
+    const records = known.filter((r) => r.kind !== "person" || r.id !== me).map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) }));
     const pages = [
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
@@ -123,5 +124,5 @@ function useItems(known: Known[]): { pages: Item[]; records: Item[] } {
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
     return { pages, records };
-  }, [known, manages, navigate]);
+  }, [known, me, manages, navigate]);
 }
