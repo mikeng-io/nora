@@ -227,14 +227,17 @@ class PersonRow:
     identifiers: tuple[tuple[str, str, str | None, str, str], ...]
 
 
-def _in_scopes(table: sa.Table, scopes: tuple[tuple[str, str], ...]) -> sa.ColumnElement[bool]:
+def _member_in(scopes: tuple[tuple[str, str], ...]) -> sa.ColumnElement[bool]:
+    """The current members of one of `scopes`, each a kind and an id."""
     asked = sa.select(
         sa.func.unnest(
             sa.literal([kind for kind, _ in scopes], ARRAY(sa.Text)),
             sa.literal([scope_id for _, scope_id in scopes], ARRAY(sa.Text)),
         ).table_valued("kind", "id").render_derived()
     ).subquery("asked_scope")
-    return sa.tuple_(table.c.scope_kind, table.c.scope_id).in_(sa.select(asked.c.kind, asked.c.id))
+    member = MANAGED_MEMBERSHIP.c
+    return sa.and_(member.state == "member", sa.tuple_(member.scope_kind, member.scope_id).in_(
+        sa.select(asked.c.kind, asked.c.id)))
 
 
 async def people_within(
@@ -246,8 +249,7 @@ async def people_within(
     from one query, and their memberships and accounts from one more each."""
     named = SubjectsWhere(places=asked.places)
     ids = sa.union(
-        sa.select(MANAGED_MEMBERSHIP.c.person_id.label("person_id")).where(
-            MANAGED_MEMBERSHIP.c.state == "member", _in_scopes(MANAGED_MEMBERSHIP, scopes)),
+        sa.select(MANAGED_MEMBERSHIP.c.person_id.label("person_id")).where(_member_in(scopes)),
         sa.select(_HOLDER.label("person_id")).select_from(_FROM).where(
             *_named(named), _STMT.c.subject_id.is_not(None)),
     ).subquery("within")
@@ -288,8 +290,7 @@ async def people_within(
                 support.c.person_id == member.c.person_id,
                 support.c.scope_kind == member.c.scope_kind,
                 support.c.scope_id == member.c.scope_id)))
-            .where(member.c.state == "member", member.c.person_id.in_(page),
-                   _in_scopes(member, scopes))
+            .where(member.c.person_id.in_(page), _member_in(scopes))
         )).all()
         bound = (await conn.execute(
             sa.select(
