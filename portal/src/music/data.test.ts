@@ -16,7 +16,7 @@ test("a refusal of Nora's keeps its reason and how the list stands, and an empty
   const { session } = await import("../shell/session");
   session.set({ ...session.get(), person: "you" });
   const { change, music } = await import("./data");
-  expect(await change("u", { id: "i", kind: "add", song: "s" })).toEqual({ outcome: "rejected", reason: "list_full", list: { revision: 1 } });
+  expect(await change("u", { id: "i", kind: "add", subject: "s" })).toEqual({ outcome: "rejected", reason: "list_full", list: { revision: 1 } });
   const kept = (payload: unknown) => (music.found("u", "words").staleTime as (query: unknown) => number)({ state: { data: { payload } } });
   expect([kept({ items: [], complete: false }), kept({ items: ["a"], complete: false }), kept({ items: ["a"], complete: true })]).toEqual([0, 0, 300_000]);
 });

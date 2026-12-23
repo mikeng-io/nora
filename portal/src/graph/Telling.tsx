@@ -13,6 +13,8 @@ import { quoted, useRowWords, Words, wordsOf } from "./words";
 const GOES = 1_900;
 /** Long enough to read it aloud. */
 const reads = (words: string) => 2_100 + words.length * 58;
+/** More than this is set smaller, or it runs off the page. */
+const long = (words: string) => words.length > 160 || undefined;
 /** What is still to come is shown where it comes down. */
 const spotOf = ({ knot: k, says }: Beat) => (k.end !== null && (says === "graph.tells.next" || says === "graph.tells.then") ? { t: k.end, y: 0.03, z: k.z } : { t: k.t, y: k.y, z: k.z });
 
@@ -43,6 +45,12 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
     return () => { left = true; };
   }, [held, knot]);
   useEffect(() => held.say(beats.map((b) => b.knot)), [held, beats]);
+  // Escape leaves it from wherever the keyboard has got to.
+  useEffect(() => {
+    const out = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) close(); };
+    document.addEventListener("keydown", out);
+    return () => document.removeEventListener("keydown", out);
+  }, [close]);
   useEffect(() => {
     box.current?.focus({ preventScroll: true });
     document.documentElement.dataset.telling = "";
@@ -103,12 +111,12 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
               <span>{t(beat.says, { name: words.who(r, beat.says === "graph.tells.ended") })}</span>
               {when && <span className="soft">{clock(when)}</span>}
             </p>
-            <p className={quoted(beat.knot) ? "gwords quoted" : "gwords"}><Words k={beat.knot} /></p>
+            <p className={quoted(beat.knot) ? "gwords quoted" : "gwords"} data-long={long(wordsOf(beat.knot))}><Words k={beat.knot} /></p>
           </>
         ) : (
           <>
             <p className="gwho">{t("graph.tells.thatIsAll")}</p>
-            <p className="gwords">{wordsOf(aimOf(knot))}</p>
+            <p className="gwords" data-long={long(wordsOf(aimOf(knot)))}>{wordsOf(aimOf(knot))}</p>
             <div className="gacts">
               {another && <button className="b pri" onClick={another}>{t("graph.tellAnother")}</button>}
               <button className="b" onClick={() => setAt(0)}>{t("graph.tellAgain")}</button>

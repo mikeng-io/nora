@@ -69,7 +69,7 @@ test("with notices the list is read again only while a device plays, because not
 }, 20_000);
 
 test("what was played says how long it is, whose it is and who added it, and a press adds it again", async () => {
-  const songs = [{ id: "a", title: "Paper Boats", by: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", by: null, seconds: 65, added_by: null }];
+  const songs = [{ id: "a", title: "Paper Boats", artist: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", artist: null, seconds: 65, added_by: null }];
   shelf(async () => ({ payload: { items: songs, next_cursor: null } }));
   const at = document.body.appendChild(document.createElement("div")), root = createRoot(at), add = vi.fn(async () => true);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { networkMode: "always" } } })}><Played unit="u" revision="" add={add} /></QueryClientProvider>));
@@ -147,7 +147,7 @@ test("a song of the shelf is added once while unanswered, and a full list is sai
   await page.press(cloth());
   expect([kinds(), cloth().getAttribute("aria-busy")]).toEqual([["add"], "true"]);
   await answer({ outcome: "rejected", reason: "list_full" });
-  expect(page.said(".mus-list .blk:last-child")).toEqual(["The list is full. Remove a song to add another."]);
+  expect(page.said(".mus-list .blk:last-child")).toEqual(["The list is full. Remove a song, or wait until one has played."]);
   await page.end();
 });
 
@@ -179,7 +179,7 @@ test("on the device that plays, the page shows what sounds there, ahead of Nora'
   player = somebody("this");
   vi.spyOn(music, "loudness").mockImplementation(((song: string) => ({ queryKey: ["music-loudness", song], queryFn: async () => ({ payload: null }) })) as never);
   const page = await open();
-  const entry = { id: "e", song: "s", title: "Sounding Here", by: null, seconds: 60, picture: "none", added_by: null };
+  const entry = { id: "e", song: "s", title: "Sounding Here", artist: null, seconds: 60, picture: "none", added_by: null };
   await act(async () => { here.set("u"); local.set({ entry, paused: false }); });
   await page.rest();
   const seen = () => [page.at.querySelector(".mus-song h2")!.textContent, page.at.querySelector(".mus-play")!.getAttribute("aria-label"), page.at.querySelector(".mus-where")!.textContent];
@@ -216,7 +216,7 @@ test("with nothing on the list, what is promised depends on whether a device pla
 
 test("older songs are shown when asked for, one page after another", async () => {
   player = null;
-  const song = (id: string) => ({ id, title: id, by: null, seconds: 60, added_by: null, picture: "none", played_at: null });
+  const song = (id: string) => ({ id, title: id, artist: null, seconds: 60, added_by: null, picture: "none", played_at: null });
   const asked: (string | null)[] = [];
   shelf(async (cursor) => (asked.push(cursor), { payload: cursor ? { items: [song("b"), song("c")], next_cursor: null } : { items: [song("a"), song("b")], next_cursor: "more" } }));
   const page = await open();
@@ -271,11 +271,11 @@ async function playingHere() {
   vi.spyOn(music, "list").mockImplementation(((unit: string) => ({ queryKey: ["music", unit], queryFn: async () => ({ ...sampleMusic.lists("u"), payload: stands() }) })) as never);
   vi.mocked(change).mockImplementation(async (_unit, d) => {
     if (nora.away && d.kind === "go_past") return { outcome: "unavailable", list: null };
-    if (d.kind === "play_on") device = d.device;
+    if (d.kind === "play_on") device = d.subject;
     const { now, next, revision } = nora.list;
-    if (d.kind === "go_past" && d.entry === now!.song.id) {
+    if (d.kind === "go_past" && d.subject === now!.song.id) {
       nora.passed++;
-      nora.list = { ...nora.list, revision: revision + 1, now: { song: next[0]!, at: 0, paused: false }, next: next.slice(1) };
+      nora.list = { ...nora.list, revision: revision + 1, now: { song: next[0]!, played_seconds: 0, paused: false }, next: next.slice(1) };
     }
     return { outcome: "complete", list: stands() };
   });

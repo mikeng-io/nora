@@ -11,7 +11,7 @@ import { SoundKey, SoundMark } from "./Sounding";
 import { here, local, press } from "./speaker";
 
 let root: Root, at: HTMLElement;
-const entry = { id: "e", song: "s", title: "Sounding Here", by: null, seconds: 60, picture: "none", added_by: null };
+const entry = { id: "e", song: "s", title: "Sounding Here", artist: null, seconds: 60, picture: "none", added_by: null };
 const show = (page: React.ReactNode) => act(async () => root.render(<QueryClientProvider client={new QueryClient()}>{page}</QueryClientProvider>));
 
 beforeEach(() => {

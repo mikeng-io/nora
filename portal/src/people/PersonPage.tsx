@@ -15,7 +15,7 @@ import { knownUntil, placed, signal, whereNow } from "../circle/signal";
 import { legHow, legName, spanOf, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { parts, t } from "../i18n";
-import { Avatar, hue, platformName } from "../shell/people";
+import { Avatar, hue, nameOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
@@ -72,10 +72,10 @@ export function PersonPage({ id }: { id: string }) {
           <div className="top" style={{ alignItems: "center" }}>
             <Avatar person={person} large />
             <div>
-              <h1>{person.name}</h1>
+              <h1>{nameOf(person)}</h1>
               {!unserved && (week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />)}
             </div>
-            {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.name })}>
+            {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}

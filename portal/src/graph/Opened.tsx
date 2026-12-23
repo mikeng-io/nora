@@ -20,7 +20,10 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
   const r = knot.row;
   const words = useRowWords(), names = useNames();
   const title = useRef<HTMLHeadingElement>(null);
+  const page = useRef<HTMLElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [knot]);
+  // Each row is read from its top, however far down the one before it was read.
+  useEffect(() => { page.current!.scrollTop = 0; }, [r.id]);
   const came = held.came.use();
   const before = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => a.k.t - b.k.t);
   const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => a.k.t - b.k.t);
@@ -33,7 +36,7 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
   }, [held, knot, came]); // eslint-disable-line react-hooks/exhaustive-deps
   const facts = [words.how(r), words.ended(r)].filter(Boolean);
   return (
-    <section className="gread" aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
+    <section className="gread" ref={page} aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
       <Side key={`b${r.id}`} name="graph.restsOn" rows={before} open={open} {...(cutOf(r) && { note: "graph.cut" as const })} />
       <div className="gmid">
         <div className="gself swap" key={r.id}>

@@ -1,13 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowUpToLine, Pause, Play, Plus, SkipForward, Volume2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "../api/changes";
 import type { Done } from "../api/proposed";
-import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
@@ -23,8 +22,7 @@ import { before, here, local, passing, playHere, position, press as pressHere, r
 const playing = (m: Music) => !!m.now && !m.now.paused && !!m.player && !m.player.quiet;
 
 export default function MusicPage({ unit: chosen }: { unit?: string }) {
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units, again, answered, error } = useUnits();
   // The music that plays here is what they come back to. Read on every turn, chosen or not.
   const playsHere = here.use();
   const wanted = chosen ?? playsHere;
@@ -33,10 +31,10 @@ export default function MusicPage({ unit: chosen }: { unit?: string }) {
     <div className="in wide"><div className="mus">
       <div className="mus-top">
         <h1>{t("music.title")}</h1>
-        {units.length > 1 && <UnitChoice to="/music" units={units} current={unit} />}
-        <ReadNotice error={rooms.error} what={t("read.rooms")} />
-        {rooms.isPending && <Waiting what={t("read.music")} like="page" many={4} />}
-        {rooms.data && !unit && <Nothing>{t("threads.noRooms")}</Nothing>}
+        {!again && units.length > 1 && <UnitChoice to="/music" units={units} current={unit} />}
+        <ReadNotice error={error} what={t("read.rooms")} />
+        {!answered && !again && !error && <Waiting what={t("read.music")} like="page" many={4} />}
+        {answered && !unit && <Nothing>{t("threads.noRooms")}</Nothing>}
       </div>
       {unit && <Group key={unit.id} unit={unit.id} />}
     </div></div>
@@ -55,12 +53,12 @@ function Group({ unit }: { unit: string }) {
   const [[said, times], setSaid] = useState<[string, number]>(["", 0]);
   const say = (words: string) => setSaid(([, n]) => [words, n + 1]);
   const addSong = async (song: string, first?: boolean): Promise<Done> => {
-    const done = await tell(unit, { id: crypto.randomUUID(), kind: "add", song });
+    const done = await tell(unit, { kind: "add", subject: song });
     if (done.outcome !== "complete") return done;
     const entry = [done.list?.now?.song, ...(done.list?.next ?? [])].findLast((e) => e?.song === song);
     if (entry) say(t("music.addedOne", { title: entry.title }));
     if (!first || !done.list?.next.some((e) => e.id === entry?.id)) return done;
-    const moved = await tell(unit, { id: crypto.randomUUID(), kind: "put_next", entry: entry!.id });
+    const moved = await tell(unit, { id: crypto.randomUUID(), kind: "put_next", subject: entry!.id });
     return moved.outcome === "complete" ? moved : { outcome: "incomplete" };
   };
   const addIn = (part: typeof search): AddSong => (song, first) => part.press(`add:${song}`, () => addSong(song, first));
@@ -107,11 +105,11 @@ function Deck({ music: list, told, say, reread }: { music: Music; told: number; 
   // Nora keeps the loudness with the sound, so an answer without it says the sound is not there yet.
   const getting = on && read?.payload === null;
   // On the device that plays it is the sound itself that says where it is.
-  const at = () => (mine ? position() : !list.now ? 0 : Math.min(list.now.song.seconds, list.now.at + (on ? (Date.now() - told) / 1000 : 0)));
+  const at = () => (mine ? position() : !list.now ? 0 : Math.min(list.now.song.seconds, list.now.played_seconds + (on ? (Date.now() - told) / 1000 : 0)));
   const play = () => {
     if (busy("here")) return;
     // Called by the touch itself, or an iPhone allows no sound.
-    const done = playHere(list.unit, list.now ? { ...list, now: { ...list.now, at: at() } } : list);
+    const done = playHere(list.unit, list.now ? { ...list, now: { ...list.now, played_seconds: at() } } : list);
     void press("here", async () => ({ outcome: (await done) ? "complete" : "unavailable" }));
   };
   const toggle = () => {
@@ -124,7 +122,7 @@ function Deck({ music: list, told, say, reread }: { music: Music; told: number; 
     if (mine) return void (skip() && say(t("music.skipped")));
     if (twice()) return;
     void press(`skip:${entry}`, async () => {
-      const done = await tell(list.unit, { id: crypto.randomUUID(), kind: "go_past", entry });
+      const done = await tell(list.unit, { id: crypto.randomUUID(), kind: "go_past", subject: entry });
       if (done.outcome === "complete") say(t("music.skipped"));
       return done;
     });
@@ -137,7 +135,7 @@ function Deck({ music: list, told, say, reread }: { music: Music; told: number; 
         <div className="mus-song swap" key={now.song.id}>
           <Cover song={now.song} />
           <h2>{now.song.title}</h2>
-          <p className="soft">{now.song.by}</p>
+          <p className="soft">{now.song.artist}</p>
           <p className="mus-whose"><By song={now.song} /></p>
         </div>
       ) : (
@@ -203,9 +201,9 @@ function Next({ music: { unit, next, now }, say, reread }: { music: Music; say: 
           return (
             <li key={s.id} className={going ? "song going" : "song"}>
               <Cover song={s} />
-              <div><b>{s.title}</b><span className="small soft"><By song={s} /> · {noted(length(s.seconds), s.by)}</span></div>
-              {i > 0 && <button className="ib" aria-disabled={busy(`sooner:${s.id}`)} onClick={() => change(`sooner:${s.id}`, { id: crypto.randomUUID(), kind: "put_next", entry: s.id })} aria-label={t("music.sooner", { title: s.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
-              <button className="ib" aria-disabled={going} onClick={() => change(`remove:${s.id}`, { id: crypto.randomUUID(), kind: "remove", entry: s.id }, t("music.removedOne", { title: s.title }))} aria-label={t("music.remove", { title: s.title })} title={t("music.removeShort")}><X className="i" aria-hidden="true" /></button>
+              <div><b>{s.title}</b><span className="small soft"><By song={s} /> · {noted(length(s.seconds), s.artist)}</span></div>
+              {i > 0 && <button className="ib" aria-disabled={busy(`sooner:${s.id}`)} onClick={() => change(`sooner:${s.id}`, { id: crypto.randomUUID(), kind: "put_next", subject: s.id })} aria-label={t("music.sooner", { title: s.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
+              <button className="ib" aria-disabled={going} onClick={() => change(`remove:${s.id}`, { id: crypto.randomUUID(), kind: "remove", subject: s.id }, t("music.removedOne", { title: s.title }))} aria-label={t("music.remove", { title: s.title })} title={t("music.removeShort")}><X className="i" aria-hidden="true" /></button>
             </li>
           );
         })}
@@ -235,7 +233,7 @@ export function Played({ unit, revision, add, adding, failure }: PlayedProps) {
             <button aria-busy={adding?.(s.id)} onClick={(e) => { if (!adding?.(s.id)) carry(e.currentTarget.querySelector(".cloth")!, document.getElementById(NEXT)); void add(s.id); }} aria-label={t("music.again", { title: s.title })} aria-describedby={`played-${s.id}`}>
               <Cover song={s}><Plus className="i" aria-hidden="true" /></Cover>
               <b>{s.title}</b>
-              <span id={`played-${s.id}`} className="small soft">{s.by && <span>{s.by}</span>}<span>{length(s.seconds)} · <By song={s} /></span></span>
+              <span id={`played-${s.id}`} className="small soft">{s.artist && <span>{s.artist}</span>}<span>{length(s.seconds)} · <By song={s} /></span></span>
             </button>
           </li>
         ))}

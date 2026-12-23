@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from nora.app.source_health import MESSAGES, MODEL, STEADY_READING_INTERVAL_MS
 from nora.domain.activity import POLL_SECONDS as ACTIVITY_POLL_SECONDS
@@ -135,19 +135,17 @@ class RecordedHealthPart(BaseModel):
         description="When this state began. Null while the part is `ok`, without a record, and "
         "when it began more than a day ago: `interruptions` then tells a manager since when.")
     last_event_at: datetime | None = Field(description="Not recorded yet: always null.")
-    recorded_since: datetime | None = Field(
+    first_recorded_at: datetime | None = Field(
         description="The part's first record. Nothing is claimed of the time before it.")
 
 
 class InterruptionItem(BaseModel):
     """A stretch in which a part was not well, or not known."""
 
-    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
-
     state: Literal["degraded", "unavailable", "unknown"]
     reason: FaultReason | None = Field(description="Null where the record does not say.")
-    begun: datetime = Field(
-        alias="from", description="Never before `covers.since`, where it may have begun earlier.")
+    since: datetime = Field(
+        description="Never before `covers.since`, where it may have begun earlier.")
     until: datetime | None = Field(description="Null while it is still going.")
 
 
@@ -170,7 +168,7 @@ def _item(part: RecordedPart, now: PartNow, *, manages: bool) -> RecordedHealthP
         now = PartNow(now.state, since_ms=now.since_ms)
     return RecordedHealthPart(
         id=part.id, state=now.state, reason=now.reason, since=_at(now.since_ms),
-        last_event_at=None, recorded_since=_at(now.recorded_since_ms),
+        last_event_at=None, first_recorded_at=_at(now.recorded_since_ms),
     )
 
 
@@ -259,7 +257,7 @@ def recorded_health_route(
                 limit=MAX_STRETCHES)
             items = tuple(InterruptionItem.model_validate({
                 "state": stretch.state, "reason": stretch.reason,
-                "from": _at(stretch.from_ms), "until": _at(stretch.until_ms),
+                "since": _at(stretch.from_ms), "until": _at(stretch.until_ms),
             }) for stretch in past.stretches)
             # What did not fit moved `covers` instead, so nothing inside it is ever missing.
             return _ok(observed_at, Page(items=items, order="newest", covers=(

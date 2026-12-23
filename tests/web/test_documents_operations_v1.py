@@ -323,7 +323,7 @@ async def test_archive_restore_active_restore_revision_and_delete_complete_and_r
     revs_api = await (
         await client.get(f"/v1/files/documents/{doc_id}/revisions", headers=HEADERS_A)
     ).json()
-    assert revs_api["payload"]["items"][0]["written_by"] == "person"
+    assert revs_api["payload"]["items"][0]["author"] == "person"
 
     # 4. Delete -> deleted; cannot be restored via API afterwards.
     op_del = str(uuid4())

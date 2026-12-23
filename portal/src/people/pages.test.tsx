@@ -153,7 +153,7 @@ test("in a room of today what is served is shown, and the rest is named once", a
   expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People, Threads, Coming up, and Files."], [], ["Documents"], []]);
 });
 
-test("a room's papers are matched by its name only where the name tells which room, so never another's", async () => {
+test("a room's documents are its own by its id, and its files by its name only where that tells which room", async () => {
   type Rooms = { payload: { items: { id: string; name: string | null }[] } };
   for (const rename of [(n: string) => (n === "room-hikers" ? null : "Flat 12"), () => "Sunday hikers"]) {
     await open("room", "room-hikers", { before: (m) => {
@@ -161,13 +161,18 @@ test("a room's papers are matched by its name only where the name tells which ro
       vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
         const answer = await get(path, ...rest);
         const renamed = (r: { id: string }) => ({ ...r, name: rename(r.id) });
+        // One document more, which says no room: it is no room's, whatever this one is called.
+        if (path === "/v1/files/documents") {
+          const held = answer.data as { payload: { items: { id: string; title: string; room: object | null }[] } };
+          return { ...answer, data: { ...held, payload: { ...held.payload, items: [...held.payload.items, { ...held.payload.items[0]!, id: "doc-roomless", title: "Of no room", room: null }] } } };
+        }
         if (path === "/v1/management/rooms") return { ...answer, data: { ...(answer.data as Rooms), payload: { ...(answer.data as Rooms).payload, items: (answer.data as Rooms).payload.items.map(renamed) } } };
         if (path === "/v1/management/rooms/{id}") return { ...answer, data: { ...(answer.data as object), payload: renamed((answer.data as { payload: { id: string } }).payload) } };
         return answer;
       }) as never);
     } });
-    await sees(() => expect(all("p", section("Documents")!)).toEqual(["It can't be told yet which documents belong to this room."]));
-    expect(rows("Documents")).toEqual([]);
+    await sees(() => expect(all("p", section("Documents")!)).toEqual(["It can't be told yet which files belong to this room."]));
+    expect(rows("Documents")).toEqual(["The Peak on Sunday"]);
     await act(async () => root.unmount());
     vi.restoreAllMocks();
     vi.resetModules();

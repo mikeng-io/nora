@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Item = { id: string; said_by: "person" | "nora"; text: string | null; files?: number; answer?: { state: string } | null; reply_to?: Op["reply_to"] };
+type Item = { id: string; author: "person" | "nora"; text: string | null; files?: number; answer?: { state: string } | null; reply_to?: Op["reply_to"] };
 type Op = { text: string; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
@@ -17,12 +17,12 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
     const answer = (body: object, status = 200) => new Response(JSON.stringify({ when: new Date().toISOString(), from, ...body }), { status, headers: { "Content-Type": "application/json" } });
     if (r.method === "POST") {
       const op = (await r.json()) as Op, outcome = takes(op, posts.push(op));
-      return answer({ outcome, payload: outcome === "complete" ? { id: "op", kind: "message", message_id: `m${posts.length}`, recorded_at: "w" } : null });
+      return answer({ outcome, payload: outcome === "complete" ? { id: "op", kind: "message", subject: `m${posts.length}`, outcome: "complete", recorded_at: "w" } : null });
     }
     if (r.url.endsWith("/system/health") && ill.length) return answer({ outcome: "ok", payload: { items: ill.map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, recorded_since: null })), order: "id", complete: true, next_cursor: null } });
     if (down) return answer({ outcome: "unavailable", payload: null }, 503);
     if (!new URL(r.url).pathname.endsWith("/graph/messages")) return answer({ outcome: "nothing_found", payload: null });
-    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, said_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", person_id: null, reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
+    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
     return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: null } });
   });
   const { default: Conversation } = await import("./Conversation");
@@ -68,7 +68,7 @@ beforeEach(() => {
 afterEach(async () => { vi.restoreAllMocks(); await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 test("a line of hers is answered by its button, unless she said nothing in it", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }, { id: "2", said_by: "nora", text: null, files: 1 }]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }, { id: "2", author: "nora", text: null, files: 1 }]);
   expect(c.buttons(c.line("Sent a file"))).not.toContain("Reply to this");
   // The time beside her words is not hers to be quoted.
   expect(c.line("Monday").querySelector(".from")!.getAttribute("data-aui-quote-selectable")).toBe("false");
@@ -78,7 +78,7 @@ test("a line of hers is answered by its button, unless she said nothing in it", 
 });
 
 test("said again, a refused answer to her goes without her line, and one not allowed just then goes with it", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }], (_, nth) => (nth === 1 ? "denied" : nth === 2 ? "rejected" : "complete"));
+  const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }], (_, nth) => (nth === 1 ? "denied" : nth === 2 ? "rejected" : "complete"));
   await c.press(c.line("Monday"), "Reply to this");
   await c.say("why nine?");
   await c.settled(() => expect(c.buttons(c.line("why nine?"))).toContain("Send again"));
@@ -89,7 +89,7 @@ test("said again, a refused answer to her goes without her line, and one not all
 });
 
 test("where no answer will come it is said, and the last thing said can be asked again, once", async () => {
-  const c = await page([{ id: "1", said_by: "person", text: "first", answer: { state: "ended" } }, { id: "2", said_by: "person", text: "second", answer: { state: "ended" } }]);
+  const c = await page([{ id: "1", author: "person", text: "first", answer: { state: "ended" } }, { id: "2", author: "person", text: "second", answer: { state: "ended" } }]);
   expect(c.line("first").textContent).toContain("No answer to this");
   expect(c.buttons(c.line("first"))).toEqual([]);
   await c.press(c.line("second"), "Ask again");
@@ -97,9 +97,9 @@ test("where no answer will come it is said, and the last thing said can be asked
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "second" }]));
 });
 
-const toHer: Item = { id: "2", said_by: "person", text: "why?", answer: { state: "ended" }, reply_to: { message_id: "1", part: "at nine" } };
+const toHer: Item = { id: "2", author: "person", text: "why?", answer: { state: "ended" }, reply_to: { message_id: "1", part: "at nine" } };
 test("asked again, a message still answers the words of hers that it answered", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }, toHer]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }, toHer]);
   await c.press(c.line("why?"), "Ask again");
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "why?", reply_to: { message_id: "1", part: "at nine" } }]));
 });
@@ -110,28 +110,28 @@ test.each([
   ["one without words", { text: null, files: 1, answer: { state: "ended" } }],
   ["one to words of hers that were not read", { ...toHer }],
 ])("%s cannot be asked again", async (_, item) => {
-  const c = await page([{ id: "3", said_by: "person", ...item }]);
+  const c = await page([{ id: "3", author: "person", ...item }]);
   expect(c.buttons(c.el)).not.toContain("Ask again");
 });
 
 test("she is shown at work on what she has, and nothing is shown where it is not known", async () => {
-  const c = await page([{ id: "1", said_by: "person", text: "hello", answer: { state: "working" } }]);
+  const c = await page([{ id: "1", author: "person", text: "hello", answer: { state: "working" } }]);
   expect(c.el.querySelector(".working")!.textContent).toContain("Nora is on it");
   await act(async () => root!.unmount());
-  const other = await page([{ id: "1", said_by: "person", text: "hello", answer: { state: "unknown" } }]);
+  const other = await page([{ id: "1", author: "person", text: "hello", answer: { state: "unknown" } }]);
   expect(other.el.querySelector(".working")).toBeNull();
   expect(other.line("hello").textContent).not.toContain("No answer");
 });
 
 test("a web address in either one's words is a link that opens beside the portal and is not told where from", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "It is https://example.org/form." }, { id: "2", said_by: "person", text: "or https://example.org/b" }]);
+  const c = await page([{ id: "1", author: "nora", text: "It is https://example.org/form." }, { id: "2", author: "person", text: "or https://example.org/b" }]);
   const links = [...c.el.querySelectorAll<HTMLAnchorElement>(".bub a")];
   expect(links.map((a) => [a.textContent, a.href, a.target, a.rel])).toEqual(["https://example.org/form", "https://example.org/b"].map((to) => [to, to, "_blank", "noreferrer noopener"]));
   expect(c.line("It is").querySelector(".bub")!.textContent).toBe("It is https://example.org/form.");
 });
 
 test("a later read that fails is told where it is seen, beside the box, with how old the lines are", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday." }]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday." }]);
   down = true;
   await c.reread();
   await c.settled(() => expect(c.el.querySelector(".talkin > .note")?.textContent).toMatch(/^The conversation can't be read right now\. What you see was read at \d\d:\d\d\./));
@@ -139,28 +139,28 @@ test("a later read that fails is told where it is seen, beside the box, with how
 });
 
 test("each line says who said it, and only what she writes now is read out", async () => {
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }, { id: "2", said_by: "person", text: "thanks" }];
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }, { id: "2", author: "person", text: "thanks" }];
   const c = await page(room);
   expect([...c.el.querySelectorAll(".m > .sr")].map((s) => s.textContent)).toEqual(["Nora:", "You:"]);
   const aloud = () => c.el.querySelector(".talkin > .sr")!.textContent;
   expect([c.el.querySelector(".log")!.getAttribute("aria-live"), aloud()]).toEqual(["off", ""]);
-  room.push({ id: "3", said_by: "person", text: "and Tuesday?" });
+  room.push({ id: "3", author: "person", text: "and Tuesday?" });
   await c.reread();
   expect(aloud()).toBe("");
-  room.push({ id: "4", said_by: "nora", text: "Nothing on Tuesday." });
+  room.push({ id: "4", author: "nora", text: "Nothing on Tuesday." });
   await c.reread();
   await c.settled(() => expect(aloud()).toBe("Nora: Nothing on Tuesday."));
 });
 
 test("that she wrote while nobody looked is marked until it is looked at, and kept on the device by the line's id alone", async () => {
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], kept = () => localStorage.getItem("nora/a/seen");
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], kept = () => localStorage.getItem("nora/a/seen");
   let c = await page(room);
   // What was there before this device first showed it is not new.
   await c.settled(() => expect([c.talk.wrote.get(), kept()]).toEqual([false, "1"]));
-  room.push({ id: "2", said_by: "person", text: "thanks" });
+  room.push({ id: "2", author: "person", text: "thanks" });
   await c.reread();
   expect(c.talk.wrote.get()).toBe(false);
-  room.push({ id: "3", said_by: "nora", text: "Nothing on Tuesday." });
+  room.push({ id: "3", author: "nora", text: "Nothing on Tuesday." });
   // The portal was closed meanwhile.
   await act(async () => root!.unmount());
   document.body.replaceChildren();
@@ -176,7 +176,7 @@ const SEEN = "nora/a/seen";
 /** Another window of this person looked at a line. */
 const lookedElsewhere = (id: string) => act(async () => { localStorage.setItem(SEEN, id); dispatchEvent(new StorageEvent("storage", { key: SEEN, newValue: id })); });
 test("two windows that look at once do not write against each other, and an older line never takes the place of a newer", async () => {
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], c = await page(room);
   await act(async () => c.talk.open.set(true));
   await c.settled(() => expect(localStorage.getItem(SEEN)).toBe("1"));
   // The other has read a reply that this one has not. Looking away and back changes nothing about that.
@@ -185,21 +185,21 @@ test("two windows that look at once do not write against each other, and an olde
   expect([localStorage.getItem(SEEN), c.talk.wrote.get()]).toEqual(["2", false]);
   await act(async () => c.talk.open.set(true));
   expect(localStorage.getItem(SEEN)).toBe("2");
-  room.push({ id: "2", said_by: "nora", text: "At nine." }, { id: "3", said_by: "nora", text: "With the form." });
+  room.push({ id: "2", author: "nora", text: "At nine." }, { id: "3", author: "nora", text: "With the form." });
   await c.reread();
   await c.settled(() => expect(localStorage.getItem(SEEN)).toBe("3"));
 });
 
 test("the mark goes when her newest line was looked at in another window, and not for an older one", async () => {
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
-  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], c = await page(room);
+  room.push({ id: "2", author: "nora", text: "At nine." });
   await c.reread();
   await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
   await lookedElsewhere("1");
   expect(c.talk.wrote.get()).toBe(true);
   await lookedElsewhere("2");
   expect(c.talk.wrote.get()).toBe(false);
-  room.push({ id: "3", said_by: "nora", text: "With the form." });
+  room.push({ id: "3", author: "nora", text: "With the form." });
   await c.reread();
   await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
   // The other window has read further than this one has.
@@ -209,20 +209,20 @@ test("the mark goes when her newest line was looked at in another window, and no
 
 test("in the open conversation her line is marked while its person has gone back in it, or looks at something else", async () => {
   const { focusManager } = await import("@tanstack/react-query");
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room), log = c.el.querySelector<HTMLElement>(".log")!;
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], c = await page(room), log = c.el.querySelector<HTMLElement>(".log")!;
   await act(async () => c.talk.open.set(true));
   let top = 900;
   Object.defineProperties(log, { scrollHeight: { get: () => 1000 }, clientHeight: { get: () => 100 }, scrollTop: { get: () => top } });
   const scroll = (to: number) => act(async () => { top = to; log.dispatchEvent(new Event("scroll")); });
   await scroll(900);
   await scroll(100);
-  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  room.push({ id: "2", author: "nora", text: "At nine." });
   await c.reread();
   await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([true, "1"]));
   await scroll(900);
   await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([false, "2"]));
   await act(async () => focusManager.setFocused(false));
-  room.push({ id: "3", said_by: "nora", text: "With the form." });
+  room.push({ id: "3", author: "nora", text: "With the form." });
   await c.reread();
   await c.settled(() => expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([true, "2"]));
   await act(async () => focusManager.setFocused(undefined));
@@ -231,8 +231,8 @@ test("in the open conversation her line is marked while its person has gone back
 
 test("a device that keeps nothing still marks what she wrote while the page was open", async () => {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("refused"); });
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
-  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], c = await page(room);
+  room.push({ id: "2", author: "nora", text: "At nine." });
   await c.reread();
   await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
   await act(async () => c.talk.open.set(true));
@@ -240,10 +240,10 @@ test("a device that keeps nothing still marks what she wrote while the page was 
 });
 
 test("a device that is full does not call her line new again after it was looked at", async () => {
-  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
+  const room: Item[] = [{ id: "1", author: "nora", text: "Monday." }], c = await page(room);
   await c.settled(() => expect(localStorage.getItem(SEEN)).toBe("1"));
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
-  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  room.push({ id: "2", author: "nora", text: "At nine." });
   await c.reread();
   await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
   await act(async () => c.talk.open.set(true));
@@ -255,7 +255,7 @@ test("a device that is full does not call her line new again after it was looked
 test("after a reload the words in the box still answer the words of hers that were picked, though her line is read later", async () => {
   localStorage.setItem("nora/a/draft", "make it ten");
   localStorage.setItem("nora/a/subject", JSON.stringify({ about: null, answers: { line: "1", part: [10, 14] } }));
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine, with the form." }]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday at nine, with the form." }]);
   await c.settled(() => expect([c.el.querySelector("textarea")!.value, c.el.querySelector(".ctx .cut")?.textContent]).toEqual(["make it ten", "nine"]));
   await act(async () => c.el.querySelector<HTMLButtonElement>(".comp .b.pri")!.click());
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "make it ten", reply_to: { message_id: "1", part: "nine" } }]));
@@ -263,7 +263,7 @@ test("after a reload the words in the box still answer the words of hers that we
 });
 
 test("what is answered is kept as it is picked, and no longer once it is let go", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday at nine." }]);
   await c.press(c.line("Monday"), "Reply to this");
   expect(localStorage.getItem("nora/a/subject")).toBe('{"about":null,"answers":{"line":"1","part":null}}');
   await c.press(c.el, "Stop replying to this");
@@ -273,13 +273,13 @@ test("what is answered is kept as it is picked, and no longer once it is let go"
 test("her first words in an empty room are marked too", async () => {
   const room: Item[] = [], c = await page(room);
   await c.settled(() => expect(localStorage.getItem("nora/a/seen")).toBe("none"));
-  room.push({ id: "1", said_by: "nora", text: "The bell is mended." });
+  room.push({ id: "1", author: "nora", text: "The bell is mended." });
   await c.reread();
   await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
 });
 
 test("Send leaves the cursor in the box", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday." }]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday." }]);
   await act(async () => {
     const box = c.el.querySelector("textarea")!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "x");
@@ -289,7 +289,7 @@ test("Send leaves the cursor in the box", async () => {
 });
 
 test("a line with only a file has nothing of hers to copy, and beside her words the note is not one of them", async () => {
-  const c = await page([{ id: "1", said_by: "nora", text: null, files: 1 }, { id: "2", said_by: "nora", text: "The form.", files: 2 }]);
+  const c = await page([{ id: "1", author: "nora", text: null, files: 1 }, { id: "2", author: "nora", text: "The form.", files: 2 }]);
   expect(c.buttons(c.line("Sent a file"))).toEqual([]);
   expect([...c.line("The form.").querySelectorAll(".bub")].map((b) => b.textContent)).toEqual(["The form.", "Sent 2 files. The portal can't show them yet."]);
 });
@@ -300,6 +300,6 @@ test.each([
   [[["files", "unavailable"], ["model", "ok"], ["messages", "unknown"]], "Your conversation in the portal"],
 ] as [[string, string][], string][])("its head says so where she may not answer soon: %j", async (parts, says) => {
   ill = parts;
-  const c = await page([{ id: "1", said_by: "nora", text: "Monday." }]);
+  const c = await page([{ id: "1", author: "nora", text: "Monday." }]);
   await c.settled(() => expect(c.el.querySelector(".chead [role=status]")!.textContent).toBe(says));
 });
