@@ -129,16 +129,17 @@ class DoorParts:
 
 
 async def close_each(closes: Iterable[Close]) -> None:
-    """Run every close even when one fails, then raise the first failure."""
-    failures: list[BaseException] = []
+    """Run every close even when one fails, then raise in fixed words: a failure's own message
+    may name a host or a key, so only its class is logged."""
+    failed = False
     for close in closes:
         try:
             await close()
         except Exception as exc:  # noqa: BLE001 — the rest still close; raised below
             log.error("public door: a close failed (%s)", type(exc).__name__)
-            failures.append(exc)
-    if failures:
-        raise failures[0]
+            failed = True
+    if failed:
+        raise PublicDoorError("a part of the public door did not close")
 
 
 async def open_door_parts(
