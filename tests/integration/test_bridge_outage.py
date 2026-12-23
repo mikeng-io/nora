@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
 from nora.app import bridge_outage
-from nora.app.bridge_queue import BridgeRuntime
+from nora.app.bridge_queue import BridgeRuntime, StreamReader
 from nora.app.runtime import BackgroundTasks
 from nora.infra.sql.bridge_store import WORK_UNFINISHED
 from nora.infra.sql.engine import create_sql_engine
@@ -80,11 +80,13 @@ async def database(clean_pg_url: str) -> AsyncIterator[Database]:
 
 
 @asynccontextmanager
-async def _running(bridge: Any, harness: Any, **runner: Any) -> AsyncIterator[Any]:
+async def _running(
+    bridge: Any, harness: Any, *, beside: list[StreamReader] | None = None, **runner: Any,
+) -> AsyncIterator[Any]:
     store, redis, stream = bridge
     metrics = Metrics()
     runtime = BridgeRuntime(
-        redis=redis, store=store, readers=[_reader(redis, store, stream)],
+        redis=redis, store=store, readers=[_reader(redis, store, stream), *(beside or ())],
         runner=_runner(store, redis, harness, **runner),
         inspector=QueueInspector(redis, engine=store._engine, metrics=metrics))
     background = BackgroundTasks()
@@ -214,6 +216,35 @@ async def test_work_held_when_stopped_during_the_outage_still_stops(
         await held.wait()
         await database.refuse()
         await _stops(background)
+
+
+async def test_a_start_with_a_backlog_and_a_platform_not_live_yet_is_well(
+    bridge, harness, monkeypatch,
+):
+    """A deploy starts the app only once she is healthy: what still waits is no fault."""
+    store, redis, stream = bridge
+    held = asyncio.Event()
+
+    async def waits(**_: Any) -> Any:
+        held.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(harness.handler._dispatcher._ingest, "run", waits)
+    waiting = [_envelope(f"waiting {n}", 1000 + n) for n in range(60)]
+    for message in waiting:
+        await _produce(redis, stream, message)
+    late = StreamReader(platform="discord", account_key="synthetic", redis=redis, store=store,
+                        wait_live=asyncio.Event().wait)
+    async with _running(bridge, harness, beside=[late]) as (runtime, _, background):
+        assert await _well(runtime)
+        await held.wait()
+
+        async def recorded() -> bool:
+            assert await _well(runtime)
+            return await store.event(waiting[-1].event_id) is not None
+
+        await _until(recorded, "the reader has taken the backlog in")
+        assert await _well(runtime) and len(background) == 2
 
 
 def test_a_platform_without_a_reading_has_no_backlog():
