@@ -20,6 +20,8 @@ export function useRecognition() {
     });
     // Nora said it is done, so that stands even when she cannot be read right after.
     if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString() } });
+    // With a no her names of them go everywhere, so nothing that was read with them stays.
+    if (done) for (const key of ["pictures", "references"]) void client[to === "off" ? "resetQueries" : "invalidateQueries"]({ queryKey: [key] });
     await client.invalidateQueries({ queryKey: q.recognition.queryKey });
     return done;
   };
@@ -41,8 +43,8 @@ export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean;
   );
 }
 
-/** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, and beside anything else that waits for an answer or says what happened. */
-const TAKEN = ".begins, .world, .faceq, .undone, .drafts, .renewed, .leave, .forgets";
+/** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, under an open window, and beside anything else that waits for an answer or says what happened. */
+const TAKEN = ".begins, .world, .faceq, .undone, .drafts, .renewed, .leave, .forgets, dialog[open], [role=dialog]";
 
 /** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. */
 function useRoom() {
@@ -53,7 +55,7 @@ function useRoom() {
     const seen = (what: string) => [...main.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
     const look = () => setRoom((was) => !seen(TAKEN) && (was || !seen(".tacked")));
     const watch = new MutationObserver(look);
-    watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden"] });
+    watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden", "open"] });
     look();
     return () => watch.disconnect();
   }, []);
@@ -62,6 +64,13 @@ function useRoom() {
 
 /** Whom it was put to since the page was loaded, and whether they closed it. */
 const put = store<{ stay: string; closed: boolean } | null>(null);
+
+/** They were led to the question under You, so that it does not come to them a second time. */
+export function facesLed(person: string) {
+  const stay = facesAsked.stay(person);
+  facesAsked.keep(stay);
+  put.set({ stay, closed: true });
+}
 
 /** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent. */
 export function FacesAsked() {

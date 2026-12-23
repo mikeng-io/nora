@@ -13,6 +13,8 @@ const READS: Record<string, string[][]> = {
   "graph/threads": [["threads"], ["thread"], ["room-threads"], ["offer"], ["map", "events"]],
   "graph/drafts": [["draft"]],
   "files/documents": [["documents"]],
+  "files/media": [["pictures"]],
+  "files/references": [["references"]],
   "presence/positions": [["positions"]],
   "presence/places": [["map", "places"]],
   "management/accounts": [["accounts"]],

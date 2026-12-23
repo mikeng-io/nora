@@ -21,6 +21,7 @@ import { NoraPage } from "../nora/NoraPage";
 import { PersonPage } from "../people/PersonPage";
 import { RoomPage } from "../rooms/RoomPage";
 import { t } from "../i18n";
+import PicturesPage from "../pictures/PicturesPage";
 import { ReadNotice } from "../threads/ReadNotice";
 import StatusPage from "../status/StatusPage";
 import { ThreadPage } from "../threads/ThreadPage";
@@ -80,12 +81,21 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "the map's words", draw: () => <Panel />,
-    whole: { late: [["The map"]], nothing: [`${t("circle.nothing")}${t("circle.nothingPlanned")}`], unread: ["The map"] },
+    whole: { late: [["The map"], ["Pictures"]], nothing: [`${t("circle.nothing")}${t("circle.nothingPlanned")}`], unread: ["The map", "Pictures"] },
   },
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
-    whole: { late: [["People"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Your rooms"] },
+    whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
+    parts: { late: [["Threads", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+  },
+  {
+    page: "pictures", draw: () => <PicturesPage search={{}} />,
+    whole: { late: [["Pictures"]], nothing: ["Pictures from posts hang here."], unread: ["Pictures"] },
+  },
+  {
+    page: "one picture", draw: () => <PicturesPage search={{ open: "photo-1-0" }} />, main: /^(rooms|pictures,unit)/,
+    whole: { late: [["Pictures", "This picture"]], nothing: ["Pictures from posts hang here.", "This picture is not there for you. It may have been taken down where it was posted."], unread: ["Pictures", "This picture"] },
+    parts: { late: [["This picture"]], nothing: ["This picture is not there for you. It may have been taken down where it was posted."], unread: ["This picture"] },
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
@@ -249,6 +259,8 @@ test("the jump box says that a name may still come or cannot be read, and that t
   demo.answers.set("late");
   await show(() => <Jump />);
   const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
+  await type(field, "pictures");
+  expect(found()).toContain("Pictures");
   await type(field, "status");
   expect(found()).toContain("Status");
   await type(field, "ravi person");

@@ -9,7 +9,7 @@ import { people } from "../api/sample/common";
 import { t } from "../i18n";
 import { ProofAsked } from "../shell/proof";
 import { askAgain, facesAsked, present, signedOut } from "../shell/session";
-import { FacesAsked } from "./Faces";
+import { FacesAsked, facesLed } from "./Faces";
 
 vi.mock("glisse", () => ({
   SegmentedControl: () => null, Switch: () => null, Glass: "div",
@@ -23,7 +23,7 @@ let box: HTMLElement, root: Root | undefined, recognition: { state: string; sinc
 async function open(at = "/") {
   const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
   const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
-  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
+  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), page("/window", <><a href="/x">A page</a><dialog open>A picture</dialog></>), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={(client = newCache())}><RouterProvider router={router as never} /></QueryClientProvider>); });
   await vi.waitFor(() => act(async () => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
   await rest();
@@ -81,6 +81,13 @@ test("closing it is no answer: nothing is sent, and a page loaded anew does not 
   present({ person: people.you, operator: false });
   await open();
   expect(card()).not.toBeNull();
+});
+
+test.each([["No", undefined], ["Yes", "held"]])("after a %s the pictures that were read with her names of them are %s", async (name, kept) => {
+  await open();
+  client.setQueryData(["pictures", "unit"], "held");
+  await press(name);
+  expect(client.getQueryData(["pictures", "unit"])).toBe(kept);
 });
 
 test("whoever was asked before the page was loaded is not asked again", async () => {
@@ -175,5 +182,22 @@ test("it never stands beside what a first day shows, nor before the page is ther
   await go("/");
   expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id]);
   await go("/first");
+  expect(card()).toBeNull();
+});
+
+test("under an open window it is not put, comes once that is closed, and goes while another is open", async () => {
+  await open("/window");
+  expect([card(), facesAsked.of(facesAsked.stay(people.you.id))]).toEqual([null, false]);
+  const turn = (to: boolean) => act(async () => { box.querySelector("dialog")!.toggleAttribute("open", to); await new Promise((go) => setTimeout(go, 20)); });
+  await turn(false);
+  expect(card()).not.toBeNull();
+  await turn(true);
+  expect(card()).toBeNull();
+});
+
+test("whoever was led to the question under You does not meet it again on the next page", async () => {
+  const go = await open("/you/control");
+  await act(async () => facesLed(people.you.id));
+  await go("/");
   expect(card()).toBeNull();
 });

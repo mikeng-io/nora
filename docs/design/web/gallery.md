@@ -26,7 +26,7 @@ The list shows small copies, under the same access as the picture. Opening one s
 picture and its reading at once. Its marks are a read of their own, because finding the faces
 again takes time; if that fails, the names already known still show, without their places, and the
 answer says that she could not look, never that nobody was there. Each face found has a mark at its
-place, and so does each thing named:
+place, a thin frame, and so does each thing named. Which face somebody picks stays out of the page's address:
 
 | the mark says | when | who sees it |
 |---|---|---|
@@ -35,6 +35,7 @@ place, and so does each thing named:
 | **maybe you** | a possible match, worked out as the picture opens | only that person |
 | nothing: it has no name | any other face | anyone who may see the picture |
 
+- **The newest few stand elsewhere too**: beside the map of today, and on the page of somebody they name. Where there are none nothing is said.
 - **How sure is said in words, never as a percentage.** A likeness is a distance between
   numbers, not a chance of being right, and a figure would be read as one.
 - The person looking may say that a face with no name is their own, under the same

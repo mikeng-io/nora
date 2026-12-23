@@ -44,6 +44,20 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
+test("where somebody may see less, the pictures and what was learned of a face go at once, before anything is read again", () => {
+  for (const key of ["pictures", "references"]) client.setQueryData([key, "unit"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"media","kind":"access_changed"}' });
+  expect([client.getQueryData(["pictures", "unit"]), client.getQueryData(["references", "unit"])]).toEqual([undefined, "held"]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"references","kind":"access_changed"}' });
+  expect(client.getQueryData(["references", "unit"])).toBeUndefined();
+});
+
+test("a notice of another picture has the pictures read again", () => {
+  client.setQueryData(["pictures", "unit"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"media","kind":"content_changed"}' });
+  expect([stale(["pictures", "unit"]), stale(["claims"])]).toEqual([true, false]);
+});
+
 test("a notice that a part of her is in another state has all of them read again", () => {
   client.setQueryData(["health", "parts"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"system","collection":"health","kind":"content_changed"}' });

@@ -16,6 +16,7 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { Avatar, hue, nameOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
+import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -80,6 +81,7 @@ export function PersonPage({ id }: { id: string }) {
                 </section>
               )}
               {about}
+              <Strip person={id} />
             </div>
             <div className="side">
               {track && <Today week={week} track={track} />}

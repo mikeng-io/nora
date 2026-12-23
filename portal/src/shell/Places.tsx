@@ -15,7 +15,7 @@ type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you"
 const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
 export const PLACES: Place[] = [
   { to: "/", label: "nav.threads", icon: <Spool />, under: ["/threads/"] },
-  { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/"] },
+  { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/", "/pictures"] },
   { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
   { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
   { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/artifacts/"] },

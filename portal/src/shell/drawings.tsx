@@ -69,8 +69,25 @@ const rooms = (
   </svg>
 );
 
+/** Two pictures hung on the thread, hills on the one in front. */
+const pictures = (
+  <svg viewBox="0 0 420 380" aria-hidden="true">
+    <path className="spun" pathLength="1" d="M34,86C120,120 280,122 384,72" />
+    <g transform="rotate(9 280 206)">
+      <rect className="leafdrawn" x="204" y="112" width="156" height="194" rx="12" />
+    </g>
+    <g transform="rotate(-5 160 218)">
+      <rect className="leafdrawn" x="70" y="110" width="184" height="226" rx="12" />
+      <path className="fold" d="M88,128h148v148h-148z" />
+      <path className="spun" pathLength="1" d="M88,246C112,232 122,190 142,190S168,232 184,226 206,200 236,214" />
+      <circle className="knot" cx="204" cy="164" r="12" />
+    </g>
+    <Tie x={384} y={72} />
+  </svg>
+);
+
 /** On You there are three kinds of what she believes, so the page draws them itself. */
-export const DRAWN = { threads, documents, files, rooms, you: null } satisfies Record<string, ReactNode>;
+export const DRAWN = { threads, documents, files, rooms, pictures, you: null } satisfies Record<string, ReactNode>;
 export type Drawing = keyof typeof DRAWN;
 
 /** One thread that lies along the ground and stands up as the mark of a place. */

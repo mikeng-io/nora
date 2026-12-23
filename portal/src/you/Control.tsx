@@ -16,6 +16,7 @@ import { FaceAnswers, useRecognition } from "./Faces";
 import { settle, useActHere } from "./keyboard";
 import { Ask, leave, Part, Rows, useEachHere } from "./parts";
 import { Proofs } from "./Proofs";
+import { References } from "./References";
 import { Rings, RingsUnread } from "./Rings";
 
 /** What is yours to control: where Nora knows you, how you get in, and what she may do. What has no route yet is drawn from the sample alone. */
@@ -166,6 +167,8 @@ const DAY = 24 * 60 * 60_000;
 function Recognition() {
   const recognition = useQuery(q.recognition);
   const [asked, setAsked] = useState(false);
+  /** Whether taking the last picture away has turned it off just now. */
+  const [last, setLast] = useState(false);
   const { turn: say, busy, failure } = useRecognition();
   // The switch cannot hold the focus while the question stands, so it gets it back after.
   const lever = useRef<HTMLButtonElement>(null), owed = useRef(false);
@@ -173,7 +176,7 @@ function Recognition() {
     if (asked) owed.current = true;
     else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
   }, [asked, busy]);
-  const turn = async (to: "on" | "off") => { await say(to); setAsked(false); };
+  const turn = async (to: "on" | "off") => { setLast(false); await say(to); setAsked(false); };
   return (
     <Held read={recognition} what={t("read.recognition")}>
       {({ state, since }) => (
@@ -184,8 +187,10 @@ function Recognition() {
             {(state === "on" || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
           {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
+          {last && state === "off" && <p className="small" role="status">{t("faces.wasLast")}</p>}
           {asked && <Ask note={t("you.recognition.offNote")} yes={t("you.recognition.offConfirm")} no={t("you.recognition.leave")} busy={busy} onYes={() => void turn("off")} onNo={() => setAsked(false)} />}
           {failure}
+          {state === "on" && <References off={() => setLast(true)} />}
         </>
       )}
     </Held>
