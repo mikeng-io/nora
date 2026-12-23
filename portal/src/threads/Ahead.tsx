@@ -24,7 +24,7 @@ export function Ahead({ threads }: { threads: ThreadItem[] }) {
               <Link to="/threads/$id" params={{ id: s.thread.id }} viewTransition>
                 <span className="will-t mono">{hourMinute(s.ms)}</span>
                 <span className="what">{s.text ?? t("threads.nextStep")}</span>
-                <Avatars people={s.thread.people.slice(0, 4)} />
+                <Avatars people={s.thread.people} />
               </Link>
             </li>
           );

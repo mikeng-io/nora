@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
 import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
@@ -14,7 +14,7 @@ import { parts, t, type MessageKey } from "../i18n";
 import { Spool } from "../shell/icons";
 import { withProof } from "../shell/proof";
 import { Avatar } from "../shell/people";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -54,17 +54,12 @@ export function YouPage({ view, show }: { view: View; show: (view: View) => void
 }
 
 function Believed() {
-  const rooms = useQuery(q.rooms);
-  const read = useMemo(() => rooms.data && unitsOf(rooms.data.payload?.items ?? []), [rooms.data]);
-  // The rooms are let go of with anything that is lost. The beliefs go by a rule of their own, so meanwhile they stand without the rooms' names.
-  const last = useRef<string[]>([]);
-  if (read) last.current = read.map((u) => u.id);
-  const units = read ?? (rooms.isPending ? last.current.map((id) => ({ id, rooms: [] })) : []);
+  const { units, again, answered, error } = useUnits();
   return (
     <>
-      <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && !units.length && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
-      {read && !units.length && <Nothing>{t("you.noBeliefs")}</Nothing>}
+      <ReadNotice error={error} what={t("read.beliefs")} />
+      {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      {answered && !units.length && <Nothing>{t("you.noBeliefs")}</Nothing>}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
     </>
   );

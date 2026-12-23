@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
 import { SignedOut } from "../api/client";
@@ -13,7 +13,7 @@ import { talk } from "../conversation/state";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
 import { Glaze } from "./Glaze";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
 import { doubt, onOthers, present, recall, session, useManages, useMe } from "./session";
@@ -160,8 +160,7 @@ function Inside({ away }: { away: boolean }) {
 function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useMe();
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units } = useUnits();
   const wide = useMedia(WIDE);
   const mayManage = useManages();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
