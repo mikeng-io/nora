@@ -14,6 +14,7 @@ from nora.media.domain.small_copies import (
     MAKE_SECONDS,
     CannotBeMadeError,
     Leaving,
+    MakingFailedError,
     Original,
     SmallCopyMaker,
     SmallCopyStore,
@@ -28,7 +29,7 @@ MADE_A_TICK = 20
 #: Few: whether other rows name the same bytes reads every message that holds a file, each time.
 DELETED_A_TICK = 10
 #: So many originals in a row whose bytes could not be read or written end the tick: the store is
-#: down. Each rests, so originals that can never be read stop nothing older for long.
+#: down. Each rests, and is tried after those never tried.
 STORE_IS_DOWN = 3
 #: Bytes put this recently are not deleted: a row that names them may still be on its way.
 PUT_GRACE_SECONDS = 3600.0
@@ -83,7 +84,7 @@ class SmallCopies:
                 try:
                     sha256 = await self._make(original)
                 except Exception as exc:  # noqa: BLE001 - what is stored is at fault, or its store
-                    self._store_failed("read or write", exc)
+                    self._store_failed("read, start or write", exc)
                     await self._store.rest(original.sha256)
                     unanswered += 1
                     if unanswered == STORE_IS_DOWN:
@@ -102,20 +103,21 @@ class SmallCopies:
         self._metrics.inc("nora_errors_total", stage="small_copies")
 
     async def _make(self, original: Original) -> str | None:
-        """The hash of the copy whose bytes were stored, or None; raises what a store raises."""
+        """The hash of the copy whose bytes were stored, or None; raises what a store raises, or
+        a maker that could not start."""
         if original.too_large:
             await self._failed(original, for_good=True)
             return None
         data = await self._blobs.get(key=original.sha256)
         try:
             if data is None:
-                raise FileNotFoundError
+                raise MakingFailedError
             async with asyncio.timeout(self._make_seconds):
                 made = await self._maker.make(data, video=original.is_video)
         except CannotBeMadeError as exc:
             await self._failed(original, for_good=True, size=exc.size)
             return None
-        except Exception:  # noqa: BLE001 - out of time, of memory or of luck: a try
+        except (MakingFailedError, TimeoutError):  # Out of time, of memory or of luck: a try.
             await self._failed(original, for_good=False)
             return None
         sha256 = hashlib.sha256(made.data).hexdigest()

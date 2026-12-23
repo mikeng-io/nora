@@ -48,12 +48,14 @@ class SqlSmallCopies:
         m = shown_media(off | unknown)
         settled = sa.exists().where(_S.original_sha256 == m.c.sha256, ~sa.and_(
             _S.state == "failed", _S.attempts < MOST_ATTEMPTS, _long_ago(_REST)))
+        before = SMALL_COPY.alias()
         async with self._engine.connect() as conn:
             rows = await conn.execute(
-                sa.select(m.c.sha256, m.c.media_type, m.c.size).where(
-                    ~settled,
-                ).group_by(m.c.sha256, m.c.media_type, m.c.size)
-                .order_by(sa.func.max(m.c.taken_at).desc(), m.c.sha256).limit(limit))
+                sa.select(m.c.sha256, m.c.media_type, m.c.size)
+                .select_from(m.outerjoin(before, before.c.original_sha256 == m.c.sha256))
+                .where(~settled).group_by(m.c.sha256, m.c.media_type, m.c.size)
+                .order_by(sa.func.max(before.c.tried_at).nulls_first(),
+                          sa.func.max(m.c.taken_at).desc(), m.c.sha256).limit(limit))
             return tuple(Original(r.sha256, r.media_type, r.size) for r in rows)
 
     async def begin(self, original: str, sha256: str, made: MadeCopy) -> bool:

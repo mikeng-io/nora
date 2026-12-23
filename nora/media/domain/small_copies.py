@@ -73,8 +73,9 @@ class MakingFailedError(Exception):
 
 class SmallCopyMaker(Protocol):
     async def make(self, data: bytes, *, video: bool) -> MadeCopy:
-        """Raises `CannotBeMadeError`, or anything else when another try may go better. Cancelled,
-        it stops at once whatever it runs."""
+        """Raises `CannotBeMadeError`, `MakingFailedError` when another try may go better, or
+        anything else when it could not start, which is no fault of the original. Cancelled, it
+        stops at once whatever it runs."""
         ...
 
 
@@ -82,7 +83,8 @@ class SmallCopyStore(Protocol):
     """Which held media have a small copy, over every unit's readable posts."""
 
     async def without_copy(self, *, limit: int) -> tuple[Original, ...]:
-        """The newest readable media with none, and not given up on."""
+        """Readable media with none and not given up on: the newest never tried, then the one
+        tried longest ago, so that no number of failures keeps another waiting."""
         ...
 
     async def begin(self, original: str, sha256: str, made: MadeCopy) -> bool:

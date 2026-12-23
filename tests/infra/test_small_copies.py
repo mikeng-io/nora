@@ -309,6 +309,37 @@ async def test_pictures_that_can_never_be_read_let_the_older_past(world: Gallery
     assert [i["small"] is not None for i in await world.items()] == [False] * len(never) + [True]
 
 
+async def test_what_was_never_tried_comes_before_what_failed(world: GalleryWorld) -> None:
+    never = {await world.post(f"new-{n}", ago=1) for n in range(STORE_IS_DOWN)}
+    old = await world.post("old", ago=2)
+    get = world.blobs.get
+
+    async def _get(*, key: str) -> Any:
+        if key in never:
+            raise ConnectionError
+        return await get(key=key)
+
+    world.blobs.get = _get
+    await world.copies()
+    await world.hours_later()  # The newer ones may be tried again too.
+    await world.copies()
+    assert (await world.small())[old].state == "kept"
+
+
+async def test_a_maker_that_cannot_start_gives_nothing_up(world: GalleryWorld) -> None:
+    await world.post("fine")
+
+    class _Refused:
+        async def make(self, data: bytes, *, video: bool) -> Any:
+            raise BlockingIOError
+
+    for _ in range(limits.MOST_ATTEMPTS + 1):
+        await world.copies(maker=_Refused())
+        await world.hours_later()
+    await world.copies()
+    assert [i["small"] is not None for i in await world.items()] == [True]
+
+
 async def test_an_original_that_fails_for_a_passing_reason_is_tried_a_few_times(
     world: GalleryWorld,
 ) -> None:
