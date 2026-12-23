@@ -38,7 +38,12 @@ There is no second vocabulary. The definition marks what only a card may hold:
   surface cannot show cards, the words are the message, with a link to the portal
   when the card holds more.
 - **A card is refused like a document is**, with a reason she can repair. When it
-  cannot be repaired the words are sent without it.
+  cannot be repaired the words are sent without it, and she is told so.
+- **It is said in the [portal room](../identity/direct-messages.md#the-portal-room)
+  alone**, under words said there. It is kept with its line and goes with it: whoever may
+  not read the line reads neither the card nor its pictures.
+- **She reads back what it said.** A later turn in the room shows her the start of a
+  card after her words, so *the second one* has a subject.
 
 ## Records are named, not copied
 
@@ -48,6 +53,9 @@ see now.
 
 - She cannot put a fact on a card under a record's name. What the record says
   comes from the record.
+- A handle that was not shown to her in that turn is refused, and one of another unit or
+  room reads exactly as one that does not exist. The card keeps the record's own address,
+  and access to it is asked where the record is read, never by the card.
 - A Compare that carries an offer takes its options and their names from the offer. What she
   adds beside each, such as how long it takes, is hers and stands as her own words.
 - A record the reader may not see, or that is gone, shows as unavailable. The rest

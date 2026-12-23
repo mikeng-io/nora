@@ -236,6 +236,12 @@ settings. It records and she acts:
   an answer, it reads `working` until her lease on it ends (`[bridges]
   lease_seconds`), and then it is answered.
 
+- **Cards.** With `[cards] enabled = true`, Nora can put a [card](../design/web/cards.md)
+  beside her words in the portal. It is off by default and needs `[api.public]` enabled.
+  Off, her tools and instructions are unchanged, and the door still shows the cards of
+  earlier lines. A place on a card is looked up through `[route]`; without it, a card
+  that names one is left out and her words go alone.
+
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.
 

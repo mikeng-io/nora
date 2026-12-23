@@ -1,0 +1,829 @@
+{
+ "valid": {
+  "example": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {
+     "title": "Two ways to spend Saturday"
+    },
+    "children": [
+     {
+      "type": "Compare",
+      "props": {
+       "options": [
+        {
+         "title": "The ferry",
+         "facts": [
+          {
+           "label": "there by",
+           "value": "10:40"
+          },
+          {
+           "label": "costs",
+           "value": "$34"
+          }
+         ],
+         "best": true
+        },
+        {
+         "title": "The hill",
+         "facts": [
+          {
+           "label": "walk",
+           "value": "2 hours"
+          },
+          {
+           "value": "no shade",
+           "mark": "care"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a figure of each kind": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Figure",
+      "props": {
+       "label": "a",
+       "value": "1"
+      }
+     },
+     {
+      "type": "Figure",
+      "props": {
+       "label": "a",
+       "value": 1,
+       "target": 2
+      }
+     },
+     {
+      "type": "Figure",
+      "props": {
+       "label": "a",
+       "date": "2027-01-01",
+       "time": "09:30"
+      }
+     }
+    ]
+   }
+  },
+  "facts and rows": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Facts",
+      "props": {
+       "items": [
+        {
+         "value": "x",
+         "mark": "care"
+        }
+       ]
+      }
+     },
+     {
+      "type": "List",
+      "props": {
+       "rows": [
+        {
+         "title": "x",
+         "link": "https://example.com/a",
+         "call": "+852 0000 0000",
+         "answer": "yes",
+         "tick": true
+        }
+       ]
+      }
+     },
+     {
+      "type": "List",
+      "props": {
+       "seats": 4,
+       "groups": [
+        {
+         "title": "g",
+         "rows": [
+          {
+           "title": "x"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a plan with a place": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Plan",
+      "props": {
+       "stops": [
+        {
+         "title": "x",
+         "when": "10:00",
+         "place": {
+          "name": "Star Ferry Pier"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "pictures": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Pictures",
+      "props": {
+       "items": [
+        {
+         "media": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "alt": "x"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "tables, times and measures": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Table",
+      "props": {
+       "columns": [
+        "a",
+        "b"
+       ],
+       "rows": [
+        [
+         "1",
+         "2"
+        ]
+       ]
+      }
+     },
+     {
+      "type": "Schedule",
+      "props": {
+       "caption": "c",
+       "start": "09:00",
+       "end": "12:00",
+       "lanes": [
+        {
+         "name": "n",
+         "blocks": [
+          {
+           "from": "09:00",
+           "to": "10:00",
+           "title": "t"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "type": "Chart",
+      "props": {
+       "kind": "bar",
+       "caption": "c",
+       "data": [
+        {
+         "label": "a",
+         "value": 1
+        },
+        {
+         "label": "b",
+         "value": -2.5
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "one block inside another": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Section",
+      "props": {
+       "title": "s"
+      },
+      "children": [
+       {
+        "type": "Grid",
+        "props": {},
+        "children": [
+         {
+          "type": "Text",
+          "props": {
+           "text": "x"
+          }
+         },
+         {
+          "type": "Note",
+          "props": {
+           "title": "n"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "a diagram and entries": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Diagram",
+      "props": {
+       "caption": "c",
+       "source": "flowchart LR\n  A-->B"
+      }
+     },
+     {
+      "type": "More",
+      "props": {
+       "items": [
+        {
+         "title": "t",
+         "text": "x"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "people at a moment": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Map",
+      "props": {
+       "at": "2026-12-22T10:00:00+08:00",
+       "people": [
+        "p"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "named public places": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Map",
+      "props": {
+       "caption": "c",
+       "places": [
+        {
+         "name": "Star Ferry Pier"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "every record": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Open",
+      "props": {
+       "kind": "thread",
+       "id": "h"
+      }
+     },
+     {
+      "type": "Open",
+      "props": {
+       "kind": "person",
+       "id": "h"
+      }
+     },
+     {
+      "type": "Open",
+      "props": {
+       "kind": "place",
+       "id": "h"
+      }
+     },
+     {
+      "type": "Open",
+      "props": {
+       "kind": "document",
+       "id": "h"
+      }
+     },
+     {
+      "type": "Map",
+      "props": {
+       "ids": [
+        "h"
+       ]
+      }
+     },
+     {
+      "type": "Offer",
+      "props": {
+       "id": "h"
+      }
+     },
+     {
+      "type": "Draft",
+      "props": {
+       "id": "h"
+      }
+     },
+     {
+      "type": "Compare",
+      "props": {
+       "offer": "h",
+       "options": [
+        {
+         "id": "o",
+         "facts": [
+          {
+           "value": "x"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "invalid": {
+  "no children": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": []
+   }
+  },
+  "a document": {
+   "blocks": 1,
+   "root": {
+    "type": "Page",
+    "props": {
+     "title": "t"
+    },
+    "children": []
+   }
+  },
+  "a card in a card": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Card",
+      "props": {},
+      "children": [
+       {
+        "type": "Note",
+        "props": {
+         "title": "a"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "another version": {
+   "blocks": 2,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Note",
+      "props": {
+       "title": "a"
+      }
+     }
+    ]
+   }
+  },
+  "a key beside the root": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Note",
+      "props": {
+       "title": "a"
+      }
+     }
+    ]
+   },
+   "state": {}
+  },
+  "a block nobody defined": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Button",
+      "props": {
+       "text": "Pay"
+      }
+     }
+    ]
+   }
+  },
+  "a class": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "text": "x",
+       "className": "fixed"
+      }
+     }
+    ]
+   }
+  },
+  "a style": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Section",
+      "props": {
+       "style": "color:red"
+      }
+     }
+    ]
+   }
+  },
+  "HTML given as such": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Text",
+      "props": {
+       "html": "<b>x</b>"
+      }
+     }
+    ]
+   }
+  },
+  "an operation of its own": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Note",
+      "props": {
+       "title": "a"
+      },
+      "on": {
+       "click": "approve"
+      }
+     }
+    ]
+   }
+  },
+  "children on what holds none": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Note",
+      "props": {
+       "title": "a"
+      },
+      "children": []
+     }
+    ]
+   }
+  },
+  "words under a record's name": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Open",
+      "props": {
+       "kind": "thread",
+       "id": "h",
+       "title": "Paid"
+      }
+     }
+    ]
+   }
+  },
+  "words under an offer's name": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Compare",
+      "props": {
+       "offer": "h",
+       "options": [
+        {
+         "id": "o",
+         "title": "Free"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a kind of record nobody defined": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Open",
+      "props": {
+       "kind": "operation",
+       "id": "h"
+      }
+     }
+    ]
+   }
+  },
+  "a link that runs something": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "List",
+      "props": {
+       "rows": [
+        {
+         "title": "x",
+         "link": "javascript:alert(1)"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a link to this origin": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "List",
+      "props": {
+       "rows": [
+        {
+         "title": "x",
+         "link": "/v1/management/operations"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a link with a newline after it": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "List",
+      "props": {
+       "rows": [
+        {
+         "title": "x",
+         "link": "https://example.com\n"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a picture from an address": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Pictures",
+      "props": {
+       "items": [
+        {
+         "media": "https://example.com/i.png",
+         "alt": "x"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a diagram that links": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Diagram",
+      "props": {
+       "caption": "c",
+       "source": "flowchart LR\n  A-->B\n  click B \"//example.com\""
+      }
+     }
+    ]
+   }
+  },
+  "a figure with two kinds of number": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Figure",
+      "props": {
+       "label": "a",
+       "value": "1",
+       "date": "2027-01-01"
+      }
+     }
+    ]
+   }
+  },
+  "two options recommended": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Compare",
+      "props": {
+       "options": [
+        {
+         "title": "a",
+         "best": true
+        },
+        {
+         "title": "b",
+         "best": true
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a moment with no offset": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Map",
+      "props": {
+       "at": "2026-12-22T10:00:00",
+       "people": [
+        "p"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "a moment in other digits": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Map",
+      "props": {
+       "at": "２０２６-12-22T10:00:00Z",
+       "people": [
+        "p"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "one part refused among good ones": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {},
+    "children": [
+     {
+      "type": "Grid",
+      "props": {},
+      "children": [
+       {
+        "type": "Note",
+        "props": {
+         "title": "a"
+        }
+       },
+       {
+        "type": "Table",
+        "props": {
+         "columns": []
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

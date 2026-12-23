@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from nora.conversation.app.direct_transcript import TextScreen, shown_card
-from nora.conversation.domain.cards import decode_card_key
 from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.documents import sniff_raster
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
+from nora.domain.cards import decode_card_key
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind

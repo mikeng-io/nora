@@ -100,3 +100,8 @@ def __getattr__(name: str) -> Any:
 def catalog_prompt() -> str:
     """The generated catalog prompt: what a model is told to write a document against."""
     return resources.files(__name__).joinpath("catalog-prompt.md").read_text("utf-8")
+
+
+def card_prompt() -> str:
+    """What Nora is told to write a card against, generated from the portal's blocks."""
+    return resources.files(__name__).joinpath("card-prompt.md").read_text("utf-8")

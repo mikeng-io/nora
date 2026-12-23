@@ -1,0 +1,3241 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "type": "object",
+ "required": [
+  "blocks",
+  "root"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "blocks": {
+   "const": 1
+  },
+  "root": {
+   "type": "object",
+   "required": [
+    "type",
+    "props",
+    "children"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "type": {
+     "const": "Card"
+    },
+    "props": {
+     "$ref": "#/$defs/props_Card"
+    },
+    "children": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 12,
+     "items": {
+      "$ref": "#/$defs/n1"
+     }
+    }
+   }
+  }
+ },
+ "$defs": {
+  "props_Card": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "description": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 300
+    }
+   },
+   "additionalProperties": false
+  },
+  "props_Section": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "number": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 99
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 300
+    }
+   },
+   "additionalProperties": false
+  },
+  "props_Grid": {
+   "type": "object",
+   "properties": {
+    "columns": {
+     "default": 2,
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 4
+    }
+   },
+   "additionalProperties": false
+  },
+  "props_Text": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 41000
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "additionalProperties": false
+  },
+  "props_Figure": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "label": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 80
+      },
+      "detail": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 120
+      },
+      "mark": {
+       "type": "string",
+       "enum": [
+        "note",
+        "good",
+        "care",
+        "late",
+        "risk"
+       ]
+      },
+      "value": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 40
+      }
+     },
+     "required": [
+      "label",
+      "value"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "label": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 80
+      },
+      "detail": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 120
+      },
+      "mark": {
+       "type": "string",
+       "enum": [
+        "note",
+        "good",
+        "care",
+        "late",
+        "risk"
+       ]
+      },
+      "value": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1000000000000
+      },
+      "target": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "maximum": 1000000000000
+      }
+     },
+     "required": [
+      "label",
+      "value",
+      "target"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "label": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 80
+      },
+      "detail": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 120
+      },
+      "mark": {
+       "type": "string",
+       "enum": [
+        "note",
+        "good",
+        "care",
+        "late",
+        "risk"
+       ]
+      },
+      "date": {
+       "type": "string",
+       "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})(?![\\s\\S])"
+      },
+      "time": {
+       "type": "string",
+       "pattern": "^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])(?![\\s\\S])"
+      }
+     },
+     "required": [
+      "label",
+      "date"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "props_Facts": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "minItems": 1,
+     "maxItems": 30,
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+       },
+       "value": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+       },
+       "mark": {
+        "type": "string",
+        "enum": [
+         "note",
+         "good",
+         "care",
+         "late",
+         "risk"
+        ]
+       }
+      },
+      "required": [
+       "value"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "props_List": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "title": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "rows": {
+       "minItems": 1,
+       "maxItems": 50,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+         },
+         "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+         },
+         "picture": {
+          "type": "object",
+          "properties": {
+           "media": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{6,64})(?![\\s\\S])"
+           },
+           "alt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+           }
+          },
+          "required": [
+           "media",
+           "alt"
+          ],
+          "additionalProperties": false
+         },
+         "who": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+         },
+         "tick": {
+          "type": "boolean",
+          "const": true
+         },
+         "call": {
+          "type": "string",
+          "pattern": "^(?:\\+?[0-9][0-9 -]{3,18}[0-9])(?![\\s\\S])"
+         },
+         "answer": {
+          "type": "string",
+          "enum": [
+           "yes",
+           "maybe",
+           "no",
+           "none"
+          ]
+         },
+         "link": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(?:https?:\\/\\/[!-~]+)(?![\\s\\S])"
+         },
+         "read": {
+          "type": "string",
+          "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})(?![\\s\\S])"
+         }
+        },
+        "required": [
+         "title"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "rows"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "title": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "seats": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 20
+      },
+      "groups": {
+       "minItems": 1,
+       "maxItems": 40,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+         },
+         "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+         },
+         "rows": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "title": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            },
+            "role": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 80
+            },
+            "note": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 300
+            },
+            "picture": {
+             "type": "object",
+             "properties": {
+              "media": {
+               "type": "string",
+               "pattern": "^(?:[0-9a-f]{6,64})(?![\\s\\S])"
+              },
+              "alt": {
+               "type": "string",
+               "minLength": 1,
+               "maxLength": 300
+              }
+             },
+             "required": [
+              "media",
+              "alt"
+             ],
+             "additionalProperties": false
+            },
+            "who": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 40
+            },
+            "tick": {
+             "type": "boolean",
+             "const": true
+            },
+            "call": {
+             "type": "string",
+             "pattern": "^(?:\\+?[0-9][0-9 -]{3,18}[0-9])(?![\\s\\S])"
+            },
+            "answer": {
+             "type": "string",
+             "enum": [
+              "yes",
+              "maybe",
+              "no",
+              "none"
+             ]
+            },
+            "link": {
+             "type": "string",
+             "maxLength": 2048,
+             "pattern": "^(?:https?:\\/\\/[!-~]+)(?![\\s\\S])"
+            },
+            "read": {
+             "type": "string",
+             "pattern": "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})(?![\\s\\S])"
+            }
+           },
+           "required": [
+            "title"
+           ],
+           "additionalProperties": false
+          }
+         }
+        },
+        "required": [
+         "title",
+         "rows"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "groups"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "props_Plan": {
+   "type": "object",
+   "properties": {
+    "stops": {
+     "minItems": 1,
+     "maxItems": 60,
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       },
+       "when": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 60
+       },
+       "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+       },
+       "who": {
+        "minItems": 1,
+        "maxItems": 8,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 40
+        }
+       },
+       "mark": {
+        "type": "string",
+        "enum": [
+         "note",
+         "good",
+         "care",
+         "late",
+         "risk"
+        ]
+       },
+       "place": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+         },
+         "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+         }
+        },
+        "required": [
+         "name"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "required": [
+       "title"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "stops"
+   ],
+   "additionalProperties": false
+  },
+  "props_Pictures": {
+   "type": "object",
+   "properties": {
+    "caption": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "items": {
+     "minItems": 1,
+     "maxItems": 12,
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "media": {
+        "type": "string",
+        "pattern": "^(?:[0-9a-f]{6,64})(?![\\s\\S])"
+       },
+       "alt": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+       },
+       "caption": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      },
+      "required": [
+       "media",
+       "alt"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "props_Map": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "caption": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "places": {
+       "minItems": 1,
+       "maxItems": 50,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+         },
+         "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+         }
+        },
+        "required": [
+         "name"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "route": {
+       "minItems": 2,
+       "maxItems": 200,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+         },
+         "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "caption",
+      "places"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "ids": {
+       "minItems": 1,
+       "maxItems": 8,
+       "type": "array",
+       "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      }
+     },
+     "required": [
+      "ids"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "at": {
+       "type": "string",
+       "pattern": "^(?:(?:[0-9][0-9][2468][048]|[0-9][0-9][13579][26]|[0-9][0-9]0[48]|[02468][048]00|[13579][26]00)-02-29|[0-9]{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|(?:02)-(?:0[1-9]|1[0-9]|2[0-8])))T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]+)?(?:Z|([+-](?:[01][0-9]|2[0-3]):[0-5][0-9])))(?![\\s\\S])"
+      },
+      "people": {
+       "minItems": 1,
+       "maxItems": 12,
+       "type": "array",
+       "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       }
+      }
+     },
+     "required": [
+      "at",
+      "people"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "props_Compare": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "options": {
+       "minItems": 2,
+       "maxItems": 4,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         },
+         "picture": {
+          "type": "object",
+          "properties": {
+           "media": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{6,64})(?![\\s\\S])"
+           },
+           "alt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+           }
+          },
+          "required": [
+           "media",
+           "alt"
+          ],
+          "additionalProperties": false
+         },
+         "facts": {
+          "default": [],
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "label": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 80
+            },
+            "value": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 500
+            },
+            "mark": {
+             "type": "string",
+             "enum": [
+              "note",
+              "good",
+              "care",
+              "late",
+              "risk"
+             ]
+            }
+           },
+           "required": [
+            "value"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "best": {
+          "type": "boolean",
+          "const": true
+         }
+        },
+        "required": [
+         "title"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "options"
+     ],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "offer": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "options": {
+       "default": [],
+       "maxItems": 4,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         },
+         "picture": {
+          "type": "object",
+          "properties": {
+           "media": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{6,64})(?![\\s\\S])"
+           },
+           "alt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+           }
+          },
+          "required": [
+           "media",
+           "alt"
+          ],
+          "additionalProperties": false
+         },
+         "facts": {
+          "default": [],
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "label": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 80
+            },
+            "value": {
+             "type": "string",
+             "minLength": 1,
+             "maxLength": 500
+            },
+            "mark": {
+             "type": "string",
+             "enum": [
+              "note",
+              "good",
+              "care",
+              "late",
+              "risk"
+             ]
+            }
+           },
+           "required": [
+            "value"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "best": {
+          "type": "boolean",
+          "const": true
+         }
+        },
+        "required": [
+         "id"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "offer"
+     ],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "props_Table": {
+   "type": "object",
+   "properties": {
+    "caption": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "columns": {
+     "minItems": 1,
+     "maxItems": 12,
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 80
+     }
+    },
+    "rows": {
+     "maxItems": 200,
+     "type": "array",
+     "items": {
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 500
+      }
+     }
+    },
+    "align": {
+     "maxItems": 12,
+     "type": "array",
+     "items": {
+      "type": "string",
+      "enum": [
+       "left",
+       "right",
+       "center"
+      ]
+     }
+    },
+    "footer": {
+     "maxItems": 12,
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 500
+     }
+    }
+   },
+   "required": [
+    "columns",
+    "rows"
+   ],
+   "additionalProperties": false
+  },
+  "props_Schedule": {
+   "type": "object",
+   "properties": {
+    "caption": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "start": {
+     "type": "string",
+     "pattern": "^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])(?![\\s\\S])"
+    },
+    "end": {
+     "type": "string",
+     "pattern": "^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])(?![\\s\\S])"
+    },
+    "lanes": {
+     "minItems": 1,
+     "maxItems": 12,
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+       },
+       "blocks": {
+        "maxItems": 30,
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "from": {
+           "type": "string",
+           "pattern": "^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])(?![\\s\\S])"
+          },
+          "to": {
+           "type": "string",
+           "pattern": "^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])(?![\\s\\S])"
+          },
+          "title": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 80
+          },
+          "note": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 160
+          },
+          "mark": {
+           "type": "string",
+           "enum": [
+            "note",
+            "good",
+            "care",
+            "late",
+            "risk"
+           ]
+          }
+         },
+         "required": [
+          "from",
+          "to",
+          "title"
+         ],
+         "additionalProperties": false
+        }
+       }
+      },
+      "required": [
+       "name",
+       "blocks"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "caption",
+    "start",
+    "end",
+    "lanes"
+   ],
+   "additionalProperties": false
+  },
+  "props_Chart": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "bar",
+      "line",
+      "donut"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 120
+    },
+    "unit": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 20
+    },
+    "caption": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "data": {
+     "minItems": 2,
+     "maxItems": 60,
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+       },
+       "value": {
+        "type": "number",
+        "minimum": -1000000000000000,
+        "maximum": 1000000000000000
+       }
+      },
+      "required": [
+       "label",
+       "value"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "kind",
+    "caption",
+    "data"
+   ],
+   "additionalProperties": false
+  },
+  "props_Diagram": {
+   "type": "object",
+   "properties": {
+    "source": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4000,
+     "pattern": "^(?=(?:flowchart|graph|sequenceDiagram|stateDiagram-v2|stateDiagram|classDiagram|erDiagram|gantt|timeline|mindmap)(?:[ \\t\\n]|(?![\\s\\S])))(?![\\s\\S]*[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\u00A0\\u1680\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u2064\\u3000\\uFEFF])(?![\\s\\S]*\\\\)(?![\\s\\S]*%%[ \\t\\n]*\\{)(?![\\s\\S]*@[ \\t\\n]*\\{)(?![\\s\\S]*(?:^|[\\n;])[ \\t]*(?:[cC][lL][iI][cC][kK]|[cC][aA][lL][lL][bB][aA][cC][kK]|[cC][aA][lL][lL]|[lL][iI][nN][kK][sS]|[lL][iI][nN][kK]|[hH][rR][eE][fF]|[pP][rR][oO][pP][eE][rR][tT][iI][eE][sS]|[dD][eE][tT][aA][iI][lL][sS])[ \\t]+)(?![\\s\\S]*(?:^|[\\n;])[ \\t]*(?:[sS][tT][yY][lL][eE]|[cC][lL][aA][sS][sS][dD][eE][fF]|[lL][iI][nN][kK][sS][tT][yY][lL][eE])[ \\t][^\\n;]*[^A-Za-z0-9#:;,._% \\t\\n-])(?![\\s\\S]*(?:[uU][rR][lL]\\(|[iI][mM][aA][gG][eE][--][sS][eE][tT]\\(|@[iI][mM][pP][oO][rR][tT]|[eE][xX][pP][rR][eE][sS][sS][iI][oO][nN]\\(|[jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]:))[\\s\\S]*(?![\\s\\S])"
+    },
+    "caption": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "source",
+    "caption"
+   ],
+   "additionalProperties": false
+  },
+  "props_Note": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 120
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 1000
+    },
+    "mark": {
+     "type": "string",
+     "enum": [
+      "note",
+      "good",
+      "care",
+      "late",
+      "risk"
+     ]
+    }
+   },
+   "required": [
+    "title"
+   ],
+   "additionalProperties": false
+  },
+  "props_More": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "minItems": 1,
+     "maxItems": 30,
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       },
+       "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+       }
+      },
+      "required": [
+       "title",
+       "text"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "items"
+   ],
+   "additionalProperties": false
+  },
+  "props_Offer": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  },
+  "props_Draft": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  },
+  "props_Open": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "thread",
+      "person",
+      "place",
+      "document"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "kind",
+    "id"
+   ],
+   "additionalProperties": false
+  },
+  "n1": {
+   "type": "object",
+   "required": [
+    "type",
+    "props"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "type": {
+     "enum": [
+      "Section",
+      "Grid",
+      "Text",
+      "Figure",
+      "Facts",
+      "List",
+      "Plan",
+      "Pictures",
+      "Map",
+      "Compare",
+      "Table",
+      "Schedule",
+      "Chart",
+      "Diagram",
+      "Note",
+      "More",
+      "Offer",
+      "Draft",
+      "Open"
+     ]
+    },
+    "props": {
+     "type": "object"
+    },
+    "children": {
+     "type": "array"
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Section"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Section"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+         "$ref": "#/$defs/n2"
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Grid"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Grid"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+         "$ref": "#/$defs/n2"
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Text"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Text"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Figure"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Figure"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Facts"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Facts"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "List"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_List"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Plan"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Plan"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Pictures"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Pictures"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Map"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Map"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Compare"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Compare"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Table"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Table"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Schedule"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Schedule"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Chart"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Chart"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Diagram"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Diagram"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Note"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Note"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "More"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_More"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Offer"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Offer"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Draft"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Draft"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Open"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Open"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "n2": {
+   "type": "object",
+   "required": [
+    "type",
+    "props"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "type": {
+     "enum": [
+      "Section",
+      "Grid",
+      "Text",
+      "Figure",
+      "Facts",
+      "List",
+      "Plan",
+      "Pictures",
+      "Map",
+      "Compare",
+      "Table",
+      "Schedule",
+      "Chart",
+      "Diagram",
+      "Note",
+      "More",
+      "Offer",
+      "Draft",
+      "Open"
+     ]
+    },
+    "props": {
+     "type": "object"
+    },
+    "children": {
+     "type": "array"
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Section"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Section"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+         "$ref": "#/$defs/n3"
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Grid"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Grid"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+         "$ref": "#/$defs/n3"
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Text"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Text"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Figure"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Figure"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Facts"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Facts"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "List"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_List"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Plan"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Plan"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Pictures"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Pictures"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Map"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Map"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Compare"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Compare"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Table"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Table"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Schedule"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Schedule"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Chart"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Chart"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Diagram"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Diagram"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Note"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Note"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "More"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_More"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Offer"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Offer"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Draft"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Draft"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Open"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Open"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "n3": {
+   "type": "object",
+   "required": [
+    "type",
+    "props"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "type": {
+     "enum": [
+      "Section",
+      "Grid",
+      "Text",
+      "Figure",
+      "Facts",
+      "List",
+      "Plan",
+      "Pictures",
+      "Map",
+      "Compare",
+      "Table",
+      "Schedule",
+      "Chart",
+      "Diagram",
+      "Note",
+      "More",
+      "Offer",
+      "Draft",
+      "Open"
+     ]
+    },
+    "props": {
+     "type": "object"
+    },
+    "children": {
+     "type": "array"
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Section"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Section"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+         "$ref": "#/$defs/n4"
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Grid"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Grid"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+         "$ref": "#/$defs/n4"
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Text"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Text"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Figure"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Figure"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Facts"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Facts"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "List"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_List"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Plan"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Plan"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Pictures"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Pictures"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Map"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Map"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Compare"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Compare"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Table"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Table"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Schedule"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Schedule"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Chart"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Chart"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Diagram"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Diagram"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Note"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Note"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "More"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_More"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Offer"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Offer"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Draft"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Draft"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Open"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Open"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "n4": {
+   "type": "object",
+   "required": [
+    "type",
+    "props"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "type": {
+     "enum": [
+      "Section",
+      "Grid",
+      "Text",
+      "Figure",
+      "Facts",
+      "List",
+      "Plan",
+      "Pictures",
+      "Map",
+      "Compare",
+      "Table",
+      "Schedule",
+      "Chart",
+      "Diagram",
+      "Note",
+      "More",
+      "Offer",
+      "Draft",
+      "Open"
+     ]
+    },
+    "props": {
+     "type": "object"
+    },
+    "children": {
+     "type": "array"
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Section"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Section"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 0
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Grid"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Grid"
+       },
+       "children": {
+        "type": "array",
+        "maxItems": 0
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Text"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Text"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Figure"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Figure"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Facts"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Facts"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "List"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_List"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Plan"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Plan"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Pictures"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Pictures"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Map"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Map"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Compare"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Compare"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Table"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Table"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Schedule"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Schedule"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Chart"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Chart"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Diagram"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Diagram"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Note"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Note"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "More"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_More"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Offer"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Offer"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Draft"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Draft"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "const": "Open"
+       }
+      },
+      "required": [
+       "type"
+      ]
+     },
+     "then": {
+      "properties": {
+       "props": {
+        "$ref": "#/$defs/props_Open"
+       }
+      },
+      "not": {
+       "required": [
+        "children"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ }
+}

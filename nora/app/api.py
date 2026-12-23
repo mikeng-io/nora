@@ -29,7 +29,6 @@ from nora.conversation import (
     TranscriptRows,
     bridge_event_operations_route,
     card_pictures_blob_route,
-    is_card_key,
     message_operations_route,
     messages_route,
 )
@@ -41,6 +40,7 @@ from nora.documents import (
 )
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
 from nora.domain.blobs import CheckedBlobs
+from nora.domain.cards import is_card_key
 from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore

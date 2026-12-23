@@ -243,6 +243,27 @@ class Deliverer(PollActs):
             return False
         return True
 
+    def card_fault(self, text: str, card: tuple[str, ...]) -> str:
+        """Why the words of a card may not go beside `text`, by the guards `deliver` asks; "" when
+        they may, or when `text` is itself at fault, which `deliver` then says."""
+        def fault(texts: tuple[str, ...]) -> str:
+            forms = [f for t in (*texts, "\n".join(texts)) for f in (t, render_markdown(t).text)]
+            if any(self._leak.check(f) for f in forms):
+                return "doctrine_leak"
+            return next((k for f in forms if (k := internal_span(f) or scan_reply(
+                f, content_checks=self._content_checks))), "")
+
+        if fault((text,)):
+            return ""
+        if any(self._links.scrub(t) != t for t in card):
+            return "document_link"
+        found = fault((text, *card))
+        if found == "doctrine_leak":
+            self._metrics.inc("nora_leak_blocks_total")
+        elif found:
+            self._metrics.inc("nora_egress_blocks_total", kind=found)
+        return found
+
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""
         self._send_calls += 1

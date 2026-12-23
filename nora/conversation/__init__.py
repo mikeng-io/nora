@@ -18,11 +18,13 @@ from nora.conversation.adapters.portal_message import (
 )
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
 from nora.conversation.app.card_pictures import CardPictureReads as CardPictureReads
-from nora.conversation.domain.cards import is_card_key as is_card_key
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
+from nora.domain.cards import card_words as card_words
+from nora.domain.cards import is_card_key as is_card_key
+from nora.domain.cards import read_card as read_card
 
 
 def __getattr__(name: str) -> Any:

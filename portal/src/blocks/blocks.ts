@@ -118,6 +118,7 @@ export const blocks = {
 
 export type BlockName = keyof typeof blocks;
 const all = Object.entries(blocks) as [BlockName, Block][];
+export const ALL: readonly (readonly [BlockName, Block])[] = all;
 /** The blocks a document and a card share. */
 export const SHARED = all.filter(([, b]) => !b.only).map(([name]) => name);
 

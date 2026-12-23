@@ -15,7 +15,6 @@ from nora.conversation.app.direct_transcript import (
     ShownMessage,
     TextScreen,
 )
-from nora.conversation.domain.cards import Card, encode_card_key
 from nora.conversation.domain.direct_transcript import (
     AnswerState,
     DirectAccess,
@@ -32,6 +31,7 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.cards import Card, encode_card_key
 from nora.web.v1 import CollectionRoute
 
 

@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from nora.agent.egress import mask_coordinates, text_fragments
-from nora.conversation.domain.cards import Card, read_card
+from nora.agent.egress import mask_coordinates
 from nora.conversation.domain.direct_transcript import (
     AnswerState,
     DirectAccess,
@@ -32,6 +31,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.cards import Card, card_words, read_card
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
@@ -108,7 +108,7 @@ def shown_card(hit: RecordHit, screen: TextScreen) -> Card | None:
     card = read_card(hit.row.raw_json)
     if card is None:
         return None
-    said = tuple(text_fragments(card.spec))
+    said = card_words(card.spec)
     return None if any(map(screen, (*said, "\n".join(said)))) else card
 
 

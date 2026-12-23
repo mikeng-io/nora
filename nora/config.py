@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from nora.config_api import ApiConfig
+from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import (
     GoogleCloudConfig,
     VertexImageGenConfig,
@@ -1898,6 +1899,11 @@ class Config(BaseModel):
         check_geocoder(self.plugins, self.presence.geocode_provider)
         return self
 
+    @model_validator(mode="after")
+    def _cards_answerable(self) -> Config:
+        check_cards(self.cards, public_api=self.api.public.enabled)
+        return self
+
     @model_validator(mode="before")
     @classmethod
     def reject_retired_keys(cls, data: object) -> object:
@@ -2018,6 +2024,7 @@ class Config(BaseModel):
     # Optional and defaulted — see `SubagentConfig`. Ships OFF.
     subagent: SubagentConfig = SubagentConfig()
     skills: SkillsConfig = SkillsConfig()
+    cards: CardsConfig = CardsConfig()
     # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
     # Optional and defaulted — see `LineageConfig`. Ships OFF.

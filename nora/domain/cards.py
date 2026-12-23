@@ -1,5 +1,5 @@
 """A card on a line of hers in a portal room (docs/design/web/cards.md): what the line keeps of
-it, where it names records, and the key its pictures are read by."""
+it, what it says and where it names records, and the key its pictures are read by."""
 
 from __future__ import annotations
 
@@ -39,12 +39,20 @@ class NamedRecord:
         return str(self.held[self.key])
 
 
-def named_records(spec: Mapping[str, Any]) -> Iterator[NamedRecord]:
-    """Every record a checked card names, in reading order."""
+def _blocks(spec: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, Any], str]]:
+    """Each block's type, its props and their pointer, in reading order."""
     stack: list[tuple[Mapping[str, Any], str]] = [(spec["root"], "/root")]
     while stack:
         node, where = stack.pop()
-        kind, props, at = node["type"], node.get("props") or {}, f"{where}/props"
+        yield node["type"], node.get("props") or {}, f"{where}/props"
+        children = node.get("children") or ()
+        stack.extend((children[i], f"{where}/children/{i}")
+                     for i in range(len(children) - 1, -1, -1))
+
+
+def named_records(spec: Mapping[str, Any]) -> Iterator[NamedRecord]:
+    """Every record a checked card names, in reading order."""
+    for kind, props, at in _blocks(spec):
         if kind == "Open":
             yield NamedRecord(props["kind"], f"{at}/id", props, "id")
         elif kind == "Offer":
@@ -58,9 +66,21 @@ def named_records(spec: Mapping[str, Any]) -> Iterator[NamedRecord]:
                 yield NamedRecord("place", f"{at}/ids/{index}", props["ids"], index)
             for index in range(len(props.get("people", ()))):
                 yield NamedRecord("person", f"{at}/people/{index}", props["people"], index)
-        children = node.get("children") or ()
-        stack.extend((children[i], f"{where}/children/{i}")
-                     for i in range(len(children) - 1, -1, -1))
+
+
+def card_words(spec: Mapping[str, Any]) -> tuple[str, ...]:
+    """Every string a card says, in reading order: all but its records' and pictures' names."""
+    ids = {(id(record.held), record.key) for record in named_records(spec)}
+
+    def _said(value: Any) -> Iterator[str]:
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, (dict, list)):
+            for key, item in value.items() if isinstance(value, dict) else enumerate(value):
+                if (id(value), key) not in ids and key != "media":
+                    yield from _said(item)
+
+    return tuple(said for _, props, _ in _blocks(spec) for said in _said(props))
 
 
 def card_record(card: Card) -> dict[str, Any]:
