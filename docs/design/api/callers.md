@@ -59,7 +59,7 @@ Both doors serve the same routes from the same code. They differ in who is let t
   [a person's message](../web/chat.md#one-conversation) with the turn it is owed. Nora
   takes both up, sends the code, answers the message and stores the answer, which the door
   reads and tells the person's open connections of. While she is stopped a message waits
-  for her, and a code's request lapses.
+  for her, and a code's request lapses unless she is back within the code's lifetime.
 - **The private door** listens only inside Nora's own network, the private one her
   installation's processes share. It is a listener apart from the public door's,
   reachable from nowhere outside that network and forwarded by nothing in front of the
