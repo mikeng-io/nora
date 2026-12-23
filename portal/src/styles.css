@@ -316,6 +316,9 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .now a > span:last-child { flex: 1; min-width: 0; display: grid; }
 .now b { font-weight: 500; }
 .now a > span:last-child > span { font-size: 12px; line-height: 16px; }
+.now .aged { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.now .aged > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; }
+.now .aged > span { flex: none; }
 .nstat { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border-radius: 12px; background: var(--petal-w); font-size: 13px; }
 .nstat { gap: 8px; padding-left: 6px; }
 .nstat b { display: block; font-weight: 600; }
@@ -592,8 +595,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .world { --west: 0px; --east: 0px; }
 @media (min-width: 1100px) {
   .world { --west: var(--rail); --east: var(--dock); margin-inline: calc(-1 * var(--rail)) calc(-1 * var(--dock)); }
-  .frame.solo .world { --east: 0px; margin-right: 0; }
-  .frame.solo .mtop { right: 124px; }
+  .frame:is(.solo, .over) .world { --east: 0px; margin-right: 0; }
+  .frame:is(.solo, .over) .mtop { right: 124px; }
 }
 @media (min-width: 1100px) and (max-width: 1330px) { .frame.solo .main > .in { padding-top: calc(72px + var(--off)); } }
 .chead { display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--p6); }
@@ -1520,22 +1523,23 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 
 @media (max-width: 1099px) {
   :root { --rail: 72px; }
-  .frame, .frame.solo { grid-template-columns: var(--rail) minmax(0, 1fr); }
   .rail { top: 0; height: 100dvh; margin: 0; border-radius: 0; align-items: center; padding: 16px 8px; }
   .rail .mark { padding: 4px 0 16px; }
   .rail .mark span, .unit, .rl, .mini, .now, .nstat, .rail .lg-segmented, .me, .find kbd { display: none; }
   .nav, .find { position: relative; width: 48px; height: 48px; justify-content: center; padding: 0; }
   .nav.nora { display: flex; }
   .nav.nora img { width: 32px; height: 32px; }
-  .convo { position: fixed; z-index: 20; right: 0; top: 0; bottom: 0; height: auto; width: min(400px, 100%); transform: translateX(102%); transition: transform .24s var(--in), visibility 0s .24s; visibility: hidden; margin: 0; border-radius: 0; box-shadow: var(--shadow); }
-  .convo { --lg-glass: var(--surface); }
-  .frame.sheet .convo, .frame.sheet.solo .convo { transform: none; visibility: visible; transition: transform .24s var(--in); }
-  /* It reaches the edge of the glass, where a phone on its side has its corners and its camera. */
-  .chead { padding-right: max(8px, env(safe-area-inset-right)); } .log { padding-right: max(16px, env(safe-area-inset-right)); } .comp { padding-right: max(12px, env(safe-area-inset-right)); }
-  .scrim { display: block; position: fixed; inset: 0; z-index: 19; background: rgb(26 33 52 / .28); opacity: 0; pointer-events: none; transition: opacity .24s var(--in); }
-  .frame.sheet .scrim { opacity: 1; pointer-events: auto; }
   .in { padding: calc(24px + var(--off)) 24px 64px; }
 }
+/* Where the conversation has no place beside the page it lies over it. `:where` leaves what a phone says of it below in charge. */
+:where(.over).frame, :where(.over).frame.solo { grid-template-columns: var(--rail) minmax(0, 1fr); }
+:where(.frame.over) .convo { position: fixed; z-index: 20; right: 0; top: 0; bottom: 0; height: auto; width: min(400px, 100%); transform: translateX(102%); transition: transform .24s var(--in), visibility 0s .24s; visibility: hidden; margin: 0; border-radius: 0; box-shadow: var(--shadow); }
+:where(.frame.over) .convo { --lg-glass: var(--surface); }
+.frame.sheet .convo, .frame.sheet.solo .convo { transform: none; visibility: visible; transition: transform .24s var(--in); }
+/* It reaches the edge of the glass, where a phone on its side has its corners and its camera. */
+:where(.frame.over) .chead { padding-right: max(8px, env(safe-area-inset-right)); } :where(.frame.over) .log { padding-right: max(16px, env(safe-area-inset-right)); } :where(.frame.over) .comp { padding-right: max(12px, env(safe-area-inset-right)); }
+:where(.frame.over) .scrim { display: block; position: fixed; inset: 0; z-index: 19; background: rgb(26 33 52 / .28); opacity: 0; pointer-events: none; transition: opacity .24s var(--in); }
+.frame.sheet .scrim { opacity: 1; pointer-events: auto; }
 /* the narrow rail shows icons; their names stand beside them under a pointer or the keyboard */
 @media (min-width: 640px) and (max-width: 1099px) {
   .rail { z-index: 6; }

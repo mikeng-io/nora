@@ -90,12 +90,12 @@ test("the menu says who is where from the live positions alone, beside every pag
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
   await show(page, {}, <nav><NowMap map={false} /></nav>);
   const menu = () => box.querySelector("nav")!.textContent!;
-  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Seen|Driving)/)), 5_000);
+  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now)?(Seen|Driving)/)), 5_000);
   expect(menu()).toContain("RaviNot sharing where they are");
   expect([menu().includes("can't be read"), box.querySelectorAll("nav .note").length]).toEqual([false, 0]);
   // A position says how old it is, here as on the map.
   await positions((read) => { const { position } = read.items.find((p) => p.person_id === people.theo.id)!; position!.driving = true; position!.taken_at = new Date(Date.now() - 40.5 * 60_000).toISOString(); });
-  await vi.waitFor(() => act(async () => expect(menu()).toContain("TheoDriving · 40 min ago")), 3_000);
+  await vi.waitFor(() => act(async () => expect(menu()).toContain("Theo40 min agoDriving")), 3_000);
 });
 
 test("beside Circle the menu leaves it to the page to say that positions cannot be read", async () => {

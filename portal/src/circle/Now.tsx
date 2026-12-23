@@ -8,7 +8,7 @@ import { Avatar, useNames } from "../shell/people";
 import { CityPicture } from "./CityPicture";
 import { useWeek } from "./data";
 import { signal, usePeople, whereNow } from "./signal";
-import { told, useWhereNow, whereabouts } from "./words";
+import { useWhereNow, whereabouts } from "./words";
 import { useMe } from "../shell/session";
 
 /** The small map in the frame and who is where now; both open Circle. Without the `map` it stands beside Circle itself, which says what cannot be read. */
@@ -49,8 +49,8 @@ export function NowMap({ map }: { map: boolean }) {
             <Link key={tr.person.id} to="/circle" search={{ who: tr.person.id }}>
               <Avatar person={tr.person} />
               <span>
-                <b>{names([tr.person])}</b>
-                <span className="soft swap" key={w.line}>{told(w)}</span>
+                <span className="aged"><b>{names([tr.person])}</b><span className="soft">{w.age}</span></span>
+                <span className="soft swap" key={w.line}>{w.line}</span>
               </span>
             </Link>
           );
