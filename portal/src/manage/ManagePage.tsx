@@ -10,7 +10,7 @@ import { useNames } from "../shell/people";
 import { Select } from "../shell/Select";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { above, allows, changeable, denied, given, inTree, looksAfter, type Who } from "./access";
+import { above, allows, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
 import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
@@ -81,7 +81,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   const [find, setFind] = useState("");
   const [many, setMany] = useState(PAGE);
   const named = useDeferredValue(find.trim());
-  const { people, statements, stands, whole, lacks, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted, blind, unproven, empty } = useReach(unit, places, named);
+  const { people, statements, stands, whole, lacks, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted, blind, unproven, empty, able } = useReach(unit, places, named);
   const { rooms, closed, marks } = useMemo(() => {
     const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), each = there.flatMap((p) => [...some].map((who) => ({ room: p.kind === "room", own: stands(who, p.id), wide: above(places, p).flatMap((by) => stands(who, by.id)) }))), all = each.map(({ own }) => own), knots = each.filter(({ room }) => room).map(({ own }) => given(own));
     return {
@@ -98,8 +98,8 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   // That nobody is there is also what she answers to somebody who may not know it any more, so it is asked again what is theirs.
   const client = useQueryClient();
   useEffect(() => { if (empty) void client.invalidateQueries({ queryKey: q.places.queryKey }); }, [empty, client]);
-  // While nothing is changed here, the words for a room are the only way to do it.
-  const registers = unit.actions.includes("manage_members"), says = !changeable && places.some((p) => p.actions.includes("manage_grants"));
+  // Whoever has no proof that is strong enough changes nothing here, and the words for a room are their only way.
+  const registers = unit.actions.includes("manage_members"), says = !able && places.some((p) => p.actions.includes("manage_grants"));
   const board = ready && !nobody && (people.length > 0 || (rooms.length > 0 && !named));
   return (
     <>
@@ -132,7 +132,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {blind && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
         {unproven && <p className="small soft">{t("manage.unproven")}</p>}
         {board && <Board stands={stands} people={people.slice(0, many)} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
-          {(who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} />}
+          {(who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} able={able} />}
         </Board>}
         {ready && !named && !people.length && whole && !lacks && !blind && <p className="soft" role="status">{t("manage.nobodyYet")}</p>}
         {lacks && !searching && <p className="note" role="status">{t("manage.lacks")}</p>}

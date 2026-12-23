@@ -34,7 +34,8 @@ export async function submit<D extends Door>(door: D, person: string, asked: Ask
     const answer = await (api.POST as unknown as (door: D, init: object) => Promise<{ data?: Said<D>; error?: unknown; response: Response }>)(door, { params: { header: { "Nora-Person": person } }, body: { ...(asked as object), id } });
     const done = await acted<Payload<D>>(Promise.resolve(answer as { data?: { outcome: Said<D>["outcome"]; payload?: Payload<D> | null }; error?: unknown; response: Response }));
     const open = ((answer.data ?? answer.error) as { outcome?: string } | undefined)?.outcome === "uncertain";
-    if (done.reason === "needs_proof") keep(false);
+    // Neither of these did Nora write down, so the same id is still good.
+    if (done.reason === "needs_proof" || done.reason === "no_second_factor") keep(false);
     // Only the record of management may stay open for good: told so twice of one id, a new one can still get it done. Elsewhere the same id settles it.
     else if (done.outcome === "unavailable") { if (!(door === "/v1/management/operations" && open && before?.open)) keep(open); }
     // This may have undone an earlier try of another kind, so that one asked again is meant anew.

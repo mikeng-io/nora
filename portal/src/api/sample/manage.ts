@@ -1,7 +1,7 @@
 // The sample's unit as somebody who looks after it reads and changes it.
 import type { Schemas } from "../client";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
-import type { Done, ManageOp } from "../proposed";
+import type { Done } from "../proposed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
 import { announce } from "./state";
@@ -28,7 +28,7 @@ const places: Place[] = [
 
 const TALK: Action[] = ["view", "speak"], AUTHORED: Statement["sources"][number] = { kind: "authored", resource: null };
 const state = (subject: Person | "anyone", actions: Action[], at: string, days: number, { effect = "allow", sources = [AUTHORED], in_force = true }: Partial<Statement> = {}): Statement[] =>
-  actions.map((action) => ({ subject, resource: at, action, effect, sources, since: ago(24 * days), in_force, revision: "sample" }));
+  actions.map((action) => ({ subject, resource: at, action, effect, sources, since: ago(24 * days), in_force, revision: "" }));
 const list = (resource: string): Partial<Statement> => ({ sources: [{ kind: "member_list", resource }] }), deny: Partial<Statement> = { effect: "deny" };
 
 let statements: Statement[] = [
@@ -73,35 +73,11 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const GOOD = 5 * 60_000, SETTLES = 1_400;
 let provenAt = -Infinity;
 
-const subject = (s: Statement) => idOf(s.subject);
-
 /** Whether anything on a place or around it allows this, for them or for anyone, and nothing there denies it. */
-function allowed(who: string, action: Action, at: string): boolean {
+function allowed(among: Statement[], who: string, action: Action, at: string): boolean {
   const around = (id: string): string[] => { const up = places.find((p) => p.id === id)?.parent; return up ? [id, ...around(up)] : [id]; };
-  const all = statements.filter((s) => s.action === action && around(at).includes(s.resource) && ["anyone", who].includes(subject(s)));
+  const all = among.filter((s) => s.action === action && around(at).includes(s.resource) && ["anyone", who].includes(idOf(s.subject)));
   return all.length > 0 && all.every((s) => s.effect === "allow");
-}
-
-function apply(op: ManageOp): Done {
-  const who = op.subject === "anyone" ? op.subject : known.find((k) => k.id === op.subject);
-  if (!who || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
-  const effect = op.kind.endsWith("allow") ? "allow" : "deny";
-  const is = (s: Statement) => subject(s) === op.subject && s.resource === op.place && s.effect === effect && op.actions.includes(s.action);
-  if (op.subject === you.id && op.kind === "allow" && op.actions.some((a) => !TALK.includes(a) && a !== "direct")) return { outcome: "denied", reason: "own_management" };
-  changed = [...changed, ...did(op.kind.startsWith("retract") ? "taken_back" : "given", who, op.actions, op.place, 0, { effect })];
-  // Only what somebody gave can be taken back; a member list keeps its own hold.
-  statements = statements.flatMap((s) => {
-    const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
-    return sources.length ? [{ ...s, sources }] : [];
-  });
-  if (op.kind.startsWith("retract")) return { outcome: "complete", still: op.actions.filter((a) => allowed(op.subject, a, op.place)) };
-  const held = statements.filter(is).map((s) => s.action), fresh = state(who, op.actions.filter((a) => !held.includes(a)), op.place, 0, { effect, in_force: false });
-  statements = [...statements.map((s) => (is(s) ? { ...s, sources: [...s.sources, AUTHORED] } : s)), ...fresh];
-  void pause(SETTLES).then(() => {
-    statements = statements.map((s) => (fresh.includes(s) ? { ...s, in_force: true } : s));
-    announce("manage");
-  });
-  return { outcome: "complete" };
 }
 
 /** What stands and who is there, whoever asks. */
@@ -117,9 +93,11 @@ function tells(place: Place | undefined, action: Action) {
   return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "workspace") : holds("delegate");
 }
 function shown(at: string): Statement[] {
-  const place = standing.places().find((p) => p.id === at);
-  return standing.on(at).filter(({ action }) => tells(place, action));
+  const place = standing.places().find((p) => p.id === at), all = standing.on(at).filter(({ action }) => tells(place, action));
+  return all.map((s) => ({ ...s, revision: revisionOf(all.filter((o) => idOf(o.subject) === idOf(s.subject))) }));
 }
+/** Names all that stands for one of them on a place, so that whatever changes there has another name. */
+const revisionOf = (own: Statement[]) => own.length ? `r${[...own.map((s) => `${s.action} ${s.effect} ${s.sources.map((from) => from.kind).sort().join("+")}`).sort().join()].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}` : "nothing";
 const below = (id: string): string[] => [id, ...standing.places().filter((p) => p.parent === id).flatMap((p) => below(p.id))];
 
 type Asked = { cursor: string | null; limit: number };
@@ -167,15 +145,58 @@ export function changeList(within: string, { person, ...asked }: Asked & { perso
   return found?.payload ? { ...found, payload: { ...found.payload, items: (found.payload.items as typeof all).map(({ c }) => c) } } : found;
 }
 
-export const sampleManage = {
-  /** One management operation. The same id again is the same operation. */
-  async manage(_id: string, op: ManageOp): Promise<Done> {
+const KEEPS: Action[] = ["manage_members", "manage_grants", "delegate"];
+type StatementOp = Schemas["management_operations.grant"] | Schemas["management_operations.retract"];
+type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision">>;
+/** What became of each change, by its id: the same id again is the same change. */
+const ended = new Map<string, Said>();
+
+/** Writes a statement or takes back what somebody wrote of it, or says why not, in the order in which Nora looks. */
+function carryOut(op: StatementOp): Said {
+  const at = places.find((p) => p.id === op.resource), keeps = op.actions.some((a) => KEEPS.includes(a)), who = op.subject === "anyone" ? op.subject : known.find((k) => k.id === op.subject);
+  const now = () => revisionOf(shown(op.resource).filter((s) => idOf(s.subject) === op.subject)), stands = now(), refused = (reason: Said["reason"], outcome: Said["outcome"] = "rejected"): Said => ({ outcome, reason });
+  if (!at || at.retired || !at.actions.includes(keeps ? "delegate" : "manage_grants")) return refused("not_allowed", "denied");
+  if (!who) return refused("no_such_subject");
+  if (stands !== op.revision) return { ...refused("stale_revision"), revision: stands };
+  const gives = (op.kind === "grant") === (op.effect === "allow"), own = op.subject === you.id;
+  if (keeps && gives && own) return refused("own_management", "denied");
+  if (keeps && gives && !(who as Schemas["PersonItem"]).ready) return refused("subject_without_second_factor");
+  const is = (s: Statement) => idOf(s.subject) === op.subject && s.resource === op.resource && s.effect === op.effect && op.actions.includes(s.action);
+  // Only what somebody gave can be taken back; a member list keeps its own hold.
+  const without = statements.flatMap((s) => {
+    const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
+    return sources.length ? [{ ...s, sources }] : [];
+  });
+  const held = statements.filter(is).map((s) => s.action), fresh = op.kind === "grant" ? state(who, op.actions.filter((a) => !held.includes(a)), op.resource, 0, { effect: op.effect, in_force: false }) : [];
+  const after = op.kind === "retract" ? without : [...without.filter((s) => !is(s)), ...statements.filter(is).map((s) => ({ ...s, sources: [...s.sources.filter((from) => from.kind !== "authored"), AUTHORED] })), ...fresh];
+  if (keeps && !gives) {
+    if (!known.some((k) => allowed(after, k.id, "delegate", UNIT))) return refused("last_administrator");
+    if (own && op.kind === "retract" && !op.confirmed && !KEEPS.some((a) => allowed(after, you.id, a, op.resource))) return refused("own_last_management_action");
+  }
+  statements = after;
+  changed = [...changed, ...did(op.kind === "retract" ? "taken_back" : "given", who, op.actions, op.resource, 0, { effect: op.effect, changed_by: you })];
+  if (fresh.length) void pause(SETTLES).then(() => {
+    statements = statements.map((s) => (fresh.includes(s) ? { ...s, in_force: true } : s));
+    announce("manage");
+  });
+  return { outcome: "complete", still: op.kind === "retract" && op.effect === "allow" ? op.actions.filter((a) => allowed(statements, op.subject, a, op.resource)) : null, revision: keeps && own ? null : now() };
+}
+
+export const access = {
+  /** One change of what somebody may do. Without proof from a moment ago nothing is looked at. Read back, a change does not say what still stands. */
+  async change(op: StatementOp): Promise<Said | "unproven"> {
     await pause(260);
-    if (Date.now() - provenAt > GOOD) return { outcome: "denied", reason: "needs_proof" };
-    const done = apply(op);
-    if (done.outcome === "complete") announce("manage");
-    return done;
+    if (Date.now() - provenAt > GOOD) return "unproven";
+    const before = ended.get(op.id);
+    if (before) return { ...before, still: null, revision: null };
+    const said = carryOut(op);
+    ended.set(op.id, said);
+    if (said.outcome === "complete") announce("manage");
+    return said;
   },
+};
+
+export const sampleManage = {
   /** Proves again who is there, with a passkey. */
   async prove(): Promise<Done> {
     await pause(700);

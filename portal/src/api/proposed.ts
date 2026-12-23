@@ -2,7 +2,6 @@
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
 import { answered, demo, sampled } from "./demo";
-import type { Action } from "./managed";
 import { sampleProposed } from "./sample/proposed";
 
 
@@ -77,16 +76,10 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-/** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may; `current` is the one that asks. */
-export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string; current: boolean };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 
-/* What nobody can ask of Nora yet in Manage: changing any of it. */
-
-export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
-/** The same; `still` is what is allowed after a statement was taken back, or null where that could not be told. */
-export type Done = Act & { still?: Action[] | null };
+export type Done = Act;
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

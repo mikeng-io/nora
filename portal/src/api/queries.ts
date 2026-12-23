@@ -121,7 +121,8 @@ export const q = {
   /** What Nora made and sent, newest first. */
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
-  clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
+  /** The apps that act for the one who asks. No notice tells of a new one, so they are read again whenever the page is looked at. */
+  clients: queryOptions({ queryKey: ["clients"], queryFn: () => read(api.GET("/v1/management/client-sign-ins")), refetchOnWindowFocus: "always" }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
   /** What this installation offers and allows, the same for everyone. It is read once for as long as the portal is open. */

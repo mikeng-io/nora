@@ -1,6 +1,4 @@
-import { sampled } from "../api/demo";
 import type { Action, Place, Statement } from "../api/managed";
-import type { ManageOp } from "../api/proposed";
 
 /** What stands for somebody, as one thing. To talk and to see are two statements, so one may stand or be denied without the other: `mute` and `blind` are a deny of one alone. */
 export type Given = "talk" | "speak" | "look" | "mute" | "blind" | "none" | "shut";
@@ -40,6 +38,11 @@ export function given(own: Statement[]): Given {
 type Want = "allow" | "deny" | "unset" | "lift";
 const listed = (own: Statement[], action: Action) => !!states(own, action)?.sources.some((from) => from.kind === "member_list");
 
+/** One statement that is written or taken back, as one operation of Nora's. */
+export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: Who; actions: Action[]; place: string };
+/** What the one who asks saw stand for somebody on a place, by Nora's own name for it. She refuses a change that names another, for somebody else was first. */
+export const seen = (own: Statement[]) => own[0]?.revision ?? "nothing";
+
 /** What it takes to make this so on one place. What a member list holds cannot be taken back, so only a deny ends it: `blocks` are the actions denied for that alone. Denies come first and are lifted last, so nothing is allowed on the way that was not before and will not be after. */
 export function toMake(own: Statement[], subject: Who, place: string, wants: [Action, Want][]): { ops: ManageOp[]; blocks: Action[] } {
   const does: Record<ManageOp["kind"], Action[]> = { deny: [], retract_allow: [], allow: [], retract_deny: [] }, blocks: Action[] = [];
@@ -75,10 +78,11 @@ export function above(places: Place[], place: Place): Place[] {
   return next ? [next, ...above(places, next)] : [];
 }
 
-/** No operation of Nora's changes any of this yet, so only the sample can be changed. */
-export const changeable = sampled;
-/** Whether the one who asks may write this there. */
-export const may = (place: Place, action: Place["actions"][number]) => changeable && place.actions.includes(action);
+/** What was given and denied of talking and seeing on a place itself, without what is given to no effect because it is denied for all around. */
+export function effective(stands: Stands, who: Who, places: Place[], place: Place): { all: Statement[]; own: Statement[] } {
+  const all = stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view"), cut = denied(above(places, place).flatMap((by) => stands(who, by.id)).filter((s) => s.in_force));
+  return { all, own: all.filter((s) => s.effect === "deny" || !cut.some((action) => action === s.action)) };
+}
 
 export const LOOKS_AFTER = ["manage_members", "manage_grants", "delegate"] as const;
 /** Whether somebody was given to look after a place, there or for all of what it is in. */

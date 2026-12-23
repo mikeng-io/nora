@@ -62,6 +62,8 @@ afterEach(async () => {
 });
 
 const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps", "Your choices"];
+/** Apps may only be off here, which Nora does not tell apart, so they are not said to be unreadable. */
+const UNREAD = YOURS.filter((what) => what !== "Your apps");
 const HERS = ["What she can do", "What she learned here", "What she came with"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
@@ -112,7 +114,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
-    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None.", "There is nothing here yet."], unread: YOURS },
+    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "No passkey yet.", "None.", "There is nothing here yet."], unread: UNREAD },
   },
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,
@@ -305,7 +307,7 @@ test("without the sample, a read that no route serves says so", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
   const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
-  await expect((q.clients.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
+  await expect((q.passkeys.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
   vi.unstubAllEnvs();
   vi.resetModules();
 });

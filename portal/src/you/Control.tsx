@@ -3,6 +3,7 @@ import { Switch } from "glisse";
 import { Globe, KeyRound, MonitorSmartphone, ScanFace, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { Unavailable, Unserved, type Schemas } from "../api/client";
 import { sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
@@ -26,7 +27,7 @@ export function Control() {
       <Pane title={t("you.ways")}>
         <Devices />
         {sampled && <Passkeys />}
-        {sampled && <Clients />}
+        <Clients />
       </Pane>
       <Pane title={t("you.choices")}>
         {sampled && <SocialReading />}
@@ -195,36 +196,46 @@ function Passkeys() {
   );
 }
 
-/** Each thing an app may be let do, for which there are words; one that is not here is shown as it came. */
-const KINDS = [
-  "intake.message", "intake.dispute", "intake.forget", "files.publish", "files.revise", "files.archive", "files.restore", "files.delete",
-  "music.add", "music.put_next", "music.remove", "music.go_past", "music.pause", "music.resume", "music.play_on", "music.stop_on", "music.report",
-  "management.end_session", "management.turn_on_recognition", "management.turn_off_recognition",
-] as const;
-const inWords = (kind: string) => { const known = KINDS.find((k) => k === kind); return known ? t(`you.may.${known}`) : kind; };
-/** Null is everything its person may do. */
-const mayDo = (kinds: string[] | null) => kinds === null ? t("you.mayAll") : kinds.length ? t("you.mayDo", { what: listed(kinds.map(inWords)) }) : t("you.mayLook");
+type App = Schemas["ClientSignInItem"];
+/** One that this page has no words for yet is said to be there, and never by Nora's own name for it. */
+const inWords = (kind: NonNullable<App["kinds"]>[number]) => t(`you.may.${kind}`) ?? t("you.mayOther");
+const mayDo = (kinds: NonNullable<App["kinds"]>) => kinds.length ? t("you.mayDo", { what: listed([...new Set(kinds.map(inWords))]) }) : t("you.mayLook");
 
+/** The apps that act for you. Until one was ever read, Nora does not say whether apps are off here or cannot be read just now, so the page says both. */
 function Clients() {
   const clients = useQuery(q.clients), client = useQueryClient();
   const { each, under, failure } = useEachHere();
   const end = async (id: string, leaving: () => () => void) => {
     const away = leaving();
-    if (await each(id, () => proposed.endClient(id))) away();
+    const done = await each(id, async (person) => {
+      const said = await submit("/v1/management/operations", person, { kind: "end_session", subject: id });
+      // It has ended already, which is what was asked for.
+      return said.reason === "no_such_session" ? { outcome: "complete" } : said;
+    });
+    if (done) {
+      client.setQueryData(q.clients.queryKey, (said) => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((c) => c.id !== id) } } : said);
+      away();
+    }
     await client.invalidateQueries({ queryKey: q.clients.queryKey });
   };
+  const maybeOff = !clients.data && clients.error instanceof Unavailable && !(clients.error instanceof Unserved);
   return (
-    <Part title={t("you.clients")} note={t("you.clientsNote")}>
+    <Part title={t("you.clients")} {...(!maybeOff && { note: t("you.clientsNote") })}>
       {failure}
-      <Held read={clients} what={t("read.clients")} none={t("you.noClients")}>{(all) => (
-        <Rows of={all}>{(c, leaving) => (
-          <Row mark={<SquareTerminal className="i" aria-hidden="true" />} here={c.current} id={`a-${c.id}`} name={t("you.clientNamed", { name: c.claimed_name })}
-            line={[c.current && t("you.clientCurrent"), mayDo(c.kinds), t("you.added", { time: clock(c.approved_at) })].filter(Boolean).join(" · ")}
+      {maybeOff ? (
+        <div className="maybe-off">
+          <p className="small soft" role="status">{t("you.clientsMaybeOff")}</p>
+          <button className="b q sm" disabled={clients.isFetching} onClick={() => void clients.refetch()}>{t("lost.again")}</button>
+        </div>
+      ) : <Held read={clients} what={t("read.clients")} none={t("you.noClients")}>{({ items }) => (
+        <Rows of={items}>{(c, leaving) => (
+          <Row mark={<SquareTerminal className="i" aria-hidden="true" />} id={`a-${c.id}`} name={t("you.clientNamed", { name: c.claimed_name })}
+            line={<>{c.kinds === null ? <strong>{t("you.mayAll")}</strong> : mayDo(c.kinds)}<br />{t("you.clientSince", { time: clock(c.approved_at) })}</>}
           >
             <button className="b sm" aria-describedby={`a-${c.id} a-${c.id}-line`} disabled={under.has(c.id)} onClick={() => void end(c.id, leaving)}>{t("you.endClient")}</button>
           </Row>
         )}</Rows>
-      )}</Held>
+      )}</Held>}
     </Part>
   );
 }
