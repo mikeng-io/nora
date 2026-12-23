@@ -9,6 +9,7 @@ from dataclasses import replace
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import ROW, Lineage, message
 from nora.memory.domain.admission_proposals import (
+    AddEdge,
     MergeEntities,
     PassContext,
     Proposal,
@@ -19,10 +20,10 @@ from nora.memory.domain.admission_proposals import (
 
 
 def changed_row(proposal: Proposal) -> str:
-    """The row that `proposal` replaces, or an empty string."""
+    """The row that `proposal` replaces, merges or adds a link to, or an empty string."""
     if isinstance(proposal, (Revise, Retire)):
         return proposal.base
-    return proposal.source if isinstance(proposal, MergeEntities) else ""
+    return proposal.source if isinstance(proposal, (AddEdge, MergeEntities)) else ""
 
 
 def from_elsewhere(row: RowFacts | None, context: PassContext) -> bool:

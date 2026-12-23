@@ -170,10 +170,9 @@ class Process:
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
             access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
             graph_tools: Any = None, asked_about: Any = None) -> Process:
-    """One Nora process: its own slots and pipeline over the world's database; `lines` is its
-    reader of the portal room's lines, `asked_about` of what a message was asked about, `graph`
-    its pass's graph context and `graph_tools` the registry's collaborators for reading and
-    committing the graph."""
+    """One Nora process: its own slots and pipeline over the world's database. It reads the portal
+    room's `lines` and what a message was `asked_about`; `graph` and `graph_tools` are its pass's
+    graph context and the registry's collaborators for the graph."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)

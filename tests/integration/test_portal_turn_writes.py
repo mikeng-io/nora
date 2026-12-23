@@ -45,6 +45,7 @@ from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import wire as memory_wire
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
+    AddEdge,
     CreateClaim,
     PassContext,
     Retire,
@@ -512,6 +513,40 @@ async def test_a_wording_nora_proposed_goes_through_once_the_person_says_yes(web
     assert await web.shown_in(GROUP, changed) == {changed}
 
 
+OWN = "The harbour master has answered about the mooring for the evening"
+
+
+@pytest.mark.parametrize("fields", [
+    {"condition": {"form": "untyped", "value": OWN}},
+    {"drop_when": {"form": "untyped", "value": OWN}},
+    {"delivery": "choose_moment", "trigger": {
+        "kind": "condition", "form": "identity_event", "value": {
+            "identity_id": OTHER, "platform": "signal", "room": GROUP, "text": OWN}}}])
+async def test_a_matter_keeps_its_own_long_words_in_every_part(web, fields):
+    """Nora reads them with the matter, so they are among what she was shown."""
+    key = await _matter(web, GROUP)
+    _, answers = await web.say(f"Fixture add: {OWN}", Acts(
+        _read(key), _commit("revise", SUPPER, base=key, **fields)))
+    held = answers[-1]["operations"][0]["id"]
+
+    _, (read, answer) = await web.say("Fixture move it an hour", Acts(
+        _read(held), _commit("revise", base=held, **fields)))
+
+    assert OWN in read and answer["status"] == "ok", answer
+
+
+async def test_a_refusal_for_another_reason_does_not_speak_of_citations(web):
+    key = await _matter(web, GROUP)
+
+    _, answers = await web.say("Fixture tell us when I am home", Acts(_read(key), _commit(
+        "revise", base=key, delivery="choose_moment", trigger={
+            "kind": "condition", "form": "item_match", "value": {
+                "family": "presence", "about": PERSON, "kind": "stay_began"}})))
+
+    reason, note = _refusal(answers[-1])
+    assert reason == "scope_widening" and "location on" in note and "Cite only" not in note
+
+
 async def test_words_of_another_group_are_refused_in_the_groups_matter(web):
     key = await _matter(web, GROUP)
     await claim(web.scenario, "claim:hall", unit=UNIT, room=HALL, part="fact",
@@ -712,6 +747,20 @@ async def test_a_group_keeps_its_fact_when_somebody_corrects_it_in_private(web, 
     if not asked:  # a wake may keep what it concludes, in the private room
         assert getattr(result.outcomes[2], "id", None) == "claim:mine", result.outcomes
     assert await web.shown_in(GROUP, fact, "claim:mine") == {fact}
+
+
+async def test_reflection_over_the_private_chat_links_nothing_to_a_groups_claim(web):
+    fact = await claim(web.scenario, "claim:table", unit=UNIT, room=GROUP, part="fact",
+                       lineage=_from(GROUP))
+    said, _ = await web.say("Fixture the table is for eight", Acts())
+    link = AddEdge(id="edge:mine", basis="inferred", reasoning="deduced", confidence="high",
+                   scope=Scope(UNIT, exposure=None), citations=(said,), type="cites",
+                   source=fact, target=said)
+
+    result = await web.admission().admit((link,), _wake(), {fact, said})
+
+    assert result.outcomes == (Refusal("scope_widening", "base"),)
+    assert await web.cited(fact) == set()
 
 
 @pytest.mark.parametrize(("cite", "reason"), [

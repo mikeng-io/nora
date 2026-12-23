@@ -505,7 +505,8 @@ def _repair(outcome: Refusal, raw: dict, claim: bool, asked: str | None = None) 
                 "chat where it began, or in a group if it belongs to no room.")
     if asked and outcome.reason == "missing_evidence":
         return f"Cite the message that asks for this: {graph_handles({asked})[asked]}."
-    if asked and outcome.reason == "scope_widening" and isinstance(raw, dict) and raw.get("base"):
+    if (asked and outcome.reason == "scope_widening" and isinstance(raw, dict)
+            and raw.get("base") and outcome.field in ("citations", "origin_room")):
         return (f"Cite only {graph_handles({asked})[asked]}, what else they asked of this here, "
                 "and records of the room it belongs to.")
     if outcome.reason == "scope_widening" and outcome.field == "trigger.value.family":

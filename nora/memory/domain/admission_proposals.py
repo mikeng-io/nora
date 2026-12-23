@@ -125,7 +125,7 @@ class RowFacts:
     drop_when: object = None
     date_moves: int = 0
     finished_job: bool = False
-    #: What a message or an intention says.
+    #: What a message says, or an intention in every part.
     words: str | None = None
     on_nora_message: bool = False
 

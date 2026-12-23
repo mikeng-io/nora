@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
 
+from nora.agent.egress import text_fragments
 from nora.domain.graph_registration import identities_column
 from nora.domain.lineage import Lineage
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -206,8 +207,16 @@ class SqlAdmissionRows:
             drop_when=row.get("drop_when") if table == "intention" else None,
             date_moves=row.get("date_moves") or 0,
             finished_job=bool(row.get("finished_job")),
-            on_nora_message=bool(row.get("on_nora_message")), words=row.get("words"),
+            on_nora_message=bool(row.get("on_nora_message")), words=_words(row),
         )
+
+
+def _words(row: sa.RowMapping) -> str | None:
+    """What a message says, or an intention in every part: its text, conditions and trigger."""
+    if row.get("words") is None:
+        return None
+    return "\n".join(text_fragments(
+        [row.get(name) for name in ("words", "done_when", "holds_while", "drop_when", "trigger")]))
 
 
 def _document_write(table: sa.Table) -> sa.ColumnElement[bool]:
@@ -283,6 +292,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         needed.append(table.c.revision)
     if table.name in ("intention", "messages"):
         needed.append(table.c["content" if table.name == "intention" else "body"].label("words"))
+    if table.name == "intention":
+        needed.extend((table.c.done_when, table.c.holds_while))
     if table.name == "claim":
         needed.append(_about_nora_only(table).label("about_nora_only"))
     if table.name == "fetched_pages":

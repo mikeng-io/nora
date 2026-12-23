@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from nora.domain.media import TranscriptKind
-from nora.domain.models import DeliveryStatus, TranscriptRow
+from nora.domain.models import DeliveryStatus, TagContext, TranscriptRow
 from nora.domain.ports import RecordStore
 from nora.memory import remember_answered, remember_kept_here
 
@@ -25,11 +25,15 @@ def keep_in_portal(rows: Iterable[TranscriptRow]) -> None:
         remember_kept_here(row.body or "")
 
 
-def note_answered(rows: Iterable[TranscriptRow], asked_at: int) -> None:
-    """Note Nora's last sent line before the message this turn answers: the person has read it and
-    may agree to its words."""
-    hers = [row for row in rows
-            if row.is_nora and row.delivery_status is DeliveryStatus.SENT and row.ts < asked_at]
+def note_prompt(ctx: TagContext) -> None:
+    """Note what this portal turn's prompt shows, and Nora's last sent line before the message it
+    answers: the person has read that line and may agree to its words."""
+    keep_in_portal(filter(None, (*ctx.transcript, ctx.quoted)))
+    if ctx.asked_about is not None:
+        remember_kept_here(ctx.asked_about.text or "")
+    hers = [row for row in ctx.transcript
+            if row.is_nora and row.delivery_status is DeliveryStatus.SENT
+            and row.ts < ctx.message.timestamp]
     remember_answered(max(hers, key=lambda row: (row.ts, row.id)).body if hers else None)
 
 
