@@ -12,7 +12,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 
-from nora.app.bridge_queue import DbSpeakingLocks
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 
@@ -183,21 +182,21 @@ async def test_a_connection_the_server_ended_does_not_fail_the_next_use(clean_pg
 
 
 async def test_a_lock_held_on_one_connection_holds_while_work_runs_on_others(clean_pg_url):
-    """The platform queue's speaking lock, with connections not kept, between two processes."""
+    """The platform queue's advisory lock, with connections not kept, between two processes."""
     engine = create_sql_engine(clean_pg_url, keep_connections=False)
     other = create_sql_engine(clean_pg_url, keep_connections=False)
-    locks, peer = (DbSpeakingLocks(SqlBridgeStore(e)) for e in (engine, other))
-    key = ("signal", "generated-room")
+    store, peer = SqlBridgeStore(engine), SqlBridgeStore(other)
+    key = ("generated", "signal", "generated-room")
     try:
-        assert await locks.try_acquire(key)
-        for _ in range(3):
-            async with engine.begin() as conn:
-                await conn.execute(sa.text("SELECT 1"))
-        assert await locks.lock_alive(key)
-        assert not await peer.try_acquire(key)
-        await locks.release(key)
-        assert await peer.try_acquire(key)
-        await peer.release(key)
+        async with store.advisory_lock(*key) as held:
+            assert held
+            for _ in range(3):
+                async with engine.begin() as conn:
+                    await conn.execute(sa.text("SELECT 1"))
+            async with peer.advisory_lock(*key) as taken:
+                assert not taken
+        async with peer.advisory_lock(*key) as taken:
+            assert taken
     finally:
         await engine.dispose()
         await other.dispose()

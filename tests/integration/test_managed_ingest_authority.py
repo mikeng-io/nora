@@ -9,7 +9,6 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.app.bridge_queue import (
     INGEST_NS,
-    DbSpeakingLocks,
     StreamReader,
     WorkRunner,
     stream_name,
@@ -229,7 +228,6 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
     runner = WorkRunner(
         store=store, redis=redis_client, ingest=pipeline, engagement=None,
         slots=ConversationSlots(maxlen=8, spawn=lambda task: task.close()),
-        db_locks=DbSpeakingLocks(store),
         adapters={}, metrics=Metrics(), allowlist=pipeline._allowlist,
     )
 
@@ -345,7 +343,6 @@ async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
     runner = WorkRunner(
         store=store, redis=redis_client, ingest=pipeline, engagement=None,
         slots=ConversationSlots(maxlen=8, spawn=lambda task: task.close()),
-        db_locks=DbSpeakingLocks(store),
         adapters={}, metrics=Metrics(), allowlist=pipeline._allowlist,
     )
 

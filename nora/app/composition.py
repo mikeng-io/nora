@@ -119,6 +119,7 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.infra.sql.work_nudges import nudges_of
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.pipeline import IngestPipeline
@@ -272,19 +273,19 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass and recognition's learning, started beside the poller when wired.
+    # Its perception pass, started beside the poller when wired, as `recognition_loop` is.
     social_perception: SocialPerception | None = None
     recognition_loop: Any = None
     # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
     owed_readings: MediaComprehension | None = None
-    # None unless story expiry and media custody are enabled. App.run
-    # starts expiry even with the poller disabled.
+    # None unless story expiry and media custody are enabled; started even without the poller.
     story_expiry: StoryMediaExpiry | None = None
     area_loops: tuple[Any, ...] = ()
     lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
     drafts: DraftSender | None = None
+    slots: Any = None  # each room's one speaking slot
 
 
 def wall_clock() -> datetime:
@@ -571,7 +572,7 @@ async def _compose_dependencies(
     sticker_reader = _media_describers.sticker_reader
     transcriber = _media_describers.transcriber
     vision_client = _media_describers.vision_client
-    _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist)
+    _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist, engine=engine)
     slots = _runtime_slots.slots
     _pipelines_ingest = build_ingest(
         _spawn=_spawn,
@@ -715,7 +716,7 @@ async def _compose_dependencies(
         access=access,
         acts=_memory_wire.act_envelope(engine),
         room_unit=engine.get_execution_options()["item_registration"].scope.room_unit,
-        audit=audit,
+        audit=audit, nudges=nudges_of(engine),
         cfg=cfg,
         clock=clock,
         compute_backends=compute_backends,
@@ -848,8 +849,7 @@ async def _compose_dependencies(
         media_objects=media_objects,
         metrics=metrics,
         slots=slots,
-        access=access,
-        persons=persons,
+        access=access, persons=persons, nudges=nudges_of(engine),
     )
     _social_summons = summons(
         background=background,
@@ -1022,7 +1022,7 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token, slots=slots,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

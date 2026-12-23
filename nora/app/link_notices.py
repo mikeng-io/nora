@@ -1,5 +1,6 @@
 """Sends people's link notices as one-time codes are sent: a fixed text through every delivery
-guard, to the exact account and nowhere else, from the process that holds its platform."""
+guard, to the exact account and nowhere else, from the process that holds its platform, in the
+room's own slot: a busy room is told later."""
 
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ from typing import Any
 
 from nora.domain.audience import LINK_NOTICE
 from nora.domain.managed import ManagedAccount
+from nora.domain.models import ConversationTarget
+from nora.domain.room_hold import HoldLost
 from nora.engagement.stages import deliver
 from nora.people import LinkNotices, link_notices
 from nora.persons import direct_account_target
@@ -48,13 +51,14 @@ class DirectNotices:
 
     def __init__(
         self, *, adapters: Mapping[str, Any], records: Any, doctrine_store: Any, canary: str,
-        metrics: Any,
+        metrics: Any, slots: Any,
     ) -> None:
         self._adapters = adapters
         self._records = records
         self._doctrine_store = doctrine_store
         self._canary = canary
         self._metrics = metrics
+        self._slots = slots
 
     async def reaches(self, account: ManagedAccount) -> bool:
         adapter = self._adapters.get(account.platform)
@@ -70,6 +74,19 @@ class DirectNotices:
         target = direct_account_target(account.bound_account())
         if target is None:
             return False
+        key = (target.platform, target.conversation_id)
+        hold = await self._slots.try_acquire(key)
+        if hold is None:
+            return False
+        try:
+            sent: bool = await hold.run(self._say(account, target, text))
+        except HoldLost:
+            sent = hold.spoke  # what reached the platform may have arrived
+        finally:
+            await self._slots.release_and_dispatch(key)
+        return sent
+
+    async def _say(self, account: ManagedAccount, target: ConversationTarget, text: str) -> bool:
         adapter = _Heard(self._adapters[account.platform])
         try:
             identity = await adapter.resolve_identity()
@@ -96,4 +113,5 @@ def notice_sender(cfg: Any, deps: Any) -> LinkNotices:
     """The sender of link notices over a running Nora's own parts."""
     return link_notices(deps.managed_services, DirectNotices(
         adapters=deps.registry.adapters, records=deps.audit,
-        doctrine_store=deps.doctrine_store, canary=cfg.doctrine.canary, metrics=deps.metrics))
+        doctrine_store=deps.doctrine_store, canary=cfg.doctrine.canary, metrics=deps.metrics,
+        slots=deps.slots))

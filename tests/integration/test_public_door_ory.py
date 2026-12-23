@@ -94,6 +94,27 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
             assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
 
 
+async def test_a_submission_on_a_shared_path_holds_its_identity_for_every_process(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    taken: list[str] = []
+
+    def _record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if statement.startswith("INSERT INTO work_hold"):
+            taken.append(statement)
+
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        sa.event.listen(sa.Engine, "before_cursor_execute", _record)
+        try:
+            dispute = {"id": str(uuid.uuid4()), "kind": "dispute", "unit": UNIT, "subject": "none"}
+            async with world.http.post(f"{world.base}/v1/intake/operations", json=dispute,
+                                       headers=world.headers) as resp:
+                assert resp.status < 500, await resp.text()
+        finally:
+            sa.event.remove(sa.Engine, "before_cursor_execute", _record)
+    assert len(taken) == 1
+
+
 async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:

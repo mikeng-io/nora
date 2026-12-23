@@ -4,8 +4,9 @@ subject: "executors, tool calls and their wait window, waking, replay, time and 
 owns:
   - Dreamer: "the reflection loop's runtime for wake passes: admission, single-flight per unit, global concurrency, cancellation, budgets and the model call; never a data layer"
   - fire turn: "a proactive pass run by the fire path with the same stages and guards as a called pass"
-  - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room"
+  - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
+  - nudge: "the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -36,6 +37,23 @@ settles.
 
 No other launcher starts a pass. Collectors, reconnects and maintenance are
 plumbing, not executors of the loops.
+
+## Nudges
+
+An executor finds recorded work by looking for it, at an interval of its own.
+A **nudge** makes it look sooner: whoever records work, or puts it back for
+later, says that work of this kind waits under this key, due at this time
+(`nora.domain.work_nudges`). It is not a [wake](#waking), which is a pass.
+
+- A nudge leaves only after the transaction that recorded the work commits.
+  One that rolls back sends none.
+- It carries no content and decides nothing. An extra nudge finds nothing; a
+  lost one costs the executor's own interval, which stays the safety net.
+- A nudge that fails changes neither the recorded work nor the answer to
+  whoever recorded it.
+- Failed work is never retried sooner because of a nudge.
+- It reaches the executors of the process that sent it. Work another process
+  recorded waits for the interval.
 
 ## Tool calls
 
@@ -90,7 +108,9 @@ These are reasons to consider a pass, never reasons to speak.
 
 **Brakes**: single-flight per unit, global concurrency, unit cooldown, failure
 backoff, spend limits, per-source cooldown and daily cap, and an empty
-wake-capable agenda — decided without a model.
+wake-capable agenda — decided without a model. Single-flight holds across
+processes: a pass runs under an expiring hold on its unit, as a room's slot
+does, and a pass whose hold is lost stops.
 
 A wake claims the qualifying primary trigger group's stimuli first (oldest
 first), then fills any remaining capacity up to the batch bound oldest-first
@@ -147,9 +167,15 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - **While a room's slot is held, the engagement loop wins**: a reflection write
   to an intention of that room is refused as room-busy and retried after the
   slot is released, against the then-current revision. The slot is durable and
-  checked across processes, so separate executors never race on the same room.
+  checked across processes, so separate executors never race on the same room;
+  a slot that cannot be read counts as held.
+- Each acquisition of a slot is its own **hold**, which expires unless its
+  holder renews it. A holder that dies frees the room when its hold expires, a
+  clean stop frees it at once, and a holder that loses its hold stops its pass.
+  A message leaves only under a confirmed hold: the outbound path renews the
+  hold before each message and sends nothing once it is gone.
 - Starting one executor process never cancels or fails live work owned by
-  another process; only work whose owning process has died enters recovery.
+  another process; only work whose lease has expired enters recovery.
 - A wake that closes with a deed unanswered consumes everything else it claimed
   and releases that deed, in one step. A failed or bounded wake releases all it
   claimed, and the answers it gave still stand. A deed that a set number of

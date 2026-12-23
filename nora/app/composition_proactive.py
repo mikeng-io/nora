@@ -11,6 +11,7 @@ from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.config import HeartbeatConfig
 from nora.engagement.graph_context import Assembler
 from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.work_nudges import nudges_of
 
 
 def build_proactive(
@@ -28,5 +29,5 @@ def build_proactive(
     return ProactivePoller(
         claims, slots, ProactiveLanding(room.policy, room.access, room.adapters), turn,
         clock, tick_seconds=heartbeat.tick_seconds, timeout_seconds=heartbeat.timeout_seconds,
-        metrics=agent.metrics,
+        metrics=agent.metrics, nudges=nudges_of(engine),
     )

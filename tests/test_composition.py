@@ -580,11 +580,11 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
     """
     from nora.domain.compute import ComputeJob, ComputeJobState
     from nora.infra.sql import create_sql_engine
-    from nora.infra.sql.compute_jobs import SqlComputeJobStore
+    from nora.infra.sql.compute_jobs import JobLease, SqlComputeJobStore
 
     assert cfg.compute.enabled is False
 
-    store = SqlComputeJobStore(create_sql_engine(clean_pg_url))
+    store = SqlComputeJobStore(create_sql_engine(clean_pg_url), lease=JobLease(owner="before"))
     now = datetime.now(UTC)
     await store.create(ComputeJob(
         id=uuid.uuid4(), backend_job_id="job_stranded", task="make a chart",
@@ -594,6 +594,7 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
         completed_at=None, result_url=None, result_summary=None, error=None,
         task_sha256="hash-task", context_sha256="hash-context", kind="subagent",
     ))
+    await store.release()  # the process before this boot is gone
     await store.aclose()
 
     deps = await build_dependencies(cfg)

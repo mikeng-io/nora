@@ -312,13 +312,13 @@ async def test_a_busy_room_does_not_listen_to_a_voice_note_again_and_again(door:
     nora = process(door.world, Echo(texts=("Fixture answer",)), custody=door.custody)
     door.custody.transcriber.available = False  # so nothing is kept that would spare a second try
     try:
-        assert nora.runner._slots.try_acquire(("portal", PERSON))
+        assert await nora.runner._slots.try_acquire(("portal", PERSON))
         for _ in range(3):
             work = await nora.run_next()
             assert work is not None
             await due(door.world, work.id)
         assert door.custody.transcriber.calls == []
-        nora.runner._slots.release_and_dispatch(("portal", PERSON))
+        await nora.runner._slots.release_and_dispatch(("portal", PERSON))
         await nora.run_next()
         assert len(door.custody.transcriber.calls) == 1
     finally:

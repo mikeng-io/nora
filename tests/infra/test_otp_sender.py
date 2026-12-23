@@ -119,7 +119,7 @@ class _World:
                                       metrics=self.metrics)
 
     def process(self, adapters: dict[str, Any] | None = None, *, url: str | None = None,
-                lock_timeout_ms: int = 2000) -> OtpService:
+                lock_timeout_ms: int = 2000, nudges: Any = None) -> OtpService:
         """One process's `OtpService` on an engine of its own: a door holds no platform."""
         engine = create_sql_engine(url or self.url)
         self.engines.append(engine)
@@ -130,7 +130,7 @@ class _World:
             records=self.records, doctrine_store=self.doctrine, canary="CANARY-1",
             metrics=self.metrics, secret=b"generated-otp-storage-key",
             ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
-            clock=self.clock,
+            clock=self.clock, nudges=nudges,
         )
 
     async def admit(self, person: str, account: str, *identifiers: Identifier) -> None:

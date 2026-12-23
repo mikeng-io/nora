@@ -32,7 +32,8 @@ _LATER = frozenset({"transport_down", "busy", "access_unavailable"})
 _NOT_SENT: dict[str, DraftReason] = {
     **dict.fromkeys(("egress_blocked", "egress_block", "doctrine_leak", "empty", "empty_reply",
                      "altered"), "guard"),
-    **dict.fromkeys(("audit_write_failed", "non_engagement_pass"), "unreachable"),
+    **dict.fromkeys(("audit_write_failed", "non_engagement_pass", "hold_unconfirmed"),
+                    "unreachable"),
     **dict.fromkeys(("not_allowed_there", "unknown_room", "ambiguous_room", "unnamed_room",
                      "same_room", "unknown_source", "unmapped"), "not_allowed"),
 }

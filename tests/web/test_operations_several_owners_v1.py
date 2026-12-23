@@ -277,9 +277,8 @@ async def test_two_concurrent_submissions_of_one_identity_to_two_owners_apply_on
     first = asyncio.create_task(submit(client, "note", op_id))
     await notes.entered.wait()
     second = asyncio.create_task(submit(client, "seal", op_id))
-    key = (ContractName.INTAKE, ("person", "ada"), op_id)
     async with asyncio.timeout(5):  # until the second waits on the identity, or got through
-        while not second.done() and locks.held.get(key, (None, 0))[1] < 2:  # noqa: ASYNC110 — a waiter on the door's own lock
+        while not second.done() and [users for _, users in locks.held.values()] != [2]:  # noqa: ASYNC110 — a waiter on the door's own lock
             await asyncio.sleep(0)
     notes.gate.set()
     answers = sorted([(await first)[1]["outcome"], (await second)[1]["outcome"]])
@@ -441,7 +440,7 @@ async def test_the_identity_table_is_empty_after_a_holder_and_a_waiter_are_cance
     locks, holding = IdentityLocks(), asyncio.Event()
 
     async def _hold() -> None:
-        async with locks.hold("id"):
+        async with locks.hold(("intake", "ada", "id")):
             holding.set()
             await asyncio.Event().wait()
 
@@ -449,7 +448,7 @@ async def test_the_identity_table_is_empty_after_a_holder_and_a_waiter_are_cance
     await holding.wait()
     waiter = asyncio.create_task(_hold())
     async with asyncio.timeout(5):
-        while locks.held["id"][1] < 2:  # noqa: ASYNC110 — a waiter on the lock itself
+        while [users for _, users in locks.held.values()] != [2]:  # noqa: ASYNC110 — a waiter on the lock itself
             await asyncio.sleep(0)
     for task in (waiter, holder):
         task.cancel()

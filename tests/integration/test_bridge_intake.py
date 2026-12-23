@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.api import build_private_door, private_operations
-from nora.app.bridge_queue import DbSpeakingLocks, WorkRunner
+from nora.app.bridge_queue import WorkRunner
 from nora.app.bridge_reader import record_event, stream_name
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import NormalizedMessage
@@ -276,8 +276,7 @@ async def test_the_discord_bridges_publisher_hands_over_without_redis_and_its_wo
     runner = WorkRunner(
         store=door.store, redis=spy, ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement, slots=harness._engagement._slots,
-        db_locks=DbSpeakingLocks(door.store), adapters={PLATFORM: harness.sink},
-        metrics=harness.metrics)
+        adapters={PLATFORM: harness.sink}, metrics=harness.metrics)
     work = await door.store.claim_next(owner="w-intake", lease_seconds=60)
     assert work is not None and work.kind == "ingest" and work.event_id == envelope.event_id
     await runner._execute(work)

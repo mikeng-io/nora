@@ -17,7 +17,8 @@ from nora.domain.identity import PlatformIdentity
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import admission as engagement
 from nora.infra.sql.cognitive_graph_schema import INTENTION
-from nora.memory import Refusal, WakeFailed, parse_intention_operation
+from nora.infra.sql.room_holds import SqlRoomHolds
+from nora.memory import Refusal, Unavailable, WakeFailed, parse_intention_operation
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import AddEdge, CreateIntention, Link, Scope
 from nora.memory.wire import admission
@@ -74,7 +75,7 @@ async def test_a_held_room_refuses_wake_revisions_until_release(scenario):
     room_slots.acquire(KEY)
     admitter = service(scenario, room_slots)
     assert await revise(admitter) == Refusal("room_busy", "origin_room")
-    room_slots.release_and_dispatch(KEY)
+    await room_slots.release_and_dispatch(KEY)
     assert isinstance(await revise(admitter), Stored)
 
 
@@ -139,7 +140,7 @@ async def test_verify_ends_a_due_intention_on_the_first_tick_after_its_room_rele
     assert (rows[SUBJECT]["state"], rows[SUBJECT]["ending"]) == ("open", None)
     assert rows["roomless-due"]["ending"] == "unknown"
 
-    room_slots.release_and_dispatch(KEY)
+    await room_slots.release_and_dispatch(KEY)
     await observe.tick()
 
     row = (await _rows(scenario.engine, INTENTION))[SUBJECT]
@@ -153,31 +154,36 @@ async def test_verify_defers_a_drop_when_the_room_becomes_busy_at_the_row_lock(s
             scenario, id_, origin_room=origin, drop_when_form="deadline",
             drop_when={"at": deadline.isoformat()},
         )
-    room_slots = slots(scenario)
+    holds = SqlRoomHolds(scenario.engine)
+    room_slots = ConversationSlots(
+        maxlen=3, spawn=asyncio.create_task, policy=scenario.policy, holds=holds)
     observe = graph_observe(
         scenario.engine, lambda: deadline, Metrics(),
         room_slots=WakeRoomSlots(scenario.policy, room_slots),
     )
 
-    def acquire_after_lock(conn, cursor, statement, parameters, context, executemany):
+    def held_after_lock(conn, cursor, statement, parameters, context, executemany):
+        # A peer takes the room on the ending's own connection, so only a check that reads
+        # through that transaction can see it.
         if (statement.startswith("SELECT intention.id \nFROM intention ")
                 and "FOR UPDATE SKIP LOCKED" in statement and SUBJECT in parameters):
-            assert room_slots.try_acquire(KEY)
+            conn.connection.cursor().execute(
+                "INSERT INTO room_hold VALUES ($1, 'peer', now() + interval '60 s')", (ORIGIN,))
 
     engine = scenario.engine.sync_engine
-    sa.event.listen(engine, "after_cursor_execute", acquire_after_lock)
+    sa.event.listen(engine, "after_cursor_execute", held_after_lock)
     try:
         await observe.tick()
     finally:
-        sa.event.remove(engine, "after_cursor_execute", acquire_after_lock)
+        sa.event.remove(engine, "after_cursor_execute", held_after_lock)
 
-    assert room_slots.held(KEY)
+    assert await room_slots.taken(KEY)
     rows = await _rows(scenario.engine, INTENTION)
     row = rows[SUBJECT]
     assert rows["roomless-drop"]["ending"] == "dropped"
     assert (row["state"], row["ending"]) == ("open", None)
 
-    room_slots.release_and_dispatch(KEY)
+    await holds.release(ORIGIN, "peer")
     await observe.tick()
     row = (await _rows(scenario.engine, INTENTION))[SUBJECT]
     assert (row["state"], row["ending"], row["ended_at"]) == ("ended", "dropped", deadline)
@@ -197,7 +203,7 @@ async def test_engagement_alias_acquisition_blocks_a_wake_write(scenario):
     assert result is engagement.Admission.RUN_NOW
     assert await revise(admitter) == Refusal("room_busy", "origin_room")
 
-    room_slots.release_and_dispatch(KEY)
+    await room_slots.release_and_dispatch(KEY)
     assert isinstance(await revise(admitter), Stored)
 
 
@@ -236,7 +242,7 @@ async def test_an_inline_edge_cannot_write_from_a_held_intention(scenario):
     ))
     refused = await admitter.admit((proposal,), WAKE, (SUBJECT,))
     assert refused.outcomes == (Refusal("room_busy", "origin_room"),)
-    room_slots.release_and_dispatch(KEY)
+    await room_slots.release_and_dispatch(KEY)
     admitted = await admitter.admit((proposal,), WAKE, (SUBJECT,))
     assert isinstance(admitted.outcomes[0], Stored)
 
@@ -249,3 +255,54 @@ async def test_a_room_busy_wake_releases_without_counting(scenario):
     assert len(runner.seen) == 1
     assert (row["state"], row["attempts"]) == ("released", 0)
     assert metrics.get("nora_wake_stimulus_parked_total") == 0
+
+
+def shared(scenario, kind=SqlRoomHolds):
+    """One process's slots over its own store on the scenario's database."""
+    return ConversationSlots(maxlen=3, spawn=asyncio.create_task, policy=scenario.policy,
+                             holds=kind(scenario.engine))
+
+
+async def test_reflection_and_the_verifier_see_a_room_another_process_holds(scenario):
+    deadline = AT + timedelta(minutes=1)
+    await intention(scenario, SUBJECT, origin_room=ORIGIN, deadline=deadline)
+    speaking, reflecting = shared(scenario), shared(scenario)
+    assert await speaking.try_acquire(KEY) is not None
+    admitter = service(scenario, reflecting)
+    observe = graph_observe(
+        scenario.engine, lambda: deadline, Metrics(),
+        room_slots=WakeRoomSlots(scenario.policy, reflecting),
+    )
+    assert not reflecting.held(KEY)  # nothing of this room is in the reflecting process
+
+    assert await revise(admitter) == Refusal("room_busy", "origin_room")
+    await observe.tick()
+    assert (await _rows(scenario.engine, INTENTION))[SUBJECT]["state"] == "open"
+
+    await speaking.release_and_dispatch(KEY)
+    await observe.tick()
+    assert (await _rows(scenario.engine, INTENTION))[SUBJECT]["ending"] == "unknown"
+
+
+class _Unreadable(SqlRoomHolds):
+    async def held(self, room):
+        raise sa.exc.OperationalError("SELECT 1", {}, ConnectionResetError("gone"))
+
+
+async def test_an_unreadable_slot_is_unavailable_to_reflection_and_skipped_by_the_verifier(
+    scenario,
+):
+    deadline = AT + timedelta(minutes=1)
+    await intention(scenario, SUBJECT, origin_room=ORIGIN, deadline=deadline)
+    await intention(scenario, "roomless-due", origin_room=None, deadline=deadline)
+    unreadable = shared(scenario, _Unreadable)
+    observe = graph_observe(
+        scenario.engine, lambda: deadline, Metrics(),
+        room_slots=WakeRoomSlots(scenario.policy, unreadable),
+    )
+    outcome = await revise(service(scenario, unreadable))
+    assert isinstance(outcome, Unavailable) and not outcome.commit_uncertain
+    await observe.tick()
+    rows = await _rows(scenario.engine, INTENTION)
+    assert rows[SUBJECT]["state"] == "open"
+    assert rows["roomless-due"]["ending"] == "unknown"  # positive control: the pass ran

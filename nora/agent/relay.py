@@ -13,6 +13,7 @@ from ..domain.identity import room_handle
 from ..domain.lineage import PORTAL, room_key
 from ..domain.managed import Verdict
 from ..domain.models import PersonRef
+from ..domain.room_hold import HoldLost
 from ..domain.self_presence import KnownRoom, TransportState, platform_name
 from ..language.presence_render import state_phrase
 from ..policy import Conversation, Policy
@@ -303,12 +304,16 @@ class Relay:
         if await self._down(destination) is not None:
             return "transport_down"
         key = (destination.platform, destination.primary_id)
-        if self._slots is None or not self._slots.try_acquire(key):
+        hold = None if self._slots is None else await self._slots.try_acquire(key)
+        if hold is None:
             return "busy"
         try:
-            outcome = await say(cleared)
+            outcome = await hold.run(say(cleared))
+        except HoldLost:
+            # Words that reached the platform may have been heard; without them the room was busy.
+            outcome = "hold_lost" if hold.spoke else "busy"
         finally:
-            self._slots.release_and_dispatch(key)
+            await self._slots.release_and_dispatch(key)
         self._count("ok" if outcome == "sent" else "failed")
         return outcome
 
@@ -349,7 +354,8 @@ class Relay:
 
         # Try the destination lock without waiting so neither room interrupts or blocks the other.
         key = (destination.platform, destination.primary_id)
-        if not self._slots.try_acquire(key):
+        hold = await self._slots.try_acquire(key)
+        if hold is None:
             self._count("busy")
             return {
                 "status": "unavailable",
@@ -357,14 +363,17 @@ class Relay:
                         "go and they can ask again.",
             }
         try:
-            outcome = await self._speak(
-                self._occasion_for(
-                    destination=destination,
-                    requester=cleared.requester,
-                    text=cleared.outbound,
-                    from_platform=from_platform,
-                )
-            )
+            try:
+                outcome = await hold.run(self._speak(
+                    self._occasion_for(
+                        destination=destination,
+                        requester=cleared.requester,
+                        text=cleared.outbound,
+                        from_platform=from_platform,
+                    )
+                ))
+            except HoldLost:
+                outcome = "hold_lost" if hold.spoke else UNSENT
             await self._end_draft(destination, cleared.requester, text, outcome)
         except BaseException:
             await self._end_draft(destination, cleared.requester, text, "")
@@ -372,7 +381,7 @@ class Relay:
         finally:
             # One call in a `finally` (the tag path's and the tick's rule): a
             # turn that dies must not strand whatever queued behind it.
-            self._slots.release_and_dispatch(key)
+            await self._slots.release_and_dispatch(key)
 
         if outcome != "sent":
             self._count("failed")

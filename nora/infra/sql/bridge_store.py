@@ -19,10 +19,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import line_change
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.turn_step import TurnStep
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.work_nudges import nudge_after_commit
 
 from .schema import (
     BRIDGE_ACTION,
@@ -38,8 +40,6 @@ WORK_KINDS = frozenset({
     "receipt",
 })
 
-#: Share the speaking lock key with expiry probes because a mismatch could reclaim a live turn.
-SPEAK_LOCK_NS = "nora-bridge-speak"
 #: SQLSTATE classes that condemn the data: data exception, program limit exceeded.
 _DATA_REFUSED = frozenset({"22", "54"})
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
@@ -110,6 +110,12 @@ async def _tell_of_turns(conn: AsyncConnection, *changed: Mapping[Any, Any]) -> 
     for holder in {row["conversation_id"] for row in changed
                    if row["kind"] == "turn" and row["platform"] == PORTAL}:
         await publish(conn, line_change(holder))
+
+
+def _nudge_room(conn: AsyncConnection, row: Mapping[Any, Any]) -> None:
+    """Have the room's work looked at once this commits, at the row's own due time if it has one."""
+    nudge_after_commit(conn, WorkKind.ROOM, room_key(row["platform"], row["conversation_id"]),
+                       row.get("due_at"))
 
 
 class SqlBridgeStore:
@@ -239,6 +245,7 @@ class SqlBridgeStore:
             values["due_at"] = due_at
         await conn.execute(pg_insert(BRIDGE_WORK).values(
             **values).on_conflict_do_nothing(constraint="uq_bridge_work_obligation"))
+        _nudge_room(conn, values)
 
     async def retain_obligation(
         self, conn: AsyncConnection, *, event_id: str | None, kind: str,
@@ -358,12 +365,15 @@ class SqlBridgeStore:
                 "   || jsonb_build_object('waiting_for', CAST(:waiting_for AS text)) END,"
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
-                " AND state = 'running' RETURNING kind, platform, conversation_id"),
+                " AND state = 'running' RETURNING kind, platform, conversation_id, due_at"),
                 {"s": seconds, "id": work_id, "g": generation,
                  "waiting": int(seconds is None or waiting_for is not None),
                  "waiting_for": waiting_for,
                  "observed_at": sql_clock(conn, None)})
-            await _tell_of_turns(conn, *parked.mappings())
+            rows = parked.mappings().all()
+            await _tell_of_turns(conn, *rows)
+            for row in rows:
+                _nudge_room(conn, row)
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
                           generation: int, state: str,
@@ -392,6 +402,8 @@ class SqlBridgeStore:
         if ended is None:
             return False
         await _tell_of_turns(conn, ended)
+        # A retry is due again, and an ended arrival lets the room's next one be taken.
+        _nudge_room(conn, ended)
         return True
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
@@ -430,7 +442,7 @@ class SqlBridgeStore:
             return [_work(r) for r in rows.mappings()]
 
     async def expire_leases(self) -> int:
-        """Require both lease expiry and absence of the speaking lock because delayed heartbeats
+        """Require both lease expiry and no live hold on the room because delayed heartbeats
         can make an active turn look dead.
         """
         async with self._engine.begin() as conn:
@@ -441,19 +453,15 @@ class SqlBridgeStore:
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE state='running' AND leased_until < now()"
                 " AND NOT EXISTS ("
-                "   SELECT 1 FROM pg_locks l"
-                "   WHERE l.locktype = 'advisory' AND l.granted"
-                "     AND l.database = (SELECT oid FROM pg_database"
-                "                        WHERE datname = current_database())"
-                "     AND l.objsubid = 2"  # the two-int advisory form
-                "     AND l.classid = hashtext(:ns)::oid"
-                "     AND l.objid = hashtext("
-                "       bridge_work.platform || ':' ||"
-                "       bridge_work.conversation_id)::oid"
+                "   SELECT 1 FROM room_hold h"
+                "   WHERE h.room = bridge_work.platform || ':' || bridge_work.conversation_id"
+                "     AND h.held_until >= now()"
                 " ) RETURNING kind, platform, conversation_id"),
-                {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
+                {"observed_at": sql_clock(conn, None)})
             expired = res.mappings().all()
             await _tell_of_turns(conn, *expired)
+            for row in expired:
+                _nudge_room(conn, row)
             return len(expired)
 
     async def renew_lease(self, work_id: int, *, generation: int,

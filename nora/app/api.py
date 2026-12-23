@@ -53,6 +53,7 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.room_hold import RoomHolds
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
 from nora.location import (
@@ -229,6 +230,7 @@ def build_public_door(
     fresh_proof_seconds: float | None = None,
     statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
+    identities: RoomHolds | None = None,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
     of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
@@ -287,8 +289,7 @@ def build_public_door(
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
-        changes=changes,
-        reports=reports,
+        changes=changes, identities=identities, reports=reports,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:

@@ -1,6 +1,7 @@
 """Claim each eligible room's stimuli under one reflection pass ID."""
 
 import asyncio
+import functools
 from dataclasses import replace
 from datetime import timedelta
 
@@ -8,6 +9,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.app.wake_rooms import hold_room
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -29,11 +31,11 @@ POLICY = WakePolicy(
 )
 
 
-def claim_store(scenario, *, running_called=frozenset()):
+def claim_store(scenario):
     access = IdentityAccess.for_files(scenario.persons, scenario.policy)
     return wire.wake_claims(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        running_called=running_called,
+        hold_room=functools.partial(hold_room, scenario.policy),
     )
 
 

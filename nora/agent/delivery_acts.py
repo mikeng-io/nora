@@ -44,7 +44,6 @@ class DeliveryActs:
         self._envelope = envelope
         self._scope = scope
         self._revisions = revisions
-        self.running_called: set[tuple[str, str]] = set()
 
     @contextmanager
     def pass_scope(
@@ -73,15 +72,7 @@ class DeliveryActs:
             ),
             self._envelope,
         ):
-            # The delivery outcome can precede the final tool receipt and expression.
-            key = (unit, ctx.tag_id)
-            if occasion == "called":
-                self.running_called.add(key)
-            try:
-                yield
-            finally:
-                if occasion == "called":
-                    self.running_called.discard(key)
+            yield
 
     async def run(
         self, executor: str, target: ConversationTarget, event: str, ordinal: int,

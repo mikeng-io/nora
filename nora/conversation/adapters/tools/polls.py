@@ -22,6 +22,7 @@ _OUTCOMES = {
         "The {act} may or may not have reached the room. Do not retry it or say it did."),
     "send_failed": ("unavailable", "The {act} was not posted. Say so plainly."),
     "audit_write_failed": ("unavailable", "The {act} was not posted. Say so plainly."),
+    "hold_unconfirmed": ("unavailable", "The {act} was not posted. Say so plainly."),
     "poll_spent": ("refused", "You already posted or tried a poll this turn. Post no other."),
     "unsupported": ("unavailable", "{platform} cannot carry this. Answer in words."),
 }
