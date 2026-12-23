@@ -140,8 +140,19 @@ def deed_account_permits(
 ) -> bool:
     """Whether the member may be told a deed's account: its sentence, outcome and time.
     The deed row itself stays internal; a roomless or operator deed reaches nobody."""
+    return image.get("origin_room") is not None and skill_account_permits(
+        scope, image=image, places=places, removed=removed, social_blocked=social_blocked)
+
+
+def skill_account_permits(
+    scope: MemberScope, *, image: Mapping[str, Any], places: Mapping[str, Place],
+    removed: bool, social_blocked: bool,
+) -> bool:
+    """Whether the member may be told a learned skill's account: the room limits of any row. It
+    keeps the internal exposure of the deeds it was learned from, so its row stays inside; one
+    learned over a whole unit has no room of its own, and its evidence decides."""
     exposure = image.get("exposure")
-    if removed or social_blocked or image.get("origin_room") is None or exposure == "operator":
+    if removed or social_blocked or exposure == "operator":
         return False
     return _in_view(scope, image, places, exposure=exposure)
 

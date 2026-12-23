@@ -58,7 +58,8 @@ async def runtime(
         engagement=engagement,
         slots=slots,
         db_locks=DbSpeakingLocks(bridge_store),
-        adapters={**registry.adapters, PORTAL: PortalSurface(hold_files=hold_files)},
+        adapters={**registry.adapters, PORTAL: PortalSurface(
+            hold_files=hold_files, record_step=bridge_store.record_step)},
         # Claims only rows of LIVE platforms: a degraded platform's work
         # stays pending until its identity is registered. The portal is always live.
         live_platforms=lambda: live() | {PORTAL},

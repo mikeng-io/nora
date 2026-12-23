@@ -21,6 +21,7 @@ from nora.conversation.domain.direct_transcript import DirectAccess as DirectAcc
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
 from nora.conversation.domain.line_files import is_line_file_key as is_line_file_key
+from nora.conversation.domain.portal_message import ATTACHMENTS_MAX as ATTACHMENTS_MAX
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
 from nora.conversation.domain.portal_message import SentFiles as SentFiles
 

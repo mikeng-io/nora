@@ -217,7 +217,8 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         store=bridge, redis=None, ingest=ingest, engagement=engagement,
         slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),
         adapters={sink.platform: sink, PORTAL: PortalSurface(
-            hold_files=portal_custody(world.engine, blobs=custody and custody.blobs))},
+            hold_files=portal_custody(world.engine, blobs=custody and custody.blobs),
+            record_step=bridge.record_step)},
         metrics=metrics,
         allowlist=world.policy, access=access,
         live_platforms=lambda: frozenset({PORTAL}),

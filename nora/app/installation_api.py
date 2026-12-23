@@ -1,0 +1,82 @@
+"""Route declaration for `system` `installations`: what this installation of Nora offers and allows,
+the same one item for everyone signed in (docs/design/api/contracts.md)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, Field
+
+from nora.conversation import ATTACHMENTS_MAX
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadOutcome,
+    ReadRequest,
+    Scope,
+    ScopeKind,
+)
+from nora.web.v1 import CollectionRoute
+
+if TYPE_CHECKING:
+    from nora.config import Config
+
+_DAY_SECONDS = 86_400
+
+
+class Uploads(BaseModel):
+    """What may be sent to Nora with a message."""
+
+    size: int = Field(description="The most bytes one file may have.")
+    count: int = Field(description="The most files one message may carry.")
+    media_types: list[str] | None = Field(description="The types taken; null for every type.")
+    voice_seconds: int | None = Field(
+        description="The longest a voice note may be; null when only its size counts.")
+
+
+class InstallationItem(BaseModel):
+    """What a person's client needs to know of the Nora it speaks with. What is switched off is
+    null. No setting's name, host, version or credential's presence belongs in it."""
+
+    id: str = Field(description="Always `installation`: there is one.")
+    timezone: str = Field(description="The IANA name of the zone that Nora's days are in.")
+    map_seconds: int | None = Field(
+        description="How far back the map goes: a position is kept for so long. Null while no "
+        "positions are read.")
+    uploads: Uploads | None = Field(description="Null while no files are taken in.")
+
+
+def installation_item(cfg: Config) -> InstallationItem:
+    """What the settings say this installation offers."""
+    presence, media = cfg.presence, cfg.media
+    return InstallationItem(
+        id="installation", timezone=cfg.cognition.timezone,
+        map_seconds=presence.retention_days * _DAY_SECONDS if presence.enabled else None,
+        uploads=Uploads(size=media.max_bytes, count=ATTACHMENTS_MAX, media_types=None,
+                        voice_seconds=None) if media.enabled and media.rustfs.enabled else None)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def installations_route(
+    installation: InstallationItem, *, clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[InstallationItem]:
+    """Declare `system` `installations`: one item, read from the settings the door started with."""
+
+    async def _list(_request: ReadRequest) -> Read[Page[InstallationItem]]:
+        return Read(outcome=ReadOutcome.OK, payload=Page(items=(installation,), order="id"),
+                    observed_at=clock(), source="system.installations",
+                    scope=Scope(kind=ScopeKind.INSTALLATION))
+
+    return CollectionRoute(
+        contract=ContractName.SYSTEM, collection="installations", stable_name="installations",
+        item_type=InstallationItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        description="What this installation of Nora offers and allows: one item, the same for "
+        "everyone signed in.",
+    )
