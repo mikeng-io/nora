@@ -1481,7 +1481,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @media (min-width: 640px) and (max-height: 580px) { .rail { overflow: hidden auto; scrollbar-width: none; } }
 /* What scrolls cuts off the name beside an icon, so there the menu opens to its names, for whoever points at it or goes through it with keys. */
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 580px) {
-  .rail { transition: width .16s var(--in); }
+  /* A finger that was lifted leaves the row it touched pointed at. */
+  @media (hover: none) { .rail :is(a, button):hover .l { opacity: 0; } }
   .rail:has(:focus-visible) { width: 220px; align-items: stretch; box-shadow: var(--shadow); }
   .rail:has(:focus-visible) :is(.nav, .find) { width: auto; justify-content: flex-start; padding: 0 14px; }
   .rail:has(:focus-visible) :is(a, button) .l { position: static; padding: 0; background: none; color: inherit; font-size: 15px; opacity: 1; transition: none; }
