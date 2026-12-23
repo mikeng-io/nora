@@ -29,7 +29,6 @@ async def test_the_readwrite_engine_can_write(clean_pg_url):
         await engine.dispose()
 
 
-@pytest.mark.fresh_database
 async def test_a_refused_write_does_not_list_the_values_it_carried(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
