@@ -536,6 +536,10 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
 #: One append-only row, number `n`, citing the stable key-0 parents.
 APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     **managed_rows.APPEND,
+    "place_operation": lambda n: {
+        "actor": "p", "id": _uuid("po", n), "kind": "save_place", "subject": "place:0123456789ab",
+        "digest": f"{n:064x}", "outcome": "complete", "revision": n,
+    },
     "music_operations": lambda n: {
         "actor": "p", "id": _uuid("mo", n), "kind": "add", "unit": "u", "digest": f"{n:064x}",
         "outcome": "complete", "revision": n,

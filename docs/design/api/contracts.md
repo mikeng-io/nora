@@ -56,6 +56,7 @@ of several owners; a collection is never shared by two.
 | `intake` | | message, pick, approval | conversation |
 | | | stop, dispute, forget, correction | memory |
 | | | naming or refusing a face or thing, removing a [reference](../media/recognition.md#where-references-come-from) | media |
+| | | save_place, rename_place, remove_place: a [saved place](../location/README.md#place-resolution) | location |
 | | unplaced events | an event, a woken utterance, a roster observation or a reading from a source | the source's area |
 | `presence` | positions, stays, trips, places, time together | none | location |
 | | activity | none | people |
@@ -97,6 +98,9 @@ one's exact name and shape.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
 - A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
+- *Places* are the saved places of the circles the caller shares now. One of any other
+  circle does not exist for them: not in the list, not by its id, and not in what an
+  operation on it answers.
 - In `system`, a person's *health* is what Nora [recorded of each of her
   parts](../web/status.md) that is switched on: whether it works, since when it does not, and
   what was interrupted before. It is told from readings of the source itself and never from
@@ -119,7 +123,7 @@ one's exact name and shape.
 
 Everything a person does that Nora should know of is one `intake` operation that
 records an [item](../cognition/graph.md#five-kinds) as theirs: a message, a pick, a
-stop, an approved draft, a dispute, a request to forget. Where code can settle it, such
+stop, an approved draft, a dispute, a request to forget, a place they keep. Where code can settle it, such
 as a [stop](../web/threads.md#what-a-person-can-do), it has taken effect when the
 operation completes. Where it needs meaning, it is recorded and Nora takes it up: the
 operation is complete once that record is durable, and what she does about it is read

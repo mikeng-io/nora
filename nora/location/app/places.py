@@ -208,7 +208,7 @@ class PlaceOperations:
         return await self._store.save(change, circles[0])
 
     async def _own_ids(self, actor: str) -> frozenset[str]:
-        own = AdmittedPerson(actor, frozenset(), frozenset())
+        own = AdmittedPerson(actor, frozenset(), frozenset(), frozenset())
         _, targets = await self._positions.resolve_targets([actor], {actor: own})
         return frozenset(known for target in targets for known in target.identity_ids)
 

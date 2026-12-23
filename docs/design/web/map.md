@@ -91,7 +91,8 @@ The map is where some things are easiest to say. It adds no way of recording the
   any other and she follows it up.
 - **Saving a place is the person's own act.** Code records it as a
   [saved place](../location/README.md#place-resolution) with its name, its circle and who
-  saved it. The person sees who will see it before they save it.
+  saved it. The person sees who will see it before they save it, and only they can rename
+  or remove it.
 
 ## Live movement
 

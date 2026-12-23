@@ -24,7 +24,7 @@ class AdmittedPerson:
     person_id: str
     circles: frozenset[str]
     units: frozenset[str]
-    rooms: frozenset[RoomKey] = frozenset()
+    rooms: frozenset[RoomKey]
 
 
 @dataclass(frozen=True, slots=True)

@@ -412,6 +412,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -734,6 +735,7 @@ ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_operations PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_music_work PRIMARY KEY (kind, subject);
 ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
+ADD CONSTRAINT pk_place_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
@@ -1161,6 +1163,7 @@ ALTER TABLE ONLY public.otp_challenge
 ALTER TABLE ONLY public.otp_claim
 ALTER TABLE ONLY public.pending_pass_stimulus
 ALTER TABLE ONLY public.person_consent
+ALTER TABLE ONLY public.place_operation
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
@@ -1987,6 +1990,10 @@ CONSTRAINT ck_otp_claim_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_person_consent_consent CHECK ((consent = 'recognition'::text)),
 CONSTRAINT ck_person_consent_ids CHECK (((length(person_id) > 0) AND (length(set_by) > 0))),
 CONSTRAINT ck_person_consent_state CHECK ((state = ANY (ARRAY['off'::text, 'on'::text])))
+CONSTRAINT ck_place_operation_actor CHECK ((length(actor) > 0)),
+CONSTRAINT ck_place_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_place_operation_kind CHECK ((kind = ANY (ARRAY['save_place'::text, 'rename_place'::text, 'remove_place'::text]))),
+CONSTRAINT ck_place_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL) AND (subject IS NOT NULL)) OR ((outcome = ANY (ARRAY['denied'::text, 'rejected'::text])) AND (reason IS NOT NULL) AND (reason = ANY (ARRAY['no_such_room'::text, 'circle_unclear'::text, 'no_such_place'::text, 'not_yours'::text, 'stale_revision'::text])))))
 CONSTRAINT ck_platform_object_state_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_platform_object_state_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_platform_object_state_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2055,6 +2062,7 @@ CONSTRAINT ck_presence_places_graph_inferred_detail CHECK (((basis = 'inferred':
 CONSTRAINT ck_presence_places_graph_kind CHECK ((kind = 'aggregate'::text)),
 CONSTRAINT ck_presence_places_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_presence_places_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_presence_places_saved CHECK (((saved_by IS NULL) = (saved_at IS NULL))),
 CONSTRAINT ck_presence_places_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((name IS NOT NULL) AND (lat IS NOT NULL) AND (lng IS NOT NULL))))
 CONSTRAINT ck_presence_stays_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_presence_stays_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2843,6 +2851,7 @@ CREATE TABLE public.otp_challenge (
 CREATE TABLE public.otp_claim (
 CREATE TABLE public.pending_pass_stimulus (
 CREATE TABLE public.person_consent (
+CREATE TABLE public.place_operation (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
 CREATE TABLE public.presence_corridor_speed (
@@ -4326,6 +4335,7 @@ actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
 actor_id text,
 actor_status text NOT NULL,
 adaptor_name text NOT NULL,
@@ -4864,6 +4874,7 @@ digest constant text := md5(p_payload);
 digest text NOT NULL,
 digest text NOT NULL,
 digest text NOT NULL,
+digest text NOT NULL,
 digest.digest AS sha256,
 digest.digest AS sha256,
 direct_owner text,
@@ -5322,6 +5333,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5467,6 +5479,7 @@ kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'miss'::text NOT NULL,
 kind text DEFAULT 'reminder'::text NOT NULL,
+kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
@@ -5790,6 +5803,7 @@ nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 nora_graph_search_project(
 not_before timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 note text,
+note text,
 note_id text,
 note_id text,
 note_id text,
@@ -6008,6 +6022,7 @@ origin_room text,
 origin_room text,
 outcome text DEFAULT ''::text NOT NULL,
 outcome text DEFAULT 'started'::text NOT NULL,
+outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
@@ -6304,6 +6319,7 @@ reason text,
 reason text,
 reason text,
 reason text,
+reason text,
 reasoning text,
 reasoning text,
 reasoning text,
@@ -6379,6 +6395,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -6830,6 +6847,7 @@ revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint NOT NULL,
+revision bigint,
 revision integer DEFAULT 0 NOT NULL,
 revision integer DEFAULT 1 NOT NULL,
 revision integer NOT NULL,
@@ -6867,6 +6885,8 @@ s.image)::text))
 sample_count integer DEFAULT 0,
 sample_count integer DEFAULT 0,
 sample_count integer NOT NULL,
+saved_at timestamp with time zone,
+saved_by text,
 saved_place_id text,
 saved_place_id text,
 saved_place_id text,
@@ -7156,6 +7176,7 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject text,
 subject uuid NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,

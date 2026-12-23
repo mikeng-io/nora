@@ -67,7 +67,7 @@ class PositionReads:
         self._clock = clock
 
     async def snapshot_access(self, viewer: str) -> dict[str, AdmittedPerson]:
-        """Everyone `viewer` may see now; raises when any part of that cannot be read."""
+        """Everyone `viewer` may see on the map now, asked anew on every call."""
         rooms = await self._named_rooms(viewer)
         if isinstance(rooms, CheckResult):
             raise _Unsettled
@@ -93,7 +93,7 @@ class PositionReads:
         ordered_ids: list[str],
         admitted: Mapping[str, AdmittedPerson],
     ) -> tuple[dict[str, str], list[PositionTarget]]:
-        """The names and read targets of those who are active and not held."""
+        """The name and identity family of each of `ordered_ids` who is active and not held."""
         names: dict[str, str] = {}
         targets: list[PositionTarget] = []
         for person_id in ordered_ids:

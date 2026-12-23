@@ -53,7 +53,9 @@ else, so either can be down without the other.
 - Saved places are static landmarks refreshed on a slow schedule that never outpaces
   the back-off. Each saved place is its own place, with its own id and name, and is
   never merged with another, even one at the same spot in another circle; a stay
-  belongs to the nearest saved place that reaches it.
+  belongs to the nearest of them that reaches it. A place a [person
+  saved](../location/README.md#place-resolution) is not the provider's: a refresh leaves it
+  alone and no stay belongs to it.
 - A live read may ask the collector to refresh one person now. The collector paces
   that request against its own back-off, never past it.
 

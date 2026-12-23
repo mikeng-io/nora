@@ -1,4 +1,4 @@
-"""Shapes every contract of Nora's API shares."""
+"""Shapes that every contract shares, so one thing has one form whoever serves it."""
 
 from __future__ import annotations
 
@@ -6,14 +6,14 @@ from pydantic import BaseModel
 
 
 class PersonRef(BaseModel):
-    """A person the caller may see: Nora's id and the name they go by, null when untold."""
+    """A person as another resource names them; `name` is null when it cannot be told."""
 
     id: str
     name: str | None
 
 
 class RoomRef(BaseModel):
-    """A room the caller may see: the id the rooms list gives it, and its name or null."""
+    """A room as another resource names it; `name` is null when it cannot be told."""
 
     id: str
     name: str | None

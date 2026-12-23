@@ -2989,7 +2989,7 @@
     "type": "object"
    },
    "PersonRef": {
-    "description": "A person the caller may see: Nora's id and the name they go by, null when untold.",
+    "description": "A person as another resource names them; `name` is null when it cannot be told.",
     "properties": {
      "id": {
       "title": "Id",
@@ -3715,7 +3715,7 @@
     "type": "object"
    },
    "RoomRef": {
-    "description": "A room the caller may see: the id the rooms list gives it, and its name or null.",
+    "description": "A room as another resource names it; `name` is null when it cannot be told.",
     "properties": {
      "id": {
       "title": "Id",

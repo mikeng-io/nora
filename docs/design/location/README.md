@@ -8,13 +8,14 @@ links:
   - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/presence/README.md, rel: uses}
   - {to: docs/design/agent/plugins.md, rel: uses}
+  - {to: docs/design/api/contracts.md, rel: uses}
 ---
 
 # Location
 
 Location answers questions about places and movement: where someone is or has been,
-how to get somewhere, what a place is, and what the conditions are now. It reads; it
-holds no store of its own. People's positions come from [presence](../presence/README.md),
+how to get somewhere, what a place is, and what the conditions are now. It reads, and
+writes one thing: a place a person [saves](#place-resolution). People's positions come from [presence](../presence/README.md),
 and what she may say about a place or a person is set by
 [boundaries](../cognition/boundaries.md).
 
@@ -52,7 +53,8 @@ episodes-only. It is a separate read of [Nora's API](../api/contracts.md), made 
 signed-in viewer rather than a room. No pass, tool or
 [MCP client](../api/callers.md#mcp) can call it. For each person [that viewer may see](../web/map.md#who-sees-whom)
 it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records)
-and the line of one chosen trip. The fixes stay with the collector; nothing this read
+and the line of one chosen trip, and for each circle the viewer shares its saved places,
+each with its own point. The fixes stay with the collector; nothing this read
 returns is stored, enters a model's context or goes into an outside query.
 
 ## Place resolution
@@ -61,6 +63,22 @@ A household place is a named landmark, not a person's position. A name resolves
 against operator and saved places first, within the room's permitted circle, and only
 then against a public lookup. A name that is unknown or outside the circle falls
 through to the public lookup without revealing that a guarded place exists.
+
+A **saved place** belongs to one location circle. The provider holds some, which the
+[collector](../presence/README.md#the-spatial-collector) refreshes; a person saves others
+through [Nora's API](../api/contracts.md). Both are found by the same rule.
+
+- **A person saves into a circle of theirs**, named by a room they are in where location is
+  enabled: the circle that holds most of that room. Where two hold it alike, nothing is
+  saved, because who would see it is not clear.
+- **Only who saved a place may rename or remove it.** One the provider holds is changed at
+  the provider. A removed place is gone from her own resolution in the same moment.
+- **It names a place and nothing more.** It is never matched with a stay, so nobody renames
+  or moves another person's home by saving one beside it, and of two places with one name
+  the provider's comes first.
+- **A home** is a saved place where the computed stays say a person lives. It is said to be
+  somebody's only to a viewer they share with, and only while they share. A home learned
+  where no place is saved is not shown as one.
 
 A saved place's coordinate may stand in for a route the person asked for, inside code.
 The model sees only the place's name.
