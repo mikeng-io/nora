@@ -57,6 +57,14 @@ def _stop_reason_of(result: Any) -> str | None:
     return reason if isinstance(reason, str) else None
 
 
+def _ended(result: Any, guard: ReplyGuard) -> tuple[str | None, str]:
+    """How the loop stopped, and its prose. One the guard ended over a call that kept failing
+    stopped as at the limit of its calls: the SDK's words for it are not hers."""
+    if guard.gave_up:
+        return "limit_turns", ""
+    return _stop_reason_of(result), factory.final_text(result)
+
+
 _REPLY_REPAIR_INSTRUCTION = (
     "You wrote your answer as prose instead of sending it. Call message_send now "
     "with only text, preserving the wording and meaning. Leave room out."
@@ -215,8 +223,7 @@ class LiveAgentRunner:
         baseline = len(agent.messages)
         try:
             result = await factory.invoke(agent, tag_message, invocation_state={}, limits=limits)
-            stop_reason = _stop_reason_of(result)
-            text = factory.final_text(result)
+            stop_reason, text = _ended(result, guard)
             followed_up = False
             # `end_turn` ONLY: the one stop that means she finished on her own. A
             # cap, a guardrail, a stop sequence or an unreadable reason is not a
@@ -229,8 +236,7 @@ class LiveAgentRunner:
                     result = await factory.invoke(
                         agent, message, invocation_state={}, limits=remaining or {},
                     )
-                    stop_reason = _stop_reason_of(result)
-                    text = factory.final_text(result)
+                    stop_reason, text = _ended(result, guard)
             repaired = await self._repair_owed_reply(
                 agent, guard, limits, force_reply_send, followed_up, stop_reason, text)
             if repaired is not None:

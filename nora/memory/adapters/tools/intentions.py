@@ -462,7 +462,27 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
+def _left_out(field: str, raw: dict) -> str:
+    """All that this operation still needs, at once: each try sends the whole prompt again."""
+    condition = raw.get("condition")
+    untyped = isinstance(condition, dict) and condition.get("form") == "untyped"
+    notes = []
+    if raw.get("deadline") is None and (
+            field == "deadline" or (untyped and raw.get("form") == "achieve")):
+        notes.append("Add deadline, the time after which this no longer matters, as an ISO 8601 "
+                     "timestamp with an offset.")
+    if raw.get("delivery") == "choose_moment" and "trigger" not in raw:
+        notes.append("Add trigger, which choose_moment needs. For a time: "
+                     '{"kind": "time", "at": "2026-10-02T15:00:00+08:00"}.')
+    return " ".join(notes)
+
+
 def _invalid_field(field: str, raw: dict) -> str:
+    if field in ("deadline", "trigger") and (left_out := _left_out(field, raw)):
+        return left_out
+    if field == "trigger" and raw.get("delivery") == "when_it_comes_up":
+        return ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment. "
+                "Otherwise leave trigger out.")
     part, _, leaf = field.partition(".")
     condition = raw.get(part)
     form = condition.get("form") if isinstance(condition, dict) else None
