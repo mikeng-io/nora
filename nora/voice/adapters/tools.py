@@ -148,8 +148,8 @@ def _make_music_read(deps):
 
     async def music_read() -> dict:
         """Read what music is on: in this Discord voice channel, or on the
-        group's shared list elsewhere. Call this when somebody asks what song
-        is on.
+        group's shared list elsewhere. Call this when somebody asks about the
+        music.
 
         Returns `status`: ok (`title` is on now; off Discord `next` lists what
         follows, in order), nothing_found or unavailable, with a `note`.
