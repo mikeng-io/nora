@@ -104,6 +104,35 @@ test.each([
   expect(ticked()).toEqual(then);
 });
 
+type Line = { title?: string; who?: string; note?: string };
+const rows = (...lines: Line[]) => lines.map((l) => ({ title: "Passport", tick: true, ...l }));
+const bring = (...who: string[]) => [{ type: "List", props: { title: "Bring", rows: rows(...who.map((w) => ({ who: w }))) } }];
+const noted = (...notes: string[]) => [{ type: "List", props: { rows: rows(...notes.map((note) => ({ note }))) } }];
+const bags = (...notes: string[]) => [{ type: "List", props: { groups: notes.map((note) => ({ title: "Bag", note, rows: rows({}) })) } }];
+const packs = (text: string) => [{ type: "Section", props: { title: "Pack", text } }, list(["Passport"])];
+
+test.each([
+  ["another is put first", bring("Ann", "Ben"), bring("Cy", "Ann", "Ben"), [false, true, false]],
+  ["the ticked one is taken out", bring("Ann", "Ben"), bring("Ben"), [false]],
+  ["two change places", bring("Ann", "Ben"), bring("Ben", "Ann"), [false, true]],
+  ["it is given to another", bring("Ann"), bring("Ben"), [false]],
+  ["two told apart by a note change places", noted("Ann's", "Ben's"), noted("Ben's", "Ann's"), [false, true]],
+  ["a group of one name with another note is taken out", bags("Ann's", "Ben's"), bags("Ben's"), [false]],
+  ["the heading says another's name", packs("Ann's"), packs("Ben's"), [false]],
+])("a line's tick is its own when %s", async (_, before, after, then) => {
+  await read(before);
+  await tick(0);
+  await open();
+  await read(after);
+  expect(ticked()).toEqual(then);
+});
+
+test("a tick kept by position is not taken over to words that the list has twice", async () => {
+  byPosition(["Passport", "Passport", "Towel"], "Bring", "[0,2]");
+  await read([{ type: "List", props: { title: "Bring", rows: rows({ who: "Ann" }, { who: "Ben" }, { title: "Towel" }) } }]);
+  expect(ticked()).toEqual([false, false, true]);
+});
+
 test("a tick keeps those made meanwhile in another tab", async () => {
   await read([list(["A", "B", "C"])]);
   await tick(0);
