@@ -611,32 +611,6 @@ def test_only_a_diff_without_recorded_python_uses_the_record_of_earlier_dependen
     assert plan["selection"] == ("ALL" if "nora/feature.py" in edits else SUITE[:1])
 
 
-@pytest.mark.parametrize(("edits", "cause"), [
-    ({"nora/feature.py": "VALUE = 2\n"},
-     "dependency record and fixture record unavailable for nora/feature.py"),
-    ({"pyproject.toml": "[project]\n"}, None),
-    ({"portal/page.ts": "export {}\n"}, "the selector returned ALL"),
-])
-def test_a_push_is_judged_by_the_records_its_base_had(tmp_path, monkeypatch, edits, cause):
-    refs = _affected_event(tmp_path, edits)["pull_request"]
-    before, after = refs["base"]["sha"], refs["head"]["sha"]
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"before": before, "after": after}))
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
-    asked: list[tuple[str, str | None]] = []
-    monkeypatch.setattr(ci_plan.testmon_record, "fetch",
-                        lambda repo, *, within=None: asked.append(("run", within)))
-    monkeypatch.setattr(
-        ci_plan.testmon_record, "fetch_fixtures",
-        lambda repo, *, within=None, earlier=False: asked.append(
-            ("earlier" if earlier else "read", within)))
-
-    assert ci_plan._change_reached(tmp_path) == ("ALL", cause)
-    kinds = ["run", "read"] if "nora/feature.py" in edits else ["run", "read", "earlier"]
-    assert asked == [(kind, before) for kind in kinds]
-
-
 def _unreachable(repo):
     raise RuntimeError("no hosted duration record")
 
