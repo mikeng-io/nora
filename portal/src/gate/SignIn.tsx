@@ -4,7 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { demo, sampled } from "../api/demo";
 import { inLanguage, t } from "../i18n";
-import { signedOut } from "../shell/session";
+import { neverLeft, signedOut } from "../shell/session";
 import { Brand } from "./Brand";
 import { CodeSteps } from "./CodeSteps";
 import { LegalLinks } from "./Legal";
@@ -26,7 +26,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
   const { history } = useRouter();
   const ended = useRouterState({ select: (s) => s.location.state.ended });
   // Whoever was here before, the next person starts from nothing.
-  useEffect(() => signedOut(ended), []);
+  useEffect(() => signedOut(ended || neverLeft()), []);
   const enter = () => {
     // Other open pages may still show whoever was here before; they ask again now rather than once this one has loaded.
     signedOut();

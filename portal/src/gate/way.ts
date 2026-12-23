@@ -9,6 +9,9 @@ declare module "@tanstack/react-router" {
 export function wanted(next: unknown): string | undefined {
   const url = typeof next === "string" ? attempt(() => new URL(next, location.origin), null) : null;
   if (url?.origin !== location.origin) return undefined;
+  // The router takes an address whatever its case and however it is coded.
+  const path = attempt(() => decodeURIComponent(url.pathname), "//");
+  if (/^\/(\/|sign-in\/*$)/i.test(path)) return undefined;
   const to = url.pathname + url.search + url.hash;
-  return /^\/(?!$|\/|sign-in\b)/.test(to) ? to : undefined;
+  return to === "/" ? undefined : to;
 }

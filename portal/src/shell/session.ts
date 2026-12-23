@@ -74,6 +74,9 @@ export function askAgain() {
   become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
 }
 
+/** Whether the last one here never signed out. Where nobody is signed in all the same, their session ended by itself. */
+export const neverLeft = () => last() !== null;
+
 /** Someone leaves, or is about to come. `ended`: nobody asked for it, their session ended by itself. */
 export function signedOut(ended = false) {
   attempt(() => localStorage.removeItem(LAST), undefined);

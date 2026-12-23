@@ -10,6 +10,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   localStorage.clear();
   sessionStorage.clear();
@@ -52,7 +53,7 @@ async function signIn() {
 
 test("only a page of this portal is a way back, however the link is written", () => {
   expect(["/documents/doc-hill?version=2&talk", "/circle?who=a#b", `${location.origin}/you`].map(wanted)).toEqual(["/documents/doc-hill?version=2&talk", "/circle?who=a#b", "/you"]);
-  expect(["https://evil.example/you", "//evil.example", "/\\evil.example", "/.//evil.example", "javascript:alert(1)", "http://", "/", "/sign-in?next=/you", "", 5, undefined].map(wanted)).toEqual(Array(11).fill(undefined));
+  expect(["https://evil.example/you", "//evil.example", "/\\evil.example", "/.//evil.example", "javascript:alert(1)", "http://", "/", "/sign-in?next=/you", "/SIGN-IN", "/%73ign-in/", "/%2Fevil.example", "/%E0", "", 5, undefined].map(wanted)).toEqual(Array(15).fill(undefined));
 });
 
 test("a link opened while signed out is opened after signing in, with what it asked for, and the form is in no history", async () => {
@@ -62,7 +63,9 @@ test("a link opened while signed out is opened after signing in, with what it as
   expect(box.textContent).not.toContain("You were signed out");
   await signIn();
   await sees(() => expect(location.pathname).toBe("/threads/thread-hike"));
-  expect([new URLSearchParams(location.search).has("talk"), history.length]).toEqual([true, before]);
+  // The conversation it asked for is open. Over the page that is a step of its own, and the only one that was added.
+  const { talk } = await import("../conversation/state");
+  await sees(() => expect([talk.open.get(), at(), history.length]).toEqual([true, "/threads/thread-hike", before + 1]));
 });
 
 test.each(["https://evil.example/x", "//evil.example/x", "/\\evil.example/x", "javascript:alert(1)", "data:text/html,x", "5", "/sign-in", "/sign-in?next=/you"])("a crafted link with next=%s leads to the first page, and nothing of it stays in the address", async (next) => {
@@ -99,10 +102,18 @@ test.each([["ended by itself", "ended 1", "/sign-in?next=%2Fsettings", true], ["
   const { demo } = await open("/settings", true);
   await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Settings"));
   demo.signedIn.set(false);
+  localStorage.removeItem("nora/last");
   localStorage.setItem("nora/turn", turn);
   await act(async () => void dispatchEvent(new StorageEvent("storage", { key: "nora/turn" })));
   await sees(() => expect([at(), button("Nora sends me a code") !== undefined, box.textContent!.includes("You were signed out")]).toEqual([to, true, told]));
   expect(localStorage.getItem("nora/turn")!.startsWith("ended ")).toBe(told);
+});
+
+test("a link in a new window, opened before the other one noticed that the session ended, does not pass for somebody leaving", async () => {
+  localStorage.setItem("nora/last", "person-you");
+  await open("/settings");
+  await sees(() => expect(button("Nora sends me a code")).toBeDefined());
+  expect([localStorage.getItem("nora/last"), localStorage.getItem("nora/turn")!.startsWith("ended ")]).toEqual([null, true]);
 });
 
 test("the privacy text leads back to where it was opened, and to the first page where it was opened by itself", async () => {
