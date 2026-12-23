@@ -26,7 +26,8 @@ export const sampleState = {
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
   socialReading: true,
-  recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
+  /** Not answered, so that the question can be seen. */
+  recognition: { state: "unanswered", since: null } as { state: "on" | "off" | "unanswered"; since: string | null },
   signedInAgain: false,
   looks: new Map<string, Look>(),
   /** What was put away, taken away or brought back while the page was open. */

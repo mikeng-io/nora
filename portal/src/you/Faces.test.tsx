@@ -1,0 +1,113 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { newCache } from "../api/cache";
+import { api } from "../api/client";
+import { people } from "../api/sample/common";
+import { t } from "../i18n";
+import { ProofAsked } from "../shell/proof";
+import { askAgain, present, signedOut } from "../shell/session";
+import { FacesAsked } from "./Faces";
+
+vi.mock("glisse", () => ({
+  SegmentedControl: () => null, Switch: () => null, Glass: "div",
+  Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
+}));
+
+let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null } | null, sent: string[], refuses: boolean, client: ReturnType<typeof newCache>;
+/** The pages under the question: a full one, and what a first day shows. */
+async function open(at = "/") {
+  const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
+  const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
+  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/loading", <div className="tacked" />)]), history: createMemoryHistory({ initialEntries: [at] }) });
+  await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={(client = newCache())}><RouterProvider router={router as never} /></QueryClientProvider>); });
+  await vi.waitFor(() => act(async () => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
+  await rest();
+  return (to: string) => act(async () => { await router.navigate({ to: to as never }); await new Promise((go) => setTimeout(go, 20)); });
+}
+const rest = () => act(async () => { await new Promise((go) => setTimeout(go, 20)); });
+const leave = async () => { await act(async () => root?.unmount()); root = undefined; };
+const card = () => box.querySelector(".faceask");
+const press = (name: string) => act(async () => { [...box.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.click(); await new Promise((go) => setTimeout(go, 20)); });
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  recognition = { state: "unanswered", since: null }; sent = []; refuses = false;
+  signedOut(); askAgain();
+  present({ person: people.you, operator: false });
+  vi.spyOn(api, "GET").mockImplementation((async () => ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", recognition }] } }, response: new Response() })) as never);
+  vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { kind: string } }) => {
+    sent.push(body.kind);
+    if (refuses) return { error: { error: "fresh_proof_required", step: "sign_in" }, response: new Response(null, { status: 403 }) };
+    recognition = { state: body.kind === "turn_on_recognition" ? "on" : "off", since: null };
+    return { data: { outcome: "complete" }, response: new Response() };
+  }) as never);
+  document.body.append((box = document.createElement("div")));
+});
+afterEach(async () => { await leave(); box.remove(); signedOut(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+test("whoever has not answered is asked, with a yes and a no that look the same", async () => {
+  await open();
+  expect(card()?.textContent).toContain(t("faces.title"));
+  const [yes, no] = [...card()!.querySelectorAll(".yesno button")];
+  expect([yes!.className, yes!.textContent, no!.textContent]).toEqual([no!.className, "Yes", "No"]);
+  expect(card()!.contains(document.activeElement)).toBe(false);
+});
+
+test.each([["on"], ["off"], ["not_started"], [null]])("nobody is asked where the state is %s", async (state) => {
+  recognition = state === null ? null : { state, since: null };
+  await open();
+  expect(card()).toBeNull();
+});
+
+test("closing it is no answer: nothing is sent, and a page loaded anew does not ask again until they sign in anew", async () => {
+  await open();
+  await press(t("faces.close"));
+  expect([card(), sent]).toEqual([null, []]);
+  await leave();
+  await open();
+  expect(card()).toBeNull();
+  await leave();
+  signedOut();
+  present({ person: people.you, operator: false });
+  await open();
+  expect(card()).not.toBeNull();
+});
+
+test("a no is sent at once, and asks for no proof even where Nora would want one", async () => {
+  refuses = true;
+  await open();
+  await press("No");
+  expect([sent, box.querySelector("[role=dialog]")]).toEqual([["turn_off_recognition"], null]);
+});
+
+test("a yes asks for fresh proof, and is not said before it", async () => {
+  refuses = true;
+  await open();
+  await press("Yes");
+  expect(sent).toEqual(["turn_on_recognition"]);
+  expect(box.querySelector("[role=dialog] #acct")).not.toBeNull();
+  expect(card()?.textContent).toContain(t("faces.title"));
+});
+
+test.each([["Yes", "faces.saidYes", "faces.afterYes"], ["No", "faces.saidNo", "faces.afterNo"]] as const)("after a %s it says so on that page, and goes with it", async (name, title, after) => {
+  const go = await open();
+  await press(name);
+  expect([card()?.textContent?.includes(t(title)), card()?.textContent?.includes(t(after)), card()!.querySelector(".yesno")]).toEqual([true, true, null]);
+  await vi.waitFor(() => expect(card()!.contains(document.activeElement)).toBe(true));
+  await go("/first");
+  expect(card()).toBeNull();
+});
+
+test("it never stands beside what a first day shows, nor before the page is there, and is not counted as put until it is seen", async () => {
+  const go = await open("/first");
+  expect([card(), localStorage.getItem("nora/faces-asked")]).toEqual([null, null]);
+  await go("/loading");
+  expect(card()).toBeNull();
+  await go("/");
+  expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id]);
+  await go("/first");
+  expect(card()).toBeNull();
+});

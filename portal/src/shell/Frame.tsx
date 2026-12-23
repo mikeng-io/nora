@@ -27,6 +27,7 @@ import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
 import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
+import { FacesAsked } from "../you/Faces";
 import { setTheme, theme, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
@@ -177,6 +178,7 @@ function Inside({ away }: { away: boolean }) {
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}
         {me ? <Suspense><Outlet /></Suspense> : <Away />}
+        {me && <FacesAsked />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
