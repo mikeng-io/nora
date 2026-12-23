@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { poseAfter, poseBeside, poseFromTie } from "./poses";
+import { poseAfter, poseBehind, poseBeside, poseCorner, poseFromTie } from "./poses";
 import { onward, type Pose } from "./strands";
 
 const along = ({ line: [a, b, c, d] }: Pose) => Array.from({ length: 101 }, (_, i) => {
@@ -56,4 +56,12 @@ test("on the page of one thing the ribbon lies below the last words, or in what 
   const seen = points(poseAfter(400, { left: 265, top: 0, width: 1015, height: 860 }, 900)).filter(({ x, y, out }) => x > 265 && y - out < 860);
   expect(Math.min(...seen.map(({ y, out }) => y - out))).toBeGreaterThan(400);
   expect(Math.max(...seen.map(({ x, out }) => x + out))).toBeLessThan(900);
+});
+
+test("in the corner by a title the ribbon ends above the words below it, and behind a card it shows only at the sides and above", () => {
+  for (const [left, width, height] of [[0, 390, 844], [72, 748, 1100], [265, 1015, 860], [265, 1295, 1080]] as const) {
+    const box = { left, top: 0, width, height }, inside = (pose: Pose) => points(pose).filter(({ x }) => x > left && x < left + width);
+    for (const low of [54, 68, 94]) expect(Math.max(...inside(poseCorner(low, box)).map(({ y, out }) => y + out))).toBeLessThan(low + 8);
+    for (const [top, tall] of [[24, 252], [72, 144]] as const) expect(Math.max(...inside(poseBehind({ top, height: tall }, box)).map(({ y, out }) => y + out))).toBeLessThan(top + tall * 1.08);
+  }
 });
