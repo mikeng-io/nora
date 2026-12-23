@@ -347,9 +347,8 @@ class DirectTranscriptReads:
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
         """The next `limit` lines older than `cursor`, each as it is now. The page is incomplete
-        while a line the viewer wrote has no recorded owner or its files cannot be named, and the
-        read also while their portal lines' answers, or the names of what they were asked about,
-        cannot be read."""
+        while a line of the viewer's has no recorded owner or its files cannot be named, the read
+        also while their portal lines' answers, or the names they were asked about, are unread."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 

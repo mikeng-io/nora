@@ -137,7 +137,7 @@
 | eval scope | a disposable computer scope reserved for one evaluation run |  | [design/computer/README.md](design/computer/README.md) |
 | evaluation adapter | the one task that restores the subject, sends case inputs through the front door, waits for positive settlement and returns the trace projection with outcomes |  | [engineering/evaluation.md](engineering/evaluation.md) |
 | evaluation settlement | the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| event | a thread with a place and a time, as the map shows it: when, where, who made it and what each person answered |  | [design/web/map.md](design/web/map.md) |
+| event | when and where what an intention is about takes place, as Nora was told it: part of the intention's own revision, and never a schedule or a condition |  | [design/agenda/README.md](design/agenda/README.md) |
 | exchange | a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | expectation | a check or judgement bound to a stimulus |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |

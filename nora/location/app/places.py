@@ -121,7 +121,8 @@ class PlaceReads:
         return Saver(person.person_id, person.display_name or person.person_id,
                      await self.units(person.person_id))
 
-    async def _shown(self, viewer: str) -> list[ShownPlace]:
+    async def shown(self, viewer: str) -> list[ShownPlace]:
+        """Every place `viewer` may see now, by id; raises when that cannot be read."""
         units, (circles, admitted) = await self.units(viewer), await self._admitted(viewer)
         saved = await self._store.of_units(units)
         savers = {known: await self.saver(known) for known in {row.saved_by for row in saved}}
@@ -155,7 +156,7 @@ class PlaceReads:
         after = _after(cursor)
         try:
             # ponytail: every place the viewer may see is read; a unit keeps a few dozen.
-            rest = [place for place in await self._shown(viewer) if place.id > after]
+            rest = [place for place in await self.shown(viewer) if place.id > after]
         except Exception as exc:  # noqa: BLE001 — fail closed; names no place and nobody
             return self._unavailable(exc)
         items = tuple(rest[:limit])
@@ -166,7 +167,7 @@ class PlaceReads:
     async def item(self, viewer: str, place_id: str) -> Read[ShownPlace]:
         """One place `viewer` may see; any other is nothing found, whether or not it exists."""
         try:
-            found = next((p for p in await self._shown(viewer) if p.id == place_id), None)
+            found = next((p for p in await self.shown(viewer) if p.id == place_id), None)
         except Exception as exc:  # noqa: BLE001 — fail closed; names no place and nobody
             return self._unavailable(exc)
         return Read(outcome=ReadOutcome.NOTHING_FOUND if found is None else ReadOutcome.OK,

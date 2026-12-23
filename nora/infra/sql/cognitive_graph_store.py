@@ -75,6 +75,7 @@ _CONTENT: dict[sa.Table, tuple[str, ...]] = {
         "drop_when_form",
         "drop_when",
         "trigger",
+        "event",
     ),
     EDGE: (),
 }

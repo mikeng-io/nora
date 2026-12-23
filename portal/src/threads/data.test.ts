@@ -5,7 +5,7 @@ import { inTime, stepsAhead, stepsOf } from "./data";
 const step = (id: string, at: string | null, text: string | null = id) => ({ id, text, people: [], next_delivery_at: at });
 const thread = (id: string, next: ThreadItem["next"]): ThreadItem => ({
   id, anchor: id, unit: "u", kind: "situation", state: "open", text: id, people: [], room: null, next, changed_at: "2026-12-20T00:00:00Z",
-  asserted_at: null, ended_at: null, ending: null, items_since: null, next_delivery_at: null, reasoning: null, stoppable: false, stopped: false,
+  asserted_at: null, ended_at: null, ending: null, items_since: null, next_delivery_at: null, reasoning: null, stoppable: false, stopped: false, event: null,
 });
 
 test("what Nora will do is in order across threads, without what has no time or is past", () => {

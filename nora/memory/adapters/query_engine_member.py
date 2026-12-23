@@ -223,9 +223,12 @@ class _MemberSession(SqlGraphRead):
             removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
         )
 
-    async def anchor_candidates(self, room: str | None = None) -> GraphReadResult[GraphRow]:
-        """The unit's open intentions and open situations the member may see, with content;
-        with `room`, a room key, only those from that shared room."""
+    async def anchor_candidates(
+        self, room: str | None = None, *, with_event: bool = False,
+    ) -> GraphReadResult[GraphRow]:
+        """The unit's open intentions and open situations the member may see, with content; with
+        `room`, a room key, only those from that shared room, and `with_event`, only those that
+        hold an event."""
         cap = self._budget.candidates
         refs = stored_room_refs(self.scope) if room is None else (
             room_refs(self.scope, room) if room in self.scope.rooms else ())
@@ -233,6 +236,7 @@ class _MemberSession(SqlGraphRead):
             async with asyncio.timeout_at(self._deadline):
                 kinds = await open_anchor_ids(
                     self._conn, self._unit, self._time.clock, cap + 1, refs, roomless=room is None,
+                    with_event=with_event,
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
@@ -440,8 +444,10 @@ class SqlMemberRead:
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
         return await self._session.edge_batch(endpoints, types)
 
-    async def anchor_candidates(self, room: str | None = None) -> GraphReadResult[GraphRow]:
-        return await self._session.anchor_candidates(room)
+    async def anchor_candidates(
+        self, room: str | None = None, *, with_event: bool = False,
+    ) -> GraphReadResult[GraphRow]:
+        return await self._session.anchor_candidates(room, with_event=with_event)
 
     async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]:
         return await self._session.stopped(intentions)

@@ -311,6 +311,41 @@ def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
 
 
 @pytest.mark.fresh_database
+def test_an_intentions_event_comes_and_goes_and_leaves_stored_rows_as_they_were(clean_pg_url):
+    cfg = alembic_config(clean_pg_url)
+    engine = sa.create_engine(sync_url_for(clean_pg_url))
+    stored = "SELECT to_jsonb(i) - 'event' FROM intention i"
+    event = "UPDATE intention SET event = '%s'"
+    try:
+        command.downgrade(cfg, "0201_file_uploads")
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO registry (id, unit, kind, table_name) "
+                "VALUES ('i', 'u', 'intention', 'intention')")
+            conn.exec_driver_sql(
+                "INSERT INTO intention (id, unit, kind, basis, state, exposure, writer, owner, "
+                "owed_to, form, content, done_when_form, done_when, delivery_mode) VALUES ('i', "
+                "'u', 'intention', 'committed', 'open', 'external', 'w', 'nora', 'nora', "
+                "'achieve', 'Plan', 'act_event', '{}', 'when_it_comes_up')")
+            before = conn.exec_driver_sql(stored).scalar_one()
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql(stored).scalar_one() == before
+            assert conn.exec_driver_sql("SELECT event FROM intention").scalar_one() is None
+        command.downgrade(cfg, "0201_file_uploads")
+        command.upgrade(cfg, "head")
+        with (pytest.raises(sa.exc.IntegrityError, match="ck_intention_event"),
+              engine.begin() as conn):
+            conn.exec_driver_sql(event % "[]")
+        with engine.begin() as conn:
+            conn.exec_driver_sql(event % '{"date": "2027-03-28"}')
+        with pytest.raises(RuntimeError, match="recorded events"):
+            command.downgrade(cfg, "0201_file_uploads")
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.fresh_database
 def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
     cfg = alembic_config(clean_pg_url)
     command.downgrade(cfg, "0165_cognitive_graph_cutover")

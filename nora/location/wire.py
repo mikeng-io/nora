@@ -16,6 +16,7 @@ from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
 from nora.location.adapters.tools import scoped as _scoped
 from nora.location.app.days import DaySources
+from nora.location.app.place_ids import PlaceNames, place_names
 from nora.location.app.places import (
     MemberUnits,
     PlaceChangeAudience,
@@ -166,6 +167,11 @@ def unit_places(engine: Any) -> Callable[[str], Awaitable[tuple[UnitPlace, ...]]
     """The places people saved for a unit, as Nora's own tools look them up."""
     store = SqlPlaceStore(engine)
     return lambda unit: store.of_units(frozenset({unit}))
+
+
+def saved_place_names(engine: Any) -> PlaceNames:
+    """Which saved place a name is, for an intention that says where."""
+    return place_names(SqlPlaceStore(engine))
 
 
 @dataclass(frozen=True)

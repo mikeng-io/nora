@@ -266,8 +266,10 @@ INTENTION = sa.Table(
     sa.Column("ending", sa.Text),
     sa.Column("ended_at", sa.DateTime(timezone=True)),
     sa.Column("date_moves", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("event", pg.JSONB(none_as_null=True)),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_intention"),
     sa.CheckConstraint("date_moves >= 0", name="ck_intention_date_moves"),
+    sa.CheckConstraint("event IS NULL OR jsonb_typeof(event) = 'object'", "ck_intention_event"),
     sa.CheckConstraint("form IN ('achieve', 'maintain')", name="ck_intention_form"),
     sa.CheckConstraint(
         "done_when_form IS NULL OR done_when_form IN "
@@ -293,9 +295,7 @@ INTENTION = sa.Table(
         "OR (done_when_form IS NULL) <> (holds_while_form IS NULL)",
         name="ck_intention_condition_pair",
     ),
-    sa.CheckConstraint(
-        "(done_when_form IS NULL) = (done_when IS NULL)", name="ck_intention_done_pair"
-    ),
+    sa.CheckConstraint("(done_when_form IS NULL) = (done_when IS NULL)", "ck_intention_done_pair"),
     sa.CheckConstraint(
         "(holds_while_form IS NULL) = (holds_while IS NULL)",
         name="ck_intention_holds_pair",

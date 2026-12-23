@@ -8,6 +8,7 @@ area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/query-engine.md, rel: uses}
+  - {to: docs/design/agenda/README.md, rel: uses}
   - {to: docs/design/web/cards.md, rel: uses}
 ---
 
@@ -31,6 +32,7 @@ of its own: a person can stop only what they can find.
 |---|---|
 | **what it is** | the anchor's own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
+| **when and where it takes place** | the anchor's own [event](../agenda/README.md#an-event), with who asked for it |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
@@ -64,6 +66,9 @@ of its own: a person can stop only what they can find.
      theirs](../cognition/graph.md#intentions) not yet answered by them;
   3. the latest change: the newest time a row of the thread was asserted, newest first;
   4. the thread's address, so the order is total.
+- **What is coming.** The list may be asked for the open threads whose event lies in a span
+  of time, in the order the events begin. From now on, that is what is coming; a thread
+  without an event, or whose event has no time, is not in it.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.
   The order is computed again for each page and nothing is held for the caller
   between pages, because [nothing stores a thread](#threads). So a thread whose
@@ -92,13 +97,16 @@ engine owns that rule. A thread adds these:
 - The words of a message are shown only in a thread seen by someone who may view
   the room it was said in, now. A direct room's words stay in it: a thread shows
   none, even to its holder ([boundaries](../cognition/boundaries.md#scope)).
+- **An event is shown with its thread**, to the same people. A place in it is told by the
+  name it was given; which saved place it is, only to a viewer who may see that place
+  now ([map](map.md#who-sees-whom)), and never of a place shown to them as a home. The answer does not say that there was more.
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
 - **An ended intention shows its account.** Its close keeps the stricter exposure
   and every room of the intention and of what closed it, so the ended row carries
   its own limits; the link to what closed it stays internal. Its account, its own
-  sentence, who it concerned, how it ended and when, and never anything a model
-  wrote, is shown by those limits like any row: to people who may view its room, a
+  sentence and event, who it concerned, how it ended and when, and never anything else a
+  model wrote, is shown by those limits like any row: to people who may view its room, a
   direct room's to its holder alone, and none to an [MCP client](../api/callers.md#mcp).
   One internal while open, closed by something internal, or ended by words said in
   another room stays hidden. Nora's own delivery into its room closes it at its own

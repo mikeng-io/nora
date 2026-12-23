@@ -16,6 +16,7 @@ from nora.memory.app.act_scope import (
     remember_deed_revision,
     remember_internal,
 )
+from nora.memory.domain.events import Event
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
@@ -190,6 +191,24 @@ def _condition(value: object, now: datetime) -> str:
     return render_graph_content(value, now) or "unknown"
 
 
+def _takes_place(event: Event, now: datetime) -> str:
+    """When and where it takes place as it was said, and what nobody said of the hour."""
+    parts = ["Takes place"]
+    if event.since is not None:
+        parts.append(f"from {when(event.since, now)} to {when(event.until, now)}"
+                     if event.until else f"at {when(event.since, now)}")
+    elif event.day is not None:
+        part = f", {event.part_of_day}" if event.part_of_day else ""
+        parts.append(f"on {event.day:%a %Y-%m-%d}{part}, no hour said")
+    else:
+        parts.append("at no time said")
+    parts.append("at " + " or ".join(f"“{place.name}”" for place in event.places)
+                 if event.places else "with no place said")
+    if event.created_by:
+        parts.append(f"as {event.created_by} asked")
+    return " ".join(parts)
+
+
 def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
     labels = {"done_when": "Closes when", "holds_while": "Holds while",
               "drop_when": "Drop when", "trigger": "Trigger", "deadline": "Deadline",
@@ -201,6 +220,8 @@ def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
             state += f" at {when(ended, now)}"
     conditions = [f"{label} {_condition(row.close_when[k], now)}"
                   for k, label in labels.items() if row.close_when.get(k) is not None]
+    if event := Event.from_json(row.close_when.get("event")):
+        conditions.append(_takes_place(event, now))
     if row.state == "open":
         trigger = decode_time_trigger(row.close_when.get("trigger"))
         if trigger and trigger.recurrence:

@@ -162,6 +162,7 @@ time_floors = ["07:00", "00:00"]
 timezone = "Asia/Hong_Kong"
 floor_grace_seconds = 3600
 upcoming_days = 3
+intention_events = false              # true: Nora may note when and where what she holds takes place, as she was told; a thread then shows it
 store_timeout_seconds = 5
 max_items = 12                        # items per session
 # session_timeout_seconds = 3900

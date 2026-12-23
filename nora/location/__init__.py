@@ -24,11 +24,14 @@ if TYPE_CHECKING:
     from nora.location.adapters.places_api import (
         places_route as places_route,
     )
+    from nora.location.app.place_ids import PlaceIds as PlaceIds
+    from nora.location.app.place_ids import told_place_ids as told_place_ids
     from nora.location.wire import DoorPlaces as DoorPlaces
 
 _API_EXPORTS = frozenset({"Coordinate", "PositionItem", "PositionReading", "positions_route"})
 _DAY_EXPORTS = frozenset({"DaySources", "map_routes"})
 _PLACES_EXPORTS = frozenset({"place_operations_route", "places_route"})
+_PLACE_ID_EXPORTS = frozenset({"PlaceIds", "told_place_ids"})
 
 
 def __getattr__(name: str) -> Any:
@@ -40,6 +43,10 @@ def __getattr__(name: str) -> Any:
         import importlib
 
         return importlib.import_module(f"{__name__}.wire").DoorPlaces
+    if name in _PLACE_ID_EXPORTS:
+        import importlib
+
+        return getattr(importlib.import_module(f"{__name__}.app.place_ids"), name)
     if name in _PLACES_EXPORTS:
         import importlib
 

@@ -192,9 +192,8 @@ class PortalMessages:
                    about: AboutReference | None = None,
                    attachments: tuple[AttachedFile, ...] = ()) -> Answer:
         """Record `text` as `actor`'s line in their portal room, with its owed turn. `reply_to` is
-        a `message_id` and a picked part, as the request gave them, and `attachments` files the
-        actor uploaded, which go with this line alone. `about` is kept as sent, so its answer tells
-        nothing of whether it exists: it resolves as the turn runs."""
+        a `message_id` and a picked part, `attachments` files the actor uploaded, for this line
+        alone. `about` is kept as sent: whether it exists is found as the turn runs."""
         observed_at = self._clock()
         asked = _asked(text, reply_to, about, attachments)
         keys = frozenset(f.key for f in attachments)

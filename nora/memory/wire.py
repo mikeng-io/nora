@@ -27,6 +27,7 @@ from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.cutover_import import import_graph as import_graph
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.ended_parents import held_intentions as held_intentions
+from nora.memory.adapters.event_places import RoomPlaceNames
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_search import (
     projected_graph_search_rows as projected_graph_search_rows,
@@ -95,6 +96,7 @@ from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.asked_about import AskedAboutRows
 from nora.memory.app.condition_matcher import DeliveryAudiences
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
+from nora.memory.app.events import IntentionEvents, PlaceNames
 from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
@@ -178,6 +180,7 @@ def admission(
     timezone: str = ZONE,
     metrics: Metrics | None = None,
     consent: SightingConsent | None = None,
+    event_places: PlaceNames | None = None,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
@@ -193,7 +196,9 @@ def admission(
     return AdmissionService(
         store, identity, leak_guard, content_checks=content_checks, room_slots=room_slots,
         watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, skill_rules=skill_rules,
-        metrics=metrics,
+        metrics=metrics, events=IntentionEvents(
+            identity, RoomPlaceNames(identity, event_places) if event_places else None,
+            timezone=timezone),
     )
 
 

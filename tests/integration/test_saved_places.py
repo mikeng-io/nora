@@ -32,7 +32,8 @@ from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistrat
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
-from nora.location import place_operations_route, places_route
+from nora.location import place_operations_route, places_route, told_place_ids
+from nora.location.domain.places import place_handle
 from nora.location.domain.saved_places import ProvidedPlace
 from nora.location.wire import DoorPlaces, door_places
 from nora.persons import Life360Membership, Persons
@@ -210,6 +211,23 @@ async def _learn_home(world: World, person: str, place_id: str) -> None:
             first_seen_ts=ms, last_seen_ts=ms, build_id=build, build_lineage={}, lineage={},
             graph_id=key, unit=UNIT, identities=[person], exposure="location", occurred_at=at,
             asserted_at=at, valid_from=at, valid_to=at))
+
+
+async def test_another_area_is_told_the_ids_of_places_the_viewer_sees_and_of_no_home(
+    world: World,
+) -> None:
+    await world.provider_lists(provided("Home", "p-home"), provided("Pier", "p-pier"))
+    hall = (await world.saved())["subject"]
+    asked = [(CIRCLE, "p-home"), (CIRCLE, "p-pier"), ("", hall), (CIRCLE, "p-none"), ("", GONE)]
+    ids = told_place_ids(world.places.reads)
+    seen = {("", hall): hall, (CIRCLE, "p-pier"): place_handle(CIRCLE, "p-pier")}
+    assert await ids("ada", asked) == {
+        **seen, (CIRCLE, "p-home"): place_handle(CIRCLE, "p-home")}
+    await _learn_home(world, "ben", "p-home")
+    await _shares(world, "ben", "live", 1)
+    assert await ids("ada", asked) == seen
+    assert await ids("cleo", asked) == {("", hall): hall}  # of the unit, not of the circle
+    assert await ids("dan", asked) == {}
 
 
 async def _shares(world: World, person: str, state: str, at_ms: int) -> None:

@@ -3,7 +3,7 @@ keeps them. A change to a unit's place, its record and its notice commit togethe
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Collection, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -169,6 +169,12 @@ class SqlPlaceStore:
                     for place_id in learned[(scope[1], person.person_id)]:
                         homes.setdefault((scope, place_id), set()).add(person.person_id)
         return {key: frozenset(people) for key, people in homes.items()}
+
+    async def lived_at(self, subjects: Collection[str]) -> frozenset[str]:
+        return frozenset([
+            place.saved_place_id for known in subjects
+            for place in await self._mobility.places_for_subject(subject_id=known)
+            if place.kind == "home" and place.saved_place_id is not None])
 
     async def _homes_of(self, unit: str, person: Resident) -> frozenset[str]:
         mobility = self._mobility.for_audience(unit)

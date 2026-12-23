@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -36,28 +37,45 @@ from nora.memory.app.threads import (
     ClaimState,
     MemberAccess,
     MemberGraph,
+    PlaceIds,
     ShownClosed,
     ShownDeed,
+    ShownEvent,
     ShownRow,
     ShownThread,
     ThreadKind,
     ThreadReads,
     ThreadState,
 )
+from nora.memory.domain.events import PartOfDay
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 ROOM_MAX_LENGTH = 128
+THREADS_DESCRIPTION = (
+    "The matters going on in a unit, as the signed-in person may see them, in the order they "
+    "are owed. With `since` or `until`, only the open threads whose `event` lies in that span, "
+    "in the order the events begin: `since` as now is what is coming. A thread without an "
+    "event, or whose event has no time, is not among them."
+)
 
 
 class ThreadListParams(ClaimListParams):
-    """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims, and one
-    of its rooms by the id `management` `rooms` gives it."""
+    """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims, one of
+    its rooms by the id `management` `rooms` gives it, and the span of time an event lies in."""
 
     room: Annotated[str, Field(
         min_length=1, max_length=ROOM_MAX_LENGTH,
         description="A shared room the caller may view. Any other, their own direct room "
                     "included, is nothing found.",
     )] | None = None
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _a_span(self) -> ThreadListParams:
+        if self.since is not None and self.until is not None and self.since >= self.until:
+            raise ValueError("a span ends after it begins")
+        return self
 
 
 class ThreadRow(BaseModel):
@@ -103,6 +121,28 @@ class ThreadDeed(BaseModel):
     at: datetime | None = None
 
 
+class ThreadPlace(BaseModel):
+    """A place of an event, by the name it was given."""
+
+    id: str | None = Field(None, description=(
+        "The saved place it is, as `presence` `places` names it; null when it is none, or "
+        "none this person may be told of, or when that could not be read just now."))
+    name: str | None = Field(None, description="Null when it cannot be told.")
+
+
+class ThreadEvent(BaseModel):
+    """When and where it takes place, only as Nora was told: what nobody said is null. It has
+    `since`, or `date` when no hour is known, or neither when only the place is."""
+
+    since: datetime | None = Field(None, description="When it begins.")
+    until: datetime | None = Field(None, description="When it ends; null when nobody said.")
+    date: dt.date | None = Field(None, description="The day, when no hour is known.")
+    part_of_day: PartOfDay | None = None
+    places: list[ThreadPlace] = Field(
+        description="Where; several while the choice is open, none when nobody said.")
+    created_by: PersonRef | None = Field(None, description="The person who asked for it.")
+
+
 class ThreadItem(BaseModel):
     """One matter going on in a unit, as the signed-in person may see it."""
 
@@ -127,6 +167,7 @@ class ThreadItem(BaseModel):
     stoppable: bool
     #: Whether a person's own `stop` ended it.
     stopped: bool
+    event: ThreadEvent | None = None
 
 
 class ThreadDetail(ThreadItem):
@@ -143,6 +184,15 @@ def _row(row: ShownRow) -> ThreadRow:
     )
 
 
+def _event(event: ShownEvent) -> ThreadEvent:
+    by = event.created_by
+    return ThreadEvent(
+        since=event.since, until=event.until, date=event.day, part_of_day=event.part_of_day,
+        places=[ThreadPlace(id=place.id, name=place.name) for place in event.places],
+        created_by=PersonRef(id=by.id, name=by.name) if by else None,
+    )
+
+
 def _header(shown: ShownThread) -> dict[str, Any]:
     return {
         "id": shown.id, "unit": shown.unit, "anchor": shown.anchor,
@@ -155,6 +205,7 @@ def _header(shown: ShownThread) -> dict[str, Any]:
                             next_delivery_at=n.next_delivery_at) for n in shown.next],
         "ending": shown.ending, "ended_at": shown.ended_at,
         "stoppable": shown.stoppable, "stopped": shown.stopped,
+        "event": _event(shown.event) if shown.event else None,
     }
 
 
@@ -188,13 +239,15 @@ def threads_route(
     screen: TextScreen,
     room_label: RoomLabel | None = None,
     primary_room: PrimaryRoom | None = None,
+    place_ids: PlaceIds | None = None,
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[ThreadItem]:
     """Declare the `graph` `threads` collection route for a signed-in person."""
     reads = ThreadReads(
         graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
-        room_label=room_label, primary_room=primary_room, clock=clock, read_timeout=read_timeout,
+        room_label=room_label, primary_room=primary_room, place_ids=place_ids, clock=clock,
+        read_timeout=read_timeout,
     )
 
     async def _list(request: ReadRequest) -> Read[Page[ThreadItem]]:
@@ -202,7 +255,7 @@ def threads_route(
             raise TypeError("list_threads requires ThreadListParams")
         result = await reads.list_threads(
             _viewer_id(request), unit=request.params.unit, room=request.params.room,
-            cursor=request.cursor,
+            since=request.params.since, until=request.params.until, cursor=request.cursor,
             limit=request.limit or DEFAULT_PAGE_LIMIT,
         )
         return _map_page_read(result, _to_item)
@@ -226,5 +279,6 @@ def threads_route(
         item_handler=_item,
         detail_type=ThreadDetail,
         query_type=ThreadListParams,
+        description=THREADS_DESCRIPTION,
         paged=True,
     )

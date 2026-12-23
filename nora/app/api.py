@@ -51,9 +51,11 @@ from nora.infra.sql.engine import listen_dsn
 from nora.location import (
     DaySources,
     DoorPlaces,
+    PlaceIds,
     map_routes,
     place_operations_route,
     places_route,
+    told_place_ids,
 )
 from nora.memory import (
     ClaimActing,
@@ -441,7 +443,9 @@ def public_routes(
         graph = thread_graph(access)
         routes += _member_graph_routes(
             graph=graph, access=access, bindings=bindings, screen=screen,
-            room_label=room_label, primary_room=primary_room, herself=herself)
+            room_label=room_label, primary_room=primary_room,
+            place_ids=None if places is None else told_place_ids(places.reads),
+            herself=herself)
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
@@ -494,12 +498,14 @@ def _music_and_places(
 def _member_graph_routes(
     *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
     room_label: Callable[[str, str], str] | None,
-    primary_room: Callable[[str, str], str] | None, herself: Herself | None,
+    primary_room: Callable[[str, str], str] | None, place_ids: PlaceIds | None,
+    herself: Herself | None,
 ) -> list[CollectionRoute[Any]]:
     """What is read of the graph under the member authority, the skills Nora learned included."""
     routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
                     room_label=room_label) for route in (
-                        functools.partial(threads_route, primary_room=primary_room),
+                        functools.partial(
+                            threads_route, primary_room=primary_room, place_ids=place_ids),
                         holdings_route)]
     if herself is not None:
         routes += herself_routes(herself, LearnedSkillReads(
@@ -591,10 +597,9 @@ def public_operations(
     places: DoorPlaces | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
 ) -> tuple[OperationRoute, ...]:
-    """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
-    `statements` that say who manages and whether the door takes `codes`; a portal message is
-    unavailable until `portal_answered`, a reply without `transcript` and `screen` too, and one
-    with files without `sent_files`."""
+    """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
+    `statements` and `codes`; a portal message is unavailable until `portal_answered`, a reply
+    without `transcript` and `screen` too, and one with files without `sent_files`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if (bindings is None or sessions is None or statements is None
