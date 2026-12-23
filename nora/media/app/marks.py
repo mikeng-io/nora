@@ -190,8 +190,8 @@ class MarkReads:
 
 
 async def _by_person(references: UnitReferences, unit: str) -> dict[str, list[Reference]]:
-    """The unit's references under each person's canonical id. Who of them may be named now is
-    asked with the names, and for the person looking; nobody else's are compared."""
+    """The unit's references under each person's canonical id."""
+    # Who may be named now is asked with the names, and for whoever looks; no others are compared.
     held = await references.held(unit)
     people = await references.standings(unit, {ref.person_id for ref in held})
     found: dict[str, list[Reference]] = {}

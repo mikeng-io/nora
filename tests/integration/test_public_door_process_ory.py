@@ -235,7 +235,9 @@ async def _post(conn: Any, person: str) -> None:
 async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_none(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
-    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+    config = override_config(
+        door_config(example_config, tmp_path, ory), {"media.recognition.enabled": True})
+    async with door_world(config, clean_pg_url) as world:
         engine = create_sql_engine(clean_pg_url)
         try:
             async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
@@ -247,6 +249,11 @@ async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_
                         pass
             status, body = await world.get(
                 f"/v1/files/media?unit={UNIT}", headers=world.headers)
+            _, marks = await world.get(
+                f"/v1/files/media/{body['payload']['items'][0]['id']}/marks",
+                headers=world.headers)
+            _, references = await world.get(
+                f"/v1/files/references?unit={UNIT}", headers=world.headers)
             async with engine.connect() as conn:
                 made = await conn.scalar(sa.select(sa.func.count()).select_from(SMALL_COPY))
         finally:
@@ -255,6 +262,10 @@ async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_
     [item] = body["payload"]["items"]
     assert (item["kind"], item["small"], item["people"]) == ("picture", None, [])
     assert made == 0
+    # This door holds no files, so it could not look; whose references there are it can read.
+    assert (marks["outcome"], marks["payload"]["items"], marks["payload"]["complete"]) == (
+        "ok", [], False)
+    assert (references["outcome"], references["payload"]["items"]) == ("ok", [])
 
 
 @pytest.mark.fresh_database
