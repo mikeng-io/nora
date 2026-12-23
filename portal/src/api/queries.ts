@@ -60,6 +60,8 @@ export const q = {
   recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
+  /** The browsers of theirs that are told when Nora writes to the portal. */
+  notified: queryOptions({ queryKey: ["notified-devices"], queryFn: () => read(api.GET("/v1/management/notified-devices")) }),
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")), ...WATCHED }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),

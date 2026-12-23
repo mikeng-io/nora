@@ -21,6 +21,7 @@ import { threadQuery } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { talk } from "./state";
 import { point as answer, say, unsent } from "./unsent";
+import { voice } from "./voice";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -86,7 +87,7 @@ export function Composer({ over }: { /** The words are longer than Nora takes. *
   // Before anything was said the conversation has examples of its own.
   const empty = useAuiState((s) => s.thread.isEmpty);
   const idle = useRef<(() => void) | null>(null);
-  const limits = useLimits(), { files, draft } = unsent.use(), ready = useAllHeld(), words = !!draft.trim();
+  const limits = useLimits(), { files, draft } = unsent.use(), speaking = voice.use().on, ready = useAllHeld() && !speaking, words = !!draft.trim();
   /** Files alone are a message too, which the box itself would not send. */
   const alone = () => {
     if (!ready) return;

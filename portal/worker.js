@@ -7,7 +7,7 @@ addEventListener("install", (e) => e.waitUntil(caches.open(NAME).then((c) => c.a
 
 // A new version starts once every page of the old one is closed, never in the middle of use.
 addEventListener("activate", (e) => e.waitUntil(
-  caches.keys().then((all) => Promise.all(all.filter((n) => n !== NAME).map((n) => caches.delete(n)))),
+  caches.keys().then((all) => Promise.all(all.filter((n) => n !== NAME && n !== "notice").map((n) => caches.delete(n)))),
 ));
 
 addEventListener("fetch", (e) => {
@@ -40,3 +40,33 @@ async function kept(request) {
   if (answer.ok) await cache.put(request, answer.clone());
   return answer;
 }
+
+/** What a notice says where the page has left nothing in its reader's language. It is the same for every message and names nobody. */
+const NOTICE = { title: "Nora", body: "Nora wrote to you." };
+// Whatever a push might carry is not read: that she wrote is all a device is told.
+addEventListener("push", (e) => e.waitUntil((async () => {
+  const { title, body } = await caches.match("/notice", { cacheName: "notice" }).then((kept) => kept.json()).catch(() => NOTICE);
+  await registration.showNotification(title, { body, tag: "nora", renotify: true, icon: "/icons/icon-192.png" });
+})()));
+
+addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const [open] = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (!open) return clients.openWindow("/?talk");
+    open.postMessage("talk");
+    return open.focus();
+  })());
+});
+
+// The browser's push service gave it another address. Nora takes it for the device of this very session alone.
+addEventListener("pushsubscriptionchange", (e) => e.waitUntil((async () => {
+  const applicationServerKey = e.oldSubscription?.options.applicationServerKey;
+  const made = e.newSubscription ?? (applicationServerKey && await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }));
+  const device = made && (await (await fetch("/v1/management/notified-devices")).json()).payload?.items.find((d) => d.current);
+  if (!device) return;
+  await fetch("/v1/management/operations", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: crypto.randomUUID(), kind: "renew_notified_device", subject: device.id, endpoint: made.endpoint }),
+  });
+})()));

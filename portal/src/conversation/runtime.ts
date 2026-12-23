@@ -18,6 +18,7 @@ import { sentAlong, useAllHeld, withWords } from "./files";
 import { answered, answering, shown } from "./lines";
 import { talk } from "./state";
 import { drop, mark, oldest, refuse, say, took, type, unsent, type Waiting } from "./unsent";
+import { voice } from "./voice";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said or how its sending goes, whether she refused it, whether it came while the page was open, and whether it stood here already as something sent. */
 export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; /** Not on its way yet, so it can still be taken back. */ held?: boolean; fresh?: boolean; settled?: boolean; /** Whether she said something in it: only words can be answered. */ words?: boolean; /** No answer to it will come. */ ended?: boolean; /** Says it to her again, where it is the last thing said. */ again?: () => void };
@@ -120,7 +121,7 @@ export function useConversation(waits: boolean) {
   }, [recorded, written, waits, arrived]);
 
   // Counted as Nora counts them: by character, without the space around them.
-  const over = [...unsent.use().draft.trim()].length - LONGEST, ready = useAllHeld();
+  const over = [...unsent.use().draft.trim()].length - LONGEST, speaking = voice.use().on, ready = useAllHeld() && !speaking;
   const runtime = useExternalStoreRuntime<Entry>({
     isSendDisabled: over > 0 || !ready,
     messages: entries,

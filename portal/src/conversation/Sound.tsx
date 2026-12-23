@@ -16,7 +16,7 @@ export function Sound({ url, name, onLost }: { url: string; name: string; onLost
     <div className="sound" role="group" aria-label={name}>
       <button type="button" className="ib" onClick={turn} aria-label={t(on ? "talk.pause" : "talk.play")}>{on ? <Pause className="i" aria-hidden="true" /> : <Play className="i" aria-hidden="true" />}</button>
       {long > 0 && <input type="range" min={0} max={long} step={0.1} value={Math.min(at, long)} onChange={(e) => { sound.current!.currentTime = Number(e.target.value); setAt(Number(e.target.value)); }} aria-label={t("talk.playAt")} aria-valuetext={spelt(at)} />}
-      <span className="mono">{long && !on && !at ? spelt(long) : spelt(at)}</span>
+      <span className="mono">{on || at ? spelt(at) : long > 0 && spelt(long)}</span>
       <audio
         ref={sound} src={url} preload="metadata" onError={onLost}
         onPlay={(e) => { if (playing !== e.currentTarget) playing?.pause(); playing = e.currentTarget; setOn(true); }} onPause={() => setOn(false)}

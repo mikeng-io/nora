@@ -15,6 +15,7 @@ const READS: Record<string, string[][]> = {
   "presence/positions": [["positions"]],
   "presence/places": [["map", "places"]],
   "management/identities": [["people"], ["looks"], ["recognition"], ["rooms"], ["room-people"], ["room-threads"]],
+  "management/notified-devices": [["notified-devices"]],
   "system/health": [["health"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],

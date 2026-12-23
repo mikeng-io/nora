@@ -25,8 +25,10 @@ export function Tray() {
   trying.use();
   pictured.use();
   useNow();
+  const list = useRef<HTMLUListElement>(null), many = useRef(files.length);
+  useEffect(() => { if (files.length > many.current) list.current!.scrollTop = list.current!.scrollHeight; many.current = files.length; }, [files.length]);
   // One that cannot go is never out of sight, for nothing goes before it is dealt with.
-  const bad = files.filter((f) => !["held", "coming", "trying"].includes(standing(f))).map((f) => f.key).join(), list = useRef<HTMLUListElement>(null);
+  const bad = files.filter((f) => !["held", "coming", "trying"].includes(standing(f))).map((f) => f.key).join();
   useEffect(() => { if (bad) [...list.current?.querySelectorAll("[data-how=bad]") ?? []].at(-1)?.scrollIntoView({ block: "nearest" }); }, [bad]);
   if (!files.length && !over.length) return null;
   return (

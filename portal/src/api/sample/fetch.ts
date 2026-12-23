@@ -44,6 +44,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
+  ["GET", /^\/v1\/management\/notified-devices$/, () => json(merged.notifiedDevices())],
   ["GET", /^\/v1\/management\/resources$/, () => json(resourceList())],
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
@@ -88,7 +89,9 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
+    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" } | Parameters<typeof merged.changeDevice>[0];
+    if (op.kind === "add_notified_device" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
+    if (op.kind === "add_notified_device" || op.kind === "renew_notified_device" || op.kind === "remove_notified_device") return json(merged.changeDevice(op));
     if (op.kind !== "end_session") {
       const on = op.kind === "turn_on_recognition";
       if (on && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);

@@ -632,6 +632,9 @@ test("the microphone is asked for on a press alone, let go of at the end, and th
   expect(ask).not.toHaveBeenCalled();
   await c.press(c.el, "Record a voice note");
   expect(c.el.querySelector(".speaking")!.textContent).toContain("Recording, 0:00");
+  // What is being said would not go with the words.
+  await c.say("listen");
+  expect([c.posts, sends(c).disabled]).toEqual([[], true]);
   await c.press(c.el, "Throw the voice note away");
   expect([track.stop.mock.calls.length, chosen(c)]).toEqual([1, []]);
   await c.press(c.el, "Record a voice note");
@@ -639,7 +642,7 @@ test("the microphone is asked for on a press alone, let go of at the end, and th
   expect(track.stop).toHaveBeenCalledTimes(2);
   await c.settled(() => expect(sends(c).disabled).toBe(false));
   await act(async () => sends(c).click());
-  await c.settled(() => expect(c.posts).toMatchObject([{ text: "", attachments: [{ key: puts[0]!.key, name: null, voice: true }] }]));
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "listen", attachments: [{ key: puts[0]!.key, name: null, voice: true }] }]));
 });
 
 test("a browser that keeps the microphone to itself is told of, and closing the conversation ends a recording but loses nothing", async () => {

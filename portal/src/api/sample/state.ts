@@ -23,6 +23,7 @@ export const sampleState = {
   /** What became of each such operation, by its id, so that a second try is answered like the first. */
   intake: new Map<string, { outcome: "complete" | "rejected"; reason: "no_such_claim" | null }>(),
   endedSessions: new Set<string>(),
+  notified: [{ id: "bell-laptop", label: "Firefox, Linux", session: "session-laptop", added_at: "2026-12-01T09:00:00Z" }] as { id: string; label: string; session: string; added_at: string }[],
   endedGrants: new Set<string>(),
   removedPasskeys: new Set<string>(),
   socialReading: true,
