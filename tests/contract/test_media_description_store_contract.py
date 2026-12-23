@@ -16,7 +16,6 @@ import sqlalchemy as sa
 from nora.domain.media import MediaBlob
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import STICKER_INDEX
 from nora.testing import FakeMediaDescriptionStore
 
@@ -30,7 +29,6 @@ async def store(_pg_engine_scope, request):
         yield FakeMediaDescriptionStore()
         return
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     yield SqlMediaDescriptionStore(engine)
     await engine.dispose()
@@ -118,7 +116,6 @@ async def test_an_empty_token_writes_the_description_but_no_junk_index_row(clean
     would insert one `sticker_index` row keyed `("", "")` that every
     `media_fetch` write fights over, carrying whichever hash wrote last. The
     description row must still land."""
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlMediaDescriptionStore(engine)
     try:

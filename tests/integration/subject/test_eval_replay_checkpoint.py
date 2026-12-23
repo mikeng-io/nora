@@ -55,8 +55,6 @@ from tests.integration.subject.test_eval_journey_runner import (
 from tests.integration.subject.test_eval_plan_receipt import _approve_plan, _run_args
 from tests.integration.subject.test_eval_saved_database import _saved_runner
 
-pytestmark = pytest.mark.fresh_database
-
 _UNTIL_MS = CUT_MS + 30 * 60_000
 _OVERRIDES = {**_WAKES, "cognition.quiet_seconds": 60, "cognition.batch_min": 1,
               "dreamer.enabled": True, "memory.index.embed": False}

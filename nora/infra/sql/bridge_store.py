@@ -443,6 +443,8 @@ class SqlBridgeStore:
                 " AND NOT EXISTS ("
                 "   SELECT 1 FROM pg_locks l"
                 "   WHERE l.locktype = 'advisory' AND l.granted"
+                "     AND l.database = (SELECT oid FROM pg_database"
+                "                        WHERE datname = current_database())"
                 "     AND l.objsubid = 2"  # the two-int advisory form
                 "     AND l.classid = hashtext(:ns)::oid"
                 "     AND l.objid = hashtext("

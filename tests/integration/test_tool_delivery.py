@@ -19,7 +19,7 @@ from nora.testing import (
     FakeRosterSource,
 )
 from tests.fakes import SinkSender
-from tests.test_tools import (
+from tests.tool_helpers import (
     TARGET,
     _assert_noted,
     _call,
@@ -27,10 +27,10 @@ from tests.test_tools import (
     _Picker,
     _tools_over,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring as wiring,
 )
-from tests.test_tools import (
+from tests.tool_helpers import (
     wiring_with as wiring_with,
 )
 

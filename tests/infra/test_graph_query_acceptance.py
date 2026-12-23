@@ -204,6 +204,7 @@ async def test_axis1_unceiled_lexical_uses_newest_sample(scenario, record_proper
 
 
 pytestmark = [
+    pytest.mark.own_postgres,
     pytest.mark.usefixtures("graph_query_provenance"),
     pytest.mark.skipif(
         persistent_fixture_url() is None,

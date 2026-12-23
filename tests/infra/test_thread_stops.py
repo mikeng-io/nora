@@ -367,14 +367,16 @@ async def test_a_stop_waits_for_the_row_before_it_takes_the_units_lock(world, sc
 async def _row_awaited(scenario: Any) -> bool:
     async with scenario.engine.connect() as conn:
         return bool(await conn.scalar(sa.text(
-            "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'transactionid' "
+            "SELECT EXISTS (SELECT FROM pg_locks JOIN pg_stat_activity USING (pid) "
+            "WHERE datname = current_database() AND locktype = 'transactionid' "
             "AND NOT granted)")))
 
 
 async def _lock_awaited(scenario: Any) -> bool:
     async with scenario.engine.connect() as conn:
         return bool(await conn.scalar(sa.text(
-            "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)")))
+            "SELECT EXISTS (SELECT FROM pg_locks JOIN pg_stat_activity USING (pid) "
+            "WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted)")))
 
 
 async def test_a_delivery_that_was_first_goes_out_and_the_stop_says_so(world, scenario):

@@ -20,7 +20,6 @@ from nora.domain.documents import (
 )
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import DOCUMENT_OPERATION, DOCUMENT_STATE, DOCUMENTS
 from nora.testing import FakeDocumentStore
 
@@ -48,7 +47,6 @@ async def store(_pg_engine_scope: Any, request: pytest.FixtureRequest) -> Any:
         s: Any = FakeDocumentStore()
     else:
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         s = SqlDocumentStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()
@@ -231,7 +229,6 @@ async def test_sql_archive_waits_for_delete_in_flight_and_never_undeletes(
     """SQL only, two real connections: a delete holds FOR UPDATE and inserts deleted; an archive
     operation waits on the lock, sees deleted once committed, and writes no state or record."""
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     s = SqlDocumentStore(engine)
     try:
@@ -287,7 +284,6 @@ async def test_sql_document_operation_checks_enforce_vocabularies(
 ) -> None:
     """SQL only: database CHECK constraints refuse invalid kind, outcome, digest and reason."""
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         base: dict[str, Any] = {
@@ -377,7 +373,6 @@ async def test_sql_pre_transaction_failure_is_not_uncertain_and_commit_failure_i
     """SQL only: failing to enter a transaction propagates as a plain error (unavailable),
     leaving no record; an error leaving `commit()` raises `DocumentCommitUncertainError`."""
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     s = SqlDocumentStore(engine)
     try:

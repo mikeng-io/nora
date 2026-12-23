@@ -97,10 +97,6 @@ async def wiring(record_pg_url, tmp_path):
         await store.aclose()
 
 
-async def test_wiring_reuses_the_module_database(wiring, pg_module_url):
-    assert wiring["store"]._engine.url.database == pg_module_url.rsplit('/', 1)[1]
-
-
 _DOCTRINE = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
 # Map doctrine names to scope folders.

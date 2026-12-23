@@ -5,14 +5,11 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
-import pytest
 import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import make_url
 
 from nora.infra.sql.migrations_runner import alembic_config, run_migrations
-
-pytestmark = pytest.mark.fresh_database
 
 _BEFORE, _REVISION = "0193_revoked_one_plan", "0194_channel_listing"
 

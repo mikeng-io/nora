@@ -552,12 +552,11 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
     `cfg.compute.enabled` is False here (the shipped default); the sweep must still run.
     """
     from nora.domain.compute import ComputeJob, ComputeJobState
-    from nora.infra.sql import create_sql_engine, run_migrations
+    from nora.infra.sql import create_sql_engine
     from nora.infra.sql.compute_jobs import SqlComputeJobStore
 
     assert cfg.compute.enabled is False
 
-    run_migrations(clean_pg_url)
     store = SqlComputeJobStore(create_sql_engine(clean_pg_url))
     now = datetime.now(UTC)
     await store.create(ComputeJob(

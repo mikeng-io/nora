@@ -19,7 +19,7 @@ from aiohttp import web
 from nora.__main__ import build_parser
 from nora.app import cli
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
+from nora.infra.sql import SqlRecordStore, create_sql_engine
 from nora.persons import load_persons
 from nora.policy import load_policy
 
@@ -119,7 +119,6 @@ async def env(tmp_path, aiohttp_server, monkeypatch, clean_pg_url, example_confi
     with config_path.open("wb") as f:
         tomli_w.dump(cfg, f)
 
-    run_migrations(clean_pg_url)
     state.update(path=config_path, tmp=tmp_path, url=clean_pg_url)
     return state
 

@@ -21,7 +21,6 @@ from nora.domain.computer_events import (
 )
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.testing import FakeComputerEventStore
 
 EPOCH = datetime(2020, 1, 1, tzinfo=UTC)
@@ -50,7 +49,6 @@ async def store(_pg_engine_scope, request):
         yield FakeComputerEventStore()
         return
     clean_pg_url = request.getfixturevalue("clean_pg_url")
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     yield SqlComputerEventStore(engine)
     await engine.dispose()
@@ -119,7 +117,6 @@ def test_an_unknown_actor_or_path_is_refused_at_construction():
 
 @pytest.fixture
 async def sql_engine(clean_pg_url):
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     yield engine
     await engine.dispose()

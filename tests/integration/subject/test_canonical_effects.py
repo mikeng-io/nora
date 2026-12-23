@@ -268,7 +268,6 @@ def visited(plan):
 
 
 @pytest.mark.asyncio
-@pytest.mark.fresh_database
 async def test_effect_reads_do_not_rescan_old_unrelated_revisions(clean_pg_url):
     from datetime import UTC, datetime
 
@@ -303,7 +302,6 @@ async def test_effect_reads_do_not_rescan_old_unrelated_revisions(clean_pg_url):
 
 
 @pytest.mark.asyncio
-@pytest.mark.fresh_database
 async def test_effect_indexes_refuse_an_unowned_or_closed_database(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     foreign = create_sql_engine(

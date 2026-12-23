@@ -25,9 +25,6 @@ from tests.media_fetch_helpers import (
 )
 
 
-async def test_wiring_reuses_the_module_database(wiring, pg_module_url):
-    assert wiring["store"]._engine.url.database == pg_module_url.rsplit('/', 1)[1]
-
 async def test_an_image_in_the_conversation_is_described(wiring):
     await _append_image(wiring["store"], conversation_id="g1", sha256=PNG_SHA)
     out = await _call(wiring["build"](), code=PNG_SHA[:6])

@@ -27,7 +27,7 @@ from tests.integration.test_bridge_outage import database as database
 from tests.integration.test_bridge_queue import ACCOUNT, PLATFORM, _envelope, _pending, _produce
 from tests.integration.test_bridge_queue import bridge as bridge
 
-pytestmark = [pytest.mark.integration, pytest.mark.fresh_database]
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(autouse=True)

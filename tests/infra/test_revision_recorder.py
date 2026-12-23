@@ -40,7 +40,6 @@ async def _clock(_engine: Any) -> datetime:
     return datetime.now(UTC)
 
 
-@pytest.mark.fresh_database
 async def test_each_load_is_recorded_and_in_force_answers_by_time(
     engine: Any, tmp_path: Path,
 ) -> None:
@@ -108,7 +107,6 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
         ) == path.read_text(encoding="utf-8")
 
 
-@pytest.mark.fresh_database
 async def test_instruction_history_cuts_do_not_depend_on_database_clock(
     engine: Any, tmp_path: Path,
 ) -> None:
@@ -232,7 +230,6 @@ async def test_a_reload_is_readable_as_of_now_once_it_is_live(engine: Any, tmp_p
     assert got.location is True
 
 
-@pytest.mark.fresh_database  # renames config_revision mid-test
 async def test_a_reload_whose_revision_write_fails_leaves_the_old_policy_live(
     engine: Any, tmp_path: Path,
 ) -> None:
