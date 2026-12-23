@@ -42,6 +42,7 @@ flowchart TB
     Nora <--> Objects[("Object store<br>media and files")]
     Door --> Objects
     Door -.->|"current circles"| Collector
+    Nora -.->|"current circles"| Collector
     Door <--> Ory["Identity services"]
     Nora <--> Ory
 

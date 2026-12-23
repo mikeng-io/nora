@@ -53,15 +53,15 @@ Your private conversation with Nora belongs to her home circle, and is yours.
 ## What she believes about you
 
 - **You can see much of it, not all.** Not shown: what someone else told her in
-  private, what came from a room that can no longer be shown to be shared with you,
-  what she keeps to herself, such as some beliefs drawn from location, and whom she
-  recognised in a picture.
+  private, what came from a room that can no longer be shown to be shared, and what
+  she keeps to herself, such as some beliefs drawn from location.
 - **You can dispute what you can see, or ask her to forget it.** Either hides it at
   once.
 - **She is held to evidence.** Being in a photo, at a gathering or part of a group
   decision is never taken as proof of what you personally like.
 - **She can recognise people in pictures** where the operator turns that on. She
-  does not announce it. Tell her to stop recognising you, and what she learned of
+  does not announce it. Where she is sure who is in a picture, she can name them to
+  people who may see it. Tell her to stop recognising you, and what she learned of
   your face is erased.
 
 ## Who can change what
