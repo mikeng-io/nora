@@ -11,13 +11,15 @@ import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import httpx
-from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from nora.domain.media import parse_media_type
 from nora.domain.turn_deadline import seconds_left
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 log = logging.getLogger("nora.vision")
 
@@ -90,6 +92,8 @@ def opencode_go_http_client() -> DefaultAsyncHttpxClient:
     """Build the direct provider transport on the SDK default client to retain its connection
     limits and timeouts.
     """
+    from openai import DefaultAsyncHttpxClient
+
     return DefaultAsyncHttpxClient(event_hooks={"request": [_stamp_opencode_session]})
 
 

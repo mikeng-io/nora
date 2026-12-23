@@ -446,6 +446,16 @@ async def test_a_changed_account_is_closed_never_valid_and_not_looked_at_again(w
                                      purpose="sign_in") is None
 
 
+async def test_a_code_is_left_until_it_has_been_sent(world):
+    door, sender = world.process(), world.process({"signal": FakeAdapter()})
+    challenge = await _record(door)
+    assert await sender.left(str(uuid.uuid4())) is None
+    for named in (challenge, ""):
+        assert await sender.left(named) == T0 + timedelta(seconds=1)
+    await sender.send_waiting()
+    assert await sender.left("") is None
+
+
 async def test_a_late_send_says_how_long_is_left_not_the_whole_lifetime(world):
     door, adapter = world.process(), FakeAdapter()
     await _record(door)

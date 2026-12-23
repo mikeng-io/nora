@@ -1,6 +1,7 @@
 """What a span may carry when it leaves the process. A library's says which call it was, how long
 it took and how it ended, never a value that was in it. Nora's own spans lose only what an error
-of the database, Redis or aiohttp quotes, and those of the model calls pass unchanged."""
+of the database, Redis or aiohttp quotes, and those of the model calls pass unchanged. That is for
+the operator's own collector: `strangers_call` takes the words out of every event."""
 
 from __future__ import annotations
 
@@ -104,8 +105,8 @@ def _without_values(span: ReadableSpan, *, strangers_call: bool) -> ReadableSpan
 
 
 class ValueFreeExporter(SpanExporter):
-    """Hand spans to the real exporter as they may leave. In a process strangers call, no error of
-    any span keeps its words, since they can quote a request."""
+    """Hand spans to the real exporter as they may leave. With `strangers_call` no event
+    keeps its words: an error's can quote a request, and a model call's hold the room's."""
 
     def __init__(self, exporter: SpanExporter, *, strangers_call: bool = False) -> None:
         self._exporter, self._strangers_call = exporter, strangers_call

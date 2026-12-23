@@ -6,13 +6,12 @@ import argparse
 import asyncio
 import functools
 import logging
-import signal
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from aiohttp.web import AppRunner
 
@@ -27,7 +26,14 @@ from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
-from .config import ConfigError
+from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
+from .app.stopping import run_until_stopped as run_until_stopped
+from .app.telegram_inside import TelegramInside
+from .app.work_door import PORT as WORK_DOOR_PORT
+from .app.work_door import WorkDoorProcess
+from .app.work_upkeep import keeps_horizons
+from .config import Config, ConfigError
+from .infra.queue_message import unwrapped
 from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
@@ -55,16 +61,16 @@ log = logging.getLogger("nora.__main__")
 
 __all__ = ["App", "StartupError", "build_app", "build_parser", "main", "run_until_stopped"]
 
-#: The signals that stop the process gracefully. `docker stop` (and so a compose
-#: recreate) sends SIGTERM; a terminal's Ctrl-C sends SIGINT.
-STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
-
 
 def _read_config(path: Path) -> bytes:
     return Path(path).expanduser().resolve().read_bytes()
 
 
-async def build_app(config_path: Path) -> App:
+async def build_app(
+    config_path: Path, *, loops: bool = True,
+    beside: Callable[[Config], Awaitable[None]] | None = None,
+) -> App:
+    """`beside` opens what composing Nora already asks for in this process."""
     try:  # one read: the bytes parsed are the bytes the boot revision records
         source = await asyncio.to_thread(_read_config, config_path)
         cfg = config.load(config_path, source=source, starting=True)
@@ -98,11 +104,13 @@ async def build_app(config_path: Path) -> App:
         cfg.obs.tracing, service_name="nora", service_version=_release,
         environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
+    if beside is not None:
+        await beside(cfg)
     try:
-        deps = await build_dependencies(cfg, boot_config=(config_path, source))
+        deps = await build_dependencies(cfg, boot_config=(config_path, source), loops=loops)
     except ModelChoiceError as exc:
         raise StartupError(str(exc)) from exc
-    return App(cfg=cfg, deps=deps, config_path=config_path, services=services)
+    return App(cfg=cfg, deps=deps, config_path=config_path, services=services, driven=not loops)
 
 
 class App:
@@ -230,8 +238,7 @@ class App:
         # Spawned, not awaited: it writes to the record store the ingest path audits through, and a
         # slow or failing backfill must not delay the adapters coming up.
         deps.background.spawn(self._adopt_pending())
-        horizons = self.cfg.memory.retention.horizon_days.keys() - {"fetched_pages"}
-        if self.cfg.store.prune_enabled or horizons:
+        if keeps_horizons(self.cfg):
             deps.background.spawn(runtime.prune_loop(
                 deps.audit, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS,
             ))
@@ -443,64 +450,45 @@ def build_parser() -> argparse.ArgumentParser:
         help="serve Nora's public API door on its own, as [api.public] says",
     )
     door.set_defaults(func=_public_door)
+    work = subparsers.add_parser(
+        "work-door", parents=[parent],
+        help="run Nora without her loops: she does one piece of recorded work for each POST /work",
+    )
+    work.add_argument("--port", type=int, default=WORK_DOOR_PORT)
+    work.set_defaults(func=_work_door)
     return parser
 
 
-async def _public_door(args: argparse.Namespace) -> int:
-    """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
-    from .app.public_door_process import (
-        PublicDoorStartupError,
-        public_door_process,
-        start_tracing,
-    )
-
+async def work_door_process(
+    config_path: Path, *, port: int, telegram: TelegramInside | None = None, **ports: int,
+) -> WorkDoorProcess:
+    """Nora composed without her loops, behind the door that asks her for work."""
+    telegram = telegram or TelegramInside()
+    app = None
     try:
-        process = public_door_process(Path(args.config))
-        logging_cfg = process.cfg.obs.logging
-        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
-                      secrets=process.cfg.redaction_values())
-        start_tracing(process.cfg)
-        await run_until_stopped(process)
-    except PublicDoorStartupError as exc:
-        print(f"public door not started: {exc}", file=sys.stderr)
+        app = await build_app(config_path, loops=False, beside=telegram.open)
+        return WorkDoorProcess(app.cfg, app.deps, app.services, unwrap=unwrapped, port=port,
+                               telegram=telegram, **ports)
+    except BaseException:
+        if app is not None:
+            await app.shutdown()
+        await telegram.close()
+        raise
+
+
+async def _work_door(args: argparse.Namespace) -> int:
+    try:
+        await run_until_stopped(await work_door_process(Path(args.config), port=args.port))
+    except StartupError as exc:
+        print(f"work door not started: {exc}", file=sys.stderr)
         return 1
     return 0
 
 
-class _Serving(Protocol):
-    async def run(self) -> None: ...
+async def _public_door(args: argparse.Namespace) -> int:
+    from .app.public_door_process import serve_door
 
-    async def shutdown(self) -> None: ...
-
-
-async def run_until_stopped(
-    app: _Serving, *, signals: Sequence[signal.Signals] = STOP_SIGNALS,
-) -> None:
-    """On the first stop signal, cancel new work and unwind through shutdown even on Docker SIGTERM.
-    Restore default handlers so a second signal can force exit."""
-    loop = asyncio.get_running_loop()
-    serving = asyncio.ensure_future(app.run())
-    stopping: list[signal.Signals] = []
-
-    def _stop(received: signal.Signals) -> None:
-        stopping.append(received)
-        log.warning("received %s: stopping (a second signal ends the process at once)",
-                    received.name)
-        for sig in signals:
-            loop.remove_signal_handler(sig)
-        serving.cancel()
-
-    for sig in signals:
-        loop.add_signal_handler(sig, _stop, sig)
-    try:
-        await serving
-    except asyncio.CancelledError:
-        if not stopping:
-            raise
-    finally:
-        for sig in signals:
-            loop.remove_signal_handler(sig)
-        await app.shutdown()
+    return await serve_door(Path(args.config))
 
 
 def main() -> int:

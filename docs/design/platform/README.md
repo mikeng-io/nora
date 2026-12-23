@@ -154,7 +154,9 @@ Bridges and the app talk over a private network. Each service proves itself with
 credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
 as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge uses the queue or `intake`,
 its own session state, its own journal and the action records it writes in Nora's database, never
-the graph or the model configuration, and the app never holds a platform credential.
+the graph or the model configuration, and the app never holds a platform credential. The one exception
+to the port, the journal and the credential is Telegram's bridge
+[where nothing runs between messages](telegram.md#where-nothing-runs-between-messages).
 
 ## Why this shape
 

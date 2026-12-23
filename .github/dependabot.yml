@@ -36,6 +36,7 @@ updates:
   directories:
   - /
   - /app
+  - /deploy/aws
   - /deploy/bridge-projection
   - /deploy/computer
   - /deploy/discord-bridge

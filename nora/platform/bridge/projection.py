@@ -349,7 +349,7 @@ class ProjectionPublisher:
         self._reads_url = reads_url
         self._self_token = self_token
         self._cfg: Any = None
-        self._reloads: ReloadFiles | None = None
+        self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
         self._directory = BridgeChannelDirectory(
             reads_url=reads_url, token=self_token,
         )
@@ -662,8 +662,10 @@ async def _serve_fleet_health(
     app.router.add_get("/health", health)
     app.router.add_get("/live", _live)
     if metrics is not None:
-        app.router.add_get(
-            "/metrics", lambda _req: web.Response(text=metrics.render()))
+        async def rendered(_request: Any) -> Any:
+            return web.Response(text=metrics.render())
+
+        app.router.add_get("/metrics", rendered)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", port)  # noqa: S104

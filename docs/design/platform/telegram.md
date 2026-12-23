@@ -25,8 +25,25 @@ It is as prompt as being called, and it needs no public entry point, so
 serves one reader for each bot: a bot belongs to one installation, and two
 copies of the bridge never read together.
 
-A webhook would deliver the same update to the same capture. It earns a public
-entry point only for an installation that runs no process between messages.
+### Where nothing runs between messages
+
+An installation whose Nora is [asked instead of waiting](../cognition/execution.md#asked-instead-of-waiting)
+keeps no process that could ask Telegram. There **Telegram calls**: it posts each update to one
+address, and that earns the one public entry point a bridge can have.
+
+- The bridge is the same one, inside Nora's own process, and so is what admits, captures and
+  sends. That process alone holds the bot's token.
+- Each call carries a secret that was given to Telegram with the address. Without it nothing of
+  the call is read, and the answer says nothing.
+- Telegram is the journal. An update is answered with success only once Nora's record of it is
+  durable, or when it leaves no trace as it would at home. Anything else is an error, and Telegram
+  sends the update again, for up to a day.
+- Admission is brought up to date before each update.
+- The action API stays on the process's own loopback. What a send must remember, repeats and
+  uncertain sends, is in Nora's database.
+
+Telegram either is asked or calls, never both, so moving a bot from one to the other is a
+deliberate step.
 
 ## Identity and admission inputs
 
@@ -68,7 +85,8 @@ A room is one audience, so a Telegram chat is one room however it is divided:
 
 Asking for the next update confirms every one before it. The bridge therefore
 asks past an update only when it is journaled, or when admission refused it and
-it left no trace. A crash in between delivers the update again, and its stable
+it left no trace. The [same rule](#where-nothing-runs-between-messages) holds where Telegram
+calls. A crash in between delivers the update again, and its stable
 key recognises the repeat. Telegram keeps unread updates for a day; a longer
 stop is a [gap](liveness.md#gaps-and-visibility).
 
@@ -98,6 +116,6 @@ deletion there is never observed.
 
 The bot's identity is read from Telegram before anything is captured. A refused
 token is misconfiguration; an unreachable Telegram is a lost connection and is
-retried. A second reader, or a webhook set on the bot, stops capture: the bridge
-reports it and removes neither, because the other holder may be the rightful
+retried. A second reader, or a webhook set on the bot, stops a bridge that asks: it
+reports the other holder and removes neither, because the other holder may be the rightful
 one. Health tells the token, the reading, the journal and the queue apart.

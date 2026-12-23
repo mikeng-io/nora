@@ -16,10 +16,19 @@ log = logging.getLogger("nora.app.runtime")
 
 
 class BackgroundTasks:
-    """Hold strong task references because asyncio keeps only weak references to background work."""
+    """Hold strong task references because asyncio keeps only weak references to background work.
+    With `loops=False` nothing here outlives what asked for it, so `drain` ends."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, loops: bool = True) -> None:
         self._tasks: set[asyncio.Task[None]] = set()
+        self._loops = loops
+
+    def loop(self, coro: Coroutine[Any, Any, None]) -> None:
+        """Spawn work that runs until it is stopped, unless this process runs no loops."""
+        if self._loops:
+            self.spawn(coro)
+        else:
+            coro.close()
 
     def spawn(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.create_task(coro)
@@ -34,6 +43,11 @@ class BackgroundTasks:
 
     def __len__(self) -> int:
         return len(self._tasks)
+
+    async def drain(self) -> None:
+        """Wait until every task has ended, those they spawn included."""
+        while self._tasks:
+            await asyncio.wait(tuple(self._tasks))
 
     async def cancel_all(self) -> None:
         """Cancel and drain tasks. Discard directly because completion callbacks can race

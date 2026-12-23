@@ -170,6 +170,12 @@ class ComputeJobPoller:
             send_nudge(self._nudges, WorkKind.JOB_RESULT, self._unsaid[0],
                        self._clock() + timedelta(seconds=self._tick_seconds))
 
+    async def left(self, backend_job_id: str) -> datetime | None:
+        """When this job, or any when none is named, is asked about again; None once ended."""
+        if not await self._store.job_open(backend_job_id):
+            return None
+        return self._clock() + timedelta(seconds=self._tick_seconds)
+
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
     ) -> DocumentReadBack | None:

@@ -10,7 +10,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from weakref import WeakSet
 
-from nora.domain.work_nudges import WorkKind
+from nora.domain.work_nudges import WorkKind, WorkNudges
 
 
 class NudgedPause:
@@ -30,10 +30,14 @@ class NudgedPause:
 
 
 class LoopNudges:
-    """Satisfies `nora.domain.work_nudges.WorkNudges` for the loops of one process."""
+    """Satisfies `nora.domain.work_nudges.WorkNudges` for the loops of one process. Where none of
+    them runs, `queue` takes every nudge in their place."""
 
-    def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
-        self._clock = clock
+    def __init__(
+        self, clock: Callable[[], datetime] = lambda: datetime.now(UTC), *,
+        queue: WorkNudges | None = None,
+    ) -> None:
+        self._clock, self._queue = clock, queue
         self._pauses: dict[WorkKind, WeakSet[NudgedPause]] = {kind: WeakSet() for kind in WorkKind}
         # One waiting time for each kind and key: the earliest asked for.
         self._later: dict[tuple[WorkKind, str], tuple[datetime, asyncio.TimerHandle]] = {}
@@ -45,6 +49,9 @@ class LoopNudges:
         return pause
 
     def send(self, kind: WorkKind, key: str, at: datetime | None = None) -> None:
+        if self._queue is not None:
+            self._queue.send(kind, key, at)
+            return
         if not self._pauses[kind]:
             return
         delay = 0.0 if at is None else (at - self._clock()).total_seconds()

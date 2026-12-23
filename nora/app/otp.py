@@ -23,7 +23,6 @@ from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.domain.otp import PURPOSES, OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
 from nora.domain.work_nudges import WorkKind
-from nora.engagement.stages import deliver
 from nora.infra.sql.otp import SqlOtpStore
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
 
@@ -34,6 +33,7 @@ _CODE = re.compile(r"[0-9]{6}")
 _SEND_BATCH = 16
 # A code with less than this left is not sent: there would be no time to type it in.
 _SEND_FLOOR = timedelta(seconds=30)
+_SEND_AGAIN = timedelta(seconds=1)
 
 _MESSAGES = {
     "sign_in": "{code} is your Nora sign-in code. It expires in {lifetime}. "
@@ -181,6 +181,14 @@ class OtpService:
             log.info("one-time code sending available again")
             self._failing = False
 
+    async def left(self, challenge_id: str) -> datetime | None:
+        """When this code, or any when none is named, is tried again; None once none waits."""
+        now = self._clock()
+        waiting = await self._store.unclaimed(
+            now=now, floor=self._floor, platforms=self._held(), limit=_SEND_BATCH)
+        mine = any(challenge_id in ("", str(request.challenge_id)) for request in waiting)
+        return now + _SEND_AGAIN if mine else None
+
     async def _send(self, request: WaitingCode) -> str | None:
         """Check the account, then claim, then send: None when another sender took it first."""
         proof = request.account
@@ -201,6 +209,9 @@ class OtpService:
         left = request.expires_at - self._clock()
         if left < self._floor:
             return None
+        # Here, because the public door records and checks codes and never sends one.
+        from nora.engagement.stages import deliver
+
         code = f"{secrets.randbelow(10**6):06d}"
         # The claim spends the request: a send that fails or dies after it is never retried.
         if not await self._store.claim(challenge_id=request.challenge_id,

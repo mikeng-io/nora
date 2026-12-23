@@ -252,12 +252,10 @@ async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_
     """Only supplying the catalogue lets the loader recognize the single-word name."""
     import shutil
 
-    from nora.agent.registry import ToolRegistry
+    from nora.app import composition_stores
 
-    tool_names = ToolRegistry.tool_names
-    monkeypatch.setattr(
-        ToolRegistry, "tool_names", lambda registry: (*tool_names(registry), "about"),
-    )
+    names = composition_stores.tool_names
+    monkeypatch.setattr(composition_stores, "tool_names", lambda: (*names(), "about"))
     d = tmp_path / "doctrine"
     shutil.copytree(ROOT / "nora" / "doctrine", d)
     conduct = d / "rooms" / "conduct.md"

@@ -32,12 +32,12 @@ class TasksWiring:
 
 async def tasks(
     cfg: Any, channel_directory: Any, engine: Any, reload_files: Any,
-    owner: Any = None,
+    owner: Any = None, loops: bool = True,
 )-> TasksWiring:
 
 
     llm_state = LLMState()
-    background = BackgroundTasks()
+    background = BackgroundTasks(loops=loops)
     if owner is not None:
         # Owned before the first spawn — a failing `hydrate` below must
         # still cancel what is already running.
@@ -45,12 +45,12 @@ async def tasks(
     if reload_files.discovered_rooms is not None:
         store = SqlResourceRegistryStore(engine, reload_files.discovered_rooms)
         await store.hydrate()
-        background.spawn(_persist_discovered_rooms(reload_files.policy, store))
-    background.spawn(reload_files.run())
+        background.loop(_persist_discovered_rooms(reload_files.policy, store))
+    background.loop(reload_files.run())
     if isinstance(channel_directory, BridgeChannelDirectory):
         # The bridge-mode directory's TTL snapshot only stays live while
         # its refresh loop runs — a real registered loop, not lazy reads.
-        background.spawn(channel_directory.run())
+        background.loop(channel_directory.run())
     # Persist the limiter window so recreation cannot admit an immediate duplicate.
     clock = engine.get_execution_options().get("semantic_clock")
     debounce = Debounce(

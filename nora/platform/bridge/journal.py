@@ -26,7 +26,7 @@ def _transition_of(
     if not isinstance(t, dict):
         return None
     key, state, seq = t.get("key"), t.get("state"), t.get("seq")
-    if not isinstance(key, str) or not isinstance(state, str):
+    if not isinstance(key, str) or not isinstance(state, str) or seq is None:
         return None
     upstream = t.get("upstream")
     try:

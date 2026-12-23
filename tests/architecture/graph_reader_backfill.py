@@ -399,6 +399,22 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "only under the braked rules with a waiting stimulus and each back to the local midnight "
         "and cooldown before its oldest one; keys and times only.",
     ),
+    # What `nora work-door` answers with: when the unit is next owed a look.
+    Site(_WAKE, "SqlWakeClaims.next_look", "d1c878d9d0ff4538a8d2"): (
+        "75585e53e8b2e72939d9",
+        "Reads when the named unit's oldest unsettled wake claim was made; returns one time.",
+    ),
+    Site(_WAKE, "SqlWakeClaims.next_look", "812d64b77f5241a5dd62"): (
+        "75585e53e8b2e72939d9",
+        "Decides when the named unit is next owed a wake from the pending read the claim itself "
+        "makes, under the same visibility guard; returns one time.",
+    ),
+    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.open_claims",
+         "4e84dae9793226e3d086"): (
+        "4a28ac9d1a819f061d73",
+        "Reads the named unit's proactive claims that are held or were given back unfinished; "
+        "returns keys and times only.",
+    ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)

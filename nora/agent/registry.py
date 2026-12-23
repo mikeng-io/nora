@@ -24,6 +24,7 @@ from nora.agent.catalog.groups import (
     SUBAGENT_TOOLS,
     VIDEO_TOOLS,
     hot_tools,
+    tool_names,
 )
 from nora.agent.plugins import Plugin, extend_catalogue
 from nora.agent.toolkit.clock import utc_now
@@ -390,7 +391,7 @@ class ToolRegistry:
 
     def tool_names(self) -> tuple[str, ...]:
         """Supply names to the doctrine gate without reversing the import boundary."""
-        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.per_pass)
+        return tool_names()
 
     def _digest_lines(
         self, names: Iterable[str], *, hot: Container[str] = frozenset()

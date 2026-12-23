@@ -13,8 +13,6 @@ from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 
-import yt_dlp
-
 from nora.domain.ports import ResolvedTrack
 from nora.infra.blocking import NoThreadFreeError, RunBlocking
 
@@ -137,15 +135,22 @@ class _RotatingExtractor:
         return self._current().extract_info(url, download=download)
 
 
-def _default_extractor(*, aac_first: bool) -> _Extractor:
+def _youtube(options: dict[str, Any]) -> _Extractor:
+    # Loaded with the first track asked for: it is large, and most processes ask for none.
+    import yt_dlp
+
     # The option dictionary follows yt-dlp's public API because the stub requires an exact
     # private parameter shape.
+    return yt_dlp.YoutubeDL(options)  # type: ignore[arg-type]
+
+
+def _default_extractor(*, aac_first: bool) -> _Extractor:
     opts = {**_YDL_OPTS, "format": _AAC_FIRST} if aac_first else _YDL_OPTS
-    return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(opts))  # type: ignore[arg-type]
+    return _RotatingExtractor(lambda: _youtube(opts))
 
 
 def _default_flat_extractor() -> _Extractor:
-    return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(_FLAT_YDL_OPTS))  # type: ignore[arg-type]
+    return _RotatingExtractor(lambda: _youtube(_FLAT_YDL_OPTS))
 
 
 class YtDlpSource:

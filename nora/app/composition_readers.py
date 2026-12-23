@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
-from nora.agent.dreamer import HomeRoom
+from nora.agent.home_room import HomeRoom
 from nora.app.area_screen import screened_area
 from nora.app.startup import StartupError
 from nora.config import Config
