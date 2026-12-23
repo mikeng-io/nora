@@ -1,4 +1,3 @@
-
 <p align="center">
   <img src="assets/cinematic/mini-nora-social-banner.png" alt="Mini Nora overlooking a misty Lingnan mountain-and-sea landscape." width="100%">
 </p>
@@ -9,7 +8,16 @@
 
 <h1 align="center">Nora</h1>
 
-<p align="center"><strong>Earphones in.</strong> · <a href="https://heynora.bot">heynora.bot</a></p>
+<p align="center"><strong>A personal AI assistant with social intelligence.</strong><br>
+She works with you and the people around you, follows through, and learns from what actually happened.</p>
+
+<p align="center">
+  <a href="https://heynora.bot">heynora.bot</a> ·
+  <a href="docs/guide/README.md">Guide</a> ·
+  <a href="#how-she-works">How she works</a> ·
+  <a href="docs/design/system/README.md">Architecture</a> ·
+  <a href="#run-your-own">Run your own</a>
+</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-48587A?labelColor=5E5351" alt="License: MIT"></a>
@@ -18,228 +26,193 @@
   <a href="https://www.aikido.dev/"><img src="https://img.shields.io/badge/security-scanned_with_Aikido-48587A?labelColor=5E5351" alt="Security: scanned with Aikido"></a>
 </p>
 
-<p align="center">
-  <code>sessionless</code> · <code>layered memory</code> · <code>cognition loop</code> · <code>social</code> · <code>self-hosted</code>
-</p>
+Nora is a personal AI assistant that understands people. Talk to her
+one-on-one, or bring her into the chats where you already deal with others, on
+Signal, Discord, WhatsApp, Instagram and Telegram, or in a Discord voice
+channel. She keeps track of who is who, what each conversation is working on
+and what she has promised, across all of them.
 
-**Nora is a persistent member of one circle of friends, not a bot in their chat.**
+Ask her something and she answers. In a shared chat she also follows along when
+nobody asks: if there is something worth saying, she says it; most of the time
+there isn't, and she stays quiet on purpose. Knowing when to speak, what each
+person needs, and what may be said in front of whom is her **social
+intelligence**.
 
-She is in the rooms where they talk: Signal, Discord, WhatsApp, Instagram and a
-voice channel. She keeps a working model of the circle's people, places and
-plans, and acts on it unasked, within what each room may be told. When nobody
-has called her she is still reading, still holding what is unsettled, and still
-deciding whether this is the moment to speak. Usually it is not, and staying
-quiet is a result she can reach on purpose.
+She is built to stay for months, not to finish a task and leave. What she
+promises is checked against what actually happened, and that is how she learns
+what works for you and for each group she is in. She is open source and
+self-hosted.
 
-She is built to be there over months, not to finish a task and leave. Nora is
-experimental and self-hosted: the runtime and every store run on your own
-hardware, and model inference and connected services can be external.
+## What it's like
 
-<p align="center">
-  <a href="docs/design/cognition/README.md">Architecture</a> ·
-  <a href="docs/glossary.md">Glossary</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="deploy/README.md">Deployment</a> ·
-  <a href="SECURITY.md">Security</a>
-</p>
+In a shared chat:
 
-## Not an assistant
+> **Miles:** dinner fri? the dim sum place
+> **Jo:** they're closed for renovation 😩
+> **Kai:** the noodle place on the corner then
+> **Kai:** i'll book it
+>
+> *The chat moves on. Nora notes that Kai's booking is still open.*
+>
+> *Thursday afternoon she looks again. Nothing says it is booked, so she speaks:*
+>
+> **Nora:** kai, still on for booking friday? the noodle place fills up
+> **Kai:** oops. done, 7pm for four
+>
+> *Kai's confirmation closes it. If Kai had confirmed earlier, she would have
+> said nothing at all.*
 
-An assistant starts when you ask and ends when it answers. Nora's work is the
-time in between.
+One-on-one it works the same way. If the reminders she sends you in the morning
+get ignored and the ones after lunch get done, she keeps that as a lesson about
+you, and her next reminder goes out after lunch.
 
-| | A chat assistant | Nora |
-|---|---|---|
-| **Starts** | when you ask | when someone calls her, and when something changes: new conversation, a plan that moves, a reminder she set that comes due |
-| **Owes** | an answer | an answer when called; otherwise nothing, and silence is a normal outcome |
-| **Remembers** | a chat history, or a profile | a layered notebook: what was observed, what is still open, what each person and room is like, what she has learned about how to act here |
-| **Continuity** | a session | no session at all: each turn is built from persistent state |
-| **Scope** | one user, one thread | a circle of people and rooms across platforms, with one read boundary per social unit |
-| **Changes** | when the model or the prompt is replaced | her accounts of people and the lessons she acts on are revised from evidence, while her voice and conduct are written by humans |
+This is an illustration with made-up names. What she may do depends on the
+rooms and features each installation allows.
 
-## Architecture at a glance
+## What she can do
 
-Nora is one body of persistent state with two ways of acting on it. **Speaking
-turns** answer when she is called and decide whether to speak when she is not.
-**Cognition** works in the background, keeping her model of the circle current
-and deciding when something deserves a later look. Policy decides who may be
-heard, what may be said where, and whether she may speak unasked. Her doctrine,
-meaning her voice and conduct, is written by people and wins over anything she
-derives.
+| | |
+|---|---|
+| **Remember people** | Who is who, what they like, what they have said about themselves. |
+| **Follow through** | Reminders, plans and follow-ups. Each stays open until something real closes it, so nothing is "done" because she said so. |
+| **Join in, or not** | She reads a conversation she was not called into and decides whether to speak. |
+| **Look things up** | The web, public posts on X, Instagram, Threads and LinkedIn, and what was said in the room before. |
+| **Get around** | Places, routes, and where people are, for those who share it. |
+| **Make things** | Images, short videos, documents and polls. |
+| **Do real work** | A computer workspace of her own, a browser, and helper agents for longer jobs. |
+| **Talk and play music** | In a Discord voice channel: she answers aloud and runs the music queue. |
+
+[What she can do](docs/guide/capabilities.md) has the rest. Region-specific
+abilities, such as Hong Kong transit and weather, are optional
+[plugins](docs/design/agent/plugins.md).
+
+## How she works
+
+Everything Nora knows, believes, has promised and has learned lives in one
+place, the **Cognitive Graph**. Two loops work on it.
 
 ```mermaid
-flowchart TD
-    accTitle: Nora architecture at a glance
-    accDescr: Platform events are ingested and recorded into persistent state. Policy and doctrine govern admission and disclosure. Speaking turns assemble context from state, use tools and the workspace, and send through governed delivery. A background cognition process reads stimuli, maintains state and sets reminders that become speaking turns.
+flowchart LR
+    accTitle: How Nora works
+    accDescr: Chats feed what happened into the Cognitive Graph. The engagement loop reads the graph to reply, join in or follow up, and its results flow back in. The reflection loop works between conversations: it revises beliefs and lessons, checks how promises turned out, and schedules follow-ups. It never speaks.
 
-    Platforms["Messaging and voice platforms"] --> Ingest["Ingestion: normalize, resolve identity, record"]
-    Ingest --> State[("Persistent state: record, rollup, notebook")]
-    Ingest -.->|"stimuli"| Cognition["Cognition: background, per unit"]
-    Cognition <--> State
-    Cognition -->|"reminders"| Turns
-    Policy["Policy and doctrine: admission, disclosure, voice and conduct"] --> Turns
-    State --> Turns["Speaking turns: called, participating, proactive"]
-    Turns <--> Tools["Tools and workspace"]
-    Turns --> Delivery["Governed delivery"]
-    Delivery --> Platforms
+    Chats["Chats, voice and the portal"] -->|"what happened"| Graph[("Cognitive Graph<br>what happened · what she believes<br>what she promised · what she learned")]
+    Graph --> Engage["Engagement loop<br>in the room: reply, join in,<br>follow up, or stay quiet"]
+    Engage -->|"speaks"| Chats
+    Engage -->|"what she did and promised"| Graph
+    Graph <--> Reflect["Reflection loop<br>between conversations: revise beliefs,<br>check outcomes, learn lessons"]
 ```
 
-| Part | Role |
-|---|---|
-| **Interfaces** | Adapters for Signal, Discord, WhatsApp, Instagram and voice turn each platform's events into one normalized shape. |
-| **Ingestion** | Records permitted events, resolves who is speaking, handles media and raises stimuli. Nothing speaks from here. |
-| **Persistent state** | PostgreSQL holds the record and the [Cognitive Graph](docs/design/cognition/README.md) derived from it, and media has its own custody store. State is scoped to people, rooms and social units. |
-| **Speaking turns** | A fresh agent per turn, built on the Strands Agents SDK from doctrine, transcript and scoped state. It reads and acts through tools, and speaks only through explicit, governed delivery. |
-| **Cognition** | Background work that reads recorded stimuli, maintains notes, events and reminders, and can schedule its own next look. Slower passes revise her accounts of people and rooms and the lessons she has learned from how her actions landed. |
-| **Policy and doctrine** | Room admission, grants and disclosure are deployment policy. Whether she may speak unasked in a room is its own grant, apart from what she may see. |
-| **Workspace** | A persistent computer workspace and a bounded browser runner let her investigate and carry work from one turn to the next. A group's workspace is shared across its social unit; a private chat has its own. |
-| **Operations** | Docker Compose deployment, releases published to a `deployments` branch that Komodo applies, and health, metrics and tracing. |
+- **Sessionless.** No chat session is resumed. Each turn starts fresh from the
+  graph, decides whether to reply, act or stay silent, and ends.
+- **Every belief cites its evidence.** You can dispute what you can see of her
+  beliefs about you, and it is hidden at once.
+- **Every promise names what would close it.** If time runs out it counts as
+  missed; if a source was down it counts as unknown.
+- **She learns from outcomes, not applause**, and from people correcting her.
+  Learning changes what she knows, never the model.
+- **The model judges, code checks.** Code decides what is admitted and who may
+  see it, and a lookup that failed is "unknown", never "nothing".
 
-Four ideas run through all of it:
+Around that core, a bridge per chat platform holds her accounts, a separate
+public door serves the web app and the command line, and PostgreSQL holds
+everything. The [system overview](docs/design/system/README.md) shows every
+process and store and how they connect.
 
-- **Sessionless.** There is no chat session to resume. Each turn assembles its
-  context from persistent state, speaks and ends. Cognition, browser and computer
-  work keep bounded sessions of their own, so this does not mean a continuously
-  running model. See the [glossary](docs/glossary.md).
-- **Silence is an outcome.** When an occasion arrives she reads the situation
-  again, and the right answer may be that nothing needs saying.
-- **The unit is the boundary.** Continuity does not grant shared access: people
-  and rooms whose talk must not meet belong in different social units.
-- **Learning changes context, not weights.** Lessons and accounts of people are
-  revised from evidence. Doctrine is never rewritten by her.
+## Privacy by design
 
-The [cognition design](docs/design/cognition/README.md) is the architecture anchor and the
-[code map](docs/engineering/code-map.md) says where each area lives. The
-memory tiers are specified in the [tier model](docs/design/cognition/loop.md)
-and the [prior-art note](docs/design/cognition/loop.md) records what she
-adopts and refuses from existing memory systems.
+- **Self-hosted.** The runtime and every store run where you install them.
+  Models and connected services can be external.
+- **Circles stay apart.** Rooms are grouped into circles, such as family and
+  work, and nothing she learns in one is read in another.
+- **Each room decides.** Policy sets who she listens to, what may be said where
+  and whether she may speak unasked. She refuses to start if it allows nothing.
 
-## A continuing presence
-
-A group discusses dinner, changes the place and leaves the booking unresolved.
-With the relevant features enabled, Nora can keep that matter in working state,
-revisit it through cognition and arrange a later look. When the occasion arrives,
-she reads the situation again: the booking may already be settled, so silence can
-be the right outcome. Any investigation can leave files in the room's workspace
-for another turn to continue. This is an illustration of how the parts connect,
-not a receipt of a particular live interaction.
+[Trust and privacy](docs/guide/trust-and-privacy.md) says what is guaranteed by
+code and what is not.
 
 ## Project status
 
-Nora is actively developed as a personal project. Interfaces and deployment
-requirements change, capabilities depend on the services and room policy each
-operator configures, and you should expect to provision your own model services,
-platform accounts and persistent storage.
+Nora is an experimental personal project, developed in the open as a study of
+assistants that live with people over time. It is not a product. Interfaces and
+deployment requirements change between releases.
 
-## Start here
+The repository is ahead of what an installation runs:
 
-- [Glossary](docs/glossary.md): the words that mean something specific here.
-- [Architecture](docs/design/cognition/README.md): how Nora holds and works what she knows; the [code map](docs/engineering/code-map.md) places the code.
-- [Decisions](docs/adr/README.md) and [design index](docs/design/decisions.md):
-  rationale, trade-offs and design work, including proposals not yet implemented.
-- [Contributing](CONTRIBUTING.md): development checks and pull requests.
-- [Deployment](deploy/README.md) and the [operator runbook](docs/operations/runbook.md).
-- [Agent instructions](AGENTS.md): procedures for coding agents.
+- **There is no supported first install yet.** The
+  [deployment guide](deploy/README.md) describes running an existing
+  installation. Today Signal must be set up even if you want another platform,
+  and Compose asks for settings of platforms you do not use.
+- **Two web apps.** The one that is served is in `app/`. Its replacement in
+  `portal/`, and the public door it calls, are built and not yet deployed by
+  anything here.
+- **Telegram** runs from a Compose overlay and is not part of a release.
+- **Managed sign-in and access** (Ory) is optional; the default keeps people
+  and rooms in files.
+- **AWS** is a [proposed](docs/adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
+  second way to run her, not a working one.
 
-## Quickstart
+## Run your own
 
-Follow the [deployment guide](deploy/README.md) for the Compose setup. You need
-Docker with Docker Compose on a Linux host, PostgreSQL supplied by Compose,
-at least one provisioned messaging platform account and an OpenAI-compatible model
-endpoint. Configure the example files for your own services
-and explicitly allow the intended rooms before starting Nora.
+Expect to bring a Linux host with Docker Compose, a model endpoint that speaks
+the OpenAI-compatible interface or Amazon Bedrock, and messaging accounts for
+her. PostgreSQL comes with Compose. Read the
+[deployment guide](deploy/README.md) first, then fill in your own copies of:
+
+| example | says |
+|---|---|
+| [config.example.toml](config.example.toml) | services, models and optional features |
+| [identity.example.toml](identity.example.toml) | which accounts belong to which people |
+| [policy.example.toml](policy.example.toml) | which rooms she may join, their circles and what each may do |
+| [secret.example.toml](secret.example.toml) | credential values |
+
+The real `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env`
+stay out of version control. A credential such as `OMNIROUTE_API_KEY` lives in
+`secret.toml` or the environment, never in a file you share; the
+[configuration guide](docs/operations/configuration.md) owns their precedence.
+The [runbook](docs/operations/runbook.md) covers health checks and rollback.
+
+**Her personality** is plain text in `nora/doctrine/`, including
+`rooms/voice.md` for how she talks aloud. With `doctrine.reload = "mtime"` and
+the folder mounted, an edit takes effect on her next turn with **no restart**,
+and a broken edit keeps the last good version. People write it; she never
+rewrites it.
 
 ## Development
 
-Use Python 3.12 and [uv](https://docs.astral.sh/uv/) 0.13.4 or newer
-(the emSign TLS fix). From a checkout:
+Nora is Python 3.12 on the [Strands Agents SDK](https://strandsagents.com).
+Use [uv](https://docs.astral.sh/uv/) 0.13.4 or newer:
 
 ```bash
 uv sync --frozen --extra evals
 make lint typecheck imports
-uv run pytest -q tests/test_docs.py tests/test_architecture_doc.py
+make test        # the tests your change can affect
 ```
 
-`make test` runs the tests affected by your change, `make gate` the branch's
-gate against `origin/master`, and `uv run python -m scripts.pytest_gate
-<file-or-node>` one file or test. The [test guide](tests/README.md) owns how
-changes are selected, when a gate is reused, and when the full suite runs. Database and object-store
-tests need Docker. Live model evaluations are separate and need operator-owned
-services and credentials; ordinary contributors do not need production access.
-See [Contributing](CONTRIBUTING.md) for the full workflow, branch and pull
-request rules, and local hooks.
+Database and object-store tests need Docker. Live model evaluations are
+separate and need the operator's own services; contributors do not need them.
+[Contributing](CONTRIBUTING.md) has the full workflow and
+[AGENTS.md](AGENTS.md) the rules for coding agents. To go deeper:
 
-## Configuration
-
-`[content_checks] enabled = false` is the default: phone/UUID/coordinate,
-third-party place/person-name and location audience filters are bypassed while
-credential and doctrine guards remain enabled. Set it to `true` and restart
-to restore those retained filters. Admission, unit scope and location consent
-remain required. See [the decision](docs/adr/0030-content-filters-are-disabled-by-default-and-reversible.md).
-
-The tracked examples describe four separate inputs:
-
-| Example | Purpose |
+| read | for |
 |---|---|
-| [config.example.toml](config.example.toml) | Services, models and optional capabilities |
-| [identity.example.toml](identity.example.toml) | Platform accounts mapped to people |
-| [policy.example.toml](policy.example.toml) | Allowed rooms, social units and grants |
-| [secret.example.toml](secret.example.toml) | Credential values, private to the host |
-
-Real `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env` stay outside version
-control. Credential values such as `OMNIROUTE_API_KEY` live in `secret.toml`
-or a process environment variable, never in documentation; the
-[configuration guide](docs/operations/configuration.md) owns their precedence.
-Example files are starting points, not a ready-to-run production deployment:
-platform accounts and model services must be provisioned and policy must explicitly allow the intended rooms.
-
-Nora's character is in `nora/doctrine/`, including `rooms/voice.md`. A deployment
-that bind-mounts `nora/doctrine` can hot-reload it with `doctrine.reload = "mtime"`:
-a valid edit is picked up on the next read with **no restart**. Broken reloads
-retain the last good version. Runtime skills are baked into the image and need
-a rebuild. Changes to character and constraints follow the ownership rules in
-[AGENTS.md](AGENTS.md).
-
-## Deployment
-
-The reference deployment uses Docker Compose on a Linux host. The application uses bridge
-networks; `build.network: host` is a build-time DNS workaround, not its runtime
-network mode. Configure administration and network access for your own environment.
-
-Releases are cut from Conventional Commit subjects, and a release is separate from
-a deployment. Where image publication is enabled (`RELEASE_IMAGES_ENABLED`, see
-[GitHub maintenance](docs/operations/github.md#deployment-documentation)), publishing
-a release builds the images and commits the selected bundle to the `deployments`
-branch; where a [Komodo](deploy/komodo/README.md) Stack is
-installed, it polls that branch and deploys the bundle, then writes a receipt. The
-image records the source revision and its generated version manifest. The
-[deployment guide](deploy/README.md) describes the procedure, and the
-[runbook](docs/operations/runbook.md) carries health checks and rollback constraints,
-including database migrations. Do not use old phase tags as rollback targets.
-
-Nora reads the release history shipped in her image with `version_list()` and
-`version_read(version)`. The list includes the immutable running version and
-recorded version metadata; the read returns one version's recorded notes and
-changes. Both use the same baked snapshot, with no runtime GitHub access or
-credentials. Releases after the build are invisible until another image is
-deployed. Notes are capped at 2,000 characters and changes at 20 commit subjects,
-so this is a release summary, not the complete live GitHub release body.
-An absent or unreadable stamp is unavailable; an unrecorded version is not found.
+| [Guide](docs/guide/README.md) | why Nora exists and the ideas behind her, in plain words |
+| [System](docs/design/system/README.md) | the processes, the stores and how they connect |
+| [Cognition](docs/design/cognition/README.md) | the Cognitive Graph and both loops, in full |
+| [All documents](docs/README.md) and the [glossary](docs/glossary.md) | the map of everything, and words that mean something specific here |
+| [Code map](docs/engineering/code-map.md) | where each area lives |
+| [Decisions that hold](docs/design/decisions.md) and [why](docs/adr/README.md) | the rules in force, and the reasoning at the time |
 
 ## Help and contributions
 
-Use [GitHub issues](https://github.com/mikeng-io/nora/issues) for reproducible bugs
-and focused proposals. Include the revision, relevant configuration keys and a
-minimal synthetic example. Keep credentials, personal conversations, account
-identifiers and location data out of issues, logs and screenshots. See
-[Contributing](CONTRIBUTING.md) for development checks and [Security](SECURITY.md)
-for vulnerability reports. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-Maintenance is on a best-effort basis. Repository security, release automation
-and merge rules are documented in [GitHub maintenance](docs/operations/github.md).
+Use [GitHub issues](https://github.com/mikeng-io/nora/issues) for reproducible
+bugs and focused proposals, with the revision and a minimal made-up example.
+Keep credentials, personal conversations, account identifiers and locations out
+of issues, logs and screenshots. Security reports go through
+[Security](SECURITY.md). Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Maintenance is best-effort.
 
 ## License
 
 Code: [MIT](LICENSE). Her art listed in `LICENSE` is all rights reserved, for
 building and running Nora only. Third-party components keep their licenses.
-
-Credential-source migration and named model endpoints: [configuration](docs/operations/configuration.md).

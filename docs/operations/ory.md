@@ -167,9 +167,7 @@ v26.2.0 — OSS builds, with no OEL or Ory Network capabilities assumed. The
 versioned API specifications are the contract reference:
 [Kratos](https://raw.githubusercontent.com/ory/kratos/v26.2.0/spec/api.json),
 [Keto](https://raw.githubusercontent.com/ory/keto/v26.2.0/spec/api.json).
-The pinned image digests are an implementation obligation of the service
-integration (Task 2): they must be recorded from verified registry metadata at
-pin time, not guessed. Development instances run the OSS servers' own
+Compose pins each image by digest. Development instances run the OSS servers' own
 development modes — Kratos `serve --dev` with a sqlite DSN and a mounted
 identity schema; Keto `serve` with a sqlite DSN and the OPL namespace file at
 `namespaces.location` — each reachable only from Nora's service, with the Admin

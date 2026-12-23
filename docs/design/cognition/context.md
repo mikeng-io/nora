@@ -176,5 +176,5 @@ was wrong.
 | `members`, `presence`, `transcript`, `voice_and_text`, `quoted_message`, `message_to_consider` | floor |
 | `computer`, `documents`, `subagents`, `tool_catalogue` | floor, owned by their own subjects |
 | Cognition's `members`, `changes`, `transcript`, `rooms`, `clock`, `what_you_can_read`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |
-| Cognition's `intentions_and_situations`, `lessons`, `held_lessons` | intentions and situations; lessons with their handles |
+| Cognition's `intentions_and_situations`, `lessons` | intentions and situations; lessons with their handles |
 | Cognition's `profile`, `graph`, `notes`, `memos`, `topics`, `events` | profiles, connected records and commitments |

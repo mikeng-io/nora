@@ -56,7 +56,7 @@ class _Checking:
 
 class RustfsBlobStore:
     """Satisfies `nora.domain.ports.BlobStore` against a real `boto3` S3
-    client and bucket (RustFS)."""
+    client and bucket (RustFS, or AWS's own)."""
 
     def __init__(
         self, *, s3_client: S3Client, bucket: str, cipher: BlobCipher,
@@ -125,9 +125,8 @@ class RustfsBlobStore:
         known = self._checked.get(key)
         if known is not None:
             head = await self._run(self._head, key)
-            if head is None:
-                return None
-            if head["ETag"] == known.etag:
+            # Without one, the read below tells a missing object from a missing bucket.
+            if head is not None and head["ETag"] == known.etag:
                 self._remember(key, known)
                 return _PiecedBlob(self, key, known)
         found = await self._check_once(key)
