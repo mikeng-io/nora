@@ -23,9 +23,12 @@ makes:
   a sign-in code. Once an hour a schedule has it look for work whose message was lost.
 - **a door for a platform's bridge** as a fourth function, which takes the messages people write.
 
-No bridge runs here yet, so nobody can write to her through this stack alone: you hand her a message
-as [below](#hand-her-a-message). For a Nora on a machine of yours it makes no role: attach the rights
-to the one the machine has. She signs her calls to the sign-in service as that role.
+Nothing brings her messages yet: you hand her one as [below](#hand-her-a-message). Telegram is to call
+an address of hers for each message, with nothing running in between. Signal and Discord need a bridge
+that always runs, which would be a second small task, at about $13 a month in Singapore.
+
+For a Nora on a machine of yours the stack makes no role: attach the rights to the one the machine has.
+She signs her calls to the sign-in service as that role.
 
 ## What it costs
 
@@ -146,9 +149,12 @@ recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
 own door. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
 there and says no reminder. A reminder also needs `proactive = true` on the room.
 
-**The stack lets her call Nova 2 Lite and no other model.** What checks a lesson she learned, and
-reviews a reflection, is named above because she does not start without it, but AWS refuses her calls to
-it, so those two checks answer that they failed.
+**The stack lets her call Nova 2 Lite and no other model.** She does not start unless `[judge]` names
+another, but AWS refuses her calls to it, so every new lesson and skill is turned down and none of her
+guesses is ever graded. With the right to call it, Ergo 1.0 would cost
+[$1 for a million tokens in and $3 out](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html):
+roughly $10 a month at one reflection an hour, if each checks one lesson and guesses are graded once a
+day. That is an estimate, not a measurement.
 
 In the folder with the files:
 
@@ -230,9 +236,10 @@ aws sqs send-message --queue-url WORK_QUEUE --message-group-id sweep \
 
 `EVENTS_FUNCTION` and `WORK_QUEUE` are the outputs `EventsFunction` and `WorkQueue`.
 
-At most two pieces of work run at once, each for at most 30 minutes, and one room's follow each other. A
-message whose run failed is tried once more after 30 minutes, and work under the same key waits until
-then. After an hour the message is gone; the work stays recorded, and the hourly look finds it.
+At most two pieces of work run at once, each for at most 30 minutes, and one room's follow each other.
+When a run ends without knowing what is left, the work stays recorded: the room's next message or the
+hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
+after 30 minutes, and work under the same key waits until then.
 
 ## For a Nora on a machine of yours
 

@@ -693,8 +693,9 @@ NORA_SERVICE_TELEGRAM_BRIDGE = "{recogniser}"
     began = time.monotonic()
     assert json.loads(work.invoke(_nudge(kind="sweep")))["state"] in ("done", "later")
     swept = time.monotonic() - began
-    # Reminders are off here, so what is left is not known: the run fails and the message stays.
-    assert "errorType" in json.loads(work.invoke(_nudge(kind="reminder", key="home")))
+    # Reminders are off here, so what is left is not known. The run still counts as done, or the
+    # queue would hold back what follows.
+    assert json.loads(work.invoke(_nudge(kind="reminder", key="home"))) == {"state": "unavailable"}
     with capsys.disabled():
         print(f"\nanswer from a cold start {answered:.1f} s, a sweep {swept:.1f} s, "
               + docker("stats", "--no-stream", "--format", "{{.MemUsage}}", work.name).strip())

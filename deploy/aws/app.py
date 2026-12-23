@@ -336,8 +336,8 @@ CfnOutput(stack, "SignInAdminPolicy",
 LONGEST = 1800  # seconds: AWS lets no function run longer
 queue = sqs.Queue(
     stack, "Queue", fifo=True,
-    # Every run is paid for. A message whose run failed comes back once, when the longest run would
-    # have ended, and then it is too old. The work itself is recorded, and the sweep finds it.
+    # Every run is paid for. A message whose run was cut off comes back once, when the longest run
+    # would have ended, and then it is too old. The work is recorded, and the sweep finds it.
     visibility_timeout=Duration.seconds(LONGEST), retention_period=Duration.hours(1))
 
 
@@ -452,9 +452,9 @@ take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
 work = function(
     "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
     rights=(write, sign_in_admin, start_work, take_work, model),
-    environment={"AWS_LWA_PASS_THROUGH_PATH": "/work",
-                 # Her answer when she does not know what is left: the message is not used up.
-                 "AWS_LWA_ERROR_STATUS_CODES": "503"})
+    # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
+    # for half an hour.
+    environment={"AWS_LWA_PASS_THROUGH_PATH": "/work"})
 Validations.of(work).acknowledge(Acknowledgment(
     id="CloudFormation-Validate::E3717",
     reason="AWS raised the limit from 900 seconds to 1800, and CDK's own rule is older."))

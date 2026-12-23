@@ -411,8 +411,9 @@ def test_the_queue_starts_her_work_one_message_at_a_time_and_seldom_twice(templa
     assert started == {"FunctionName": {"Ref": "Work"}, "BatchSize": 1,
                        "ScalingConfig": {"MaximumConcurrency": 2}}
     told = work["Environment"]["Variables"]
-    assert (told["AWS_LWA_PASS_THROUGH_PATH"], told["AWS_LWA_ERROR_STATUS_CODES"]) == (
-        "/work", "503")
+    assert told["AWS_LWA_PASS_THROUGH_PATH"] == "/work"
+    # With it a failure would hide the message, and hold back its room, for half an hour.
+    assert "AWS_LWA_ERROR_STATUS_CODES" not in told
     [take] = _statements(template, "TakeWork")
     assert take["Action"] == ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
     assert _named(template, take["Resource"]) == "Queue"
