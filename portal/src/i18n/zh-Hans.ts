@@ -466,6 +466,7 @@ export const hans: Catalogue = {
   "room.on": "在{platform}",
   "room.people": "成员",
   "room.who": "聊天室成员：{names}",
+  "room.showAll": "显示全部{n}人",
   "room.noThreads": "这里没有 Nora 正在跟进的事情。",
   "room.noDocuments": "还没有文档。",
   "room.documentsUntold": "暂时分不清哪些文档属于这个聊天室。",

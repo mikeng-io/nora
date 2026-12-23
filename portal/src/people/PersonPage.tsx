@@ -44,6 +44,15 @@ export function PersonPage({ id }: { id: string }) {
   const members = useQueries({ queries: allRooms.map((r) => q.roomPeople(r.id)) });
   const shared = allRooms.filter((_, i) => members[i]?.data?.payload?.some((p) => p.id === id));
   const membersError = members.find((m) => m.error)?.error;
+  const about = (
+    <section className="blk">
+      <h2>{t("nav.threads")}</h2>
+      <ReadNotice error={threads.error} what={t("read.threads")} />
+      {!threads.all && !threads.error && theirs.length === 0 && <Waiting what={t("read.threads")} many={2} />}
+      {threads.all && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
+      <ThreadLinks threads={theirs} />
+    </section>
+  );
   return (
     <div className="in wide">
       <Link to="/circle" className="back" viewTransition>
@@ -53,21 +62,27 @@ export function PersonPage({ id }: { id: string }) {
       <ReadNotice error={failing(read.error)} what={t("read.people")} />
       {read.isPending && <Waiting what={t("read.people")} like="page" many={4} />}
       {read.data?.outcome === "nothing_found" && <NotThere>{t("person.notThere")}</NotThere>}
-      {unserved && !person && <p className="soft">{t("person.unserved")}</p>}
+      {unserved && !person && (!threads.all && !threads.error ? <Waiting what={t("read.people")} like="page" many={4} /> : <>
+        <ReadNotice error={threads.error} what={t("read.threads")} />
+        <p className="soft">{t("person.unserved")}</p>
+      </>)}
       {person && (
         <>
           <div className="top" style={{ alignItems: "center" }}>
             <Avatar person={person} large />
             <div>
               <h1>{person.name}</h1>
-              {unserved ? <p className="soft">{t("person.unserved")}</p> : week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
+              {!unserved && (week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />)}
             </div>
             {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.name })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}
           </div>
-          {!unserved && <>
+          {unserved ? <>
+            {about}
+            <p className="soft blk">{t("person.unserved")}</p>
+          </> : <>
             <NotYet parts={[[weekRead.error, "circle.coming"], [weekRead.error, "circle.places"], [membersError, mine ? "circle.rooms" : "person.rooms"]]} />
             <div className="cols of-person">
               <div>
@@ -78,13 +93,7 @@ export function PersonPage({ id }: { id: string }) {
                     <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} of={mine ? undefined : id} linked />)}</ul>
                   </section>
                 )}
-                <section className="blk">
-                  <h2>{t("nav.threads")}</h2>
-                  <ReadNotice error={threads.error} what={t("read.threads")} />
-                  {!threads.all && !threads.error && theirs.length === 0 && <Waiting what={t("read.threads")} many={2} />}
-                  {threads.all && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
-                  <ThreadLinks threads={theirs} />
-                </section>
+                {about}
               </div>
               <div className="side">
                 {week && track && <Today week={week} track={track} />}

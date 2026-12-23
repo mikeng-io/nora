@@ -91,9 +91,25 @@ test("a person Nora does not have for the viewer is not there, and one she canno
   expect(all(".nothing")).toEqual([]);
 });
 
-test("where no route gives a person, their page is their name and one quiet line, with no red note and nowhere to go", async () => {
-  await open("person", "person-you", { real: true });
-  expect([all("h1"), all(".top p"), all(".note"), all(".cols, .top button, .scene")]).toEqual([["Ines"], ["Nothing more can be shown here yet."], [], []]);
+test("where no route gives a person, their page is their name, the threads that name them and one quiet line", async () => {
+  for (const [id, name] of [["person-you", "Ines"], ["person-theo", "Theo"]] as const) {
+    await open("person", id, { real: true });
+    await sees(() => expect(rows("Threads")).toContain("Find a place for Wednesday's dinner"));
+    expect([all("h1"), all(".blk h2"), all(".in > p"), all(".note"), all(".cols, .top button, .scene, .top p")]).toEqual([[name], ["Threads"], ["Nothing more can be shown here yet."], [], []]);
+    await act(async () => root.unmount());
+    vi.resetModules();
+  }
+  root = createRoot(box);
+});
+
+test("a large room shows its first eight people, and the rest on request with the keyboard on the first of them", async () => {
+  const forty = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, name: `Member ${i + 1}` }));
+  await open("room", "room-hikers", { before: (m) => vi.spyOn(m.proposed, "roomPeople").mockImplementation(async () => ({ outcome: "ok", when: await now(), payload: forty })) });
+  await sees(() => expect(rows("People")).toHaveLength(8));
+  const more = box.querySelector<HTMLButtonElement>(".show-all")!;
+  expect(more.textContent).toBe("Show all 40");
+  await act(async () => more.click());
+  expect([rows("People").length, box.querySelector(".show-all"), document.activeElement?.querySelector("b")?.textContent]).toEqual([40, null, "Member 9"]);
 });
 
 test("a map picture that cannot be drawn says so", async () => {

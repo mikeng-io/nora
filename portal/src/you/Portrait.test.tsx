@@ -24,7 +24,7 @@ const had: Look = { hue: 204.5, shape: "soft_square", eyes: "look_up", mouth: "b
 const answer = (look: Look | null): Answer => ({ outcome: "ok", when: new Date().toISOString(), payload: look ? [{ person: "person-you", look }] : [] });
 
 /** One's own picture, with the read of looks answered as told and no notice of anything. */
-async function open(looks?: () => Promise<Answer>, real = false) {
+async function open(looks?: () => Promise<Answer>, real = false, reply: () => Promise<"complete" | "rejected"> = async () => "complete") {
   if (real) vi.stubEnv("VITE_NORA_DATA", "api");
   const { Portrait } = await import("./Portrait");
   const { Avatar, useLooks } = await import("../shell/people");
@@ -36,7 +36,12 @@ async function open(looks?: () => Promise<Answer>, real = false) {
   let stored: Look | null = had;
   if (!real) {
     vi.spyOn(proposed, "looks").mockImplementation(() => (asked.looks++, looks ? looks() : Promise.resolve(answer(stored))));
-    vi.spyOn(proposed, "setLook").mockImplementation(async (look: Look) => { sent.push(look); stored = look; return { outcome: "complete" }; });
+    vi.spyOn(proposed, "setLook").mockImplementation(async (look: Look) => {
+      sent.push(look);
+      const outcome = await reply();
+      if (outcome === "complete") stored = look;
+      return { outcome };
+    });
   }
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   client = newCache();
@@ -60,6 +65,26 @@ test("a choice keeps the other parts, and everyone's picture of them changes wit
   await sees(() => expect(button("Winking").getAttribute("aria-pressed")).toBe("true"));
   expect(sent).toEqual([{ ...had, eyes: "wink" }]);
   await sees(() => expect(box.querySelector("#elsewhere")!.innerHTML).toMatch(/eyes-wink-/));
+});
+
+test("a choice shows before Nora has answered, goes back if she does not take it, and the keyboard keeps its place", async () => {
+  let say!: (outcome: "complete" | "rejected") => void;
+  let slow = false;
+  const { sent, asked } = await open(() => (slow ? new Promise<Answer>(() => {}) : Promise.resolve(answer(had))), false, () => new Promise((c) => { say = c; }));
+  await sees(() => expect(button("Winking").disabled).toBe(false));
+  button("Winking").focus();
+  await act(async () => button("Winking").click());
+  await sees(() => expect(button("Winking").getAttribute("aria-pressed")).toBe("true"));
+  // Another press while it is on its way does nothing, and no button is taken from the keyboard.
+  await act(async () => button("Small").click());
+  expect([sent.length, picks().some((b) => b.disabled), button("Winking").getAttribute("aria-disabled"), document.activeElement]).toEqual([1, false, "true", button("Winking")]);
+  // The read that follows does not answer, so what is shown then was put back by the page itself.
+  const reads = asked.looks;
+  slow = true;
+  await act(async () => say("rejected"));
+  await sees(() => expect(button("Winking").getAttribute("aria-pressed")).toBe("false"));
+  expect([button("Looking up").getAttribute("aria-pressed"), button("Winking").getAttribute("aria-disabled")]).toEqual(["true", null]);
+  await sees(() => expect(asked.looks).toBeGreaterThan(reads));
 });
 
 test("until one's own look has been read nothing is offered as chosen and nothing can be sent", async () => {

@@ -420,6 +420,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .cols.of-room > :first-child > .blk { margin-top: 0; }
   .cols.of-room > :first-child > .papers { order: 1; }
 }
+.show-all { margin-top: 8px; }
 /* what no route serves yet, said once under a page's head */
 .not-yet { margin: -8px 0 24px; }
 /* documents: each is its own first page, drawn small */
@@ -1012,12 +1013,13 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .faces fieldset:first-child { margin-top: 24px; }
 .faces legend { float: left; font-weight: 500; font-size: 14px; }
 /* Ten or nine to choose from, five to a row, all in sight: a row that scrolls hides the last of them from a mouse. */
-.faces .pick { display: grid; grid-template-columns: repeat(5, 48px); gap: 6px; padding: 4px; }
-.faces .pick button { width: 48px; height: 48px; padding: 0; flex: none; border-radius: 99px; display: grid; place-items: center; transition: background-color .1s var(--in), scale .16s var(--in); }
+.faces .pick { display: grid; grid-template-columns: repeat(5, minmax(0, 48px)); gap: 6px; padding: 4px; }
+.faces .pick button { width: 100%; height: auto; aspect-ratio: 1; padding: 0; border-radius: 99px; display: grid; place-items: center; transition: background-color .1s var(--in), scale .16s var(--in); }
 .faces .pick button:hover { background: var(--raised); }
 .faces .pick button:active { scale: .92; }
 .faces .pick button[aria-pressed=true] { background: var(--raised); box-shadow: 0 0 0 2px var(--ink); }
-.faces .pick .av { width: 40px; height: 40px; background: none; --face-bg: transparent; }
+.faces .pick .av { width: min(40px, 100%); height: auto; aspect-ratio: 1; background: none; --face-bg: transparent; }
+.faces button[aria-disabled=true] { cursor: not-allowed; opacity: .55; }
 .faces .hue::before { content: ""; width: 28px; height: 28px; border-radius: 99px; background: oklch(var(--hue-face) var(--h)); }
 .faces .end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .faces .end p { flex: 1 1 200px; color: color-mix(in oklab, var(--ink) 78%, transparent); }

@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, FileText, MapPin, Paperclip } from "lucide-react";
-import { useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Unserved } from "../api/client";
 import type { Person, Read } from "../api/proposed";
 import { q } from "../api/queries";
@@ -122,7 +122,7 @@ export function RoomPage({ id }: { id: string }) {
                 </ul>
               </section>
             </div>
-            {!noPeople && <div className="side"><Where people={people} head={peopleHead} /></div>}
+            {!noPeople && <div className="side"><Where key={id} people={people} head={peopleHead} /></div>}
           </div>
         </>
       )}
@@ -130,12 +130,19 @@ export function RoomPage({ id }: { id: string }) {
   );
 }
 
+/** How many of a room's people stand in the list before the rest is asked for. */
+const FIRST = 8;
+
 /** The room's people, and the map of those who share where they are. */
 function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head: RefObject<HTMLHeadingElement | null> }) {
   const week = useWeek();
   const now = useInstant();
   const names = useNames();
   const where = useWhereNow();
+  const [whole, setWhole] = useState(false);
+  const rows = useRef<HTMLUListElement>(null);
+  // The button goes with its press, so the keyboard is put on the first of those it opened.
+  useEffect(() => { if (whole) rows.current?.querySelectorAll("a")[FIRST]?.focus(); }, [whole]);
   signal.use();
   const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.some((p) => p.id === tr.person.id)) ?? [];
   const marks = tracks.flatMap((tr) => {
@@ -154,19 +161,22 @@ function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head:
         <h2 ref={head} tabIndex={-1}>{t("room.people")}</h2>
         <Held read={people} what={t("read.people")}>
           {(all) => (
-            <ul className="list">
-              {all.map((p) => (
-                <li key={p.id}>
-                  <Link className="li" to="/people/$id" params={{ id: p.id }} viewTransition>
-                    <Avatar person={p} />
-                    <div>
-                      <b>{names([p])}</b>
-                      <div className="small soft">{where(p.id, now)}</div>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="list" ref={rows}>
+                {(whole ? all : all.slice(0, FIRST)).map((p) => (
+                  <li key={p.id}>
+                    <Link className="li" to="/people/$id" params={{ id: p.id }} viewTransition>
+                      <Avatar person={p} />
+                      <div>
+                        <b>{names([p])}</b>
+                        <div className="small soft">{where(p.id, now)}</div>
+                      </div>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {!whole && all.length > FIRST && <button type="button" className="b sm show-all" onClick={() => setWhole(true)}>{t("room.showAll", { n: all.length })}</button>}
+            </>
           )}
         </Held>
       </section>

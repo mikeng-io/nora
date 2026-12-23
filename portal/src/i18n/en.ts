@@ -469,6 +469,7 @@ export const en = {
   "room.on": "On {platform}",
   "room.people": "People",
   "room.who": "Who is here: {names}",
+  "room.showAll": "Show all {n}",
   "room.noThreads": "Nothing is going on here that Nora holds open.",
   "room.noDocuments": "No documents yet.",
   "room.documentsUntold": "It can't be told yet which documents belong to this room.",
