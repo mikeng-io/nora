@@ -1,15 +1,22 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router";
-import { CirclePage, type CircleSearch } from "./circle/CirclePage";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect } from "@tanstack/react-router";
+import { sampled } from "./api/demo";
+import { CirclePage } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
-import { ManagePage } from "./manage/ManagePage";
+import { wanted } from "./gate/way";
+import { readingOf } from "./documents/address";
+import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { Frame } from "./shell/Frame";
+import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
+import { moved } from "./shell/moved";
+import { keepPlace, putBack } from "./shell/place";
+import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
 import { Weave } from "./thread/Weave";
@@ -17,24 +24,49 @@ import { YouPage } from "./you/YouPage";
 
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
+const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
+const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
+const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
+const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
-const root = createRootRoute({ component: () => <><Weave /><Outlet /></> });
+const root = createRootRoute({ staticData: { called: "lost.title" }, component: function All() { useTab(); return <><Weave /><Outlet /></>; } });
+
+/** What an address may ask for under these names, when it is written as text. The router lays what a page accepts over the address as it
+    came, so a name that is refused has to be given back empty: one that is only left out stays as it was written. */
+const texts = <K extends string>(...names: K[]) => (s: Record<string, unknown>) => Object.fromEntries(names.map((k) => [k, typeof s[k] === "string" ? s[k] : undefined])) as { [k in K]?: string };
 
 /* Without signing in: sign-in, approving a client, and the fixed legal text. */
-const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", component: SignIn });
-const approve = createRoute({ getParentRoute: () => root, path: "/approve", component: Approve });
-const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", component: () => <Legal page="privacy" /> });
-const terms = createRoute({ getParentRoute: () => root, path: "/terms", component: () => <Legal page="terms" /> });
+const signIn = createRoute({
+  getParentRoute: () => root,
+  path: "/sign-in",
+  staticData: { called: "signin.go" },
+  validateSearch: (s: Record<string, unknown>): { next?: string | undefined } => ({ next: wanted(s.next) }),
+  component: function Door() {
+    return <SignIn next={signIn.useSearch().next} />;
+  },
+});
+/** What it asks for is invented, so outside the sample there is no such page. */
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: Approve });
+const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <Legal page="privacy" /> });
+const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
 
 /* Signed in: every place inside the frame. */
-const frame = createRoute({ getParentRoute: () => root, id: "frame", component: Frame });
+const frame = createRoute({
+  getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame,
+  /** `?talk` on any page opens the conversation with it, and says nothing else. */
+  validateSearch: (s: Record<string, unknown>): { talk?: true | undefined } => ({ talk: s.talk === undefined ? undefined : true }),
+});
 
+/** Which of their groups a page shows. */
+const ofUnit = texts("unit");
 const threads = createRoute({
   getParentRoute: () => frame,
   path: "/",
-  validateSearch: (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {}),
+  staticData: { called: "nav.threads" },
+  validateSearch: ofUnit,
   component: function Threads() {
     return <ThreadsPage unit={threads.useSearch().unit} />;
   },
@@ -42,6 +74,7 @@ const threads = createRoute({
 const thread = createRoute({
   getParentRoute: () => frame,
   path: "/threads/$id",
+  staticData: { called: "nav.threads" },
   component: function Thread() {
     const { id } = thread.useParams();
     return <ThreadPage key={id} id={id} />;
@@ -50,15 +83,28 @@ const thread = createRoute({
 const circle = createRoute({
   getParentRoute: () => frame,
   path: "/circle",
-  validateSearch: (s: Record<string, unknown>): CircleSearch =>
-    Object.fromEntries((["who", "place", "event", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
+  staticData: { called: "nav.circle" },
+  validateSearch: texts("who", "place", "event", "at"),
   component: function Circle() {
     return <CirclePage search={circle.useSearch()} />;
+  },
+});
+/** The page the graph was opened from: its ribbon of thread is what the graph unwinds from. */
+let before = "/";
+const graph = createRoute({
+  getParentRoute: () => frame,
+  path: "/graph",
+  staticData: { called: "nav.graph" },
+  loader: () => GraphPage.preload?.(),
+  validateSearch: texts("row", "tell"),
+  component: function Graph() {
+    return <GraphPage search={graph.useSearch()} came={before} />;
   },
 });
 const person = createRoute({
   getParentRoute: () => frame,
   path: "/people/$id",
+  staticData: { called: "nav.circle" },
   component: function Person() {
     const { id } = person.useParams();
     return <PersonPage key={id} id={id} />;
@@ -67,52 +113,118 @@ const person = createRoute({
 const room = createRoute({
   getParentRoute: () => frame,
   path: "/rooms/$id",
+  staticData: { called: "nav.circle" },
   component: function Room() {
     const { id } = room.useParams();
     return <RoomPage key={id} id={id} />;
   },
 });
-const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
+const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
+  staticData: { called: "nav.documents" },
   loader: () => DocumentsPage.preload?.(),
-  validateSearch: (s: Record<string, unknown>): { tab?: "files" } => (s.tab === "files" ? { tab: "files" } : {}),
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived" } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined }),
   component: function Documents() {
     return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
+  },
+});
+/** The address that Nora gives for a file in a chat. */
+const file = createRoute({
+  getParentRoute: () => frame,
+  path: "/artifacts/$id",
+  staticData: { called: "files.tab" },
+  loader: () => FilePage.preload?.(),
+  component: function File() {
+    const { id } = file.useParams();
+    return <FilePage key={id} id={id} />;
   },
 });
 const document_ = createRoute({
   getParentRoute: () => frame,
   path: "/documents/$id",
+  staticData: { called: "nav.documents" },
   loader: () => DocumentPage.preload?.(),
+  validateSearch: readingOf,
   component: function Document() {
     const { id } = document_.useParams();
-    return <DocumentPage key={id} id={id} />;
+    const { version, slide } = document_.useSearch();
+    return <DocumentPage key={id} id={id} version={version} slide={slide} />;
   },
 });
-const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
-const settings = createRoute({ getParentRoute: () => frame, path: "/settings", component: SettingsPage });
-const manage = createRoute({ getParentRoute: () => frame, path: "/manage", component: ManagePage });
+const you = createRoute({
+  getParentRoute: () => frame,
+  path: "/you",
+  staticData: { called: "nav.you" },
+  validateSearch: (s: Record<string, unknown>): { view?: "control" | undefined } => ({ view: s.view === "control" ? s.view : undefined }),
+  component: function You() {
+    const go = you.useNavigate();
+    // Without the page's own transition, which would hold the glass still while it slides.
+    return <YouPage view={you.useSearch().view ?? "beliefs"} show={(view) => void go({ search: view === "control" ? { view } : {}, replace: true, viewTransition: false })} />;
+  },
+});
+const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
+const manage = createRoute({
+  getParentRoute: () => frame,
+  path: "/manage",
+  staticData: { called: "nav.manage" },
+  loader: () => ManagePage.preload?.(),
+  validateSearch: (s: Record<string, unknown>): { view?: View } => ({ view: VIEWS.find((v) => v === s.view && v !== "people") }),
+  component: function Manage() {
+    return <ManagePage view={manage.useSearch().view ?? "people"} />;
+  },
+});
+const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => StatusPage.preload?.(), component: () => <StatusPage /> });
+
+/** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
+const other = createRoute({
+  getParentRoute: () => frame,
+  path: "$",
+  staticData: { called: "lost.title" },
+  beforeLoad: ({ location }) => {
+    const href = moved(location.href);
+    if (href) throw redirect({ href, replace: true });
+  },
+  component: NoPage,
+});
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, person, room, nora, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, file, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({
   routeTree,
-  defaultViewTransition: true,
-  defaultNotFoundComponent: NoPage,
+  // A step that stays on the page, as opening the conversation over it is, is no change of pages.
+  defaultViewTransition: { types: ({ hrefChanged }) => (hrefChanged ? [] : false) },
+  defaultNotFoundComponent: () => <main><NoPage /></main>,
   defaultErrorComponent: Broken,
 });
 
 // Each page reopens where it was left. The router's own way of doing this also moves the
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
+/** An older version of a document is another page to read, with a place of its own. */
+const pageOf = ({ pathname, search }: { pathname: string; search: object }) => `${pathname} ${(search as { version?: number }).version ?? ""}`;
 history.scrollRestoration = "manual";
-router.subscribe("onBeforeLoad", ({ fromLocation }) => { if (fromLocation) left.set(fromLocation.pathname, scrollY); });
-router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(toLocation.pathname) ?? 0));
+router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+  if (!fromLocation) return;
+  left.set(pageOf(fromLocation), scrollY);
+  if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
+});
+/** Whether somebody went somewhere. A page that only puts its own address right takes no focus from what they are at. */
+let went = false;
+router.history.subscribe(({ action }) => { went ||= action.type !== "REPLACE"; });
+router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
+  const own = !went && document.activeElement !== document.body;
+  went = false;
+  if (!fromLocation) return putBack();
+  scrollTo(0, left.get(pageOf(toLocation)) ?? 0);
+  if (toLocation.pathname !== fromLocation.pathname && !own) arrive();
+});
+keepPlace();
 
 declare module "@tanstack/react-router" {
   interface Register {

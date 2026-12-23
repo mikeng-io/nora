@@ -96,7 +96,7 @@ def _make_computer_import(deps):
             _media_window=deps._media_window,
             _now_ms=deps._now_ms,
             _queued_run=deps.computer_ctx._queued_run,
-            bound_conversation_id=deps.bound_conversation_id,
+            room=deps.room, bound_conversation_id=deps.bound_conversation_id,
         )
         k_, _, v_ = await _computer_import__resolve_link(c)
         if k_:
@@ -426,6 +426,7 @@ async def _computer_import__take__fetch(c):
         try:
             c.reach = await room_sightings(
                 c.store,
+                platform=c.room.platform,
                 conversation_id=c.bound_conversation_id,
                 now_ms=c._now_ms(),
                 window=c._media_window,
@@ -456,7 +457,8 @@ async def _computer_import__take__fetch(c):
     c.shared_cut = False
     if len(c.hex_handle) >= HANDLE_CHARS and c.store is not None:
         c.found = await resolve_file_code(
-            c.store, code=c.hex_handle, conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
+            c.store, code=c.hex_handle, platform=c.room.platform,
+            conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
         )
         if c.found.status == "unavailable" and (not c.matches):
             return (
@@ -547,7 +549,9 @@ async def _computer_import__take__locate(c):
         c.data = await c.blob_store.get(key=c.sha256)
     except Exception:
         log.exception("computer_import: blob get failed")
-        c.data = None
+        return True, None, _Stopped("unavailable", {"sha256": c.sha256, "reason": "store unread"}, {
+            "status": "unavailable", "reason": "the file could not be read just now",
+            "note": "I have the record of that file, but couldn't open it just now. Say so."})
     return (False, None, None)
 
 

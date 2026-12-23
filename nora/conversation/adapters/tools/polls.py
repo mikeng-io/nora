@@ -6,6 +6,7 @@ from nora.agent.toolkit.results import _record
 from nora.domain.observations import SourceScope, parse_handle
 from nora.domain.polls import LIMITS, poll_problem, votes_supported
 from nora.domain.self_presence import platform_name
+from nora.memory import STOPPED
 
 log = logging.getLogger("nora.tools")
 
@@ -13,6 +14,9 @@ log = logging.getLogger("nora.tools")
 _OUTCOMES = {
     "sent": ("ok", None),
     "held": ("held_for_review", "The {act} is on hold for review. Do not repeat it."),
+    STOPPED: ("held_for_review",
+              "A person stopped the matter this {act} is for, so nothing was posted. "
+              "Do not repeat it."),
     "send_uncertain": (
         "unavailable",
         "The {act} may or may not have reached the room. Do not retry it or say it did."),
@@ -145,8 +149,8 @@ def _choice(state: dict, labels: list[str]) -> tuple[tuple[str, ...], str | None
     if state.get("multi_select") is not True and len(wanted) > 1:
         return (), "That poll takes one choice."
     if missing := [w for w in wanted if w not in by_label]:
-        names = ", ".join(str((e or {}).get("label")) for e in state["options"].values())
-        return (), f"No option is called {missing[0]!r}. The options are: {names}."
+        # Members write the labels, so they stay out of the note and in poll_read's framed answer.
+        return (), f"No option is called {missing[0]!r}. Use poll_read to see the options."
     if doubled := [w for w in wanted if len(by_label[w]) > 1]:
         return (), f"Two options are called {doubled[0]!r}, so I cannot tell which one you mean."
     return tuple(by_label[w][0] for w in wanted), None

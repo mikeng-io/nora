@@ -11,8 +11,9 @@ import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 
 from ..doctrine.loader import Doctrine
+from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr
-from ..memory import internal_corpus
+from ..memory import corpus_kept_from, internal_corpus, portal_corpus
 from .markdown import strip_markdown
 from .punctuation import undash
 
@@ -100,6 +101,7 @@ _COORD_PATTERNS = (
 _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PATTERNS))
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
+_EDGE_MARKS = " .,:;!?'\"\u2018\u2019\u201c\u201d\u2026"
 
 #: Variation selectors (U+FE00..U+FE0F and U+E0100..U+E01EF): they change how a
 #: glyph is drawn, never what it says.
@@ -113,13 +115,20 @@ def _canonical(text: str, *, split: bool = False) -> str:
     """IDs use split=False so NFKD cannot fold accented letters into ASCII for lookarounds."""
     if text.isascii():
         return text
-    out: list[str] = []
-    for ch in unicodedata.normalize("NFKD" if split else "NFKC", text):
-        category = unicodedata.category(ch)
-        if category in _INVISIBLE_CATEGORIES or any(lo <= ch <= hi for lo, hi in _VARIATION_RANGES):
-            continue
-        out.append(str(unicodedata.decimal(ch)) if category == "Nd" else ch)
-    return "".join(out)
+    return _BEYOND_ASCII.sub(
+        lambda run: "".join(map(_seen, run[0])),
+        unicodedata.normalize("NFKD" if split else "NFKC", text))
+
+
+_BEYOND_ASCII = re.compile(r"[^\x00-\x7f]+")
+
+
+def _seen(ch: str) -> str:
+    """A character as a reader takes it: nothing for an invisible one, a digit as its value."""
+    category = unicodedata.category(ch)
+    if category in _INVISIBLE_CATEGORIES or any(lo <= ch <= hi for lo, hi in _VARIATION_RANGES):
+        return ""
+    return str(unicodedata.decimal(ch)) if category == "Nd" else ch
 
 
 def _first_match(text: str, patterns: tuple[tuple[str, re.Pattern[str]], ...]) -> str | None:
@@ -152,6 +161,26 @@ def _normalize(text: str) -> str:
     return _WS.sub(" ", text).strip()
 
 
+def has_coordinates(text: str) -> bool:
+    """Whether `mask_coordinates` would withhold something of `text`."""
+    return any(p.search(form) for form in dict.fromkeys((text, _canonical(text)))
+               for p in _COORD_PATTERNS)
+
+
+_CELL_NUMBER = rf"(-?[0-9]{{1,3}}\.[0-9]{{3,}}){_SUFFIX}"
+_CELL_PAIR = re.compile(rf"(?<=\n){_CELL_NUMBER}(?={CELL_END}{_CELL_NUMBER}\n)")
+
+
+def has_position(lines: tuple[str, str]) -> bool:
+    """Whether a card names a position (`card_lines`): in one of its lines as prose would, or in
+    two cells side by side that are a latitude and a longitude to three decimals or more."""
+    if any(map(has_coordinates, dict.fromkeys(lines))):
+        return True
+    return any(min(pair) <= 90 and max(pair) <= 180 for pair in (
+        (abs(float(m[1])), abs(float(m[2])))
+        for form in dict.fromkeys(lines) for m in _CELL_PAIR.finditer(f"\n{_canonical(form)}\n")))
+
+
 def mask_coordinates(text: str) -> str:
     """Withhold the coordinate forms recognized by the reply scan."""
     for pattern in _COORD_PATTERNS:
@@ -177,20 +206,35 @@ def text_fragments(value: object) -> Iterator[str]:
             yield from text_fragments(member)
 
 
-def internal_span(text: str) -> str | None:
-    """Recognize a verbatim span of internal graph content from this pass."""
-    if not text:
+def internal_span(text: str, *, drawn: str | None = None) -> str | None:
+    """Recognize a verbatim span of internal graph content from this pass. `drawn` is what a
+    reader sees of `text`, where that is more than its Markdown removed."""
+    return _exposed(text, internal_corpus(), drawn=drawn)
+
+
+def kept_from(text: str, *, location: bool, asked: str) -> str | None:
+    """Recognize a verbatim span of what this pass read and another group room, with location
+    enabled or not, may not hear. Words of the message that `asked` are the asker's to pass on."""
+    return _exposed(text, corpus_kept_from(location=location), own=asked)
+
+
+def kept_in_portal(text: str, *, but: str) -> str | None:
+    """Recognize a verbatim span of what this portal pass was shown, the words of `but` aside."""
+    return _exposed(text, portal_corpus(), own=but)
+
+
+def _exposed(
+    text: str, corpus: frozenset[str], *, drawn: str | None = None, own: str = "",
+) -> str | None:
+    if not text or not corpus:
         return None
-    corpus = internal_corpus()
-    if not corpus:
-        return None
-    haystacks = tuple(
+    spans = _Spans((
         _normalize(_canonical(undash(form), split=True))
         for row in corpus for form in (row, strip_markdown(row))
-    )
-    for form in (text, strip_markdown(text)):
-        candidate = _normalize(_canonical(undash(form), split=True))
-        if _verbatim_span(candidate, haystacks, _MIN_SPAN) is not None:
+    ), _MIN_SPAN)
+    theirs = _normalize(_canonical(undash(own), split=True))
+    for form in (text, strip_markdown(text) if drawn is None else drawn):
+        if spans.first(_normalize(_canonical(undash(form), split=True)), but=theirs) is not None:
             return "internal_exposure"
     return None
 
@@ -211,7 +255,6 @@ class LeakGuard:
     def __init__(self, doctrine: Doctrine, canary: str, min_span: int = _MIN_SPAN) -> None:
         self._canary = canary
         self._canon_canary = _canonical(canary, split=True)
-        self._min_span = min_span
         protected = doctrine.doctrine_text
         for section in doctrine.sections:
             if section.name == "identity":
@@ -221,13 +264,12 @@ class LeakGuard:
                         protected = protected.replace(f' {key}="{escape_attr(value)}"', "")
         # Match the reply's dialect: replies lose Markdown syntax and em dashes become commas, so a
         # verbatim recital straddling either would miss a raw haystack.
-        self._haystack = _normalize(undash(strip_markdown(protected)))
-        self._raw_haystack = _normalize(undash(protected))
+        haystacks = (_normalize(undash(strip_markdown(protected))), _normalize(undash(protected)))
+        self._spans = _Spans(haystacks, min_span)
         # The same two haystacks in canonical form, for the canonical candidate
         # (`check`): a zero-width character inside a verbatim span is not a
         # different span.
-        self._canon_haystack = _canonical(self._haystack, split=True)
-        self._canon_raw_haystack = _canonical(self._raw_haystack, split=True)
+        self._canon_spans = _Spans((_canonical(h, split=True) for h in haystacks), min_span)
 
     def check(self, text: str) -> str | None:
         if not text:
@@ -242,23 +284,42 @@ class LeakGuard:
             return "canary"
         if _TRANSCRIPT_TAG.search(text) or _TRANSCRIPT_TAG.search(canon):
             return "prompt_markup"
-        for candidate, haystacks in (
-            (_normalize(text), (self._haystack, self._raw_haystack)),
-            (_normalize(canon), (self._canon_haystack, self._canon_raw_haystack)),
+        for candidate, spans in (
+            (_normalize(text), self._spans), (_normalize(canon), self._canon_spans),
         ):
-            span = _verbatim_span(candidate, haystacks, self._min_span)
+            span = spans.first(candidate)
             if span is not None:
                 log.error("doctrine_leak_blocked: verbatim span %r", span[:60])
                 return "doctrine_span"
         return None
 
 
-def _verbatim_span(candidate: str, haystacks: Iterable[str], min_span: int) -> str | None:
-    """The first `min_span` window of `candidate` that a haystack holds verbatim."""
-    if len(candidate) < min_span:
+class _Spans:
+    """Finds spans of `min_span` characters that a text shares with one of `haystacks`. Any such
+    span holds a whole block of half its length, so only the blocks are looked for at each place."""
+
+    def __init__(self, haystacks: Iterable[str], min_span: int) -> None:
+        self._haystacks = tuple(h for h in haystacks if len(h) >= min_span)
+        self._min_span, self._size = min_span, max(1, min_span // 2)
+        self._blocks = frozenset(
+            h[at:at + self._size] for h in self._haystacks
+            for at in range(0, len(h) - self._size + 1, self._size))
+
+    def first(self, candidate: str, *, but: str = "") -> str | None:
+        """The first `min_span` window of `candidate` that a haystack holds verbatim and `but` does
+        not, marks at its ends aside."""
+        last, size = len(candidate) - self._min_span, self._size
+        if last < 0 or not self._blocks:
+            return None
+        starts = {start for at in range(len(candidate) - size + 1)
+                  if candidate[at:at + size] in self._blocks
+                  for start in range(max(0, at - self._min_span + size), min(at, last) + 1)}
+        refused: set[str] = set()
+        for start in sorted(starts):
+            span = candidate[start:start + self._min_span]
+            if span not in refused:
+                if span.strip(_EDGE_MARKS) not in but and any(
+                        span in haystack for haystack in self._haystacks):
+                    return span
+                refused.add(span)
         return None
-    for start in range(0, len(candidate) - min_span + 1):
-        span = candidate[start:start + min_span]
-        if any(span in haystack for haystack in haystacks):
-            return span
-    return None

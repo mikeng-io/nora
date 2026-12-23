@@ -22,11 +22,15 @@ def build(deps):
     from nora.memory.adapters.tools.meta import _make_checkpoint_update
 
     checkpoint_update = _make_checkpoint_update(deps)
+    from nora.memory.adapters.tools.offers import _make_offer_create
+
+    offer_create = _make_offer_create(deps)
     return (
         reads["graph_search"],
         reads["graph_read"],
         _spec("graph_commit", graph_commit),
         _spec("graph_dispute", graph_dispute),
+        _spec("offer_create", offer_create),
         _spec("version_list", version_list),
         _spec("version_read", version_read),
         _spec("checkpoint_update", checkpoint_update),

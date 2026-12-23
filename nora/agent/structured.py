@@ -10,6 +10,7 @@ from typing import Any, TypeVar, cast
 from opentelemetry.util.types import AttributeValue
 from pydantic import BaseModel
 from strands import Agent
+from strands.models import Model
 from strands.models.openai import OpenAIModel
 from strands.types.exceptions import MaxTokensReachedException
 from strands.types.traces import AttributeValue as StrandsAttributeValue
@@ -69,7 +70,7 @@ def build_structured_model(
 
 
 async def ask_structured(
-    *, model: OpenAIModel, prompt: str, schema: type[T], timeout_seconds: float,
+    *, model: Model, prompt: str, schema: type[T], timeout_seconds: float,
     system_prompt: str | None = None,
     agent_name: str = DEFAULT_STRUCTURED_AGENT_NAME,
 ) -> StructuredResult:
@@ -107,7 +108,7 @@ async def ask_structured(
 
 
 async def ask_text(
-    *, model: OpenAIModel, prompt: str, timeout_seconds: float,
+    *, model: Model, prompt: str, timeout_seconds: float,
     system_prompt: str | None = None,
     agent_name: str = DEFAULT_STRUCTURED_AGENT_NAME,
     trace_attributes: Mapping[str, AttributeValue] | None = None,

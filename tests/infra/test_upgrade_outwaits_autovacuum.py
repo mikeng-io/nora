@@ -9,8 +9,6 @@ from sqlalchemy.engine import make_url
 import nora.infra.sql.migrations_runner as runner
 from nora.infra.sql.migrations_runner import _outwaiting_autovacuum, sync_url_for
 
-pytestmark = pytest.mark.fresh_database
-
 
 def _deadlock_timeout(url: str, settings) -> str:
     engine = sa.create_engine(sync_url_for(url, session_settings=settings))

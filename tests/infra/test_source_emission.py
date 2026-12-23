@@ -126,6 +126,7 @@ async def test_a_healthy_event_the_policy_only_records_is_never_marked_or_replay
         await record.fix(person, _T0 + minute * _MIN, lat=_HERE[0] - step * .025,
                          lng=_HERE[1] + step * .025, driving=True)
     await _stay(record, person, 46, 90, _THERE)
+    await _stay(record, person, 92, 94)
     through = _T0 + 150 * _MIN
     await record.runner.rebuild(through_ms=through)
     # The rebuild queued its own replay inputs, through the same policy.
@@ -143,7 +144,8 @@ async def test_a_healthy_event_the_policy_only_records_is_never_marked_or_replay
         async with engine.begin() as conn:
             marked = await mark_presence_events(
                 conn, record.registration, unit=record.unit, members=record.people,
-                since_ms=_T0 - _MIN, until_ms=through, gap_ms=15 * _MIN, min_dwell_ms=10 * _MIN,
+                since_ms=_T0 - _MIN, until_ms=through, gap_ms=15 * _MIN,
+                radius_m=120, min_dwell_ms=10 * _MIN,
             )
         return marked.count, sorted(s.event_kind for s in await _changes(record))
 

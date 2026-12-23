@@ -9,7 +9,6 @@ import pytest
 
 from nora.domain.music import MusicSession, MusicSessionStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.testing.music import FakeMusicSessionStore
 
@@ -20,7 +19,6 @@ T0 = datetime(2026, 8, 24, 12, 0, tzinfo=UTC)
 async def store(_pg_engine_scope, request):
     if request.param == "sql":
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         s: MusicSessionStore = SqlMusicSessionStore(create_sql_engine(clean_pg_url))
     else:
         s = FakeMusicSessionStore()

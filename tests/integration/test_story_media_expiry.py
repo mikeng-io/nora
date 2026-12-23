@@ -7,14 +7,13 @@ has no per-medium embedding callback, so frames wait for the hard limit."""
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -38,6 +37,8 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
+from nora.infra.sql.schema_group_music import MUSIC_SONGS, MUSIC_SOUNDS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore
@@ -48,26 +49,8 @@ KEEP, MAX = 7, 30
 
 
 @pytest.fixture(scope="module")
-def _db(pg_admin: Any, pg_template: str) -> Iterator[str]:
-    dbname = "t_story_media_expiry_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE datname = %s AND pid <> pg_backend_pid()", (pg_template,),
-        )
-        conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
-    try:
-        yield (
-            f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-            f"@{pg_admin.host}:{pg_admin.port}/{dbname}"
-        )
-    finally:
-        with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()", (dbname,),
-            )
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 class Clock:
@@ -507,6 +490,11 @@ def _export_by_key(sha: str) -> dict[str, Any]:
             "url": None, "sha256": "0" * 64, "blob_key": sha}
 
 
+def _sound(sha: str, **over: str) -> dict[str, Any]:
+    return {"song": uuid4(), "blob_key": "another", "sha256": "0" * 64, "size": 1, "levels": b"",
+            "sounds_from": 0.0, "sounds_to": 1.0, **over}
+
+
 #: One row per column `held_elsewhere` reads, each naming the key `sha`.
 HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     "messages.media_json": lambda sha: (MESSAGES, {
@@ -547,6 +535,19 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
         "blob_key": sha, "fetched_at": datetime.now(UTC),
         "expires_at": datetime.now(UTC) + timedelta(days=1), "provenance": {},
     }),
+    "music_sounds.blob_key": lambda sha: (MUSIC_SOUNDS, _sound(sha, blob_key=sha)),
+    "music_sounds.sha256": lambda sha: (MUSIC_SOUNDS, _sound(sha, sha256=sha)),
+    "file_uploads.sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": sha,
+    }),
+    "file_uploads.read_sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": "0" * 64, "media_type": "image/png",
+        "size": 1, "read_sha256": sha, "read_size": 1,
+    }),
+    "messages.raw_json": lambda sha: (MESSAGES, {
+        **_row("messages"), "platform": "portal",
+        "raw_json": json.dumps({"files": [{"sha256": sha}]}),
+    }),
 }
 
 
@@ -554,6 +555,9 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
 async def test_every_column_the_check_reads_holds_the_bytes(world, holder) -> None:
     sha = await world.seed("s1", data=b"held bytes")
     table, row = HOLDERS[holder](sha)
+    if table is MUSIC_SOUNDS:
+        await _insert(world, MUSIC_SONGS, {"id": row["song"], "unit": "family", "seconds": 9,
+                                           "locator": str(row["song"]), "title": "S"})
     await _insert(world, table, row)
     alone = await world.seed("s2")
 

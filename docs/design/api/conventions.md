@@ -5,6 +5,7 @@ owns:
   - API conventions
   - API operation: "a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back"
   - operation outcomes: "the closed set of ways a request to change something ends"
+  - API names: "the one word every contract uses for the same thing, in paths, filters, fields and operations"
   - change notice: "word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else"
 area: web
 links:
@@ -28,13 +29,16 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, whole or one part of it, under an opaque key and their hash; access is asked for every part |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
-| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
+| `POST /v1/system/page-faults` | a page of the web app says that it broke; nothing in Nora changes and nobody is kept as its sender, so it is no operation, and every well-formed one gets the same empty answer |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, renews the proof of the session in use, or opens a proof's ceremony, so it changes nothing of anybody's and is no operation |
 | `GET /v1/contract` | the contract document |
 | `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 
-- Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,
+- An id is Nora's own opaque id. A platform identifier,
   a phone number, a handle, a name or free text never appears in a path or a query
   string, because those are logged.
+- The key of a `PUT` is made by its sender for one file and means something to them alone.
+  The same bytes under it again are the same file; other bytes are refused.
 - No verb appears in a path, and nothing is changed by a `GET`, `PATCH` or `DELETE`. A
   partial change and a removal are operations, so they carry an actor and an outcome
   like any other.
@@ -48,6 +52,51 @@ cannot is a fault in the route, never an exception to the rule.
   the other.
 - A route is declared once, with its types, its callers and its stable name. Serving it and
   describing it come from that one declaration.
+
+## Names
+
+One thing has one name in every contract, so what a caller learned in one is true in the next.
+
+- **Collections.** A path is the contract, the collection and an id, then at most one
+  sub-collection and its id. A collection is a plural noun in lower case, its words joined by a
+  hyphen, and the same word in the path, the [table of owners](contracts.md#who-owns-what), a
+  notice and a query. A word with no plural stays as it is. A single value is a field of the
+  resource it belongs to, never a collection.
+- **Filters.** `unit`, `room`, `person`, `resource` (this one), `within` (this one and what lies
+  below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
+  and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
+  has at most 128 characters, and a thread's, which is its address and holds its unit and its anchor,
+  as many as a cursor. A direct room has no id, so its holder names it by the closed word
+  for which of theirs it is.
+
+| what | is called | shape |
+|---|---|---|
+| the thing itself | `id` | an opaque string |
+| what a person, room or place is called | `name` | null when it cannot be told |
+| what a document or a song is called | `title` | |
+| the caller's own word for an account or a device | `label` | |
+| a person | `person`, `people`, or `<done>_by`, such as `created_by` | an id with a name, or null; never one without the other |
+| who of the two spoke | `author` | `nora` or `person` |
+| a room | `room` | an id with a name, or null |
+| a unit | `unit` | its id |
+| an instant | `<what happened>_at`, such as `sent_at` or `changed_at` | with its offset |
+| a row in a line of time, which may be of any kind | `at`, and `by` for whose it is | an instant; a person |
+| when a state began, or a span | `since`, `until` | instants |
+| a length of time | `seconds`, or `<what>_seconds` | a number |
+| where a thing came from | `source` | told apart by its `kind` |
+| a choice out of a closed set | `state`, `kind` or `reason` where one of them says it | lower case, words joined by underscores |
+| the bytes of a file | `key`, `hash`, `media_type`, `size`, and `width` and `height` of a picture | those that are known |
+
+- **Operations.** A kind is an imperative or the table's own noun, its words joined by
+  underscores. What it is about is `subject`, an id, and what that lies in is `unit`, `room` or
+  `resource`. One about the caller, or about the whole of a unit's one resource, names no subject.
+  Read back it has `id`, `kind`, `subject`, `outcome`, `reason` and `recorded_at`. A refusal is
+  `no_such_<thing>`, `operation_conflict`, `stale_revision` or the kind's own word.
+- **Exceptions.** A test holds the contract document to these names. Each name that departs from
+  them is written there with its reason, and one that nothing needs any more is taken out. A
+  published standard's own object, such as a passkey's, keeps the names the standard gives it.
+  [Holdings](contracts.md#reading) are thousands of rows, so whose a row is points by id into the
+  people of the row, and they are asked for by `open` or `ids`.
 
 ## Answers
 
@@ -74,6 +123,14 @@ A read ends in one of three outcomes:
 - The caller mints the identity of an operation, and it is that actor's alone: the same
   identity from another actor is another operation. Sending it again returns the same
   record; the same identity with a different effect is refused and changes nothing.
+- **A report of where something is now replaces the one before it.** It is an operation of a
+  kind that says so, sent again and again by one caller about one thing it is doing, such as the
+  device that plays a [group's music](../web/music.md#the-playing-device). It names what it
+  belongs to and a number that only rises. Only the latest can be read back; an earlier identity
+  is *nothing found*, and a caller whose answer was lost sends its next report, never the old one.
+  One that is not newer, or whose doing has ended, is *rejected*, changes nothing and answers
+  with how things stand. It moves only that position, and publishes no
+  [notice](#live-changes) unless it is heard again after a silence.
 - An operation has a closed kind per contract and the typed payload of that kind. It
   names its subject; Nora stamps the actor and the scope.
 - A client may say whom it acts for. When somebody else is signed in, the operation is
@@ -122,7 +179,8 @@ new operation.
 
 A page is followed by an opaque cursor, never a number. It states its order, and
 whether the collection it walked was complete: a partial walk never proves something
-is absent.
+is absent. A page is complete unless something is missing that its cursor will not bring:
+one that only another page follows is complete.
 
 ## Live changes
 
@@ -141,15 +199,23 @@ revoked caller learns nothing from a connection it already held.
   asking again, and a read after its notice shows only the new state.
 - A change to something the caller may not see sends no notice, so its timing reveals
   nothing. **One exception, by choice:** while a room is being opened or closed to
-  everyone, or the tree of rooms is changing, nobody's access can be answered, so a
-  connection may be refused or closed and the caller connects again. It can learn that
+  everyone, or the tree of rooms is changing, nobody's access can be answered, so every
+  part that asks about access is told of as lost and then as back, and a
+  connection without any other part may be refused or closed. The caller can learn that
   such a change happened, never which. These changes are the operator's and rare; answering
   through them would mean reading access from somewhere other than its live evaluator.
 - **Losing access is itself a change.** When something a caller could see stops being
   visible to them, because someone stopped sharing, a roster changed or access ended, the
   caller is sent an *access changed* notice for that collection. It hides what it shows
-  from that collection at once and shows again only what the next read returns. What
+  from that collection at once and shows again only what the next read returns. In the portal
+  the beliefs about a person are read again first and go after two seconds without an answer, or at
+  once when the device is offline, because that person's own forgetting sends the same notice. What
   happens there afterwards is silent.
+- **Each part answers for itself.** The parts of a check are asked at once. What they ask about
+  access is one question, except for the caller's own lines, whose one small question waits for no other. A part that cannot be answered costs its own collections: they are
+  told of as *access changed*, once when it is lost and once when it is back, and the others go
+  on. A connection of which no part answers is refused or closed; one that carries what the
+  caller alone reads, which asks nothing about access, stays open while access is away.
 - A connection whose own session, client sign-in or MCP grant ends is closed.
 
 ## What a request may cost
@@ -163,9 +229,13 @@ People talking with Nora come first, so a page never makes her slower to answer.
 - **A read waits for no writer.** It takes no lock a change holds, and holds nothing in
   the database while it asks another service.
 - **The public door has its own small share** of the database, with a time limit on each
-  read.
-- **The API can be moved out.** It runs beside the loops, and needs nothing that only
-  their memory holds, so it can become a process of its own from the same image.
+  read, and runs [outside Nora's process](callers.md#two-doors-one-api).
+- **A file leaves a piece at a time.** All of it is checked before the first byte goes, and the
+  next piece is read when the caller took the last, so what a slow caller holds does not depend on
+  the file's size. One that can no longer be sent as it was checked ends broken off, never with
+  other bytes and never looking complete.
+- **Blocking work of one kind has threads of its own**, so it can never take another's; what finds
+  none free in time is *unavailable*.
 
 ## Versions
 

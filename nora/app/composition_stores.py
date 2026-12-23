@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -10,6 +10,8 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
+from nora.app.composition_notifications import forget_devices
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
@@ -20,7 +22,8 @@ from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.presence_circles import CircleRecord
 from nora.domain.tool_call_log import ToolCallLogStore
-from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
+from nora.infra.ory import OrySession, OrySignInError
+from nora.infra.sql import SqlRecordStore, start_database
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
 from nora.infra.sql.engine import bind_sql_clock
@@ -96,11 +99,12 @@ def database(
             "host (DEC-8); refusing to start"
         )
     try:
-        run_migrations(database_url)
+        # Share the record engine with presence. Audit shutdown owns disposal for both.
+        engine = start_database(
+            database_url, migrate_at_start=cfg.store.migrate_at_start,
+            keep_connections=cfg.store.keep_connections)
     except Exception as exc:
         raise StartupError(f"migration error: {exc}") from exc
-    # Share the record engine with presence. Audit shutdown owns disposal for both.
-    engine = create_sql_engine(database_url)
     if semantic_clock is not None:
         bind_sql_clock(engine, semantic_clock)
     engine.update_execution_options(
@@ -137,7 +141,7 @@ def build_audit(
         metrics=metrics,
         mention_persons=access.resolve_ref,
         direct_owner=access.direct_owner,
-        registration=registration,
+        registration=registration, device_notices=cfg.api.notifications.enabled,
         on_evidence_revoked=memory.wire.claim_support(
             engine, timezone=cfg.cognition.timezone,
         ).rebuild_revoked,
@@ -273,6 +277,24 @@ class OtpWiring:
     otp_api_token: Any
 
 
+def code_service(
+    cfg: Any, engine: Any, *, secret: bytes, persons: Any, doctrine_store: Any, metrics: Any,
+    adapters: Mapping[str, Any], records: Any, bindings: Any = None, registry: Any = None,
+) -> OtpService:
+    """The code service under the installation's key and caps, the same in every process that
+    records a request or sends its code. `bindings` and `registry` are managed identity's."""
+    return OtpService(
+        store=SqlOtpStore(engine),
+        bindings=bindings, registry=registry,
+        persons=persons, adapters=adapters, records=records,
+        doctrine_store=doctrine_store, canary=cfg.doctrine.canary, metrics=metrics,
+        secret=secret, ttl=timedelta(seconds=cfg.otp.ttl_seconds),
+        max_attempts=cfg.otp.max_attempts, max_per_hour=cfg.otp.max_per_hour,
+        max_per_day=cfg.otp.max_per_day, clock=lambda: datetime.now(UTC),
+        nudges=nudges_of(engine),
+    )
+
+
 def build_otp(
     audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
     metrics: Any, persons: Any, registry: Any, identity_services: Any = None,
@@ -283,33 +305,24 @@ def build_otp(
     otp_api_token = ""
     if cfg.otp.enabled:
         otp_secret, otp_api_token = _otp_secrets(cfg)
-        otp = OtpService(
-            store=SqlOtpStore(engine),
-            bindings=(identity_services.bindings if cfg.identity.backend == "managed" else None),
-            registry=(identity_services.registry if cfg.identity.backend == "managed" else None),
-            persons=persons,
-            adapters=dict(registry.adapters),
-            records=audit,
-            doctrine_store=doctrine_store,
-            canary=cfg.doctrine.canary,
-            metrics=metrics,
-            secret=otp_secret,
-            ttl=timedelta(seconds=cfg.otp.ttl_seconds),
-            max_attempts=cfg.otp.max_attempts,
-            max_per_hour=cfg.otp.max_per_hour,
-            max_per_day=cfg.otp.max_per_day,
-            clock=lambda: datetime.now(UTC), nudges=nudges_of(engine),
+        managed = identity_services if cfg.identity.backend == "managed" else None
+        otp = code_service(
+            cfg, engine, secret=otp_secret, persons=persons, doctrine_store=doctrine_store,
+            metrics=metrics, adapters=dict(registry.adapters), records=audit,
+            bindings=None if managed is None else managed.bindings,
+            registry=None if managed is None else managed.registry,
         )
     return OtpWiring(otp=otp, otp_api_token=otp_api_token)
 
 
 @dataclass(frozen=True)
 class ManagedIdentityWiring:
-    # `services`: the backend's ManagedServices — file reads the TOML pair
-    # and refuses managed mutators; `session`: the owned Ory HTTP session
-    # (managed only), closed at App shutdown.
+    # `services`: the backend's ManagedServices — file reads the TOML pair and refuses managed
+    # mutators. Managed only: `session`, the owned Ory HTTP session, closed at App shutdown, and
+    # `ory`, what Ory's clients call with: that session, or one that signs each call.
     services: Any
     session: Any = None
+    ory: OrySession | None = None
 
 
 @dataclass(frozen=True)
@@ -343,7 +356,8 @@ async def identity_backend(
         # Rosters' rule: only a process booted with a config records, and never on a past clock.
         record_circles=RecordingCircles(
             SqlRevisionStore(stores_database.engine), metrics=metrics,
-        ) if record and semantic_clock is None else None)
+        ) if record and semantic_clock is None else None,
+        keeps_rooms=record)
     access = managed.services.access
     await access.refresh_aliases(ttl_seconds=0)
     if not access.is_file_backend:
@@ -363,10 +377,11 @@ async def identity_backend(
 
 async def managed_identity(
     cfg: Any, persons: Any, policy: Any, engine: Any, owner: Any = None,
-    record_circles: CircleRecord | None = None,
+    record_circles: CircleRecord | None = None, keeps_rooms: bool = False,
 ) -> ManagedIdentityWiring:
-    """Choose one backend at boot so file and managed grants cannot mix. Require both managed
-    listeners before startup because file fallback could silently serve stale permissions."""
+    """Choose one backend at boot so file and managed grants cannot mix. Both managed listeners
+    must answer: a file fallback could silently serve stale permissions. Only Nora herself
+    `keeps_rooms`; a command-line tool has seen none."""
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
@@ -380,10 +395,13 @@ async def managed_identity(
     if owner is not None:
         owner.own_managed(session)
     try:
+        ory = await _people_wire.ory_session(cfg.identity.managed, session)
         services = _people_wire.managed_services(
-            managed=cfg.identity.managed, session=session,
+            managed=cfg.identity.managed, session=ory,
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
+            recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
+            keeps_rooms=keeps_rooms,
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),
@@ -391,6 +409,9 @@ async def managed_identity(
     except ValueError:
         await session.close()
         raise StartupError("managed identity credentials are unavailable") from None
+    except OrySignInError as exc:
+        await session.close()
+        raise StartupError(str(exc)) from None
     # Probe through the ports themselves: Kratos answers `unknown_scope`
     # for an absent probe id when it is up; Keto answers a batch check
     # (denied for the probe id) when it is up. `unavailable` either side is refused.
@@ -407,7 +428,7 @@ async def managed_identity(
             "managed identity: Keto read listener unreachable — refusing to "
             "run half-wired"
         )
-    return ManagedIdentityWiring(services=services, session=session)
+    return ManagedIdentityWiring(services=services, session=session, ory=ory)
 
 
 def circle_observations(cfg: Any) -> Any:

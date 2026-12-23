@@ -31,6 +31,7 @@ async def runtime(
     observation_store: Any, onboarding: Any,
     persons: Any, registry: Any, slots: Any,
     access: Any = None, room_command: Any = None, owner: Any = None, audit: Any = None,
+    hold_files: Any = None,
 ) -> RuntimeWiring:
 
     # ---- platform bridges (docs/design/platform/README.md) ------------------------- Any platform
@@ -57,7 +58,8 @@ async def runtime(
         ingest=ingest,
         engagement=engagement,
         slots=slots,
-        adapters={**registry.adapters, PORTAL: PortalSurface()},
+        adapters={**registry.adapters, PORTAL: PortalSurface(
+            hold_files=hold_files, record_step=bridge_store.record_step)},
         # Claims only rows of LIVE platforms: a degraded platform's work
         # stays pending until its identity is registered. The portal is always live.
         live_platforms=lambda: live() | {PORTAL},

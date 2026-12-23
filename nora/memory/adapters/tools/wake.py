@@ -1,7 +1,8 @@
 """Pass-owned Cognitive Graph tools with a fixed reading room."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import UTC, datetime
+from functools import partial
 from types import SimpleNamespace
 from typing import Annotated, Any
 
@@ -13,7 +14,12 @@ from nora.agent.ports import adapt
 from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
-from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
+from nora.memory.adapters.tools.intentions import (
+    _entry,
+    resolve_operation_handles,
+    submit_operations,
+    takes_events,
+)
 from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
 from nora.memory.app.act_scope import (
     active_act_authority,
@@ -23,6 +29,7 @@ from nora.memory.app.act_scope import (
 )
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_ports import Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 from nora.memory.domain.graph_operations import (
     WAKE_PARTS,
@@ -34,6 +41,7 @@ from nora.memory.domain.graph_operations import (
     parse_graph_operation,
 )
 from nora.memory.domain.intention_operations import (
+    WakeEventIntentionOperation,
     WakeIntentionOperation,
     parse_answer_deed,
     parse_intention_operation,
@@ -68,9 +76,15 @@ _CommitInput = Annotated[
 ]
 
 
+_EventCommitInput = Annotated[
+    WakeEventIntentionOperation | EntityInput, WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+
+
 _INSTANT = "ISO time with offset, such as 2026-10-02T17:45+08:00."
 _INSTANT_FIELDS = frozenset(
-    {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
+    {"at", "since", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
 )
 
 
@@ -90,6 +104,48 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 field["description"] = "Parent intentions only. Put the person in owed_to."
 
 
+#: Checks each proposed grade and keeps the ones admission would store, in order.
+GradeStage = Callable[
+    [list[Proposal | Refusal], set[str]], Awaitable[list[Refusal | Unavailable | None]],
+]
+
+
+def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
+    """One proposed grade's outcome, with what the judge can do about a refusal."""
+    if outcome is None:
+        return {"status": "ok", "note": "Kept for admission when the review ends."}
+    result = _entry(outcome, raw, claim=True)
+    if not isinstance(outcome, Refusal):
+        return result
+    expired = isinstance(raw, Mapping) and raw.get("grade") == "expired"
+    if outcome.reason == "invalid_field" and outcome.field == "op":
+        result["note"] = "Set op to create_claim and part to grade."
+    elif outcome.reason == "grade_target":
+        result["note"] = "Set target to the ID of a claim due for review."
+    elif outcome.reason == "unrooted_citation":
+        result["note"] += (" A claim or intention is not evidence: open it with graph_read and "
+                           "cite the records it cites.")
+    elif outcome.reason == "no_later_evidence" and expired:
+        result["note"] = (
+            "For expired, cite a computed record dated after the window ended, from the source "
+            "that would have shown the event while it was working. For a chat, find one with "
+            "graph_search, kind exchange and since the window's end. If there is none, leave "
+            "the claim due."
+        )
+    return result
+
+
+def _grade_answer(outcomes: list[Refusal | Unavailable | None], operations: list) -> dict:
+    status, note = "ok", "Proposals staged for admission after the review ends."
+    if any(isinstance(outcome, Unavailable) for outcome in outcomes):
+        status, note = "unavailable", "Some grades could not be checked. Send them again."
+    elif any(outcome is not None for outcome in outcomes):
+        status, note = "refused", "Use the operation results to repair individual refusals."
+    results = [_grade_result(outcome, raw)
+               for outcome, raw in zip(outcomes, operations, strict=True)]
+    return {"status": status, "operations": results, "note": note}
+
+
 def _pass_context() -> PassContext | None:
     authority = active_act_authority()
     return authority.pass_context if authority is not None else None
@@ -107,6 +163,9 @@ class WakeToolSurface:
         if not set(offered).issubset(WAKE_TOOLS):
             raise ValueError("Unknown tool on reflection surface")
         self._admission = admission
+        events = takes_events(admission)
+        self._commits: Any = list[_EventCommitInput if events else _CommitInput]
+        self._parse_commit = partial(_parse_wake_commit, events=events)
         self._graph = graph
         self._room_for = room_for
         self._metrics = metrics
@@ -118,7 +177,7 @@ class WakeToolSurface:
 
     def bind(
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
-        stage: Callable[[list[Proposal | Refusal], set[str]], bool] | None = None,
+        stage: GradeStage | None = None,
     ) -> list[Any]:
         reading = scope.room
         room = (None if reading.whole_unit
@@ -162,7 +221,7 @@ class WakeToolSurface:
                 rediscover=rediscover, room_busy=room_busy,
             )
 
-        async def graph_commit(operations: list[_CommitInput]) -> dict:
+        async def graph_commit(operations: self._commits) -> dict:
             """Commit intentions and read their neighbours. Call this when an
             intention needs to be opened, revised, dropped or closed.
 
@@ -197,7 +256,7 @@ class WakeToolSurface:
                     in this pass, or a dismissal_reason.
             """
             return await submit_operations(
-                operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
+                operations, self._admission, self._metrics, "graph_commit", self._parse_commit,
                 rediscover=rediscover, room_busy=room_busy,
             )
 
@@ -205,8 +264,10 @@ class WakeToolSurface:
             """Propose grades for claims due for review. Call this when later
             evidence shows a guess came true or not, or a lesson or skill still holds.
 
-            Use the target's shown ID and cite the later evidence. Returns
-            `status`: ok, refused or unavailable, with a `note`.
+            Use the target's shown ID and cite the later evidence: messages, other
+            items or computed records, never a claim or an intention. Each grade
+            stands alone, so repair and send again only the refused ones. Returns
+            `status`: ok, refused or unavailable, with a `note` for each operation.
 
             Args:
                 operations: Grade proposals with evidence rows shown in this pass.
@@ -217,12 +278,10 @@ class WakeToolSurface:
                 _record(self._metrics, "graph_propose", "unavailable")
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
             resolved = [resolve_operation_handles(raw) for raw in operations]
-            if not stage(self._parse_graph(resolved, context), shown):
-                _record(self._metrics, "graph_propose", "refused")
-                return {"status": "refused",
-                        "note": "Use due targets and evidence shown in this pass."}
-            _record(self._metrics, "graph_propose", "ok")
-            return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
+            outcomes = await stage(self._parse_graph(resolved, context), shown)
+            answer = _grade_answer(outcomes, operations)
+            _record(self._metrics, "graph_propose", answer["status"])
+            return answer
 
         specs = {
             **graph_read_specs(deps),
@@ -252,7 +311,9 @@ class WakeToolSurface:
         return parsed
 
 
-def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
+def _parse_wake_commit(
+    operations: list, context: PassContext, *, events: bool = False,
+) -> list[Proposal | Refusal]:
     topics = operation_refs(operations, _TOPIC_OPERATION)
     parsed: list[Proposal | Refusal] = []
     for raw in operations:
@@ -266,5 +327,5 @@ def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal 
                 default_rev = pass_deed_revision(deed) if isinstance(deed, str) else None
                 parsed.append(parse_answer_deed(raw, context, default_revision=default_rev))
                 continue
-        parsed.append(parse_intention_operation(raw, context, topics=topics))
+        parsed.append(parse_intention_operation(raw, context, topics=topics, events=events))
     return parsed

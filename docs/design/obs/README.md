@@ -48,6 +48,14 @@ A root declares what it holds. A root with a model call under it is kept as a
 trace; a root with none is counted, not kept. A job mislabelled as the second
 disappears from the evidence while its counters say it ran.
 
+A call out is never a root. One that no work made, such as an idle poll, leaves no
+span, so a poll that must be seen is counted or belongs to a root of its own.
+
+Every call to a database, a queue or another service is a child span that the
+library's own instrumentation opens. Nora opens a span by hand only for what no
+library can tell, such as the outcome of a turn. `nora.obs.bootstrap` starts all of
+it, once for each process, from the composition root.
+
 Provenance on a span is ids and hashes only: the pass, the room, the doctrine
 revision. No content rides in an attribute that is meant only to identify.
 
@@ -68,9 +76,23 @@ its trace is not evidence.
   ([boundaries](../cognition/boundaries.md)). By the time a span exists, the
   disclosure it records was already authorised, so the guards that bound what
   reaches a room do not bound what reaches a trace.
+- A library's span says which call it was, how long it took and how it ended, never a
+  value that was in it: an address is a host and a route, a statement has placeholders,
+  a queue command has no key, an error has a type and no text. On Nora's own spans a
+  database error keeps its first line, without the row or value it quotes.
+- The trace context goes only to Nora's own services. A third party gets none, and
+  baggage crosses no process. A process strangers call joins no trace a caller names,
+  and no error of its spans keeps its words.
 - Withholding content is a decision about fields: transcript, tool results and
   the doctrine are different disclosures, and a switch that cannot tell them
   apart removes the evidence along with the exposure.
+
+## What an error report carries
+
+An outside service groups errors, if the operator switches that on. An error reaches it as
+its kind, its place in the code and the log line's own wording, with the trace id. The text
+of the error and the values in the line stay in the log, because either can quote a person:
+a database names the row it refused.
 
 ## Instruments
 

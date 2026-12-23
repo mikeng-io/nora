@@ -20,10 +20,14 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.video import VIDEO_KIND
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
+from nora.media.adapters.clean_copy import clean_copy
+from nora.media.adapters.file_uploads import SqlFileUploads, take_files
 from nora.media.adapters.tools import build as _build
+from nora.media.app.file_uploads import FileUploads, LapsedFiles, hold_sent
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -169,6 +173,7 @@ def describers(
             spawn=_spawn,
             stickers_enabled=cfg.media.sticker_descriptions,
             max_concurrent=cfg.media.comprehension_max_concurrent,
+            owed=SqlOwedReadings(engine),
         )
     # Disabled transcription records bare handles. Enabled voice notes use local STT.
     transcriber = None
@@ -291,3 +296,69 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
                 "video_create is withheld",
             )
     return VideoWiring(video_desk=video_desk)
+
+
+def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings):
+    """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
+    from nora.media.adapters.face_finder import HttpFaceFinder
+    from nora.media.adapters.held_items import SqlHeldItems
+    from nora.media.adapters.learning_lock import LearningLock
+    from nora.media.adapters.learning_process import LearnApart
+    from nora.media.adapters.video_frames import FfmpegFrames
+    from nora.media.app.face_learning_run import LearningRun
+    from nora.media.app.face_look import FaceLook
+    from nora.media.app.face_naming import FaceNaming, Turns
+    from nora.media.app.recognition_loop import RecognitionLoop
+
+    items, turns = SqlHeldItems(engine, opted_out=opted_out), Turns()
+    look = FaceLook(
+        finder=HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds), blobs=blobs,
+        frames=FfmpegFrames(),
+    )
+    naming = FaceNaming(
+        look=look, items=items, references=references, sightings=sightings, metrics=metrics,
+        turns=turns,
+    )
+    learning = LearningRun(
+        look=look, items=items, references=references, sightings=sightings, naming=naming,
+        learner=LearnApart(timeout_seconds=600), metrics=metrics, turns=turns,
+    )
+    return naming, RecognitionLoop(
+        items=items, naming=naming, learning=learning, lock=LearningLock(engine),
+        last_learned=references.last_learned, metrics=metrics, turns=turns,
+    )
+
+
+@dataclass(frozen=True)
+class DoorUploads:
+    """What the public door takes files in by, up to `max_bytes` each, what a message finds its
+    files in, and what takes them for a line in its transaction."""
+
+    files: FileUploads
+    max_bytes: int
+    sent: SqlFileUploads
+    take: Any
+
+
+def uploads(engine, *, blobs, may_send, max_bytes) -> DoorUploads:
+    """The files people send in, for the door over `engine`; without `blobs` none is taken."""
+    record = SqlFileUploads(engine)
+    return DoorUploads(
+        files=FileUploads(record=record, blobs=blobs, may_send=may_send, clean_copy=clean_copy),
+        max_bytes=max_bytes,
+        sent=record, take=take_files)
+
+
+def portal_custody(engine, *, blobs):
+    """How a file she sends in the portal is kept, for its surface; None without a store."""
+    if blobs is None:
+        return None
+    return functools.partial(hold_sent, SqlFileUploads(engine), blobs)
+
+
+def lapsed_files(engine, *, blobs) -> LapsedFiles | None:
+    """The cleaning of files no message took, for the app's prune loop; None without a store."""
+    if blobs is None:
+        return None
+    return LapsedFiles(record=SqlFileUploads(engine), blobs=blobs,
+                       drop_unfinished=getattr(blobs, "drop_unfinished", None))

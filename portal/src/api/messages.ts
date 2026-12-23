@@ -1,12 +1,20 @@
 // The person's portal room, read and written through Nora's API.
+import { en } from "../i18n/en";
 import { acted, api, read, type Schemas } from "./client";
 import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
 
-/** What a line carries that Nora does not serve yet, so only the sample has it. */
-export type Extras = { about: AskedAbout | null; card: unknown };
-/** Whether a message may name what it is about, apart from its words. */
-export const refers = sampled;
+/** The part of a line of hers that can be used. */
+export type LineCard = Schemas["MessageCard"];
+/** What she can be asked about. Nora takes a person and a place too, but is not told which one is meant yet, so only the sample offers them. */
+const KINDS: readonly AskedAbout["kind"][] = sampled ? ["thread", "row", "document", "person", "place"] : ["thread", "row", "document"];
+export const refers = (kind: AskedAbout["kind"]) => KINDS.includes(kind);
+/** Whether she can read one of them for the conversation. What a rule here leaves out she would be told is not there: a thread without words, another room's document, a row whose words stay where they were said. */
+export const askable = {
+  thread: ({ text }: Pick<Schemas["ThreadItem"], "text">) => !!text,
+  document: ({ platform }: Pick<Schemas["DocumentItem"], "platform">) => platform === "portal",
+  row: ({ kind, form, text }: Pick<Schemas["Holding"], "kind" | "form" | "text">) => !!text || ((kind === "item" || kind === "aggregate") && form !== "message" && form !== "media"),
+};
 /** The longest message Nora takes, in characters. */
 export const LONGEST = 4_000;
 
@@ -17,15 +25,20 @@ export type Answering = { line: string; part: [from: number, to: number] | null 
 
 /** Where the answer that a line of theirs is owed stands. It never says why one ended. */
 export type AnswerState = Schemas["MessageAnswer"]["state"];
+/** What she is doing about a line while she works on it. */
+export type AnswerStep = NonNullable<Schemas["MessageAnswer"]["step"]>;
 
-/** One line of the room. A card is read by its own checker (cards/card.ts), so it is carried unread. */
-export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null };
+/** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
+export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null; card: LineCard | null };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
-export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
-const asLine = ({ id, said_by, said_at, text, attachments, reply_to: to, answer, about = null, card = null }: SaidLine): PortalLine =>
-  ({ id, from: said_by, at: said_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, about, card });
+/** A page left open while Nora is renewed may hear a step that it has no words for. */
+const stepOf = (step: AnswerStep | null | undefined) => (step && `talk.step.${step}` in en ? step : null);
+
+export type SaidLine = Schemas["MessageItem"];
+const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about, card = null }: SaidLine): PortalLine =>
+  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {
@@ -44,14 +57,17 @@ export async function pickedAgain({ line, part }: Answering, atHand: PortalLine[
   return { line, part: (part && hers?.text.slice(...part)) || null };
 }
 
+/** What became of a message; it is taken whole or not at all. */
+export type Sent = { outcome: Exclude<Act["outcome"], "incomplete">; line?: string };
+
 /** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
-export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Act & { line?: string }> {
+export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Sent> {
   const answer = await api.POST("/v1/intake/operations", {
-    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(refers && { about }) },
+    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(about && { about: { kind: about.kind, id: about.id } }) } as Schemas["message_operations.message"],
   });
-  const act = await acted(Promise.resolve(answer));
+  const { outcome } = await acted(Promise.resolve(answer));
   // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.
-  const had = act.outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
+  const had = outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
   const said = had ? had.payload : answer.data?.payload;
-  return { ...(had?.payload ? { outcome: "complete" } : act), ...(said && "message_id" in said && { line: said.message_id }) };
+  return { outcome: had?.payload ? "complete" : outcome === "incomplete" ? "unavailable" : outcome, ...(said && said.kind === "message" && { line: said.subject }) };
 }

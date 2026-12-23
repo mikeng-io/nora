@@ -17,6 +17,7 @@ from nora.memory.adapters.query_engine_rows import (
     live_route_values,
     route_params,
 )
+from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, GraphRow, GraphStop
 
@@ -34,7 +35,9 @@ def adjacent_ids(
     selected: bool = False,
 ) -> sa.CompoundSelect[Any]:
     c = EDGE.c
-    filters = [c.unit == unit]
+    # A sighting is read beside its item. Its person may have hundreds, which would spend the
+    # edge budget of every read that starts from them.
+    filters = [c.unit == unit, not_about_sighting(c)]
     if types:
         filters.append(c.type.in_(types))
     if time.system_at is None:
@@ -115,7 +118,8 @@ async def advance_revisions(
     read: "SqlGraphRead",
     roots: Mapping[str, GraphRow],
 ) -> tuple[dict[str, GraphRow], bool]:
-    """Follow superseded revisions and entity successors to each root's current row."""
+    """Follow superseded revisions and entity successors to each root's current row; True when a
+    root had more of them than the bound, and only such roots are left out."""
     current = dict(roots)
     for hop in range(read._budget.revision_hops + 1):
         ids = tuple(
@@ -146,7 +150,7 @@ async def advance_revisions(
         if not latest:
             break
         if hop == read._budget.revision_hops:
-            return {}, True
+            return {root: row for root, row in current.items() if root not in latest}, True
         if any(latest[k].graph_id == current[k].graph_id for k in latest):
             raise GraphReadError("revision_cycle")
         current.update(latest)

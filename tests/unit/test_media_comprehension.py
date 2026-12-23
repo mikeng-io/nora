@@ -87,8 +87,8 @@ def _subject(*, label: str = "image", media_type: str = "image/png",
     )
 
 
-def _schedule(job, subject, *, person=None, platform: str = "signal") -> None:
-    job.schedule(
+async def _schedule(job, subject, *, person=None, platform: str = "signal") -> None:
+    await job.schedule(
         subjects=(subject,), platform=platform, conversation_id="g1",
         person=person, timestamp=1_700_000_000_000,
     )
@@ -108,7 +108,7 @@ async def test_one_pass_writes_all_three_fields_and_the_model_that_wrote_them():
     )
     job, spawn = _job(interpreter=interpreter, store=store)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert store.comprehended == [
@@ -124,7 +124,7 @@ async def test_the_label_reaches_the_interpreter_so_it_can_pick_its_question():
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter)
 
-    _schedule(job, _subject(label="sticker"))
+    await _schedule(job, _subject(label="sticker"))
     await spawn.drain()
 
     assert interpreter.labels == ["sticker"]
@@ -139,7 +139,7 @@ async def test_the_bytes_come_back_from_custody_rather_than_across_the_spawn():
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter, blobs=blobs)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert interpreter.calls == [("image/png", len(BYTES))], (
@@ -160,7 +160,7 @@ async def test_a_medium_nothing_can_read_is_nothing_found_and_never_a_model_call
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter, metrics=metrics)
 
-    _schedule(job, _subject(label="document", media_type="application/pdf"))
+    await _schedule(job, _subject(label="document", media_type="application/pdf"))
     await spawn.drain()
 
     assert interpreter.calls == []
@@ -177,7 +177,7 @@ async def test_a_blob_that_cannot_be_opened_is_unavailable_not_nothing_found():
     metrics = Metrics()
     job, spawn = _job(blobs=FakeBlobStore(), metrics=metrics)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert metrics.get(
@@ -205,7 +205,7 @@ async def test_an_already_read_sha256_is_not_read_again():
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter, store=store, metrics=metrics)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert interpreter.calls == []
@@ -228,7 +228,7 @@ async def test_an_indexed_but_unread_row_is_still_read():
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter, store=store)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert len(interpreter.calls) == 1
@@ -242,8 +242,8 @@ async def test_two_sightings_in_flight_collapse_to_one_read():
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter)
 
-    _schedule(job, _subject())
-    _schedule(job, _subject())          # same sha256, first still in flight
+    await _schedule(job, _subject())
+    await _schedule(job, _subject())          # same sha256, first still in flight
 
     assert len(spawn.coros) == 1
     await spawn.drain()
@@ -261,7 +261,7 @@ async def test_a_voice_note_summarizes_its_transcript_and_never_listens_again():
     interpreter = FakeMediaInterpreter("asking about tonight", title="a voice note")
     job, spawn = _job(interpreter=interpreter, store=store)
 
-    _schedule(job, _subject(
+    await _schedule(job, _subject(
         label="voice note", media_type="audio/aac",
         transcript="喂你今日得唔得閒啊",
     ))
@@ -287,7 +287,7 @@ async def test_a_voice_note_keeps_its_words_even_when_the_summary_fails():
     interpreter = FakeMediaInterpreter(available=False, reason="timeout")
     job, spawn = _job(interpreter=interpreter, store=store)
 
-    _schedule(job, _subject(
+    await _schedule(job, _subject(
         label="voice note", media_type="audio/aac",
         transcript="喂你今日得唔得閒啊",
     ))
@@ -303,7 +303,7 @@ async def test_a_voice_note_with_no_transcript_claims_nothing():
     store = FakeMediaObjectStore()
     job, spawn = _job(store=store, metrics=metrics)
 
-    _schedule(job, _subject(label="voice note", media_type="audio/aac"))
+    await _schedule(job, _subject(label="voice note", media_type="audio/aac"))
     await spawn.drain()
 
     assert store.comprehended == []
@@ -319,7 +319,7 @@ async def test_an_unmapped_senders_reading_is_still_written():
     store = FakeMediaObjectStore()
     job, spawn = _job(store=store)
 
-    _schedule(job, _subject(), person=None)
+    await _schedule(job, _subject(), person=None)
     await spawn.drain()
 
     assert len(store.comprehended) == 1, "the index write is not identity-scoped"
@@ -338,10 +338,10 @@ async def test_stickers_are_excluded_when_the_operator_switched_them_off():
     interpreter = FakeMediaInterpreter()
     job, spawn = _job(interpreter=interpreter, stickers_enabled=False)
 
-    _schedule(job, _subject(label="sticker"))
+    await _schedule(job, _subject(label="sticker"))
     assert spawn.coros == []
 
-    _schedule(job, Subject(
+    await _schedule(job, Subject(
         blob=MediaBlob(sha256="b" * 64, media_type="image/png", size=4),
         label="image",
     ))
@@ -361,7 +361,7 @@ async def test_a_collaborator_that_raises_costs_the_read_and_nothing_else():
     metrics = Metrics()
     job, spawn = _job(interpreter=_Explodes(), metrics=metrics)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert metrics.get(
@@ -371,7 +371,7 @@ async def test_a_collaborator_that_raises_costs_the_read_and_nothing_else():
 
     # Not wedged: the same sha256 schedules again rather than being swallowed
     # by a leaked in-flight entry.
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     assert len(spawn.coros) == 1
     spawn.discard()
 
@@ -383,7 +383,7 @@ async def test_a_comprehension_is_stored_as_the_model_read_it():
     interpreter = FakeMediaInterpreter("a card reading +85212345678")
     job, spawn = _job(interpreter=interpreter, store=store)
 
-    _schedule(job, _subject(), person=MILES)
+    await _schedule(job, _subject(), person=MILES)
     await spawn.drain()
 
     assert len(store.comprehended) == 1
@@ -408,7 +408,7 @@ async def test_the_row_records_the_describer_this_modality_actually_used():
     store = FakeMediaObjectStore()
     job, spawn = _job(interpreter=_PerModality(), store=store)
 
-    _schedule(job, _subject(label="video", media_type="video/mp4"))
+    await _schedule(job, _subject(label="video", media_type="video/mp4"))
     await spawn.drain()
 
     assert store.comprehended[0][4] == "k3-256k"
@@ -428,7 +428,7 @@ async def test_a_videos_chunk_record_travels_with_its_result():
     store = FakeMediaObjectStore()
     job, spawn = _job(interpreter=_WithProvenance(), store=store)
 
-    _schedule(job, _subject(label="video", media_type="video/mp4"))
+    await _schedule(job, _subject(label="video", media_type="video/mp4"))
     await spawn.drain()
 
     assert store.objs[SHA].provenance == {"video_capped": True}
@@ -463,7 +463,7 @@ async def test_the_read_is_its_own_trace_and_reaches_the_collector(
     job, spawn = _job()
 
     with span("ingest.media"):
-        _schedule(job, _subject())
+        await _schedule(job, _subject())
         await spawn.drain()
 
     spans = {s.name: s for s in exported_spans.get_finished_spans()}
@@ -509,7 +509,7 @@ async def test_a_write_that_did_not_land_is_not_counted_ok():
     store = _WriteFails()
     job, spawn = _job(store=store, metrics=metrics)
 
-    _schedule(job, _subject(), person=MILES)
+    await _schedule(job, _subject(), person=MILES)
     await spawn.drain()
 
     assert metrics.get(
@@ -532,9 +532,9 @@ async def test_a_forwarded_voice_note_does_not_re_write_the_same_words():
     subject = _subject(
         label="voice note", media_type="audio/aac",
         transcript="喂你今日得唔得閒啊")
-    _schedule(job, subject, person=MILES)
+    await _schedule(job, subject, person=MILES)
     await spawn.drain()
-    _schedule(job, subject, person=MILES)          # the same bytes, forwarded
+    await _schedule(job, subject, person=MILES)          # the same bytes, forwarded
     await spawn.drain()
 
     assert len(store.comprehended) == 1, "the same words were written twice"
@@ -548,11 +548,11 @@ async def test_a_voice_note_whose_words_changed_is_still_written():
     interpreter = FakeMediaInterpreter(available=False, reason="no_text_describer")
     job, spawn = _job(interpreter=interpreter, store=store)
 
-    _schedule(job, _subject(
+    await _schedule(job, _subject(
         label="voice note", media_type="audio/aac", transcript="first"),
         person=MILES)
     await spawn.drain()
-    _schedule(job, _subject(
+    await _schedule(job, _subject(
         label="voice note", media_type="audio/aac", transcript="second"),
         person=MILES)
     await spawn.drain()
@@ -572,7 +572,7 @@ async def test_an_unreadable_index_does_not_look_like_an_unread_blob():
         interpreter=interpreter, store=FakeMediaObjectStore(fail=True),
         metrics=metrics)
 
-    _schedule(job, _subject())
+    await _schedule(job, _subject())
     await spawn.drain()
 
     assert interpreter.calls == [], "the describer ran against an unknown row"
@@ -625,7 +625,7 @@ async def test_concurrent_reads_are_bounded():
         interpreter=_Slow(), metrics=Metrics(),
         spawn=spawn, max_concurrent=3,
     )
-    job.schedule(
+    await job.schedule(
         subjects=tuple(subjects), platform="signal", conversation_id="g1",
         person=None, timestamp=1,
     )

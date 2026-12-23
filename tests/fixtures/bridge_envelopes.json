@@ -1,0 +1,670 @@
+[
+ {
+  "v": 2,
+  "platform": "discord",
+  "account_key": "it-acct",
+  "kind": "artifact",
+  "source_key": "discord\u001fit-acct\u001f11111/22222\u001fartifact\u001fg:sess-1:500",
+  "event_id": "v1:b40165f6418378dac94d29513f621b5fa06d8b5eac4a7a5762d0543ba12342bd",
+  "conversation_id": "11111/22222",
+  "conversation_type": "group",
+  "sender_id": "",
+  "sender_name": null,
+  "sent_ms": null,
+  "received_ms": 1797953744767,
+  "queued_ms": 1797953744767,
+  "time_quality": "bridge_local",
+  "message": null,
+  "observation": {
+   "contract": 1,
+   "kind": "artifact",
+   "scope": {
+    "platform": "discord",
+    "account_key": "it-acct",
+    "conversation_id": "11111/22222",
+    "thread": ""
+   },
+   "object_ref": "event:55555",
+   "target": null,
+   "target_author_id": "",
+   "operation": "create",
+   "subject_ref": "",
+   "actor_id": "",
+   "actor_status": "not_supplied",
+   "occurred_ms": null,
+   "received_ms": 1797953744767,
+   "time_quality": "unknown",
+   "source_revision": "g:sess-1:500",
+   "source_position": 500,
+   "revision_scope": "discord.gateway_s.sess-1",
+   "coverage": {
+    "complete": false,
+    "covered": "guild:fields",
+    "gaps": [
+     "join_url",
+     "image",
+     "interested_count"
+    ],
+    "reason": "external join URL and cover withheld by policy"
+   },
+   "payload": {
+    "artifact_kind": "event",
+    "metadata": {
+     "name": "Example Event",
+     "status": "scheduled",
+     "entity_type": "external",
+     "start_time_s": 1794268800
+    },
+    "custody": "declared",
+    "perception_ref": "",
+    "preview": false
+   }
+  },
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 3
+ },
+ {
+  "v": 1,
+  "platform": "discord",
+  "account_key": "acct",
+  "kind": "delete",
+  "source_key": "discord\u001facct\u001f100000000000000011/100000000000000022\u001fdelete\u001fd:100000000000000055",
+  "event_id": "v1:cfde2c413ee820556d9e4036fa63101e65429d0449f4c599db8b8dce31f76ba8",
+  "conversation_id": "100000000000000011/100000000000000022",
+  "conversation_type": "group",
+  "sender_id": "",
+  "sender_name": null,
+  "sent_ms": null,
+  "received_ms": 1797953693140,
+  "queued_ms": 1797953693140,
+  "time_quality": "bridge_local",
+  "message": {
+   "platform": "discord",
+   "conversation_id": "100000000000000011/100000000000000022",
+   "conversation_type": "group",
+   "sender_id": "",
+   "sender_name": null,
+   "timestamp": 0,
+   "body": "",
+   "raw": {
+    "message_id": "100000000000000055",
+    "guild_id": 100000000000000011,
+    "channel_id": 100000000000000033
+   },
+   "mentions": [],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [],
+   "message_id": "",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "100000000000000033",
+   "edit_of": null,
+   "touch": {
+    "kind": "delete",
+    "target": {
+     "message_id": "100000000000000055",
+     "sent_ts": null,
+     "mentions_known": true
+    },
+    "target_author": "",
+    "emoji": "",
+    "removed": false
+   }
+  },
+  "observation": null,
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 1,
+  "platform": "discord",
+  "account_key": "acct",
+  "kind": "edit",
+  "source_key": "discord\u001facct\u001f100000000000000011/100000000000000022\u001fedit\u001fe:100000000000000055:1767225600000",
+  "event_id": "v1:7a06df288bb319b213c87cf78af7b4bed48d0c337f6916863e990faebfa96e24",
+  "conversation_id": "100000000000000011/100000000000000022",
+  "conversation_type": "group",
+  "sender_id": "100000000000000044",
+  "sender_name": "someone",
+  "sent_ms": 1767225600000,
+  "received_ms": 1797953693111,
+  "queued_ms": 1797953693111,
+  "time_quality": "upstream",
+  "message": {
+   "platform": "discord",
+   "conversation_id": "100000000000000011/100000000000000022",
+   "conversation_type": "group",
+   "sender_id": "100000000000000044",
+   "sender_name": "someone",
+   "timestamp": 1767225600000,
+   "body": "hello",
+   "raw": {
+    "id": 100000000000000055,
+    "author_id": 100000000000000044,
+    "guild_id": 100000000000000011,
+    "channel_id": 100000000000000033,
+    "content": "hello",
+    "attachment_ids": [],
+    "sticker_ids": []
+   },
+   "mentions": [],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [],
+   "message_id": "100000000000000055",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "100000000000000033",
+   "edit_of": {
+    "message_id": "100000000000000055",
+    "sent_ts": null,
+    "mentions_known": true
+   },
+   "touch": null
+  },
+  "observation": null,
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 2,
+  "platform": "discord",
+  "account_key": "it-acct",
+  "kind": "membership",
+  "source_key": "discord\u001fit-acct\u001f11111/22222\u001fmembership\u001fnative-member-add",
+  "event_id": "v1:39a9332fa99ffe29d4ed6babd5e895b4d405935255f53bc7a1a9cbefa867ad87",
+  "conversation_id": "11111/22222",
+  "conversation_type": "group",
+  "sender_id": "",
+  "sender_name": null,
+  "sent_ms": null,
+  "received_ms": 1797953751625,
+  "queued_ms": 1797953751625,
+  "time_quality": "bridge_local",
+  "message": null,
+  "observation": {
+   "contract": 1,
+   "kind": "membership",
+   "scope": {
+    "platform": "discord",
+    "account_key": "it-acct",
+    "conversation_id": "11111/22222",
+    "thread": ""
+   },
+   "object_ref": "guild:11111",
+   "target": null,
+   "target_author_id": "",
+   "operation": "add",
+   "subject_ref": "33333",
+   "actor_id": "",
+   "actor_status": "not_supplied",
+   "occurred_ms": null,
+   "received_ms": 1797953751625,
+   "time_quality": "unknown",
+   "source_revision": null,
+   "source_position": null,
+   "revision_scope": "",
+   "coverage": {
+    "complete": true,
+    "covered": "guild:event",
+    "gaps": [],
+    "reason": ""
+   },
+   "payload": {
+    "role": "",
+    "state": "member",
+    "covered": "",
+    "members": []
+   }
+  },
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 3
+ },
+ {
+  "v": 1,
+  "platform": "discord",
+  "account_key": "acct",
+  "kind": "message",
+  "source_key": "discord\u001facct\u001f100000000000000011/100000000000000022\u001fmessage\u001f100000000000000055",
+  "event_id": "v1:811e9a23e6e90f6e828fe268a2cc0e0812e6fce11b24efba44d560bf9849fa99",
+  "conversation_id": "100000000000000011/100000000000000022",
+  "conversation_type": "group",
+  "sender_id": "100000000000000044",
+  "sender_name": "someone",
+  "sent_ms": 1443912257910,
+  "received_ms": 1797953693092,
+  "queued_ms": 1797953693092,
+  "time_quality": "upstream",
+  "message": {
+   "platform": "discord",
+   "conversation_id": "100000000000000011/100000000000000022",
+   "conversation_type": "group",
+   "sender_id": "100000000000000044",
+   "sender_name": "someone",
+   "timestamp": 1443912257910,
+   "body": "hello",
+   "raw": {
+    "id": 100000000000000055,
+    "author_id": 100000000000000044,
+    "guild_id": 100000000000000011,
+    "channel_id": 100000000000000033,
+    "content": "hello",
+    "attachment_ids": [],
+    "sticker_ids": []
+   },
+   "mentions": [],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [],
+   "message_id": "100000000000000055",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "100000000000000033",
+   "edit_of": null,
+   "touch": null
+  },
+  "observation": null,
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 2,
+  "platform": "discord",
+  "account_key": "acct",
+  "kind": "pin",
+  "source_key": "discord\u001facct\u001f100000000000000011/100000000000000022\u001fpin\u001fu:pins:100000000000000033:",
+  "event_id": "v1:f9920b5a0e350689301c41abd3b3d2a2d2c3cf6d1fc9d4e4c0c6b868a27b436c",
+  "conversation_id": "100000000000000011/100000000000000022",
+  "conversation_type": "group",
+  "sender_id": "",
+  "sender_name": null,
+  "sent_ms": null,
+  "received_ms": 1797953693269,
+  "queued_ms": 1797953693269,
+  "time_quality": "bridge_local",
+  "message": null,
+  "observation": {
+   "contract": 1,
+   "kind": "pin",
+   "scope": {
+    "platform": "discord",
+    "account_key": "acct",
+    "conversation_id": "100000000000000011/100000000000000022",
+    "thread": ""
+   },
+   "object_ref": "pin_set:100000000000000033",
+   "target": null,
+   "target_author_id": "",
+   "operation": "snapshot",
+   "subject_ref": "",
+   "actor_id": "",
+   "actor_status": "not_supplied",
+   "occurred_ms": null,
+   "received_ms": 1797953693269,
+   "time_quality": "unknown",
+   "source_revision": null,
+   "source_position": null,
+   "revision_scope": "",
+   "coverage": {
+    "complete": false,
+    "covered": "pin_set",
+    "gaps": [
+     "targets",
+     "actor"
+    ],
+    "reason": "CHANNEL_PINS_UPDATE names no message or actor"
+   },
+   "payload": {
+    "message": null,
+    "pins": []
+   }
+  },
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 1,
+  "platform": "discord",
+  "account_key": "it-account",
+  "kind": "reaction",
+  "source_key": "discord\u001fit-account\u001f100000000000000001/100000000000000002\u001freaction\u001fg:it-sess-1:21",
+  "event_id": "v1:e6f96da5663a458116ef11bf6021c4e002d59b8c0d5b04edbbc630cfe303f889",
+  "conversation_id": "100000000000000001/100000000000000002",
+  "conversation_type": "group",
+  "sender_id": "100000000000000004",
+  "sender_name": null,
+  "sent_ms": null,
+  "received_ms": 1797953712808,
+  "queued_ms": 1797953712808,
+  "time_quality": "bridge_local",
+  "message": {
+   "platform": "discord",
+   "conversation_id": "100000000000000001/100000000000000002",
+   "conversation_type": "group",
+   "sender_id": "100000000000000004",
+   "sender_name": null,
+   "timestamp": 0,
+   "body": "",
+   "raw": {
+    "message_id": "100000000000000009",
+    "guild_id": 100000000000000001,
+    "channel_id": 100000000000000002,
+    "user_id": "100000000000000004",
+    "emoji": "👍",
+    "removed": false
+   },
+   "mentions": [],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [],
+   "message_id": "",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "",
+   "edit_of": null,
+   "touch": {
+    "kind": "reaction",
+    "target": {
+     "message_id": "100000000000000009",
+     "sent_ts": null,
+     "mentions_known": true
+    },
+    "target_author": "",
+    "emoji": "👍",
+    "removed": false
+   }
+  },
+  "observation": null,
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 7
+ },
+ {
+  "v": 2,
+  "platform": "discord",
+  "account_key": "acct",
+  "kind": "room",
+  "source_key": "discord\u001facct\u001f100000000000000011/100000000000000022\u001froom\u001fu:tcreate:100000000000000033",
+  "event_id": "v1:c333d933ca3afe5768ab043d80d68436e9f7a5e2a688cb8041500198c395ae5a",
+  "conversation_id": "100000000000000011/100000000000000022",
+  "conversation_type": "group",
+  "sender_id": "",
+  "sender_name": null,
+  "sent_ms": 1443912257910,
+  "received_ms": 1797953693301,
+  "queued_ms": 1797953693301,
+  "time_quality": "upstream",
+  "message": null,
+  "observation": {
+   "contract": 1,
+   "kind": "room",
+   "scope": {
+    "platform": "discord",
+    "account_key": "acct",
+    "conversation_id": "100000000000000011/100000000000000022",
+    "thread": ""
+   },
+   "object_ref": "thread:100000000000000033",
+   "target": null,
+   "target_author_id": "",
+   "operation": "create",
+   "subject_ref": "",
+   "actor_id": "",
+   "actor_status": "not_supplied",
+   "occurred_ms": 1443912257910,
+   "received_ms": 1797953693301,
+   "time_quality": "upstream",
+   "source_revision": null,
+   "source_position": null,
+   "revision_scope": "",
+   "coverage": {
+    "complete": true,
+    "covered": "event",
+    "gaps": [],
+    "reason": ""
+   },
+   "payload": {
+    "fields": {
+     "name": "a-thread",
+     "type": 11,
+     "parent_id": "100000000000000022"
+    }
+   }
+  },
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 1,
+  "platform": "signal",
+  "account_key": "sig-acct-1",
+  "kind": "message",
+  "source_key": "signal\u001fsig-acct-1\u001fg-room-1\u001fmessage\u001f+00000000002:7001",
+  "event_id": "v1:24f4ea93955bbd699fd85bbd948acf65f36d09fae9882cfb9c140d9e44e9698d",
+  "conversation_id": "g-room-1",
+  "conversation_type": "group",
+  "sender_id": "+00000000002",
+  "sender_name": null,
+  "sent_ms": 7001,
+  "received_ms": 1797953715074,
+  "queued_ms": 1797953715074,
+  "time_quality": "upstream",
+  "message": {
+   "platform": "signal",
+   "conversation_id": "g-room-1",
+   "conversation_type": "group",
+   "sender_id": "+00000000002",
+   "sender_name": null,
+   "timestamp": 7001,
+   "body": "with-attachment [image]",
+   "raw": {
+    "envelope": {
+     "source": "+00000000002",
+     "sourceNumber": "+00000000002",
+     "timestamp": 7001,
+     "dataMessage": {
+      "message": "with-attachment",
+      "timestamp": 7001,
+      "groupInfo": {
+       "groupId": "g-room-1"
+      },
+      "attachments": [
+       {
+        "id": "upstream-att-1",
+        "contentType": "image/png",
+        "filename": "generated.png",
+        "voiceNote": false
+       }
+      ]
+     }
+    }
+   },
+   "mentions": [],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [
+    {
+     "platform_id": "generated-custody-key",
+     "media_type": "image/png",
+     "filename": "generated.png",
+     "size": null,
+     "voice_note": false,
+     "sticker": false,
+     "fetch_token": "",
+     "on_demand": false
+    }
+   ],
+   "message_id": "",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "",
+   "edit_of": null,
+   "touch": null
+  },
+  "observation": null,
+  "attachments": [
+   {
+    "key": "generated-custody-key",
+    "media_type": "image/png",
+    "file_name": "generated.png",
+    "size": 21
+   }
+  ],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 1,
+  "platform": "signal",
+  "account_key": "sig-acct-1",
+  "kind": "message",
+  "source_key": "signal\u001fsig-acct-1\u001fg-room-1\u001fmessage\u001f+00000000009:1402",
+  "event_id": "v1:79a6240422ceb1aa4bf8ed803da35397cb1bc90f94ae2c62264b93cf1d3b5e83",
+  "conversation_id": "g-room-1",
+  "conversation_type": "group",
+  "sender_id": "+00000000009",
+  "sender_name": "Peer",
+  "sent_ms": 1402,
+  "received_ms": 1797953718257,
+  "queued_ms": 1797953718257,
+  "time_quality": "upstream",
+  "message": {
+   "platform": "signal",
+   "conversation_id": "g-room-1",
+   "conversation_type": "group",
+   "sender_id": "+00000000009",
+   "sender_name": "Peer",
+   "timestamp": 1402,
+   "body": "￼ hey",
+   "raw": {
+    "envelope": {
+     "source": "+00000000009",
+     "sourceNumber": "+00000000009",
+     "sourceName": "Peer",
+     "timestamp": 1402,
+     "dataMessage": {
+      "message": "￼ hey",
+      "timestamp": 1402,
+      "groupInfo": {
+       "groupId": "g-room-1"
+      },
+      "mentions": [
+       {
+        "number": "+00000000001",
+        "name": "N",
+        "start": 0,
+        "length": 1
+       }
+      ]
+     }
+    }
+   },
+   "mentions": [
+    "+00000000001",
+    "N"
+   ],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [],
+   "message_id": "",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "",
+   "edit_of": null,
+   "touch": null
+  },
+  "observation": null,
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ },
+ {
+  "v": 1,
+  "platform": "telegram",
+  "account_key": "tg-acct-1",
+  "kind": "message",
+  "source_key": "telegram\u001ftg-acct-1\u001f-1009000000001\u001fmessage\u001f41",
+  "event_id": "v1:70f09b701328f831fe1b61d3e1345dd42079ea2e0f7c4b2f7d01c9c046de6499",
+  "conversation_id": "-1009000000001",
+  "conversation_type": "group",
+  "sender_id": "5000000101",
+  "sender_name": "Ash",
+  "sent_ms": 1767000000000,
+  "received_ms": 1797953728113,
+  "queued_ms": 1797953728113,
+  "time_quality": "upstream",
+  "message": {
+   "platform": "telegram",
+   "conversation_id": "-1009000000001",
+   "conversation_type": "group",
+   "sender_id": "5000000101",
+   "sender_name": "Ash",
+   "timestamp": 1767000000000,
+   "body": "😀 你好 @nora_test_bot hi",
+   "raw": {
+    "message_id": 41,
+    "date": 1767000000,
+    "chat": {
+     "id": -1009000000001,
+     "type": "supergroup",
+     "title": "Sample room"
+    },
+    "from": {
+     "id": 5000000101,
+     "is_bot": false,
+     "first_name": "Ash"
+    },
+    "text": "😀 你好 @nora_test_bot hi",
+    "entities": [
+     {
+      "type": "mention",
+      "offset": 6,
+      "length": 14
+     }
+    ]
+   },
+   "mentions": [
+    "7000000001"
+   ],
+   "tags_everyone": false,
+   "quote": null,
+   "media": [],
+   "message_id": "41",
+   "media_blobs": [],
+   "external_files": [],
+   "voice": false,
+   "thread": "",
+   "edit_of": null,
+   "touch": null
+  },
+  "observation": null,
+  "attachments": [],
+  "trace": {},
+  "receipt": null,
+  "admission_rev": 1
+ }
+]

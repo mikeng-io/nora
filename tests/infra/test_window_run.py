@@ -89,17 +89,15 @@ def _driver(
 
 
 async def _create_intention(
-    scenario: Any, gid: str, asserted_at: datetime, *, review_time: datetime | None = None,
+    scenario: Any, gid: str, asserted_at: datetime, **times: datetime,
 ) -> None:
     row: dict[str, Any] = {
         "id": gid, "unit": UNIT, "kind": "intention", "basis": "committed",
         "state": "open", "writer": "fixture", "exposure": "internal",
         "origin_room": ROOM, "owner": "generated-nora", "owed_to": PERSON,
         "form": "achieve", "done_when_form": "predicate", "done_when": {"kind": "x"},
-        "asserted_at": asserted_at, "delivery_mode": "when_it_comes_up",
+        "asserted_at": asserted_at, "delivery_mode": "when_it_comes_up", **times,
     }
-    if review_time is not None:
-        row["review_time"] = review_time
     await scenario.graph.create(INTENTION, row)
 
 
@@ -248,7 +246,7 @@ async def test_clock_only_window_publishes_and_runs_wake_without_message_target(
     clock = moving_semantic_clock(since)
     advances: list[tuple[datetime, str]] = []
     wake_pass = _ScriptedWakePass([WakeClosed()])
-    driver = _driver(scenario, clock, wake_pass, config=_config())
+    driver = _driver(scenario, clock, wake_pass, config=_config(sweep_seconds=1))
     result = await run_window(
         driver, clock, since=since, until=until,
         advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
@@ -350,6 +348,19 @@ class _GradingReviewAssembler:
             "ok", (), frozenset(data.guesses), frozenset(),
             review_due=due, review_next=cursor,
         )
+
+
+def _stub_review(kind: type[ReviewPass], scenario: Any, clock: Any) -> ReviewPass:
+    """A review whose `kind` overrides `_judge`; every collaborator behind it is unused."""
+    unused = SimpleNamespace()
+    return kind(
+        targets=wire.SqlReviewTargets(scenario.engine),
+        rooms=_StubReviewRooms(IdentityAccess.for_files(scenario.persons, scenario.policy),
+                               LineagePolicy.from_policy(scenario.policy)),
+        assembler=_GradingReviewAssembler(scenario), surface=unused, admission=unused,
+        agent=unused, instructions=unused, budget=unused, model="stub", revisions=dict,
+        policy=scenario.policy, clock=clock,
+    )
 
 
 async def test_window_advances_to_due_guess_window_end_between_wakes(scenario):
@@ -464,28 +475,13 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
         GraphStimulus(UNIT, "new_item", "later-msg", wake_at, "messages", room=ROOM),
     )
     clock = moving_semantic_clock(since)
-    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
-    lineage = LineagePolicy.from_policy(scenario.policy)
 
     class _NoAdmitReview(ReviewPass):
         async def _judge(self, scope, direct, assembled, now, handles, pass_id):
             del scope, direct, assembled, now, handles, pass_id
             return False
 
-    review = _NoAdmitReview(
-        targets=wire.SqlReviewTargets(scenario.engine),
-        rooms=_StubReviewRooms(access, lineage),
-        assembler=_GradingReviewAssembler(scenario),
-        surface=SimpleNamespace(),
-        admission=SimpleNamespace(),
-        agent=SimpleNamespace(),
-        instructions=SimpleNamespace(),
-        budget=SimpleNamespace(),
-        model="stub",
-        revisions=dict,
-        policy=scenario.policy,
-        clock=clock,
-    )
+    review = _stub_review(_NoAdmitReview, scenario, clock)
     # A wake at `wake_at` polls ReviewPass again during cooldown; failure must stay stranded.
     driver = _driver(
         scenario, clock, _ScriptedWakePass([WakeClosed()]), config=_config(), review=review,
@@ -495,7 +491,7 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
             driver, clock, since=since, until=until,
             advance=lambda at, _r: clock.advance_to(at),
         )
-    # Direct cooldown poll confirms `_failed` persists until the obligation disappears.
+    # A cooldown poll changes nothing: the row is stranded until it is graded.
     mid = review_at + timedelta(seconds=30)
     review.poll(mid)
     await review.drain()
@@ -506,6 +502,42 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
     review.poll(mid)
     await review.drain()
     assert await review.next_admission(UNIT, mid, until) is None
+
+
+async def test_a_row_left_ungraded_ends_the_window_unfinished_after_its_other_work(scenario):
+    until = AT + timedelta(minutes=5)
+    wake_at = AT + timedelta(minutes=3)
+    for name, minutes in (("left", 1), ("graded", 2)):
+        await scenario.claim(name, part="guess", prediction="Generated prediction",
+                             asserted_at=AT, window_end=AT + timedelta(minutes=minutes))
+    await scenario.item("later-msg", at=wake_at)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "later-msg", wake_at, "messages", room=ROOM),
+    )
+    clock = moving_semantic_clock(AT)
+    judged: list[str] = []
+
+    class _GradesOne(ReviewPass):
+        async def _judge(self, scope, direct, assembled, now, handles, pass_id):
+            del scope, direct, handles, pass_id
+            [target] = [row for row, _revision in assembled.review_due]
+            judged.append(target)
+            if target == "graded":
+                await scenario.claim("grade", part="grade", grade="confirmed", asserted_at=now)
+                await write_edge(scenario, "grade", target, "grades")
+            return target == "graded"
+
+    review = _stub_review(_GradesOne, scenario, clock)
+    wake_pass = _ScriptedWakePass([WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=_config(), review=review)
+    with pytest.raises(EvidenceError, match="failed scheduled review"):
+        await run_window(
+            driver, clock, since=AT, until=until,
+            advance=lambda at, _r: clock.advance_to(at),
+        )
+    assert judged == ["left", "graded"]
+    assert len(wake_pass.claimed) == 1
+    assert clock() >= until
 
 
 async def test_window_fails_closed_when_released_wake_retry_falls_past_last_grid_tick(scenario):
@@ -578,11 +610,11 @@ async def test_window_fails_closed_when_failed_review_retry_falls_past_last_grid
 
 
 async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
-    # tick=120s (last_tick=+240s), Observe 1-min tick publishes review_time at +300s, until=+330s.
+    # tick=120s (last_tick=+240s), Observe 1-min tick publishes a deadline at +300s, until=+330s.
     since = AT
-    review_at = since + timedelta(seconds=300)
+    due_at = since + timedelta(seconds=300)
     until = since + timedelta(seconds=330)
-    await _create_intention(scenario, "offgrid-review-intent", since, review_time=review_at)
+    await _create_intention(scenario, "offgrid-deadline-intent", since, deadline=due_at)
     cfg = _config(
         tick_seconds=120, quiet_seconds=1, cue_quiet_seconds=1,
         max_age_seconds=1, cooldown_seconds=60,
@@ -596,14 +628,14 @@ async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
         advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
     )
 
-    assert (review_at, "clock_publication") in advances
+    assert (due_at, "clock_publication") in advances
     assert result.wakes == ()
     assert wake_pass.claimed == []
-    assert result.unclaimed_context == 1
+    assert result.unclaimed_context == 2  # the deadline and the outcome it settled
     async with scenario.engine.connect() as conn:
         published = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_STIMULUS).where(
-            GRAPH_STIMULUS.c.unit == UNIT, GRAPH_STIMULUS.c.kind == "review_time",
-            GRAPH_STIMULUS.c.graph_id == "offgrid-review-intent",
+            GRAPH_STIMULUS.c.unit == UNIT, GRAPH_STIMULUS.c.kind == "deadline",
+            GRAPH_STIMULUS.c.graph_id == "offgrid-deadline-intent",
         ))
     assert published == 1
 
@@ -621,11 +653,11 @@ async def test_clock_publication_publishes_without_claiming_off_grid(scenario):
 
 
 async def test_clock_publication_on_grid_tick_polls_immediately_including_at_window_end(scenario):
-    # tick=60s: review_time at +300s lands on a grid tick -> published and claimed at +300s
+    # tick=60s: deadline at +300s lands on a grid tick -> published and claimed at +300s
     # (not deferred to +360s), both when until=+600s and when until=+300s.
     since = AT
-    review_at = since + timedelta(seconds=300)
-    await _create_intention(scenario, "ongrid-review-intent", since, review_time=review_at)
+    due_at = since + timedelta(seconds=300)
+    await _create_intention(scenario, "ongrid-deadline-intent", since, deadline=due_at)
     cfg = _config(tick_seconds=60, cooldown_seconds=60)
     clock = moving_semantic_clock(since)
     driver = _driver(scenario, clock, _ScriptedWakePass([WakeClosed()]), config=cfg)
@@ -634,21 +666,21 @@ async def test_clock_publication_on_grid_tick_polls_immediately_including_at_win
         advance=lambda at, _r: clock.advance_to(at),
     )
     assert len(result.wakes) == 1
-    assert review_at <= result.wakes[0].claimed_at < review_at + timedelta(seconds=1)
+    assert due_at <= result.wakes[0].claimed_at < due_at + timedelta(seconds=1)
     assert result.unclaimed_context == 0
 
     # Same on-grid publication at +300s when until == +300s must still be claimed at +300s.
     since2 = since + timedelta(minutes=20)
-    review_at2 = since2 + timedelta(seconds=300)
-    await _create_intention(scenario, "ongrid-end-intent", since2, review_time=review_at2)
+    due_at2 = since2 + timedelta(seconds=300)
+    await _create_intention(scenario, "ongrid-end-intent", since2, deadline=due_at2)
     clock2 = moving_semantic_clock(since2)
     driver2 = _driver(scenario, clock2, _ScriptedWakePass([WakeClosed()]), config=cfg)
     result2 = await run_window(
-        driver2, clock2, since=since2, until=review_at2,
+        driver2, clock2, since=since2, until=due_at2,
         advance=lambda at, _r: clock2.advance_to(at),
     )
     assert len(result2.wakes) == 1
-    assert review_at2 <= result2.wakes[0].claimed_at < review_at2 + timedelta(seconds=1)
+    assert due_at2 <= result2.wakes[0].claimed_at < due_at2 + timedelta(seconds=1)
     assert result2.unclaimed_context == 0
 
 

@@ -1,0 +1,191 @@
+import { KeyRound, Slash, X } from "lucide-react";
+import { Fragment, memo, useCallback, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { readable, type Place, type Somebody, type Statement } from "../api/managed";
+import { Brand } from "../gate/Brand";
+import { listed, parts, t, type MessageKey } from "../i18n";
+import { Avatar, hue, useNames } from "../shell/people";
+import { above, allows, denied, given, looksAfter, states, type Given, type Stands, type Who } from "./access";
+
+export const GIVEN: Record<Given, MessageKey> = {
+  talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
+};
+/** A place by its name, which not every one of them has. */
+export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : "manage.unnamedPlace");
+/** How a place is called where it stands for all that is in it. */
+export const called = (place: Place) => (place.kind === "room" ? nameOf(place) : t("manage.allOf", { place: nameOf(place) }));
+/** The same, with its server where another room has the same name. */
+export function told(places: Place[], place: Place) {
+  const server = places.find((p) => p.id === place.parent && p.kind === "space");
+  const twin = server && places.some((p) => p.id !== place.id && p.kind === "room" && !p.retired && p.name === place.name);
+  return twin ? t("manage.roomIn", { room: called(place), place: nameOf(server) }) : called(place);
+}
+/** The deny of one thing that stands beside an allow of the other, in words. */
+export function partly(own: Statement[]) {
+  const [one] = denied(own);
+  return !!one && allows(given(own)) && t(one === "speak" ? "manage.only.speak" : "manage.only.view");
+}
+/** What stands on one place, in words. */
+const inWords = (own: Statement[]) => parts([given(own) !== "none" && t(GIVEN[given(own)]), partly(own)]);
+/** What stands on the places around one, nearest first, in words. */
+export const around = (stands: Stands, who: Who, places: Place[], place: Place) =>
+  above(places, place).flatMap((by) => {
+    const own = talking(stands(who, by.id));
+    return own.length ? [parts([t("manage.over", { what: inWords(own), place: nameOf(by) }), waits(own) && t("manage.notYet")])] : [];
+  });
+
+/** Whether something was given here that is denied for all of a place around it: it stands and has no effect. */
+export const held = (own: Statement[], wide: Statement[]) => denied(wide).some((action) => states(own, action));
+const talking = (own: Statement[]) => own.filter((s) => s.action === "speak" || s.action === "view");
+const waits = (own: Statement[]) => own.some((s) => !s.in_force);
+/** What stands on the room itself, and what all that was given or denied for the places around it comes to. */
+type Cell = { own: Statement[]; here: Given; wide: Statement[]; over: Given; says: string };
+
+/** Everyone in a unit against every room of it, with what was given. A knot is given in that room; a line runs through all the rooms of a place it was given for, and is cut where a deny stands on all of it. */
+export function Board({ stands, people, anyone, unit, rooms, places, open, onOpen, children }: {
+  stands: Stands; people: Somebody[]; anyone: boolean; unit: Place; rooms: Place[]; places: Place[]; open: Who | null; onOpen: (who: Who | null) => void; children: (who: Who) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null), pressed = useRef<{ row: Element; top: number } | null>(null);
+  // Another row above may close with this, and the one that was pressed has to stay where it was pressed.
+  const press = useCallback((who: Who | null, row: Element) => { pressed.current = { row, top: row.getBoundingClientRect().top }; onOpen(who); }, [onOpen]);
+  useLayoutEffect(() => {
+    const was = pressed.current, moved = () => was!.row.getBoundingClientRect().top - was!.top;
+    pressed.current = null;
+    if (!was) return;
+    box.current!.scrollTop += moved();
+    const rest = moved();
+    if (rest) window.scrollBy({ top: rest, behavior: "instant" });
+    if (open !== null) show(box.current!, was.row);
+  }, [open]);
+  const servers = groups(rooms, places), row = { stands, unit, rooms, places, onOpen: press };
+  return (
+    <div className="reachw" ref={box}>
+      <table className="reach" style={{ "--n": rooms.length } as CSSProperties}>
+        <colgroup><col />{rooms.map((r) => <col key={r.id} className="per" />)}</colgroup>
+        <thead>
+          {servers.some((g) => g.server) && (
+            <tr className="servers">
+              <td />
+              {servers.map((g) => (g.server ? <th key={g.rooms[0]!.id} scope="colgroup" colSpan={g.rooms.length} title={nameOf(g.server)}><span>{nameOf(g.server)}</span></th> : <td key={g.rooms[0]!.id} colSpan={g.rooms.length} />))}
+            </tr>
+          )}
+          <tr>
+            <th scope="col"><span className="sr">{t("manage.people")}</span></th>
+            {rooms.map((r) => <th key={r.id} scope="col" title={told(places, r)}>{r.platform && <Brand of={r.platform} />}<span>{called(r)}</span></th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {[...people, ...(anyone ? [null] : [])].map((member) => {
+            const who = member?.id ?? "anyone";
+            return (
+              <Fragment key={who}>
+                <Row {...row} member={member} open={open === who} />
+                {open === who && <tr className="opened"><td colSpan={rooms.length + 1}>{children(who)}</td></tr>}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** So much of an opened person is brought into sight, in px. */
+const ENOUGH = 240;
+/** Brings the beginning of an opened person into sight, as far as their row stays there too. */
+function show(box: HTMLElement, row: Element) {
+  const around = box.getBoundingClientRect(), panel = row.nextElementSibling!.getBoundingClientRect();
+  const missing = Math.min(ENOUGH, panel.height) - (Math.min(around.bottom, innerHeight) - panel.top);
+  const free = row.getBoundingClientRect().top - Math.max(0, around.top + box.querySelector("thead")!.offsetHeight);
+  const by = Math.min(missing, free), inBox = Math.min(by, box.scrollHeight - box.clientHeight - box.scrollTop);
+  if (by <= 0) return;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  box.scrollBy({ top: inBox, behavior });
+  if (by > inBox) window.scrollBy({ top: by - inBox, behavior });
+}
+
+/** Everybody's row but that of the one that changes stays as it is drawn. Without a member it is that of anyone at all. */
+const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpen }: { member: Somebody | null; stands: Stands; unit: Place; rooms: Place[]; places: Place[]; open: boolean; onOpen: (who: Who | null, row: Element) => void }) {
+  const names = useNames(), who = member?.id ?? "anyone";
+  const cells = rooms.map((room): Cell => {
+    const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
+    return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), waits(own) && t("manage.notYet"), ...around(stands, who, places, room)]) || t("manage.given.none") };
+  });
+  // Opened, all of it is said in full right below.
+  const where = member && !member.suspended && rooms.length > 0 ? sum(stands, who, places) : null;
+  return (
+    <tr className={member ? "soul" : "soul any"} data-open={open || undefined} style={member ? ({ "--h": hue(member.id) } as CSSProperties) : undefined} onClick={(e) => onOpen(open ? null : who, e.currentTarget)}>
+      <th scope="row">
+        <button type="button" aria-expanded={open}>
+          {member ? <Avatar person={member} /> : <span className="av none" aria-hidden="true" />}
+          <span>
+            <b>{member ? names([member]) : t("manage.anyone")}{member && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: nameOf(unit) })} />}</b>
+            <span className="small soft" title={where?.all}>{!member ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : !open && where?.short}</span>
+          </span>
+        </button>
+      </th>
+      <Knots rooms={rooms} places={places} cells={cells} />
+    </tr>
+  );
+});
+
+function Knots({ rooms, places, cells }: { rooms: Place[]; places: Place[]; cells: Cell[] }) {
+  return rooms.map((r, i) => {
+    const { own, here, wide, over, says } = cells[i]!, cut = denied(wide), beneath = held(own, wide);
+    return (
+      <td key={r.id} data-given={here} data-over={over} data-cut={cut.length || undefined} data-beneath={beneath || undefined} data-partly={(allows(here) && denied(own).length > 0) || undefined} data-pending={waits(own) || undefined} title={`${told(places, r)}: ${says}`}>
+        {i === 0 && <Line cells={cells} />}
+        <i aria-hidden="true">{here === "shut" ? <X className="i" /> : (here === "mute" || here === "blind") && <Slash className="i" />}</i>
+        <span className="sr">{says}</span>
+      </td>
+    );
+  });
+}
+
+/** Height the line hangs at, in a box 100 wide for each room. */
+const TAUT = 28, SLACK = 40;
+
+/** Each room has its own stretch, from half way to the room before to half way to the next, so one that stands alone has its line too. All that look the same are one path. */
+function Line({ cells }: { cells: Cell[] }) {
+  const y = (c: Cell) => (c.here === "none" && !allows(c.over) ? SLACK : TAUT);
+  const from = (c: Cell) => c.wide.map((s) => s.resource).join();
+  const drawn = new Map<string, { over: Given; pending: boolean; d: string }>();
+  cells.forEach((c, i) => {
+    const before = cells[i - 1] ?? c, after = cells[i + 1] ?? c, x = i * 100, at = y(c), a = (y(before) + at) / 2, b = (at + y(after)) / 2, pending = waits(c.wide);
+    // What was given for two different places does not run on from one to the other.
+    const [l, r] = [before, after].map((o) => (o.over !== "none" && c.over !== "none" && from(o) !== from(c) ? 7 : 0)) as [number, number];
+    const d = `M${x + l} ${a}C${x + 12.5} ${(a + at) / 2} ${x + 25} ${at} ${x + 50} ${at}C${x + 75} ${at} ${x + 87.5} ${(at + b) / 2} ${x + 100 - r} ${b}`;
+    for (const over of allows(c.over) && denied(c.wide).length ? [c.over, "shut" as const] : [c.over]) {
+      const key = `${over} ${pending}`;
+      drawn.set(key, { over, pending, d: (drawn.get(key)?.d ?? "") + d });
+    }
+  });
+  // A deny is drawn over what it leaves.
+  const paths = [...drawn].sort(([, a], [, b]) => Number(a.over === "shut") - Number(b.over === "shut"));
+  return (
+    <svg className="run" aria-hidden="true" viewBox={`0 0 ${cells.length * 100} 56`} preserveAspectRatio="none">
+      {paths.map(([key, { over, pending, d }]) => <path key={key} data-over={over} data-pending={pending || undefined} d={d} />)}
+    </svg>
+  );
+}
+
+/** Rooms next to each other that are in the same server stand together. */
+function groups(rooms: Place[], places: Place[]) {
+  const all: { server: Place | null; rooms: Place[] }[] = [];
+  for (const room of rooms) {
+    const server = places.find((p) => p.id === room.parent && p.kind === "space") ?? null, last = all.at(-1);
+    if (last && last.server?.id === server?.id) last.rooms.push(room);
+    else all.push({ server, rooms: [room] });
+  }
+  return all;
+}
+
+/** Where something was given to somebody: the widest place with how many more there are, and all of them by name. */
+function sum(stands: Stands, who: Who, places: Place[]) {
+  const where = places.filter((p) => !p.retired).map((p) => ({ p, g: given(stands(who, p.id)) }));
+  const out = where.find(({ p, g }) => p.kind !== "room" && g === "shut"), some = where.filter(({ g }) => allows(g)).map(({ p }) => p);
+  const [first, ...more] = [...some.filter((p) => p.kind !== "room"), ...some.filter((p) => p.kind === "room")].map((p) => told(places, p));
+  if (out) return { short: t("manage.shutFrom", { place: nameOf(out.p) }) };
+  // Where some of it is not theirs to read, it is not said that there is nothing.
+  if (!first) return { short: places.every(readable) ? t("manage.nowhere") : "" };
+  return more.length ? { short: t("manage.andMore", { place: first, count: more.length }), all: listed([first, ...more]) } : { short: first };
+}

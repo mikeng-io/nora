@@ -36,7 +36,6 @@ from nora.domain.resource_registry import Conversation
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import (
@@ -140,7 +139,6 @@ class _Counted:
 async def test_every_way_a_room_stops_naming_a_person_is_one_access_changed(
     clean_pg_url: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     try:
@@ -228,7 +226,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     assert resp.status == 200
     alice = _Notices(resp)
     before = await rooms_read()
-    assert before[own] == _label(*RETRACTED) and others[RETRACTED] in before  # the control
+    assert before[own]["name"] == _label(*RETRACTED) and others[RETRACTED] in before  # the control
 
     async def found(cause: Callable[[], Awaitable[None]]) -> list[tuple[str, str]]:
         started = asyncio.get_running_loop().time()
@@ -262,7 +260,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     assert await found(retract) == ACCESS
     after = await rooms_read()  # a read after the notice shows only the new state
     assert others[RETRACTED] not in after
-    assert own in after and after[own] is None  # the maker still reads it, with no room label
+    assert own in after and after[own] is None  # the maker still reads it, with no room
     assert await found(deny) == ACCESS
     assert await found(roster_departure) == ACCESS
     assert await found(opened_to_anyone) == ACCESS
@@ -296,7 +294,10 @@ async def _cost_of_one_check(hub: Any, services: Any, public: KratosPublicClient
     counted.calls.clear()
     counted.tuples = 0
     try:
-        assert await stream._session_and_views() is not None
+        assert await stream._session_holds()
+        by = hub.clock.time() + hub.timings.check_timeout
+        assert await stream._views(hub.audiences, by) is not None
     finally:
+        await stream.stop()
         hub.release(stream)
     return counted

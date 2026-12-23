@@ -50,7 +50,6 @@ from tests.integration.subject.eval_runner_support import (
 )
 from tests.integration.subject.test_eval_seed import _REPORT, _case
 
-pytestmark = pytest.mark.fresh_database
 _REPLAY_TEXT = "Is the generated exhibit open on Tuesday?"
 _REPLAY_AT = CUT_MS + 90_000
 
@@ -348,7 +347,7 @@ async def test_wake_wait_advances_configured_quiet_and_cooldown(
     assert advances[1]["seconds"] == pytest.approx(180, abs=10)
 
 
-async def test_wake_wait_runs_clock_wake_before_configured_quiet(
+async def test_a_due_review_joins_the_wake_a_waiting_message_starts(
     clean_pg_url, pg_template, tmp_path, example_config_path,
 ):
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
@@ -379,14 +378,15 @@ async def test_wake_wait_runs_clock_wake_before_configured_quiet(
     events = read_events(evidence.path)
     steps = [e for e in events
              if e["kind"] == "stimulus.advanced" and e["stimulus_id"] == "review_wake"]
-    # The due review claims the waiting fact with it: one unit, one wake.
-    assert [e["rule"] for e in steps] == ["clock_publication"]
-    clock_step, = steps
+    # The review comes due first, yet the fact still settles: one wake then takes both.
+    assert [e["rule"] for e in steps] == ["clock_publication", "settled"]
+    clock_step, settled_step = steps
+    assert settled_step["at_ms"] > clock_step["at_ms"]
     assert clock_step["at_ms"] == int(boundary.timestamp() * 1000)
     assert 0 < clock_step["seconds"] < config["cognition"]["quiet_seconds"]
-    clock_wake, = [e for e in events if e["kind"] == "span_finished" and e["name"] == "wake"
+    joined_wake, = [e for e in events if e["kind"] == "span_finished" and e["name"] == "wake"
                    and clock_step["order"] < e["order"]]
-    assert clock_wake["attributes"]["nora.outcome"] == "closed"
+    assert joined_wake["attributes"]["nora.outcome"] == "closed"
     assert any('kind="intention_review_due"' in _prompt(body) for body in model.requests)
 
 

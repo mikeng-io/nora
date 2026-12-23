@@ -359,11 +359,10 @@ async def test_the_prune_sweep_actually_prunes(clean_pg_url, monkeypatch):
     import nora.__main__ as main_module
     from nora.app.runtime import prune_loop
     from nora.domain.models import NormalizedMessage
-    from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
+    from nora.infra.sql import SqlRecordStore, create_sql_engine
     from nora.obs.metrics import Metrics
 
     monkeypatch.setattr(main_module, "PRUNE_INTERVAL_SECONDS", 0.01)
-    run_migrations(clean_pg_url)
     store = SqlRecordStore(create_sql_engine(clean_pg_url), max_per_conversation=3)
     metrics = Metrics()
     try:
@@ -722,10 +721,31 @@ class _Codes:
         return None
 
 
+class _OwedReadings:
+    async def run(self) -> None:
+        return None
+
+
+class _Drafts:
+    async def send_forever(self) -> None:
+        return None
+
+    async def prune_all(self) -> int:
+        return 0
+
+
+@pytest.mark.parametrize("loop", [
+    "_Codes.send_forever", "_OwedReadings.run", "_Drafts.send_forever",
+    "LinkNotices.send_forever", "prune_loop"])
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
-def test_a_live_app_sends_one_time_codes_and_a_driven_one_does_not(driven):
+def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
     deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
-                           otp=_Codes())
-    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False))
+                           otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None,
+                           managed_services=SimpleNamespace(bindings=None, links=None),
+                           registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
+                           lapsed_files=object(), drafts=_Drafts())
+    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
+                          identity=SimpleNamespace(backend="managed"),
+                          doctrine=SimpleNamespace(canary=""))
     App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
-    assert ("_Codes.send_forever" in deps.background.names) is not driven
+    assert (loop in deps.background.names) is not driven

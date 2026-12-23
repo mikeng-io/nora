@@ -1,13 +1,14 @@
 """Serialize code issuance and checking in PostgreSQL because competing callers cannot safely
 decide redemption independently. Preserve append-only challenge, claim and attempt evidence. A
 request is recorded without its code; the primary key of `otp_claim` lets one sender make it.
-A unique partial index lets one right guess record ok; FOR UPDATE on the challenge serialises
-checks, so two wrong guesses at once cannot both count as the last.
+A unique partial index lets one right guess record ok; an advisory lock on the challenge id
+serialises checks, so two wrong guesses at once cannot both count as the last.
 """
 
 from __future__ import annotations
 
 import hmac
+import random
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -25,6 +26,10 @@ from nora.infra.sql.work_nudges import nudge_after_commit
 
 #: The advisory lock one person's request takes while its caps are counted.
 CAPS_LOCK = "otp_challenge:"
+#: The advisory lock one challenge id's guesses take in turn, whether or not the id exists.
+GUESS_LOCK = "otp_attempt:"
+#: Compared with where there is no code; no guess hashes to it, and it would not count if it did.
+_NO_CODE = "0" * 64
 
 
 def _proof(raw: object) -> CodeAccount | None:
@@ -133,44 +138,50 @@ class SqlOtpStore:
         max_attempts: int,
     ) -> CodeAttempt | None:
         """Record both right and wrong attempts on live codes only. Return the person on success
-        and None on every failure so callers cannot distinguish expired from unknown codes.
+        and None on every failure so callers cannot distinguish expired from unknown codes. Every
+        id takes the same lock, statements and write, so the time does not tell them apart.
         """
-        c, k = OTP_CHALLENGE, OTP_CLAIM
+        c, k, a = OTP_CHALLENGE, OTP_CLAIM, OTP_ATTEMPT
         async with self._engine.begin() as conn:
+            # On the id, not on its row: guesses at an id that has none queue the same way.
+            await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                sa.func.hashtextextended(f"{GUESS_LOCK}{challenge_id}", 0))))
             row = (await conn.execute(
-                sa.select(c.c.person_id, c.c.purpose, c.c.recorded_at, c.c.expires_at,
-                          c.c.platform, c.c.account_proof,
-                          sa.func.coalesce(k.c.code_hash, c.c.code_hash).label("code_hash"))
+                sa.select(c.c.person_id, c.c.purpose, c.c.expires_at, c.c.platform,
+                          c.c.account_proof,
+                          sa.func.coalesce(k.c.code_hash, c.c.code_hash).label("code_hash"),
+                          _superseded().label("superseded"))
                 .select_from(c.outerjoin(k, k.c.challenge_id == c.c.challenge_id))
                 .where(c.c.challenge_id == challenge_id)
-                .with_for_update(of=c)
             )).one_or_none()
-            # A code is good only for what it was asked for: an `adopt` code
-            # does not sign anybody in. A request with no code yet has nothing
-            # to guess, so a guess spends none of the attempts its code will have.
-            if (row is None or row.purpose != purpose or row.expires_at <= now
-                    or row.code_hash is None):
-                return None
-            if (await conn.execute(sa.select(_superseded()).select_from(c).where(
-                    c.c.challenge_id == challenge_id))).scalar_one():
-                return None
-            a = OTP_ATTEMPT
             spent, failed = (await conn.execute(
                 sa.select(
                     sa.func.count().filter(a.c.ok),
                     sa.func.count().filter(sa.not_(a.c.ok)),
                 ).where(a.c.challenge_id == challenge_id)
             )).one()
-            if spent or failed >= max_attempts:
-                return None
-            ok = hmac.compare_digest(row.code_hash, code_hash)
+            # A code is good only for what it was asked for: an `adopt` code
+            # does not sign anybody in. A request with no code yet has nothing
+            # to guess, so a guess spends none of the attempts its code will have.
+            live = (row is not None and row.purpose == purpose and row.expires_at > now
+                    and row.code_hash is not None and not row.superseded
+                    and not spent and failed < max_attempts)
+            ok = hmac.compare_digest(
+                row.code_hash if live and row is not None else _NO_CODE, code_hash) and live
+            # Written for every id and taken back where there was nothing to guess: a commit
+            # that writes nothing would be told by its speed. One taken back takes no number:
+            # the sequence would not get it back, and anyone can guess at ids until it is used up.
+            number = sa.case((sa.literal(live), sa.func.nextval("otp_attempt_id_seq")),
+                             else_=sa.literal(-1 - random.getrandbits(31)))
+            guess = await conn.begin_nested()
             result = await conn.execute(
                 pg_insert(a)
-                .values(challenge_id=challenge_id, ok=ok, attempted_at=now)
+                .values(id=number, challenge_id=challenge_id, ok=ok, attempted_at=now)
                 .on_conflict_do_nothing(
                     index_elements=[a.c.challenge_id], index_where=a.c.ok,
                 )
             )
-        if not ok or not result.rowcount:
+            await (guess.commit() if live else guess.rollback())
+        if row is None or not ok or not result.rowcount:
             return None
         return CodeAttempt(row.person_id, row.platform, _proof(row.account_proof))

@@ -4,7 +4,7 @@ import pytest
 
 from nora.analytics.__main__ import _tick
 from nora.analytics.composition import AnalyticsDependencies
-from nora.app.source_health import HEALTHY_PROBE_INTERVAL_MS, AdapterHealthRecorder
+from nora.app.source_health import STEADY_READING_INTERVAL_MS, AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -12,7 +12,7 @@ from tests.fakes import FakeClock
 from tests.infra.rollup_fixtures import RollupFixture
 
 _START = 1_767_225_600_000
-_STEP = HEALTHY_PROBE_INTERVAL_MS
+_STEP = STEADY_READING_INTERVAL_MS
 
 
 @pytest.fixture

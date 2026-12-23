@@ -11,9 +11,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from nora.infra.sql import create_readonly_sql_engine, history
+from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, history
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.snapshot_at import SeedReport
 
@@ -86,7 +85,7 @@ class JourneyState:
                 f"{anchor.at.isoformat()}; a moment before the room's first "
                 "line is not a moment, and an unknown id reads exactly the "
                 "same")
-        target = create_async_engine(self.database_url)
+        target = create_sql_engine(self.database_url)
         try:
             async with target.connect() as conn:
                 restored = {int(i) for i in (await conn.execute(

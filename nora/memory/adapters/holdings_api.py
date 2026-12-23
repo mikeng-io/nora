@@ -18,20 +18,27 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id
+from nora.memory.adapters.api import (
+    ClaimListParams,
+    _map_page_read,
+    _viewer_id,
+    person_ref,
+    room_ref,
+)
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     RoomLabel,
     TextScreen,
     now_utc,
 )
-from nora.memory.app.holdings import HoldingReads, ShownHolding
+from nora.memory.app.holdings import HoldingReads, ShownHolding, Words
 from nora.memory.app.member_reads import MemberAccess, MemberGraph
 from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 HOLDINGS_DESCRIPTION = (
-    "What Nora holds, her claims and intentions, as the signed-in person may see them: a window "
+    "What Nora holds, as the signed-in person may see it: what happened and what was counted, "
+    "her claims and her intentions; a window "
     "of time newest first (90 days before `until` by default, a year at most), or every open "
     "row with `open=true`, or the words of `ids`. A page that is not complete and has no "
     "`next_cursor` stopped after many rows not shown to this person; older rows may follow, "
@@ -68,20 +75,6 @@ class HoldingListParams(ClaimListParams):
         return self
 
 
-class HoldingPerson(BaseModel):
-    """An active person a row concerns."""
-
-    id: str
-    name: str
-
-
-class HoldingRoom(BaseModel):
-    """The shared room a row came from, under the id the rooms list gives it."""
-
-    id: str
-    name: str | None = None
-
-
 class HoldingLine(BaseModel):
     """An edge leaving the row, to a row the viewer may see; the other end may lie outside
     the page, or be of a kind this read does not send, and keeps its id."""
@@ -91,15 +84,27 @@ class HoldingLine(BaseModel):
 
 
 class Holding(BaseModel):
-    """One of Nora's claims or intentions, as the signed-in person may see it."""
+    """One row of what Nora holds, as the signed-in person may see it: an item (what was said,
+    shared or seen), an aggregate (what code counted or put together), a claim or an
+    intention."""
 
     id: str
-    kind: Literal["claim", "intention"]
-    form: str | None = Field(None, description="A claim's part, or an intention's form.")
+    kind: Literal["item", "aggregate", "claim", "intention"]
+    form: str | None = Field(None, description=(
+        "One word for what the row is. An item: message, media, reaction, edit, removal, page, "
+        "post or change. An aggregate: exchange, count or object. A claim's part, or an "
+        "intention's form."))
     at: datetime | None = Field(None, description="When it happened: what the list orders by.")
-    people: list[HoldingPerson]
-    room: HoldingRoom | None = None
-    state: HoldingState
+    by: str | None = Field(None, description=(
+        "Who said or did an item: the id of a person in `people`, `nora` for her own, "
+        "`unnamed` for a person who can no longer be named, and null for no named person: "
+        "what came from outside, a platform's report, or Nora's own reaction or removal, "
+        "which the store does not mark. Always null for an aggregate, a claim and an "
+        "intention."))
+    people: list[PersonRef]
+    room: RoomRef | None = None
+    state: HoldingState | None = Field(None, description=(
+        "A claim's or an intention's state; null for an item or an aggregate."))
     reasoning: str | None = None
     confidence: Literal["low", "medium", "high"] | None = Field(
         None, description="A claim's confidence; never sent for an intention.")
@@ -107,30 +112,32 @@ class Holding(BaseModel):
     ended_at: datetime | None = None
     ending: str | None = None
     lines: list[HoldingLine]
+    words: Words = Field("not_sent", description=(
+        "What `text` holds: `sent`, the words; `not_sent`, words not sent in this answer (a "
+        "window or open=true), read them with ids or by id; `direct_room`, what was said in "
+        "the reader's own direct room, whose words stay there; `none`, no words to give."))
     text: str | None = Field(
-        None, description="Nora's own sentence. Not sent here in a window or with open=true: "
-                          "read it with ids or by id.")
+        None, description="Nora's own sentence, or what was said: a message as it stands now, "
+                          "or a picture's description. An exchange gives no words: its "
+                          "`cites` lines name its messages, read by id.")
 
 
 class HoldingDetail(Holding):
-    """A row with its words and the address of the thread it anchors or anchored."""
+    """A row with its words, its unit and the address of the thread it anchors or anchored."""
 
+    unit: str
     thread: str | None = None
-
-
-def _person(person: Any) -> HoldingPerson:
-    return HoldingPerson(id=person.id, name=person.name)
 
 
 def _fields(shown: ShownHolding) -> dict[str, Any]:
     return {
-        "id": shown.id, "kind": shown.kind, "form": shown.form, "at": shown.at,
-        "people": [_person(p) for p in shown.people],
-        "room": HoldingRoom(id=shown.room.id, name=shown.room.name) if shown.room else None,
+        "id": shown.id, "kind": shown.kind, "form": shown.form, "at": shown.at, "by": shown.by,
+        "people": [person_ref(p) for p in shown.people],
+        "room": room_ref(shown.room),
         "state": shown.state, "reasoning": shown.reasoning, "confidence": shown.confidence,
         "due_at": shown.due_at, "ended_at": shown.ended_at, "ending": shown.ending,
         "lines": [HoldingLine(type=line.type, to=line.to) for line in shown.lines],  # type: ignore[arg-type]
-        "text": shown.text,
+        "words": shown.words, "text": shown.text,
     }
 
 
@@ -139,7 +146,9 @@ def _to_item(shown: ShownHolding) -> Holding:
 
 
 def _to_detail(shown: ShownHolding) -> HoldingDetail:
-    return HoldingDetail(**_fields(shown), thread=shown.thread)
+    if shown.unit is None:
+        raise ValueError("a row read by id names its unit")
+    return HoldingDetail(**_fields(shown), unit=shown.unit, thread=shown.thread)
 
 
 def holdings_route(

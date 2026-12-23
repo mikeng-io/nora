@@ -27,7 +27,6 @@ from tests.integration.subject.protocol_services import services
 
 # The driver runs `prepare_effect_reads`, which creates eval indexes —
 # DDL — so every case here owns a dedicated database.
-pytestmark = pytest.mark.fresh_database
 
 
 @contextlib.asynccontextmanager

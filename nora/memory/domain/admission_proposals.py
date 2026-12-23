@@ -5,15 +5,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
-from nora.domain.lineage import Lineage, split_room
+from nora.domain.lineage import PORTAL, Lineage, split_room
 from nora.memory.domain.graph import Kind
+
+if TYPE_CHECKING:
+    from nora.memory.domain.events import Event, SetEvent
 
 ExposureOrder = EXPOSURE_ORDER
 Occasion = Literal[
-    "called", "proactive", "wake", "review", "operator",
+    "called", "proactive", "wake", "review", "operator", "recognition",
 ]
 
 
@@ -41,10 +44,17 @@ class PassContext:
     rev_policy: str
     clock: datetime | None = None  # a history pass writes at this time
     ceiling: datetime | None = None  # reads show nothing that happened after this
+    asked: str | None = None  # the message a called pass answers
+    answered: str | None = None  # the words of Nora's that message answers
 
     def __post_init__(self) -> None:
         if self.room is not None and split_room(self.room)[0] is None:
             raise ValueError("a pass names its room with its platform")
+
+    @property
+    def portal_room(self) -> str | None:
+        """The pass's room when it is a person's portal room."""
+        return self.room if self.room and split_room(self.room)[0] == PORTAL else None
 
     def provenance(self) -> dict[str, str]:
         return {
@@ -118,7 +128,10 @@ class RowFacts:
     drop_when: object = None
     date_moves: int = 0
     finished_job: bool = False
+    #: What a message says, or an intention in every part.
+    words: str | None = None
     on_nora_message: bool = False
+    event: Event | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +212,8 @@ class CreateIntention(ProposalFields):
     links: tuple[Link, ...] = ()
     rooms: tuple[str, ...] = ()
     replace_about: bool = False
+    #: None says nothing of the event, so a revision keeps it.
+    event: SetEvent | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

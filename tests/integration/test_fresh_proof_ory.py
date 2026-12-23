@@ -25,6 +25,7 @@ from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, KratosSessionAuthority, management_operations_route
 from nora.testing.managed import FakeBindingStore
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import OperationRoute
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
@@ -139,7 +140,8 @@ async def _probe(world: _World, base: str, token: str) -> tuple[int, dict[str, A
 
 
 def _fresh_proof(world: _World) -> FreshProof:
-    return FreshProof(bindings=world.bindings, sessions=world.authority, window=WINDOW)
+    return FreshProof(bindings=world.bindings, sessions=world.authority,
+                      statements=FakeStatementRecord(), window=WINDOW)
 
 
 async def test_a_stale_session_is_refused_and_let_through_after_signing_in_again(
@@ -152,7 +154,7 @@ async def test_a_stale_session_is_refused_and_let_through_after_signing_in_again
         assert (await _probe(world, base, token))[0] == 200  # signed in moments ago
         await asyncio.sleep(WINDOW.total_seconds() + 1)
         assert await _probe(world, base, token) == (
-            403, {"error": "fresh_proof_required", "step": "sign_in"})
+            403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
         assert applied == ["probe"]
 
         await world.reauthenticate(token, {
@@ -173,7 +175,7 @@ async def test_on_the_deploy_config_a_stale_code_session_is_refused_until_a_fres
     try:
         await asyncio.sleep(WINDOW.total_seconds() + 1)
         assert await _probe(world, base, stale_token) == (
-            403, {"error": "fresh_proof_required", "step": "sign_in"})
+            403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
         fresh_token, _ = await world.sign_in_by_code(name)
         assert (await _probe(world, base, fresh_token))[0] == 200
         assert applied == ["probe"]
@@ -190,7 +192,8 @@ async def test_a_person_with_a_second_factor_must_use_it_signing_in_again_is_not
     base, runner = await _served(world, probe_route(_fresh_proof(world).missing_step, applied))
     try:
         await asyncio.sleep(WINDOW.total_seconds() + 1)
-        refused = (403, {"error": "fresh_proof_required", "step": "second_factor"})
+        refused = (403, {"error": "fresh_proof_required", "step": "second_factor",
+                         "steps": ["second_factor"]})
         assert await _probe(world, base, token) == refused
 
         # The password again: Kratos dates the session afresh, but the second factor is old.
@@ -212,12 +215,14 @@ async def test_ending_ones_own_sessions_needs_no_fresh_proof(world: _World) -> N
     name, token, asking = await world.person()
     _, other = await _mint_session(world.http, public_url=world.public_url, username=name)
     route = management_operations_route(
-        bindings=world.bindings, sessions=world.authority, fresh_proof_window=WINDOW)
+        bindings=world.bindings, sessions=world.authority,
+        statements=FakeStatementRecord(), fresh_proof_window=WINDOW)
     base, runner = await _served(world, route)
     try:
         await asyncio.sleep(WINDOW.total_seconds() + 1)
         stale = Caller(CallerKind.PERSON, person_id=name, session_id=asking)
-        assert await _fresh_proof(world).missing_step(stale) is FreshProofStep.SIGN_IN
+        missing = await _fresh_proof(world).missing_step(stale)
+        assert missing is not None and missing.step is FreshProofStep.SIGN_IN
 
         for session_id in (other, asking):  # another of theirs, then the one in use
             async with world.http.post(

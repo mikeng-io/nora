@@ -11,12 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from openai import AsyncOpenAI
-
 from nora.access import IdentityAccess
 from nora.agent.dreamer import (
     DreamerRuntime,
 )
+from nora.agent.factory import ModelConnection
 from nora.agent.whereis import Circle
 from nora.app.bridge_queue import BridgeRuntime
 from nora.app.composition_agent import (
@@ -36,6 +35,7 @@ from nora.app.composition_fire import (
     compute_poller,
     path,
 )
+from nora.app.composition_loops import area_loops
 from nora.app.composition_models import build_runner, lane, runners, source
 from nora.app.composition_onboarding import onboarding
 from nora.app.composition_pipelines import (
@@ -72,6 +72,7 @@ from nora.app.composition_stores import (
 from nora.app.composition_wake import build_wake
 from nora.app.computer_sweeper import ComputerSessionSweeper
 from nora.app.documents_service import DocumentService, room_label, rooms_named
+from nora.app.draft_send import DraftSender, draft_sender
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
 from nora.app.memory_routing import (
@@ -99,10 +100,12 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore, RoomKey
 from nora.domain.media_join import MediaJoin
+from nora.domain.model_answers import ModelAnswers
 from nora.domain.ports import (
     BlobStore,
     ContextAssembler,
     EngagePolicy,
+    MusicBridges,
     Speaker,
 )
 from nora.engagement.graph_context import EngagementGraph
@@ -118,6 +121,7 @@ from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.work_nudges import nudges_of
 from nora.infra.voice.hub import VoiceControllerHub
+from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.pipeline import IngestPipeline
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.health import LLMState
@@ -205,8 +209,9 @@ class Dependencies:
     debounce: Debounce
     background: BackgroundTasks
     llm_state: LLMState
-    client: AsyncOpenAI
-    model_clients: list[AsyncOpenAI]
+    model_answers: ModelAnswers
+    client: ModelConnection
+    model_clients: list[ModelConnection]
     # Share the tool's presence store and circles. None means presence is off or no circle exists.
     # The portal does not apply the per-room DisclosureGuard; it scopes reads to viewer circles.
     presence: PresenceStore | None
@@ -268,14 +273,19 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass: `None` whenever the poller is. `nora/__main__.py`
-    # starts it beside the poller.
+    # Its perception pass and recognition's learning, started beside the poller when wired.
     social_perception: SocialPerception | None = None
+    recognition_loop: Any = None
+    # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
+    owed_readings: MediaComprehension | None = None
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
+    area_loops: tuple[Any, ...] = ()
+    lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
+    drafts: DraftSender | None = None
 
 
 def wall_clock() -> datetime:
@@ -489,7 +499,7 @@ async def _compose_dependencies(
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
     unit_rooms = _people_unit_rooms.unit_rooms
     _pipelines_shared = build_shared(
-        access=access,
+        access=access, managed=_stores_managed.services,
         allowlist=allowlist,
         audit=audit,
         background=background,
@@ -497,8 +507,8 @@ async def _compose_dependencies(
         clock=clock,
         as_of=history_as_of,
         computer_context=computer_context,
-        documents_context=documents_context,
-        engine=engine,
+        documents_context=documents_context, documents_store=documents_store,
+        engine=engine, screen=cognition_context_screen,
         media_join=media_join,
         metrics=metrics,
         observation_store=observation_store,
@@ -528,16 +538,14 @@ async def _compose_dependencies(
     _models_source = source(client=client, route_model=route_model, tier=tier)
     models = _models_source.models
     _browse_wiring = _computer_wire.browse(
-        browser_manager=browser_manager,
-        cfg=cfg,
-        computer=computer,
-        model_client_for=model_client_for,
-        route_model=route_model,
+        browser_manager=browser_manager, cfg=cfg, computer=computer,
+        model_client_for=model_client_for, route_model=route_model,
     )
     browser = _browse_wiring.browser
     lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
     _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
-                                  learned=_memory_wire.learned_skills(engine, access, lineage))
+                                  learned=_memory_wire.learned_skills(engine, access, lineage),
+                                  answers=_runtime_tasks.model_answers)
     runner = _models_runner.runner
     _models_runners = runners(
         cfg=cfg, metrics=metrics, model_client_for=model_client_for, skills=_models_runner.skills,
@@ -624,15 +632,10 @@ async def _compose_dependencies(
     )
     giphy_client = _conversation_reactions.giphy_client
     reaction_picker = _conversation_reactions.reaction_picker
-    _conversation_relay = await _conversation_wire.relay(
-        access=access,
-        allowlist=allowlist,
-        content_checks=content_checks,
-        fire_path=lambda: fire_path, metrics=metrics,
-        presence_reader=presence_reader,
-        slots=slots,
-    )
-    relay = _conversation_relay.relay
+    relay = (await _conversation_wire.relay(
+        access=access, allowlist=allowlist, cfg=cfg, content_checks=content_checks, engine=engine,
+        fire_path=lambda: fire_path, metrics=metrics, presence_reader=presence_reader, slots=slots,
+    )).relay
     _voice_platforms = _voice_wire.platforms(
         _discord_bridge=_discord_bridge,
         cfg=cfg,
@@ -644,7 +647,11 @@ async def _compose_dependencies(
         voice_hub=voice_hub,
     )
     discord_presence = _voice_platforms.discord_presence
-    music_bridge = _voice_platforms.music_bridge
+    music_bridge = MusicBridges(voice=_voice_platforms.music_bridge, group=importlib.import_module(
+        "nora.music").wire.chat(
+            engine, member_units=access.member_units, canonical_person=access.canonical_person,
+            effects=memory_area.EffectRecorder(_memory_wire.act_envelope(engine)),
+        ) if cfg.api.public.enabled else None)
     voice_presence = _voice_platforms.voice_presence
     _agent_desk = desk(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service
@@ -785,11 +792,7 @@ async def _compose_dependencies(
     )
     engagement = _pipelines_engagement.engagement
     _fire_recover = await build_recover(
-        clock=clock,
-        compute_backends=compute_backends,
-        compute_jobs=compute_jobs,
-        metrics=metrics,
-    )
+        clock=clock, compute_backends=compute_backends, compute_jobs=compute_jobs, metrics=metrics)
     lost_jobs = _fire_recover.lost_jobs
     _fire_path = path(
         access=access,
@@ -874,7 +877,7 @@ async def _compose_dependencies(
         engine=engine,
         media_objects=media_objects,
         media_sources=media_sources,
-        metrics=metrics,
+        metrics=metrics, access=access, admission=graph_admission,
         persons=persons_view,
         social_subjects=social_subjects,
     )
@@ -893,16 +896,14 @@ async def _compose_dependencies(
         access=access,
         allowlist=allowlist,
         cfg=cfg,
-        engagement=engagement,
-        engine=engine,
-        ingest=ingest,
-        metrics=metrics,
+        engagement=engagement, engine=engine,
+        ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
         persons=persons,
         registry=registry,
         slots=slots,
-        owner=owner, audit=audit,
+        owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
@@ -934,13 +935,8 @@ async def _compose_dependencies(
         replaying=clock is not wall_clock, positions=presence_store,
     )
     _stores_otp = build_otp(
-        audit=audit,
-        cfg=cfg,
-        doctrine_store=doctrine_store,
-        engine=engine,
-        metrics=metrics,
-        persons=persons,
-        registry=registry, identity_services=_stores_managed.services,
+        audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
+        persons=persons, registry=registry, identity_services=_stores_managed.services,
     )
     otp = _stores_otp.otp
     otp_api_token = _stores_otp.otp_api_token
@@ -989,7 +985,7 @@ async def _compose_dependencies(
         doctrine_store=doctrine_store,
         debounce=debounce,
         background=background,
-        llm_state=llm_state,
+        llm_state=llm_state, model_answers=_runtime_tasks.model_answers,
         client=client,
         model_clients=extra_model_clients,
         presence=presence_store,
@@ -1026,12 +1022,16 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp,
-        otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token,
+        drafts=draft_sender(
+            cfg, relay=relay, access=access, registry=registry, records=audit,
+            doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
-        social_perception=social_perception,
-        story_expiry=story_expiry,
+        social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
+        story_expiry=story_expiry, owed_readings=comprehension,
+        area_loops=area_loops(cfg, engine, access, allowlist, _stores_managed, metrics, blobs),
+        lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),

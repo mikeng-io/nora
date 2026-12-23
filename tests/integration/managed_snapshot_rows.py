@@ -11,6 +11,10 @@ def _id(kind: str, i: int) -> str:
 
 
 ROWS = {
+    "unit_place": lambda i: {
+        "id": f"place:{i}", "unit": "u", "name": f"place {i}", "name_key": f"place {i}",
+        "lat": 22.30, "lng": 114.20, "radius_m": 75.0, "saved_by": "a", "saved_at": _AT,
+    },
     "resource_channel_observation": lambda i: {
         "guild_id": f"generated-guild-{i}", "channel_id": f"generated-channel-{i}",
         "name": f"Generated Channel {i}", "retired": False, "registered": True},
@@ -55,6 +59,7 @@ ROWS = {
 }
 
 REVISE = {
+    "unit_place": ("name", lambda i: f"renamed place {i}"),
     "resource_channel_observation": ("name", lambda i: f"Generated Renamed Channel {i}"),
     "managed_person": ("display_name", lambda i: f"Generated Renamed {i}"),
     "managed_account": ("label", lambda i: f"Generated Relabelled {i}"),
@@ -72,6 +77,13 @@ REVISE = {
 }
 
 APPEND = {
+    "place_operation": lambda n: {
+        "actor": "p", "id": _id("place-operation", n), "kind": "save_place",
+        "subject": "place:0123456789ab", "digest": f"{n:064x}", "outcome": "complete",
+        "revision": n},
+    "notified_device_operation": lambda n: {
+        "actor": "p", "id": _id("device-operation", n), "kind": "add_notified_device",
+        "digest": f"{n:064x}", "device": _id("device", n), "outcome": "complete"},
     "managed_link_decision": lambda n: {
         "operation_id": f"generated-decision-{n}", "request_id": "generated-request-0",
         "effect_id": f"generated-effect-{n}", "evidence": {"generated": n}},

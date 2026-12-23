@@ -19,6 +19,7 @@ from nora.domain.computer_events import COGNITION_ADAPTOR
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
+from nora.infra.social.policy import LiveReadBudget
 from nora.memory import PassScope
 from nora.policy import Conversation
 
@@ -75,14 +76,16 @@ class WakeLookups:
         allow_workspace = not self._replaying
         names = _wake_lookup_names(allow_workspace=allow_workspace, replaying=self._replaying)
         same = same_from_any_room()
+        social_budget = LiveReadBudget()
         shared = self._build(
             next(iter(rooms.values())), names & same, now,
-            allow_workspace=allow_workspace,
+            allow_workspace=allow_workspace, social_budget=social_budget,
         )
         return [*shared, *route_by_room({
             label: [
                 *self._build(
                     room, names - same, now, allow_workspace=allow_workspace,
+                    social_budget=social_budget,
                 ),
                 *self._document_read(room, now),
             ]
@@ -108,6 +111,7 @@ class WakeLookups:
         names = _wake_lookup_names(allow_workspace=False, replaying=self._replaying)
         looks = checked(self._build(
             dm_room, names, now, allow_workspace=False, conversation_type="dm",
+            social_budget=LiveReadBudget(),
         ))
         if not doc_rooms or self._documents is None:
             return looks
@@ -148,12 +152,13 @@ class WakeLookups:
     def _build(
         self, room: Conversation, names: frozenset[str], now: datetime, *,
         allow_workspace: bool, conversation_type: str | None = None,
+        social_budget: LiveReadBudget | None = None,
     ) -> list[Any]:
         # A replayed pass reads as of its own instant; a live one reads the running clock.
         acts = tools_in_classes("workspace") if allow_workspace else frozenset()
         return self._source.build(
             key=room.primary_id, names=names, adaptor=COGNITION_ADAPTOR,
-            grant=AdaptorGrant(home_room=True, acts=acts),
+            grant=AdaptorGrant(home_room=True, acts=acts, social_budget=social_budget),
             clock=(lambda: now) if self._replaying else None,
             conversation_type=conversation_type,
         )

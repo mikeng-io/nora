@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal
 
 from nora.domain.lineage import room_key, split_room
-from nora.memory.domain.delivery_arbitration import DeliveryHistory
+from nora.memory.domain.delivery_arbitration import STOPPED, DeliveryHistory
 from nora.policy import Policy
 
 
@@ -47,7 +47,8 @@ class DeliveryArbitration:
         except Exception:  # noqa: BLE001 — any incomplete pre-send read withholds delivery.
             return DeliveryRecheck("unavailable", "read_failed")
         if evidence is None or not evidence.current:
-            return DeliveryRecheck("withhold", "not_current")
+            stopped = evidence is not None and evidence.stopped
+            return DeliveryRecheck("withhold", STOPPED if stopped else "not_current")
         if evidence.origin_room is not None and evidence.origin_room != canonical:
             return DeliveryRecheck("withhold", "wrong_destination")
         if evidence.prior is not None:

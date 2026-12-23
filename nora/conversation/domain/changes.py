@@ -1,4 +1,5 @@
-"""Who is told that a line of a person's direct room changed: that person, and nobody else."""
+"""Who is told that a line of a person's direct room, or a draft they asked for, changed: that
+person, and nobody else."""
 
 from __future__ import annotations
 
@@ -10,8 +11,8 @@ from nora.domain.changes import Change, ChangeView
 
 @dataclass(frozen=True)
 class OwnLinesView:
-    """The ids whose direct lines a person may be told of: their own and their former ones, or
-    none while they are not allowed `direct`."""
+    """The ids whose changes a person may be told of: their own and their former ones, or none
+    while they are not allowed the feed."""
 
     owners: frozenset[str]
 

@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterable
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -7,6 +8,7 @@ from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.domain.live import LiveSet
+from nora.domain.managed_ports import BindingStore
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import PageFetcher
 from nora.domain.time_text import ZONE
@@ -25,6 +27,7 @@ from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.cutover_import import import_graph as import_graph
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.ended_parents import held_intentions as held_intentions
+from nora.memory.adapters.event_places import RoomPlaceNames
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_search import (
     projected_graph_search_rows as projected_graph_search_rows,
@@ -51,6 +54,7 @@ from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_ME
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_days import SqlPastDays as SqlPastDays
 from nora.memory.adapters.query_engine_held import read_apply_time as read_apply_time
 from nora.memory.adapters.query_engine_member import MemberAccess
 from nora.memory.adapters.query_engine_rows import _held_media as held_media  # noqa: F401
@@ -68,7 +72,10 @@ from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
+from nora.memory.adapters.sightings import SightingErasure as SightingErasure
+from nora.memory.adapters.sightings import SqlSightings
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
+from nora.memory.adapters.thread_stops import SqlThreadStops
 from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.adapters.tools.wake import REVIEW_TOOLS as REVIEW_TOOLS
@@ -86,16 +93,22 @@ from nora.memory.adapters.watch_results import (
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
+from nora.memory.app.asked_about import AskedAboutRows
 from nora.memory.app.condition_matcher import DeliveryAudiences
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
+from nora.memory.app.events import IntentionEvents, PlaceNames
 from nora.memory.app.graph_clock import GraphClock
+from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.app.sightings import AdmittedSightings
+from nora.memory.app.threads import ThreadReads
 from nora.memory.app.verify import IntentionVerifier
 from nora.memory.app.watches import WatchPoller
 from nora.memory.domain.admission_ports import LessonChecker, RoomSlots
 from nora.memory.domain.graph_operations import REVIEW_PARTS as REVIEW_PARTS
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS as WAKE_OPERATIONS
+from nora.memory.domain.sightings import SightingConsent
 from nora.memory.domain.skill_admission import SkillRules as SkillRules
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -121,6 +134,18 @@ def graph_query_engine(
     *, viewer_access: MemberAccess | None = None,
 ) -> SqlGraphQueryEngine:
     return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access)
+
+
+def asked_about(
+    graph: SqlGraphQueryEngine, *, bindings: BindingStore, viewer_access: MemberAccess,
+    primary_unit: Callable[[], str | None], screen: Callable[[str], str | None],
+) -> AskedAboutRows:
+    """The threads and rows a portal message may be asked about, over an engine that holds the
+    same `viewer_access`."""
+    shared: dict[str, Any] = {"graph": graph, "bindings": bindings,
+                              "viewer_access": viewer_access, "screen": screen}
+    return AskedAboutRows(threads=ThreadReads(**shared), holdings=HoldingReads(**shared),
+                          primary_unit=primary_unit, graph=graph)
 
 
 def tool_specs(deps):
@@ -154,6 +179,8 @@ def admission(
     skill_rules: Callable[[], SkillRules] | None = None,
     timezone: str = ZONE,
     metrics: Metrics | None = None,
+    consent: SightingConsent | None = None,
+    event_places: PlaceNames | None = None,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
@@ -161,6 +188,7 @@ def admission(
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
         lesson_checker=lesson_checker, support=claim_support(engine, timezone=timezone),
+        consent=consent,
     )
     from nora.infra.sql.tension import SqlTensionStore
 
@@ -168,8 +196,16 @@ def admission(
     return AdmissionService(
         store, identity, leak_guard, content_checks=content_checks, room_slots=room_slots,
         watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, skill_rules=skill_rules,
-        metrics=metrics,
+        metrics=metrics, events=IntentionEvents(
+            identity, RoomPlaceNames(identity, event_places) if event_places else None,
+            timezone=timezone),
     )
+
+
+def sightings(engine: AsyncEngine, admission: AdmissionService) -> AdmittedSightings:
+    """Recognition's sightings through `admission`, which must hold recognition's consent."""
+    registration = engine.get_execution_options()["item_registration"]
+    return AdmittedSightings(admission, SqlSightings(engine), registration.revisions)
 
 
 def condition_matcher(
@@ -221,6 +257,9 @@ def memory_intake(
         support=claim_support(engine, timezone=timezone),
     )
 
+
+def thread_stops(engine: AsyncEngine, registration: SqlItemRegistration) -> SqlThreadStops:
+    return SqlThreadStops(engine, registration, SqlCognitiveGraph(engine))
 
 
 def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSupport:

@@ -20,52 +20,110 @@ from urllib.parse import unquote
 import aiohttp
 from aiohttp import web
 
+from nora.access import EmptyPersons, IdentityAccess
 from nora.app.api import (
     build_public_door,
     live_changes,
     location_unit_for,
-    public_blobs,
     public_operations,
     public_routes,
+    recognition,
 )
-from nora.app.audience import RecordingCircles
+from nora.app.audience import AudienceHistory, RecordingCircles
+from nora.app.blobs_api import public_blobs
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.app.composition_stores import build_doctrine, circle_observations
-from nora.app.documents_service import room_label
+from nora.app.composition_notifications import (
+    device_notifications,
+    forget_devices,
+    open_portals,
+)
+from nora.app.composition_recognition import recognition_erasers
+from nora.app.composition_stores import build_doctrine, circle_observations, code_service
+from nora.app.documents_service import primary_room, room_label
+from nora.app.herself_api import Herself
+from nora.app.installation_api import InstallationItem, installation_item
+from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.startup import StartupError
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.conversation import (
+    CardPictureReads,
+    DeviceNotifications,
+    LineFileReads,
+    LookedAt,
+    Picks,
+    SqlDrafts,
+    SqlOwedTurns,
+    SqlPicks,
+    SqlPortalLines,
+    holds_direct,
+)
 from nora.domain.graph_stimuli import EmissionPolicy
-from nora.domain.managed import ObservationFreshness
+from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.room_hold import RoomHolds
-from nora.infra.blobs.cipher import BlobCipher
-from nora.infra.ory import KratosClient, KratosPublicClient
+from nora.infra.blocking import BlockingPool
+from nora.infra.ory import KratosClient, KratosPublicClient, OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.documents import SqlDocumentStore
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.memory import OfferHolders, OfferReads, SqlOfferHolders
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority, SqlStatementReads, managed_services
+from nora.obs.page_faults import PageFaultSender
+from nora.people import (
+    AccountSessions,
+    CodeSignIn,
+    DoorPeople,
+    GrantOperations,
+    KratosSessionAuthority,
+    KratosSessionOpener,
+    OwnProofs,
+    PortalLinks,
+    ProviderSignIn,
+    RecognitionOperations,
+    SocialChoiceOperations,
+    SqlStatementReads,
+    managed_services,
+    named_viewable_rooms,
+    ory_session,
+    viewer_scopes,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
+    from nora.app.otp import OtpService
     from nora.config import Config
     from nora.doctrine.loader import DoctrineStore
-    from nora.domain.ports import BlobStore
-    from nora.people import ManagedServices
+    from nora.domain.blobs import CheckedBlobs
+    from nora.domain.managed_ports import BindingStore
+    from nora.people import Issuer, ManagedServices
     from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door")
 
 Close = Callable[[], Awaitable[None]]
+
+#: How many music searches run at once, how many reads of a piece of a file, and how many checks
+#: of a whole file.
+SEARCH_THREADS = 4
+FILE_THREADS = 8
+CHECK_THREADS = 4
+#: How many parts of files people send in are stored at once.
+UPLOAD_THREADS = 4
+#: How long any of them waits for a thread before it is unavailable, in seconds.
+LONGEST_WAIT = 10.0
 
 
 class PublicDoorError(Exception):
@@ -79,9 +137,10 @@ class SharedParts:
 
     managed: ManagedServices
     doctrine: DoctrineStore
-    blobs: BlobStore | None
+    blobs: CheckedBlobs | None
     metrics: Metrics
     session: aiohttp.ClientSession
+    ory: OrySession
 
 
 @dataclass(frozen=True)
@@ -92,13 +151,17 @@ class DoorParts:
     policy: Policy
     sessions: KratosSessionAuthority
     kratos_public: KratosPublicClient
+    #: Records a code's request and checks the code; None leaves both sign-in steps unavailable.
+    sign_in: CodeSignIn | None
     documents: SqlDocumentStore
     exports: SqlComputerExportStore
     claims: Any
     memory_operations: Any
+    thread_stops: Any
     thread_graph: Callable[[Any], Any]
     presence: Any
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
+    past_days: Any
     screen: Callable[[str], str | None]
     transcript: SqlTranscriptHistory
     owed_turns: SqlOwedTurns
@@ -108,9 +171,36 @@ class DoorParts:
     portal_lines: SqlPortalLines
     #: Holds each submission's identity where every process serving this door sees it.
     identities: RoomHolds
+    recognition: RecognitionOperations
+    providers: ProviderSignIn
+    links: PortalLinks
+    social: SocialChoiceOperations
+    proofs: OwnProofs
+    recorded_health: RecordedHealth
+    herself: Herself
+    notifications: DeviceNotifications
+    #: None while notifications are off: then nobody needs to know who looks.
+    looked_at: LookedAt | None
+    installation: InstallationItem
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
+    people: DoorPeople
+    drafts: SqlDrafts
+    #: Whether a Nora on this database makes drafts and offers and acts on their answers.
+    cards_on: bool
+    offer_holders: OfferHolders
+    picks: Picks
+    music: Any = None
+    places: Any = None
+    #: Passes the web app's crash reports on to Sentry; None lets each one go.
+    page_faults: PageFaultSender | None = None
+    #: Client sign-ins, with Nora's own public URL and her issuer's; None while they are off.
+    issuer: Issuer | None = None
+    url: str | None = None
+    issuer_url: str | None = None
+    #: What people send in (`nora.media`'s `DoorUploads`).
+    uploads: Any = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -124,16 +214,17 @@ class DoorParts:
 
 
 async def close_each(closes: Iterable[Close]) -> None:
-    """Run every close even when one fails, then raise the first failure."""
-    failures: list[BaseException] = []
+    """Run every close even when one fails, then raise in fixed words: a failure's own message
+    may name a host or a key, so only its class is logged."""
+    failed = False
     for close in closes:
         try:
             await close()
         except Exception as exc:  # noqa: BLE001 — the rest still close; raised below
             log.error("public door: a close failed (%s)", type(exc).__name__)
-            failures.append(exc)
-    if failures:
-        raise failures[0]
+            failed = True
+    if failed:
+        raise PublicDoorError("a part of the public door did not close")
 
 
 async def open_door_parts(
@@ -145,8 +236,8 @@ async def open_door_parts(
     owned: list[Close] = []
     try:
         if shared is None:
-            shared = await _own_shared(cfg, engine, policy, owned)
-        return _parts(cfg, engine, policy, database_url, shared, tuple(owned))
+            shared = await _own_shared(cfg, engine, policy, database_url, owned)
+        return _parts(cfg, engine, policy, database_url, shared, owned)
     except BaseException:
         with contextlib.suppress(Exception):  # each close failure is logged; the cause is raised
             await close_each(reversed(owned))
@@ -154,81 +245,132 @@ async def open_door_parts(
 
 
 async def _own_shared(
-    cfg: Config, engine: AsyncEngine, policy: Policy, owned: list[Close],
+    cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, owned: list[Close],
 ) -> SharedParts:
     session = aiohttp.ClientSession()
     owned.append(session.close)
     metrics = Metrics()
     try:
+        ory = await ory_session(cfg.identity.managed, session)
         managed = managed_services(
-            managed=cfg.identity.managed, session=session, policy=policy, engine=engine,
+            managed=cfg.identity.managed, session=ory, policy=policy, engine=engine,
             credentials=cfg.credentials, circle_observations=circle_observations(cfg),
             # The door serves positions through these circles, so it records them first.
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
+            recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
+            lock_engine=_beside(
+                cfg, database_url, "nora_public_door_lock", 1 + PERSON_LOCKS, owned),
         )
     except ValueError:
         raise PublicDoorError(
             "an [identity.managed] key variable does not resolve") from None
+    except OrySignInError as exc:
+        raise PublicDoorError(str(exc)) from None
     try:
         doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics).doctrine_store
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
     return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics,
-                       session=session)
+                       session=session, ory=ory)
 
 
-def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
-    """The RustFS media store, or None, so files' bytes are unavailable; the door only reads."""
-    media = cfg.media
-    raw = cfg.credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
-    if not media.enabled or not raw:
-        log.warning("public door: files' bytes unavailable, media custody has no key")
+def _beside(
+    cfg: Config, database_url: str, name: str, connections: int, owned: list[Close],
+) -> AsyncEngine:
+    """Connections beside the requests' pool, for work that must not wait for that pool."""
+    seconds = cfg.api.public.statement_timeout_seconds
+    engine = create_sql_engine(
+        database_url, pool_size=connections, pool_timeout=seconds,
+        keep_connections=cfg.store.keep_connections,
+        session_settings={"statement_timeout": str(int(seconds * 1000)), "application_name": name})
+    owned.append(engine.dispose)
+    return engine
+
+
+def _sign_in(
+    cfg: Config, engine: AsyncEngine, shared: SharedParts, opener: KratosSessionOpener,
+    database_url: str, owned: list[Close],
+) -> CodeSignIn | None:
+    """The sign-in steps while `[otp]` is on; the Nora that holds the platform makes the code."""
+    if not cfg.otp.enabled:
         return None
-    try:
-        cipher = BlobCipher.from_base64(raw)
-    except ValueError:
-        log.warning("public door: files' bytes unavailable, the media key is not a valid key")
+    secret = cfg.credentials.get(cfg.otp.secret_env, "").strip()
+    if not secret:
+        log.warning("public door: the sign-in steps are unavailable, [otp] secret_env is unset")
         return None
-    rustfs = media.rustfs
-    if not rustfs.enabled:
+    managed = shared.managed
+
+    def _codes(engine: AsyncEngine, bindings: BindingStore) -> OtpService:
+        return code_service(
+            cfg, engine, secret=secret.encode(), persons=EmptyPersons(),
+            doctrine_store=shared.doctrine, metrics=shared.metrics, adapters={}, records=None,
+            bindings=bindings, registry=managed.registry)
+
+    # Recording takes longer for a registered account, so it takes nothing a request waits for.
+    # Requests past a full queue are dropped: one connection loses real ones in a flood.
+    beside = _beside(cfg, database_url, "nora_public_door_codes", 4, owned)
+    return CodeSignIn(codes=_codes(engine, managed.bindings), opener=opener,
+                      requests=_codes(beside, SqlBindingStore(beside)),
+                      account_sessions=AccountSessions(managed.bindings, managed.registry))
+
+
+def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
+    """The RustFS media store, or None, so files' bytes are unavailable, and none is taken in."""
+    rustfs = cfg.media.rustfs
+    if not cfg.media.enabled or not rustfs.enabled:
         # A folder store's first read recovers files it finds set aside, which is a write.
-        log.warning("public door: files' bytes unavailable, it reads them only from RustFS")
+        log.warning("public door: files' bytes unavailable, it keeps them only in RustFS")
         return None
-    access_key = cfg.credentials.get(rustfs.access_key_env, "")
-    secret_key = cfg.credentials.get(rustfs.secret_key_env, "")
-    if not rustfs.endpoint or not access_key or not secret_key:
-        log.warning("public door: files' bytes unavailable, [media.rustfs] is not usable")
-        return None
-    import boto3
-
+    from nora.app.file_store import files_client, media_cipher
     from nora.infra.blobs.rustfs import RustfsBlobStore
 
-    s3 = boto3.client("s3", endpoint_url=rustfs.endpoint, aws_access_key_id=access_key,
-                      aws_secret_access_key=secret_key)
+    try:
+        cipher = media_cipher(cfg)
+        # A connection for every thread, so a check never takes a piece's.
+        s3 = files_client(cfg, connections=FILE_THREADS + CHECK_THREADS + UPLOAD_THREADS)
+    except StartupError as exc:
+        if rustfs.region:
+            # None of it is asked for again, so files would stay away for good.
+            raise PublicDoorError(str(exc)) from None
+        log.warning("public door: files' bytes unavailable, %s", exc)
+        return None
 
     async def _close() -> None:
         await asyncio.to_thread(s3.close)
 
-    owned.append(_close)
-    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher)
+    files = BlockingPool("door-files", threads=FILE_THREADS, longest_wait=LONGEST_WAIT)
+    checks = BlockingPool("door-checks", threads=CHECK_THREADS, longest_wait=LONGEST_WAIT)
+    takes = BlockingPool("door-uploads", threads=UPLOAD_THREADS, longest_wait=LONGEST_WAIT)
+    owned += (_close, files.aclose, checks.aclose, takes.aclose)
+    return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher, run=files.run,
+                           run_check=checks.run, run_take=takes.run)
 
 
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
-    owned: tuple[Close, ...],
+    owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "memory", "people")}
+             for name in ("documents", "location", "media", "memory", "music", "people")}
+    searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
+    owned.append(searches.aclose)
+    page_faults = page_fault_sender(cfg)
+    if page_faults is not None:
+        owned.append(page_faults.aclose)
     access = shared.managed.access
     ory = cfg.identity.managed
-    kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
+    kratos_public = KratosPublicClient(shared.ory, ory.kratos_public_url,
                                        timeout_seconds=ory.timeout_seconds)
-    kratos_admin = KratosClient(shared.session, ory.kratos_admin_url,
-                                timeout_seconds=ory.timeout_seconds,
-                                api_key=_key(cfg, ory.kratos_admin_key_env))
+    admin_key = _key(cfg, ory.kratos_admin_key_env)
+    kratos_admin = KratosClient(shared.ory, ory.kratos_admin_url,
+                                timeout_seconds=ory.timeout_seconds, api_key=admin_key)
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin,
+                                      sessions_ended=forget_devices(engine))
+    opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
+    sign_in = _sign_in(cfg, engine, shared, opener, database_url, owned)
     registration = SqlItemRegistration(
         RegistrationScope(policy, None, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, None),
@@ -236,20 +378,34 @@ def _parts(
     )
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
+    issuer = wires["people"].issuer(ory, shared.ory)
     doctrine = shared.doctrine
+    positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
+
+    async def _may_send(person_id: str) -> bool:
+        unit = policy.registry.primary_unit()
+        if unit is None:
+            raise LookupError("no unit answers a portal message")
+        return await holds_direct(access, unquote(unit.key), person_id)
+
+    uploads = wires["media"].uploads(
+        engine, blobs=shared.blobs, may_send=_may_send, max_bytes=cfg.media.max_bytes)
     return DoorParts(
-        shared=shared, policy=policy,
-        sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
+        shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
+        sign_in=sign_in,
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
         memory_operations=memory.memory_intake(engine, registration,
                                                timezone=cfg.cognition.timezone),
+        thread_stops=memory.thread_stops(engine, registration),
         thread_graph=lambda viewer: memory.graph_query_engine(
             engine, access, lineage, viewer_access=viewer),
-        presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
+        presence=positions,
         presence_circles=access.current_circles,
+        past_days=wires["location"].past_days(
+            cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
         screen=wires["documents"].context_screen(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),
@@ -258,16 +414,56 @@ def _parts(
         statement_reads=SqlStatementReads(engine),
         roster_services={
             name: service.sources for name, service in cfg.identity.provisioning.items()},
-        # Until a runner answers, a message is never recorded here: the read-back's two reads
-        # use the engine alone, so the store gets nothing the audit store's writes need.
+        # Written as Nora's own store writes a person's line: owned, registered in the graph.
         portal_lines=SqlPortalLines(
-            records=SqlRecordStore(engine),
-            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
+            records=SqlRecordStore(
+                engine, metrics=shared.metrics, mention_persons=access.resolve_ref,
+                direct_owner=access.direct_owner, registration=registration),
+            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)),
+            take_files=uploads.take),
         identities=SqlRoomHolds(engine, work=True),
+        recognition=recognition(
+            engine=engine, bindings=shared.managed.bindings,
+            running=cfg.media.recognition.enabled),
+        providers=wires["people"].provider_sign_in(
+            shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
+            admin_key=admin_key),
+        links=wires["people"].portal_links(
+            shared.managed, sessions,
+            code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
+        social=wires["people"].own_choices(shared.managed),
+        proofs=wires["people"].own_proofs(
+            shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None,
+            engine=engine),
+        recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
+        herself=Herself.from_config(cfg, doctrine),
+        notifications=device_notifications(
+            cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
+        looked_at=open_portals(cfg, engine),
+        installation=installation_item(cfg),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
-        owned=owned,
+        people=wires["people"].door_people(
+            engine, shared.managed, room_label=functools.partial(room_label, policy)),
+        drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
+        offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
+        music=wires["music"].door(
+            engine, member_units=access.member_units,
+            names=wires["music"].person_names(shared.managed.bindings.person),
+            blobs=shared.blobs, session=shared.session, run=searches.run),
+        places=wires["location"].door_places(
+            engine, positions=positions, member_units=access.member_units,
+            bindings=shared.managed.bindings, current_circles=access.current_circles,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=shared.managed.topology,
+                authority=shared.managed.authority),
+            location_unit=functools.partial(location_unit_for, policy)),
+        page_faults=page_faults,
+        issuer=issuer, url=cfg.api.public.url if issuer else None,
+        issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
+        uploads=uploads,
+        owned=tuple(owned),
     )
 
 
@@ -280,38 +476,89 @@ def _key(cfg: Config, name: str) -> str | None:
     return value
 
 
+async def may_speak(access: IdentityAccess, person: str, room: tuple[str, str]) -> bool:
+    """Whether `person` may speak in a room now; raises when it cannot be told."""
+    verdict = (await access.check(
+        scope=Scope(ScopeKind.ROOM, room_scope_id(*room)), person_id=person,
+        permit="speak")).verdict
+    if verdict is Verdict.UNAVAILABLE:
+        raise LookupError("room access unavailable")
+    return verdict is Verdict.ALLOWED
+
+
 def public_door(parts: DoorParts) -> web.Application:
-    """The public door over `parts`: every person route, the sign-in steps each unavailable since
-    no code can be sent from here, a portal message unavailable until a runner answers it, and
-    the change stream, whose listener opens and closes with the door."""
+    """The public door over `parts`: every person route, the sign-in steps, unavailable without
+    `sign_in`, and the change stream, whose listener opens and closes with the door. It records
+    a code's request and a portal message; a Nora on the same database sends and answers."""
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
+    viewer_access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+    label = functools.partial(room_label, parts.policy)
+    own_room = functools.partial(primary_room, parts.policy)
+    offers = OfferReads(
+        graph=parts.thread_graph(viewer_access), bindings=managed.bindings,
+        viewer_access=viewer_access, screen=parts.screen, holders=parts.offer_holders,
+        room_label=label, primary_room=own_room, taken=parts.cards_on,
+        may_speak=functools.partial(may_speak, access))
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
-        room_label=functools.partial(room_label, parts.policy), presence=parts.presence,
+        room_label=label, primary_room=own_room, presence=parts.presence,
         presence_circles=parts.presence_circles,
-        location_unit=functools.partial(location_unit_for, parts.policy),
+        location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
-        roster_services=parts.roster_services,
+        roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
+        recorded_health=parts.recorded_health, herself=parts.herself,
+        installation=parts.installation, people=parts.people, notifications=parts.notifications,
+        links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
+        issuer=parts.issuer, drafts=parts.drafts, offers=offers,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
         memory_operations=parts.memory_operations, claims=parts.claims,
-        bindings=managed.bindings, sessions=parts.sessions,
-        fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
-        direct_access=access, primary_unit=unit, portal_answered=False,
-        transcript=parts.transcript, screen=parts.screen,
+        thread_stops=parts.thread_stops, thread_graph=parts.thread_graph,
+        bindings=managed.bindings, sessions=parts.sessions, statements=managed.statements,
+        codes=parts.sign_in is not None, fresh_proof_seconds=parts.fresh_proof_seconds,
+        portal_lines=parts.portal_lines,
+        direct_access=access, primary_unit=unit,
+        # Every Nora runs the turns of the portal rooms her policy makes, and it makes them
+        # only with a primary unit: without one, a message is unavailable.
+        portal_answered=True,
+        transcript=parts.transcript, screen=parts.screen, music=parts.music,
+        recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
+        links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
+        social=parts.social, proofs=parts.proofs, places=parts.places,
+        issuer=parts.issuer,
+        sent_files=parts.uploads and parts.uploads.sent,
+        drafts=parts.drafts, cards_on=parts.cards_on,
+        offers=offers, picks=parts.picks,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
-                         authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
+                         authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
+                         music=parts.music, uploads=parts.uploads,
+                         card_pictures=CardPictureReads(
+                             access=access, primary_unit=unit, rows=parts.transcript,
+                             screen=parts.screen, blobs=parts.shared.blobs),
+                         line_files=LineFileReads(
+                             access=access, primary_unit=unit, rows=parts.transcript,
+                             screen=parts.screen, blobs=parts.shared.blobs))
     changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=authority, direct_access=access, primary_unit=unit)
+                           authority=authority, direct_access=access, primary_unit=unit,
+                           thread_graph=parts.thread_graph, people=parts.people.audiences,
+                           music=parts.music and parts.music.audience, looked_at=parts.looked_at,
+                           places=parts.places and parts.places.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
-        sessions=parts.sessions, sign_in_unavailable=True, portal_origin=parts.portal_origin,
+        sessions=parts.sessions, sign_in=parts.sign_in,
+        sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
+        proofs=parts.proofs,
+        portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
+        reports=(page_faults_route(parts.page_faults),),
+        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url,
+        statements=managed.statements,
+        fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

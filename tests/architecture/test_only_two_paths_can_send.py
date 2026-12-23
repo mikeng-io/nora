@@ -37,6 +37,9 @@ CALLERS = {
     # every guard and the audit-first write still stand between it and the
     # wire (`nora.app.otp`).
     "nora/app/otp.py",
+    # What a link's holders are owed in private (`docs/design/identity/linking.md`): a fixed
+    # text, no model, to the exact account of the link, claimed once, through `deliver.build`.
+    "nora/app/link_notices.py",
     # The circle revision's controlled-state seed amends R-1b again
     # (the circle amendment):
     # a `checked_complete` job overlay states a report was DELIVERED, so the
@@ -47,6 +50,9 @@ CALLERS = {
     # are not the deployment, and its Deliverer is still BUILT in the one
     # place.
     "nora/subject/circle.py",
+    # A draft its asker approved is sent word for word, with no model between. It goes
+    # through `deliver.build` as a relay does, after the room's guards ran on it again.
+    "nora/app/draft_send.py",
 }
 
 
@@ -116,8 +122,9 @@ def test_only_the_tag_path_and_the_fire_path_can_send():
         "the tag path's"
     )
     assert _modules_where(sources, _is_deliver_build) == CALLERS, (
-        "the tag path (including its command stage), fire path, summons, one-time code "
-        "and the eval circle seed are the only callers; another caller of "
+        "the tag path (including its command stage), fire path, summons, one-time code, "
+        "link notice, approved draft and the eval circle seed are the only callers; another "
+        "caller of "
         "deliver.build is another way for Nora to speak unprompted"
     )
 

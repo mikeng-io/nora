@@ -599,6 +599,19 @@ async def test_import_writes_only_under_inbox_whatever_the_name_says(persons, fi
     assert ".." not in out["path"]
 
 
+async def test_import_while_the_store_is_away_does_not_say_the_file_is_not_held(persons):
+    class _Away(FakeBlobStore):
+        async def get(self, *, key: str) -> bytes | None:
+            raise ConnectionError("the store does not answer")
+
+    for blobs, says in ((_Away(), "just now"), (FakeBlobStore(), "not the file itself")):
+        world = _World(blobs=blobs)
+        key = await _sent_in_room(world, b"a,b", media_type="text/csv", filename="n.csv")
+        world.blobs.blobs.clear()
+        out = await _tools(world, persons)["computer_import"](code=key[:6])
+        assert out["status"] == "unavailable" and says in out["note"]
+
+
 async def test_import_cannot_reach_another_rooms_attachment(persons):
     world = _World()
     key = await _sent_in_room(world, b"secret", media_type="text/plain", filename="s.txt",

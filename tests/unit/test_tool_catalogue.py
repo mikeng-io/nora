@@ -24,7 +24,7 @@ ENC = tiktoken.get_encoding("cl100k_base")
 BLOCK_CEILING = 2_730
 
 #: The platforms a tag turn runs on. The catalogue differs only by the tools
-#: scoped to one (`DISCORD_ONLY_TOOLS`) and by the Dreamer-only ones, which no
+#: scoped to one (`MUSIC_TOOLS`) and by the Dreamer-only ones, which no
 #: tag turn admits.
 TAG_PLATFORMS = ("signal", "discord", "whatsapp", "instagram")
 

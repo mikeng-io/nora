@@ -20,7 +20,7 @@ _BARE_API_KEY_RE = re.compile(r"\bapi_key\s*=")
 def test_config_example_exists_and_parses():
     data = tomllib.loads((ROOT / "config.example.toml").read_text())
     assert set(data) == {
-        "agent",
+        "agent", "cards",
         "content_checks",
         "platforms", "llm", "memory", "store", "media", "route", "presence",
         "analytics", "compute", "computer", "otp",
@@ -235,9 +235,10 @@ _MAY_DIFFER = {
     # same reason as their neighbours above -- opted in by the operator, INERT in the
     # template until someone decides to.
     "media.rustfs.enabled", "music.enabled",
-    # `social.enabled` joins them: the template ships `x_read` and `x_search` (DEC-201)
+    # `social.enabled` joins them: the template ships `social_fetch` and `social_search`
     # INERT (DEC-151 "explicitly on" rule: the tools read third-party social content
     # through an authenticated browser session), and this deployment has opted in. NOT
+
     # `timeout_seconds`/`content_max_chars`: those are the same known-good values in both
     # files when the deployment does not override them, and a template disagreeing with
     # them is exactly the drift this test exists for.

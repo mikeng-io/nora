@@ -17,9 +17,9 @@ the first-install bootstrap below is not the normal production deploy procedure.
    dispatch can rebuild an already-published stable tag. The separate default-off
    **Deploy master** entry selects current master without a formal release. Both
    entries share the existing complete-bundle publisher and installed route.
-2. Hosted AMD64 runners account for all eleven artifacts named by the root Compose file:
-   Nora, app, STT, voice sidecar/wake, Signal/Discord/WhatsApp/Instagram bridges
-   and the bridge projection publisher,
+2. Hosted AMD64 runners account for all twelve artifacts named by the root Compose file:
+   Nora, app, HTTP egress, STT, voice sidecar/wake, the face recogniser,
+   Signal/Discord/WhatsApp/Instagram bridges and the bridge projection publisher,
    with Signal's signed tarball preparation retained. The
    Nora manifest must name the exact selected source and truthful version. CI gets registry
    publication permission, never deployment-host credentials.
@@ -49,7 +49,10 @@ The owned cohort is every repository-built service, plus `presence` and
 `analytics` sharing Nora's image. Those three share one artifact; other services
 change independently.
 Third-party database, object storage, embedder and monitoring images are excluded
-from automatic recreation; `--no-deps` prevents implicit upgrades. The separately
+from automatic recreation; `--no-deps` prevents implicit upgrades. A built service
+behind an opt-in profile (`face-recogniser`, the release's `OPT_IN`) is pinned in
+its Compose file but absent from `services`, so the deploy never pulls, starts or
+verifies it; start it with its profile. The separately
 managed computer service is outside this root Compose project.
 
 ## Manual Deploy master
@@ -111,7 +114,7 @@ This source requires a one-time reviewed update of `komodo_deploy.py` and
 attempts and private diagnostics. Parent/operator installation and live acceptance
 remain separate from local disposable proof. No master-deploy flag change is needed.
 
-The complete manifest contains thirteen services and eleven artifacts. Its top-level
+The complete manifest contains thirteen services and twelve artifacts. Its top-level
 version/source/channel describes the **selected release**; `artifacts` records each
 immutable image's **original** version/source/channel and build inputs. Reuse copies
 that artifact record verbatim, without a build, new tag or rewritten OCI labels.
@@ -183,7 +186,7 @@ The wrapper derives readers from the resolved owned-service mounts, reconciles t
 normal cohort, then force-recreates only those readers. Infrastructure stays excluded.
 With the current Compose file, config selects Nora/presence/analytics/STT/voice-wake/voice-sidecar/
 Discord bridge/bridge projection; identity selects Nora/app/presence/analytics/bridge projection;
-policy selects Nora/analytics/bridge projection. Re-derive this from the Compose revision being
+policy selects Nora/presence/analytics/bridge projection. Re-derive this from the Compose revision being
 deployed: a mount identifies a possible reader, not how it applies the change. Read back the
 process-loaded value and start time, not just the mounted file.
 
@@ -199,14 +202,14 @@ The generated Compose file removes `build` entries and doctrine/Dreamer source
 mounts. The image's own instructions become authoritative. Relative host binds
 become `${NORA_RUNTIME_ROOT:?}/...`, preserving the existing runtime directory,
 private config and transport account stores outside Komodo's managed clone.
-The default native monitoring exclusions are `embedder` and the four
+The default native monitoring exclusions are `embedder`, `face-recogniser` and the four
 `firecrawl-*` services, since the secret-safe discovery pass includes inactive
 profiles. Remove one only where that separate infrastructure profile is already
 running.
 
 Production's runtime root is still `~/workspace/nora`: it holds `config.toml`,
 `policy.toml`, `identity.toml`, `.env`, `data/` and `state/` outside git. Database,
-RustFS, Prometheus, Alertmanager and embedder still use that Compose root, and
+RustFS and embedder still use that Compose root, and
 the computer unit's `ExecStart` points there. **Do not delete or reset this live
 runtime root.** Doctrine and Dreamer are baked into the release image; a host
 `git pull` does not change them.

@@ -40,11 +40,9 @@ HOME_B = (22.3512, 114.0632)   # second residence, ~5 km away
 OFFICE = (22.3756, 114.1973)
 
 CFG = RollupConfig(
-    tick_seconds=120, safety_lag=600, settled_seconds=900,
-    max_age_seconds=86_400, batch_limit=400, backfill_batch_limit=20_000,
-    backfill_threshold=4_000, grace_seconds=60, stay_radius_m=120,
-    stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3,
-    min_nights=3, min_weekdays=3, label_freshness_days=45,
+    tick_seconds=120, batch_limit=400, grace_seconds=60, stay_radius_m=120,
+    stay_min_dwell_seconds=600, cluster_eps_m=100, cluster_min_samples=3, min_nights=3,
+    min_weekdays=3, label_freshness_days=45,
 )
 
 
@@ -251,7 +249,7 @@ async def test_the_rollup_links_every_stay_to_its_own_residence():
     places = {p.id: p for p in await store.places_for_subject(subject_id="s")}
     assert sorted(p.kind for p in places.values()) == ["home", "home"]
     stays = await store.stays_for_subject(subject_id="s")
-    assert len(stays) == 12
+    assert len(stays) == 11  # the twelfth night is still the stay in progress
     for s in stays:
         place = places[s.place_id]
         assert haversine_distance_m(s.lat, s.lng, place.lat, place.lng) <= place.radius_m

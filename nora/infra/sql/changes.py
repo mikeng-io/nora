@@ -12,10 +12,8 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-import asyncpg  # type: ignore[import-untyped]  # asyncpg ships no type stubs
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import (
     CHANGES_CHANNEL,
@@ -24,6 +22,7 @@ from nora.domain.changes import (
     decode_change,
     encode_change,
 )
+from nora.infra.sql.engine import connect_listener
 
 log = logging.getLogger("nora.infra.sql.changes")
 
@@ -35,9 +34,10 @@ async def publish(conn: AsyncConnection, change: Change) -> None:
     await conn.execute(_NOTIFY, {"channel": CHANGES_CHANNEL, "payload": encode_change(change)})
 
 
-def listen_dsn(url: str) -> str:
-    """The plain `postgresql://` address asyncpg takes, from the engine's SQLAlchemy URL."""
-    return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
+async def publish_alone(engine: AsyncEngine, change: Change) -> None:
+    """Publish a change that was written somewhere else than in this database."""
+    async with engine.begin() as conn:
+        await publish(conn, change)
 
 
 Connect = Callable[[str], Awaitable[Any]]
@@ -47,7 +47,7 @@ LISTENER_NAME = "nora_changes"
 
 
 async def _connect(dsn: str) -> Any:
-    return await asyncpg.connect(dsn, server_settings={"application_name": LISTENER_NAME})
+    return await connect_listener(dsn, LISTENER_NAME)
 
 
 class ChangeListener:

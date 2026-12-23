@@ -16,10 +16,10 @@ from aiohttp import web
 
 import nora.memory as memory
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.migrations_runner import database_use_from_env, start_database
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 
@@ -41,7 +41,8 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
         account_key=account_key, api_token=api_token, bot_token=bot_token,
         api_base=DEFAULT_BASE_URL,  # not a setting: the token goes wherever this points
         port=int(env.get("NORA_BRIDGE_PORT", "18094")),
-        redis_url=env["NORA_REDIS_URL"],
+        redis_url=env.get("NORA_REDIS_URL", ""),
+        intake=IntakeSettings.from_env(env),
         database_url=env["DATABASE_URL"],
         journal_path=Path(env["NORA_BRIDGE_JOURNAL"]),
         projection_dir=Path(env.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection")),
@@ -50,12 +51,12 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
     )
 
 
-async def run(cfg: TelegramBridgeConfig) -> None:
-    run_migrations(cfg.database_url)
-    engine = create_sql_engine(cfg.database_url)
+async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
+    engine = start_database(cfg.database_url, **database_use_from_env(env))
     bridge = TelegramBridge(
         cfg, api=BotApi(cfg.bot_token, base_url=cfg.api_base),
-        redis_client=aioredis.from_url(cfg.redis_url), store=SqlBridgeStore(engine),
+        redis_client=None if cfg.intake else aioredis.from_url(cfg.redis_url),
+        store=SqlBridgeStore(engine),
         metrics=Metrics(),
         effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
     publisher = asyncio.ensure_future(bridge.publish())
@@ -79,7 +80,7 @@ def main() -> None:
                                          "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY")]
     setup_logging(level=env.get("NORA_LOG_LEVEL", "INFO"), format="json",
                   secrets=[s for s in secrets if s])
-    asyncio.run(run(config_from_env(env)))
+    asyncio.run(run(config_from_env(env), env))
     sys.exit(1)
 
 

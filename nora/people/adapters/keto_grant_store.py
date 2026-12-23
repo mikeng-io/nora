@@ -4,7 +4,9 @@ rebuilds containment and statements in force via atomic `PATCH /admin/relation-t
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from nora.domain.access_contract import (
     ANYONE,
@@ -44,6 +46,15 @@ _IDENTITY_PREFIX = "identity:"
 #: and the pause between tries that lets a short write land.
 _ASK_TRIES = 3
 _ASK_RETRY_PAUSE_SECONDS = 0.02
+#: The stamp: every publish that changes grants replaces it in the same transaction, with one
+#: entry per write counter key it reached. No permit reads the `Identity` namespace, so it
+#: confers nothing on anyone.
+_STAMP = ("Identity", "grants", "stamp")
+_STAMP_FILTER = dict(zip(("namespace", "object", "relation"), _STAMP, strict=True))
+#: More subjects than this are marked as everyone, so the stamp stays one small read.
+_STAMP_MAX_SUBJECTS = 50
+#: What a publish says it replaced when it found no stamp, or entries that do not agree.
+_NO_VALUE = "none"
 #: The write counter every question reads: a write moves it when its change reaches everyone.
 _EVERYONE: str | None = None
 _Plan = list[tuple[int] | tuple[int, int, int] | None]
@@ -130,6 +141,65 @@ def _reach(rows: Iterable[RelationTuple]) -> frozenset[str | None]:
     return frozenset(reached)
 
 
+def is_stamp(row: RelationTuple) -> bool:
+    return (row.namespace, row.object, row.relation) == _STAMP
+
+
+def _stamp_key(key: str | None) -> str:
+    """Everyone, or a subject under a prefix, so no subject id spells everyone."""
+    return "everyone" if key is _EVERYONE else f"subject:{key}"
+
+
+@dataclass(frozen=True)
+class _Stamp:
+    """A publish's value, the value it replaced, and the keys it reached."""
+
+    value: str
+    replaced: str
+    keys: frozenset[str]
+
+
+def _stamp_of(rows: frozenset[RelationTuple]) -> _Stamp | None:
+    """The one stamp these entries make, or None: there is none, or they do not agree."""
+    parts: set[tuple[str, str]] = set()
+    keys: set[str] = set()
+    for row in rows:
+        # The value and the one it replaced are hex or `none`, so the key keeps any colon.
+        fields = (row.subject_id or "").split(":", 2)
+        if len(fields) != 3 or not all(fields[:2]):
+            return None
+        parts.add((fields[0], fields[1]))
+        keys.add(fields[2])
+    if len(parts) != 1:
+        return None
+    ((value, replaced),) = parts
+    return _Stamp(value, replaced, frozenset(keys))
+
+
+def _stamp_rows(reached: frozenset[str | None], replaced: str) -> frozenset[RelationTuple]:
+    subjects = {key for key in reached if key is not _EVERYONE}
+    if _EVERYONE in reached or len(subjects) > _STAMP_MAX_SUBJECTS:
+        keys = {_stamp_key(_EVERYONE)}
+    else:
+        keys = {_stamp_key(key) for key in subjects} or {"nobody"}
+    value = uuid.uuid4().hex
+    return frozenset(
+        RelationTuple(*_STAMP, subject_id=f"{value}:{replaced}:{key}") for key in keys
+    )
+
+
+def _passed_by(
+    before: frozenset[RelationTuple], after: frozenset[RelationTuple], mine: frozenset[str]
+) -> bool:
+    """One publish landed between the reads, and it reached none of these keys."""
+    # Never true from no stamp: «replaced none» can repeat, once an older version clears one.
+    earlier, later = _stamp_of(before), _stamp_of(after)
+    return (
+        earlier is not None and later is not None and later.replaced == earlier.value
+        and not later.keys & mine
+    )
+
+
 def _combine_anyone(
     own: CheckResult, everyone: CheckResult, blocked: CheckResult
 ) -> CheckResult:
@@ -139,6 +209,19 @@ def _combine_anyone(
     if own.allowed or (everyone.allowed and not blocked.allowed):
         return allowed()
     return check_denied()
+
+
+def _answers(checked: Sequence[CheckResult], plan: _Plan) -> tuple[CheckResult, ...]:
+    results: list[CheckResult] = []
+    for entry in plan:
+        if entry is None:
+            results.append(check_denied())
+        elif len(entry) == 1:
+            results.append(checked[entry[0]])
+        else:
+            own, everyone, blocked = (checked[index] for index in entry)
+            results.append(_combine_anyone(own, everyone, blocked))
+    return tuple(results)
 
 
 class KetoGrantStore(GrantStore):
@@ -157,22 +240,32 @@ class KetoGrantStore(GrantStore):
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        # An answer is kept only if no write reaching it (for an identity it asks about, or for
-        # everyone) was in flight or began meanwhile; overtaken again and again, it fails closed.
-        # ponytail: sees this process's writes only; share a revision if a second process writes.
+        # Kept only if no write reaching it (for an identity it asks about, or for everyone) was in
+        # flight or began meanwhile: in this process by its counters, in any by the stamp, which
+        # names whom its publish reached. Overtaken again and again, or unreadable, it fails closed.
         if not questions:
             return ()
         pending, plan, asked = self._plan(questions, registry)
+        if not pending:
+            return _answers((), plan)
         keys = (_EVERYONE, *sorted(asked))
+        mine = frozenset(_stamp_key(key) for key in keys)
         for attempt in range(_ASK_TRIES):
             if attempt:
                 await asyncio.sleep(_ASK_RETRY_PAUSE_SECONDS)
-            before = tuple(self._writes.get(key, 0) for key in keys)
-            if any(count % 2 for count in before):
+            start = self._counts(keys)
+            if any(count % 2 for count in start):
                 continue
-            answers = await self._answer(pending, plan)
-            if tuple(self._writes.get(key, 0) for key in keys) == before:
-                return answers
+            # Read anew each try: one from before the pause would refuse the write it waited for.
+            before = await self._client.all_tuples(**_STAMP_FILTER)
+            if isinstance(before, CheckResult):
+                return _answers(tuple(before for _ in pending), plan)
+            checked = await self._check(pending)
+            after = await self._client.all_tuples(**_STAMP_FILTER)
+            if isinstance(after, CheckResult):
+                return _answers(tuple(after for _ in pending), plan)
+            if self._counts(keys) == start and (after == before or _passed_by(before, after, mine)):
+                return _answers(checked, plan)
         return tuple(check_unavailable("grants-changing") for _ in questions)
 
     def _plan(
@@ -220,27 +313,12 @@ class KetoGrantStore(GrantStore):
                 plan.append((_slot(RelationTuple(namespace, obj, permit, subject_id=sid)),))
         return pending, plan, asked
 
-    async def _answer(
-        self, pending: list[RelationTuple], plan: _Plan
-    ) -> tuple[CheckResult, ...]:
-        checked = await self._client.batch_check(pending) if pending else ()
+    async def _check(self, pending: list[RelationTuple]) -> tuple[CheckResult, ...]:
+        """One round: every pending tuple checked once, in order."""
+        checked = await self._client.batch_check(pending)
         if len(checked) != len(pending):
-            return tuple(
-                check_denied() if entry is None else check_unavailable("batch-length-mismatch")
-                for entry in plan
-            )
-
-        results: list[CheckResult] = []
-        for entry in plan:
-            if entry is None:
-                results.append(check_denied())
-            elif len(entry) == 1:
-                results.append(checked[entry[0]])
-            else:
-                results.append(
-                    _combine_anyone(checked[entry[0]], checked[entry[1]], checked[entry[2]])
-                )
-        return tuple(results)
+            return tuple(check_unavailable("batch-length-mismatch") for _ in pending)
+        return checked
 
     async def rebuild(
         self,
@@ -256,17 +334,21 @@ class KetoGrantStore(GrantStore):
         current = await self._client.all_tuples()
         if isinstance(current, CheckResult):
             return unavailable(current.detail)
-        to_delete = current - desired
+        stamps = frozenset(row for row in current if is_stamp(row))
+        stamp = _stamp_of(stamps)
+        to_delete = current - stamps - desired
         to_insert = desired - current
-        if not to_delete and not to_insert:
+        if not to_delete and not to_insert and (stamp is not None or not stamps):
             return complete()
         reached = _reach(to_insert | to_delete)
+        fresh = _stamp_rows(reached, stamp.value if stamp is not None else _NO_VALUE)
+        desired |= fresh
         async with self._writing:
             self._moved(reached)
             try:
                 applied = await self._client.patch_tuples(
-                    inserts=sorted(to_insert, key=_tuple_sort_key),
-                    deletes=sorted(to_delete, key=_tuple_sort_key),
+                    inserts=sorted(to_insert | fresh, key=_tuple_sort_key),
+                    deletes=sorted(to_delete | stamps, key=_tuple_sort_key),
                 )
             finally:
                 self._moved(reached)
@@ -279,6 +361,9 @@ class KetoGrantStore(GrantStore):
         if after != desired:
             return incomplete("readback-mismatch")
         return complete()
+
+    def _counts(self, keys: Sequence[str | None]) -> tuple[int, ...]:
+        return tuple(self._writes.get(key, 0) for key in keys)
 
     def _moved(self, reached: frozenset[str | None]) -> None:
         for key in reached:

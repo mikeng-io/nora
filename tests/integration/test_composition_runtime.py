@@ -11,6 +11,7 @@ import nora.documents
 from nora.agent import tool_choice
 from nora.app.composition import build_dependencies
 from nora.app.startup import StartupError
+from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.platform.instagram.media import InstagramMediaSource
 from tests.builders import override_config
 from tests.fakes import StaticTranscriptGraph
@@ -213,11 +214,7 @@ async def test_the_instagram_backend_is_composed_with_the_person_index(cfg):
 
 @pytest.mark.parametrize("linkedin_on", [False, True])
 async def test_the_linkedin_tools_get_the_router_only_when_switched_on(cfg, linkedin_on):
-    """DEC-201: the router's one default backend serves X AND LinkedIn, so LinkedIn's switch
-    is at the composition root: `[social.linkedin] enabled` hands the SAME router to the
-    LinkedIn tools, and off hands them `None` while X keeps it. A root that ignored the
-    flag would read LinkedIn on a deployment whose operator never set up a dedicated,
-    private-viewing account."""
+    """The router applies the LinkedIn switch independently of the default backend."""
     from nora.infra.social import SocialRouter
 
     deps = await build_dependencies(override_config(cfg, {
@@ -226,10 +223,11 @@ async def test_the_linkedin_tools_get_the_router_only_when_switched_on(cfg, link
     try:
         registry = deps.engagement._tool_registry
         assert isinstance(registry._social, SocialRouter)
-        if linkedin_on:
-            assert registry._linkedin is registry._social
-        else:
-            assert registry._linkedin is None
+        x = registry._social._provider_for(("x", "search"))
+        assert x is not None
+        assert registry._social._provider_for(("linkedin", "search")) is (
+            x if linkedin_on else None
+        )
     finally:
         await deps.background.cancel_all()
 
@@ -306,6 +304,27 @@ async def test_the_social_poller_is_built_only_when_enabled(cfg, monkeypatch):
         # who opted out.
         assert deps.social_perception is not None
         assert deps.social_perception._store is poller._store
+        # Recognition is off as shipped: nothing names, nothing learns.
+        assert deps.social_perception._naming is None
+        assert deps.recognition_loop is None
+    finally:
+        await deps.background.cancel_all()
+
+
+async def test_recognition_names_and_learns_only_while_it_is_enabled(cfg, monkeypatch):
+    """On, arriving items are named by the store that also decides, at a sighting's write,
+    whether its person may be named, and the loop is there for `__main__` to start."""
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    deps = await build_dependencies(override_config(cfg, {
+        "social.instagram.enabled": True, "social.poll.enabled": True,
+        "media.recognition.enabled": True,
+    }))
+    try:
+        naming = deps.social_perception._naming
+        assert naming is not None
+        assert deps.recognition_loop._naming is naming
+        consent = naming._sightings._admission._store._consent
+        assert isinstance(consent, type(naming._references))
     finally:
         await deps.background.cancel_all()
 
@@ -419,6 +438,18 @@ async def test_the_senders_hold_identity_toml_as_their_direct_message_allowlist(
     assert deps.registry.adapters["signal"]._sender._dm_recipients == frozenset({"+852111"})
 
 
+async def test_drafts_are_composed_only_while_cards_are_on(cfg):
+    """One setting decides both halves: whether she may propose words, and whether approved ones
+    are sent."""
+    quiet = {"heartbeat.enabled": False}
+    off = await build_dependencies(override_config(cfg, quiet))
+    assert off.drafts is None and "draft_create" not in off.engagement._tool_registry.budgets()
+
+    on = await build_dependencies(override_config(
+        cfg, {**quiet, "cards.enabled": True, "api.public.enabled": True}))
+    assert on.drafts is not None and "draft_create" in on.engagement._tool_registry.budgets()
+
+
 async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     import shutil
 
@@ -472,3 +503,21 @@ async def test_every_loop_waits_on_the_nudges_its_databases_commits_send(cfg, mo
                 deps.wake_poller._nudges, deps.proactive_poller._nudges, jobs._nudges} == {nudges}
     finally:
         await deps.background.cancel_all()
+
+
+async def test_the_reader_that_marks_arrivals_is_the_one_that_reads_what_is_owed(
+    cfg, monkeypatch,
+):
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    deps = await build_dependencies(cfg)
+    try:
+        assert isinstance(deps.owed_readings._owed, SqlOwedReadings)
+        assert deps.ingest._comprehension is deps.owed_readings
+    finally:
+        await deps.background.cancel_all()
+
+
+@pytest.mark.parametrize("served", [True, False])
+async def test_a_groups_music_is_asked_for_in_a_chat_only_where_its_list_is_served(cfg, served):
+    deps = await build_dependencies(override_config(cfg, {"api.public.enabled": served}))
+    assert (deps.engagement._tool_registry._music.group is not None) is served

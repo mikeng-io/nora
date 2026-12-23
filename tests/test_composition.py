@@ -498,6 +498,13 @@ async def test_media_disabled_is_off_even_with_a_valid_key(cfg, monkeypatch):
     assert deps.ingest._blobs is None
 
 
+async def test_the_chat_can_turn_recognition_off_only_where_recognition_runs(cfg):
+    off = await build_dependencies(cfg)
+    assert "recognition_cancel" in off.engagement._tool_registry._withheld
+    on = await build_dependencies(override_config(cfg, {"media.recognition.enabled": True}))
+    assert "recognition_cancel" not in on.engagement._tool_registry._withheld
+
+
 async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
     """Only the live app starts the composed proactive poller in the background."""
     on = override_config(cfg, {
@@ -545,12 +552,11 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
     `cfg.compute.enabled` is False here (the shipped default); the sweep must still run.
     """
     from nora.domain.compute import ComputeJob, ComputeJobState
-    from nora.infra.sql import create_sql_engine, run_migrations
+    from nora.infra.sql import create_sql_engine
     from nora.infra.sql.compute_jobs import JobLease, SqlComputeJobStore
 
     assert cfg.compute.enabled is False
 
-    run_migrations(clean_pg_url)
     store = SqlComputeJobStore(create_sql_engine(clean_pg_url), lease=JobLease(owner="before"))
     now = datetime.now(UTC)
     await store.create(ComputeJob(

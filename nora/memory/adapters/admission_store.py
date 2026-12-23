@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, cast
 from uuid import uuid4
 
@@ -47,7 +48,9 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
+from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
+from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
 from nora.memory.app.condition_matcher import ConditionMatcher
 from nora.memory.domain.admission import Admitted, Refusal, RefusalReason, fields
@@ -70,6 +73,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
+from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent
 from nora.memory.domain.skill_admission import (
     LEARNED_PARTS,
     SKILL_PART,
@@ -85,16 +89,25 @@ class SqlAdmissionStore:
     def __init__(
         self, rows: SqlAdmissionRows, graph: SqlCognitiveGraph, engine: AsyncEngine,
         *, lesson_checker: LessonChecker | None = None, support: SqlClaimSupport | None = None,
+        consent: SightingConsent | None = None,
     ) -> None:
         self._rows = rows
         self._graph = graph
         self._engine = engine
         self._lesson_checker = lesson_checker
+        self._consent = consent
         self._support = support or SqlClaimSupport(engine, graph)
         self._matcher = ConditionMatcher()
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
+
+    async def waits_on_offer(self, unit: str, intention: str) -> bool:
+        try:
+            async with self._engine.connect() as conn:
+                return await waits_on_offer(conn, unit, intention)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
     async def lesson_inventory(self, unit: str) -> LessonInventory:
         clock = self._engine.get_execution_options().get("semantic_clock")
@@ -120,6 +133,14 @@ class SqlAdmissionStore:
         try:
             async with self._engine.connect() as conn:
                 return await skill_deeds(conn, unit, ids, now)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def check_grade(self, unit: str, proposal: CreateClaim) -> None:
+        """Raise what the write would refuse this grade for. It keeps no lock or write."""
+        try:
+            async with self._engine.connect() as conn:
+                await check_grade(conn, unit=unit, proposal=proposal)
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
@@ -300,6 +321,7 @@ class SqlAdmissionStore:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
+        names = isinstance(data, CreateClaim) and data.part == SIGHTING_PART
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
@@ -369,6 +391,10 @@ class SqlAdmissionStore:
                 retire=isinstance(decision.proposal, Retire),
                 merge=(base.id, survivor.id) if base is not None and survivor is not None else None,
                 topics=topics,
+                before_lock=partial(
+                    hold_nameable, unit=context.unit, claim=row, item=data.citations[0],
+                    consent=self._consent,
+                ) if names else None,
                 before_write=before_write if (
                     cited_by or is_lesson or context.occasion in ("operator", "review")
                     or confirmed_by is not None
@@ -568,6 +594,8 @@ def _serialize(
             valid_from=proposal.valid_from,
             valid_to=proposal.valid_to,
         )
+        if proposal.part == SIGHTING_PART:
+            planes.update(proposal.provenance)
     elif isinstance(proposal, CreateEntity):
         planes.update(name=proposal.name, aliases=list(proposal.aliases))
         if row.source_ref is not None:
@@ -599,4 +627,5 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,
         "date_moves": decision.row.date_moves,
+        "event": decision.row.event.to_json() if decision.row.event is not None else None,
     }

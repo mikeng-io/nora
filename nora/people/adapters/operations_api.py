@@ -1,7 +1,8 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session».
-
-Every `management` kind a person makes needs fresh proof, except ending their own session:
-that only takes access away, so a borrowed device gains nothing by it."""
+"""The `management` operations on Nora's API: ending a session or a client sign-in, turning
+recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
+own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
+Every kind a person makes needs fresh proof, except ending their own session or client sign-in and
+turning recognition or social reading off, which only take away, and a look, which gives nothing."""
 
 from __future__ import annotations
 
@@ -11,33 +12,73 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from nora.domain.api import (
+    Caller,
     CallerKind,
     ContractName,
     OperationAnswer,
+    OperationOutcome,
     OperationRequest,
     Read,
+    ReadOutcome,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.adapters.grants_api import (
+    GRANT_MODELS,
+    GrantOperation,
+    RetractOperation,
+    statement_asked,
+)
+from nora.people.adapters.management_api import LookItem
+from nora.people.adapters.management_reach_api import _ActionName
+from nora.people.adapters.proofs_api import AppCode, Ceremony, PasskeyCreation
 from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.grant_operations import GrantOperations
+from nora.people.app.own_look import PROFILE, LookOperations
+from nora.people.app.portal_links import (
+    APPROVE_LINK,
+    LINK_CODE,
+    REFUSE_LINK,
+    UNLINK,
+    LinkCommand,
+    PortalLinks,
+)
+from nora.people.app.proofs import ADD_PROOF, REMOVE_PROOF, OwnProofs
+from nora.people.app.recognition import (
+    TURN_OFF_RECOGNITION,
+    TURN_ON_RECOGNITION,
+    RecognitionOperations,
+)
 from nora.people.app.session_operations import (
     END_SESSION,
+    LINK,
+    LinkStanding,
     ManagementOperation,
     ManagementRejection,
     SessionOperations,
 )
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.app.session_operations import answer as unwired
+from nora.people.app.social_choice import (
+    TURN_OFF_SOCIAL_READING,
+    TURN_ON_SOCIAL_READING,
+    SocialChoiceOperations,
+)
+from nora.people.domain.people_in_reach import Look
+from nora.people.domain.sessions import Issuer, SessionAuthority
+from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
-ManagementOperationOutcome = Literal["complete", "rejected", "unavailable", "uncertain"]
+ManagementOperationOutcome = Literal[
+    "complete", "denied", "rejected", "incomplete", "unavailable", "uncertain",
+]
 
 
 class EndSessionOperation(BaseModel):
     """Typed request body for `end_session`: the subject is one of the asking person's
-    session ids, the one they are using included."""
+    session ids or client sign-in ids, the one they are using included."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -46,14 +87,166 @@ class EndSessionOperation(BaseModel):
     subject: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
 
 
+class _OwnChoice(BaseModel):
+    """A choice names no subject: it is always the asking person's own."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+
+
+class TurnOffRecognitionOperation(_OwnChoice):
+    """Typed request body for `turn_off_recognition`."""
+
+    kind: Literal["turn_off_recognition"]
+
+
+class TurnOnRecognitionOperation(_OwnChoice):
+    """Typed request body for `turn_on_recognition`."""
+
+    kind: Literal["turn_on_recognition"]
+
+
+class ProfileOperation(BaseModel):
+    """Typed request body for `profile`: how the asking person is drawn, always their own. The
+    look given is the whole of it, so what is null is left open again."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["profile"]
+    look: LookItem
+
+
+class _OwnAccount(BaseModel):
+    """An operation on one of the asking person's own accounts, by its id in `accounts`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    subject: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class LinkCodeOperation(_OwnAccount):
+    """Typed request body for `link_code`: a code for `subject`, to bring from the
+    other account. Sent again, it answers the same code while that can still be brought."""
+
+    kind: Literal["link_code"]
+
+
+class LinkOperation(_OwnAccount):
+    """Typed request body for `link`: opens a link request between `subject` and
+    the account the code was made for. It approves nothing. `account_brought_in`: another link
+    brought `subject` in and its identity would end, so an account held before must bring it."""
+
+    kind: Literal["link"]
+    code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
+
+
+class UnlinkOperation(_OwnAccount):
+    """Typed request body for `unlink`. Every session of the person ends with it."""
+
+    kind: Literal["unlink"]
+
+
+class _SeenLink(BaseModel):
+    """An operation on one open request, naming the `revision` the person was shown: what
+    changed since is rejected as `stale_revision`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    subject: Annotated[str, Field(min_length=1, max_length=128)]
+    revision: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class ApproveLinkOperation(_SeenLink):
+    """Typed request body for `approve_link`: the asking person's own side."""
+
+    kind: Literal["approve_link"]
+
+
+class RefuseLinkOperation(_SeenLink):
+    """Typed request body for `refuse_link`: ends the request, from either side."""
+
+    kind: Literal["refuse_link"]
+
+
+class TurnOffSocialReadingOperation(_OwnChoice):
+    """Typed request body for `turn_off_social_reading`. It needs no fresh proof, and is taken
+    even while the state reads as null."""
+
+    kind: Literal["turn_off_social_reading"]
+
+
+class TurnOnSocialReadingOperation(_OwnChoice):
+    """Typed request body for `turn_on_social_reading`, which needs fresh proof."""
+
+    kind: Literal["turn_on_social_reading"]
+
+
+class AddProofOperation(_OwnChoice):
+    """Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`
+    sign-in step opened, finished by the new passkey or by a code its app shows. `label` is the
+    person's own word for it."""
+
+    kind: Literal["add_proof"]
+    subject: Ceremony
+    credential: PasskeyCreation | None = None
+    code: AppCode | None = None
+    label: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$",
+    )] | None = None
+
+    @model_validator(mode="after")
+    def _one_answer(self) -> AddProofOperation:
+        if (self.credential is None) == (self.code is None):
+            raise ValueError("add_proof takes a credential or a code")
+        return self
+
+
+class RemoveProofOperation(_OwnChoice):
+    """Typed request body for `remove_proof`: the subject is one of the asking person's proofs."""
+
+    kind: Literal["remove_proof"]
+    subject: Annotated[str, Field(
+        pattern=r"^[a-z_]{1,32}:[0-9a-f]{12}$", max_length=128)]
+
+
+ManagementKind = Literal[
+    "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
+    "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
+    "unlink", "add_proof", "remove_proof", "grant", "retract",
+]
+
+
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason only."""
+    """One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and
+    a profile have no subject. An incomplete change of access is finished by Nora, never sent
+    again; one refused as `no_second_factor` is not recorded, so its id may be."""
 
     id: str
-    kind: Literal["end_session"]
-    subject: str
+    kind: ManagementKind
+    subject: str | None = None
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
+    link: Annotated[str | None, Field(
+        description="`link`: the request it opened, by its id in `links`.")] = None
+    state: Annotated[LinkStanding | None, Field(
+        description="`approve_link`: `waiting` for the other side, or `linked`.")] = None
+    code: Annotated[str | None, Field(repr=False, description=(
+        "`link_code`: the code, also when the operation is sent again. None once it lapsed or "
+        "was used, and none when the operation is read back."))] = None
+    until: Annotated[datetime | None, Field(
+        description="When `code` lapses; with the code only.")] = None
+    #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
+    recorded_at: datetime | None = None
+    #: Once an allow was taken back: the asked actions something allows even so, not what or
+    #: where. Null when none was, before it is in force, and in a record read back.
+    still: list[_ActionName] | None = None
+    #: What stands for the subject there now, for the next change. Null in a record read back,
+    #: before it is in force, and after changing what the caller manages themselves.
+    revision: str | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -63,7 +256,29 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "subject": record.subject,
         "outcome": record.outcome.value,
         "reason": record.reason,
+        "link": record.link,
+        "state": record.state,
+        "code": record.code,
+        "until": record.until,
+        "recorded_at": record.recorded_at,
+        "still": None if record.still is None else list(record.still),
+        "revision": record.revision,
     })
+
+
+def _command(body: BaseModel) -> LinkCommand | None:
+    """The one link command a request body names, or None for a body of another subject."""
+    if not isinstance(body, (_OwnAccount, _SeenLink)):
+        return None
+    return LinkCommand(**body.model_dump(exclude={"id"}))
+
+
+def _answered(
+    answer: OperationAnswer[ManagementOperation],
+) -> OperationAnswer[ManagementOperationItem]:
+    payload = _to_item(answer.payload) if answer.payload is not None else None
+    return cast("OperationAnswer[ManagementOperationItem]",
+                replace(cast("Any", answer), payload=payload))
 
 
 def _now_utc() -> datetime:
@@ -71,36 +286,116 @@ def _now_utc() -> datetime:
 
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
-_NO_FRESH_PROOF = frozenset({END_SESSION})
-_KINDS: tuple[tuple[str, type[BaseModel]], ...] = ((END_SESSION, EndSessionOperation),)
+_NO_FRESH_PROOF = frozenset({
+    END_SESSION, TURN_OFF_RECOGNITION, TURN_OFF_SOCIAL_READING, PROFILE})
+_KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
+    (END_SESSION, EndSessionOperation),
+    (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
+    (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
+    (TURN_OFF_SOCIAL_READING, TurnOffSocialReadingOperation),
+    (TURN_ON_SOCIAL_READING, TurnOnSocialReadingOperation),
+    (PROFILE, ProfileOperation),
+    (LINK_CODE, LinkCodeOperation),
+    (LINK, LinkOperation),
+    (APPROVE_LINK, ApproveLinkOperation),
+    (REFUSE_LINK, RefuseLinkOperation),
+    (UNLINK, UnlinkOperation),
+    (ADD_PROOF, AddProofOperation),
+    (REMOVE_PROOF, RemoveProofOperation),
+    *GRANT_MODELS,
+)
+_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {kind for kind, _ in GRANT_MODELS}
 
 
 def management_operations_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    statements: StatementRecord,
     fresh_proof_window: timedelta,
+    codes: bool = True,
+    recognition: RecognitionOperations | None = None,
+    social: SocialChoiceOperations | None = None,
+    looks: LookOperations | None = None,
+    links: PortalLinks | None = None,
+    proofs: OwnProofs | None = None,
+    grants: GrantOperations | None = None,
+    issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
-    """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`."""
-    ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
+    """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
+    Without `recognition`, `social`, `looks`, `links`, `proofs` or `grants` their kinds answer
+    unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
+    ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
-        bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
+        bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
+        codes=codes, clock=clock,
     )
+
+    async def _own(
+        caller: Caller, body: Any,
+    ) -> OperationAnswer[ManagementOperation]:
+        if social is not None and isinstance(
+                body, (TurnOffSocialReadingOperation, TurnOnSocialReadingOperation)):
+            return await social.submit(caller, kind=body.kind, operation_id=body.id)
+        if proofs is not None and isinstance(body, AddProofOperation):
+            shown = body.code if body.credential is None else body.credential.model_dump()
+            return await proofs.add(
+                caller, operation_id=body.id, ceremony=body.subject, answer=shown or "",
+                label=body.label)
+        if proofs is not None and isinstance(body, RemoveProofOperation):
+            return await proofs.remove(caller, operation_id=body.id, proof_id=body.subject)
+        return unwired(OperationOutcome.UNAVAILABLE, None, clock())
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ManagementOperationItem]:
         body = request.payload
-        if not isinstance(body, EndSessionOperation) or body.kind != END_SESSION:
-            raise TypeError("unexpected management operation payload")
-        answer = await ops.end(request.caller, operation_id=body.id, session_id=body.subject)
-        payload = _to_item(answer.payload) if answer.payload is not None else None
-        return cast("OperationAnswer[ManagementOperationItem]",
-                    replace(cast("Any", answer), payload=payload))
+        if isinstance(body, EndSessionOperation):
+            answer = await ops.end(request.caller, operation_id=body.id, session_id=body.subject)
+            answer = replace(answer, ended_own_session=(
+                answer.outcome is OperationOutcome.COMPLETE
+                and body.subject == request.caller.session_id))
+        elif isinstance(body, (TurnOffRecognitionOperation, TurnOnRecognitionOperation)):
+            if recognition is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await recognition.submit(
+                    request.caller, kind=body.kind, operation_id=body.id)
+        elif isinstance(body, ProfileOperation):
+            if looks is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await looks.submit(
+                    request.caller, operation_id=body.id, look=Look(**body.look.model_dump()))
+        elif (command := _command(body)) is not None:
+            if links is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await links.submit(request.caller, operation_id=body.id, command=command)
+        elif isinstance(body, (GrantOperation, RetractOperation)):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
+                      else await grants.submit(request.caller, statement_asked(body)))
+        else:
+            answer = await _own(request.caller, body)
+        return _answered(answer)
+
+    async def _refused_first(
+        request: OperationRequest,
+    ) -> OperationAnswer[ManagementOperationItem] | None:
+        body = request.payload
+        if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
+            return None
+        refused = await grants.refused_first(request.caller, statement_asked(body))
+        return None if refused is None else _answered(refused)
 
     async def _get(request: ReadRequest) -> Read[ManagementOperationItem]:
         if request.item_id is None:
             raise ValueError("a management operation read needs its id")
-        read = await ops.get(request.caller, operation_id=request.item_id)
+        read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
+        if links is not None:
+            read = await links.settled_read(request.caller, read)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
+            # The same journal: an id is held by one kind, whichever reads it.
+            read = await grants.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 
@@ -109,7 +404,8 @@ def management_operations_route(
         stable_name="management_operations",
         callers=frozenset({CallerKind.PERSON}),
         kinds=tuple(
-            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF)
+            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF,
+                              refused_first=_refused_first)
             for kind, model in _KINDS
         ),
         result_type=ManagementOperationItem,

@@ -1,25 +1,8 @@
-"""The public summons READS THE POST'S MEDIA BEFORE ITS TURN
-(a summons is a tag, and shared content is read when she is tagged).
-
-Every item she is shown (at
-most `MAX_ITEMS_SHOWN`) is read first, by `instagram_read`'s own mechanism:
-`readings.read_view` with each look `media_fetch(url=...)` itself. What each
-item shows is in her context, inside the post's `social_post` block.
-
-End to end below the model: the REAL occasion, the REAL summons client over
-the recording fake bridge, the REAL `media_fetch` closure from the REAL
-registry over a recording vision client, and the REAL staging deliverer.
-Only the network is fake: the bridge, and `_download_media`, the module's
-own download seam. Every room-shaped collaborator explodes on touch, and the
-blob store, the description cache, the video-reading cache and the
-media-object store are fakes that RECORD, so "nothing was stored" is read
-off them, beside a positive control that the vision client really ran.
-
-Every name, handle, url and id here is synthetic.
-
-Guarded by `test_an_image_post_is_read_and_what_it_shows_is_in_her_context`: it
-fails without the pre-read in `SummonsOccasion._turn`.
-"""
+"""The public summons READS THE POST'S MEDIA BEFORE ITS TURN (a summons is a tag, and shared
+content is read when she is tagged).
+Every item she is shown (at most `MAX_ITEMS_SHOWN`) is read first, by `social_fetch`'s own
+mechanism: `readings.read_view` with each look `media_fetch(url=...)` itself.
+What each item shows is in her context, inside the post's `social_post` block."""
 
 from __future__ import annotations
 
@@ -62,6 +45,7 @@ from tests.unit.summons_bridge import (
     FakeSummonsBridge,
     serve,
 )
+from tests.unit.test_summons_occasion import _relay
 
 DOCTRINE_DIR = Path(__file__).resolve().parents[2] / "nora" / "doctrine"
 NOW = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
@@ -196,7 +180,7 @@ class World:
             descriptions=self.descriptions, media_store=self.media_objects,
             describe_models={"image": "test/image-model", "video": "test/video-model"},
             rooms=_Explode("room directory"),
-            relay=_Explode("relay"), mobility=_Explode("mobility store"),
+            relay=_relay(), mobility=_Explode("mobility store"),
         )
         self.client = InstagramSummonsClient(base_url=url, timeout_seconds=5)
         self.seen: dict[str, Any] = {}
@@ -471,7 +455,7 @@ async def test_the_readings_are_counted_as_the_summons_not_as_her_own_looks(worl
     await world.occasion().run(_card())
     assert world.metrics.get("nora_media_fetch_total", caller="summons") == 2
     assert world.metrics.get("nora_media_fetch_total", caller="model") == 0
-    assert world.metrics.get("nora_media_fetch_total", caller="instagram_read") == 0
+    assert world.metrics.get("nora_media_fetch_total", caller="social_fetch") == 0
 
 
 # ---- the cheap gates still read nothing -------------------------------------------
@@ -534,7 +518,7 @@ async def test_a_summons_turn_may_search_sixteen_times_and_a_room_tag_keeps_the_
     world, monkeypatch,
 ):
     """A summons turn raises `web_search` to `SUMMONS_WEB_SEARCHES`; room tags keep the
-    registry budget, and `x_search` is not raised."""
+    registry budget, and `social_search` is not raised."""
     from nora.engagement.stages import deliver
 
     built: list[dict[str, int]] = []
@@ -552,7 +536,7 @@ async def test_a_summons_turn_may_search_sixteen_times_and_a_room_tag_keeps_the_
     (budgets,) = built
     assert budgets["web_search"] == SUMMONS_WEB_SEARCHES == 16
     assert budgets["message_send"] == 1
-    assert budgets["x_search"] == registry_before["x_search"]
+    assert budgets["social_search"] == registry_before["social_search"]
     # A room tag's: the registry's value, unchanged by the summons.
     assert world.registry.budgets()["web_search"] == registry_before["web_search"]
     registry_search = NATIVE_TOOLS["web_search"].budget

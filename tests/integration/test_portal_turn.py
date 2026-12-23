@@ -498,7 +498,7 @@ async def test_a_heads_up_then_failures_to_the_last_attempt_end_the_turn_failed_
 
 
 @pytest.mark.parametrize("then", ["fails", "dies"])
-async def test_a_heads_up_and_a_gif_the_portal_cannot_carry_leave_the_rerun_its_line(
+async def test_a_heads_up_and_a_gif_that_cannot_be_kept_leave_the_rerun_its_line(
     world, monkeypatch, then,
 ):
     asked = []

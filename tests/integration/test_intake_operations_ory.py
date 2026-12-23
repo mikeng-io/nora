@@ -43,7 +43,6 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MEMORY_OPERATION
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
@@ -114,7 +113,6 @@ async def _count(engine: AsyncEngine, table: sa.Table) -> int:
 
 
 async def test_intake_dispute_and_forget_with_real_keto(clean_pg_url: str) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     try:
         with ory_stack() as stack:
@@ -150,8 +148,11 @@ async def test_intake_dispute_and_forget_with_real_keto(clean_pg_url: str) -> No
                         **common, subject_claims=reader.read, screen=lambda _text: None,
                     ),
                     operations=public_operations(
-                        **common, claims=reader, fresh_proof_seconds=300,
-                        memory_operations=memory_wire.memory_intake(engine, _registration()),
+                        **common, claims=reader, statements=statements, fresh_proof_seconds=300,
+                        memory_operations=memory_wire.memory_intake(
+                            engine, _registration(also=("alice", "bob"))),
+                        thread_stops=memory_wire.thread_stops(engine, _registration()),
+                        thread_graph=lambda _access: None,
                     ),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                 )
@@ -210,7 +211,6 @@ def kratos_urls(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str,
 async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
     clean_pg_url: str, kratos_urls: tuple[str, str],
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     public_url, admin_url = kratos_urls
     name = f"person_{uuid.uuid4().hex[:12]}"
@@ -240,9 +240,13 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
                 routes=public_routes(bindings=bindings, sessions=sessions),
                 operations=public_operations(
                     topology=topology, authority=authority, bindings=bindings,
-                    sessions=sessions, fresh_proof_seconds=WINDOW.total_seconds(),
+                    sessions=sessions, statements=statements,
+                    fresh_proof_seconds=WINDOW.total_seconds(),
                     claims=memory_wire.subject_claims(engine),
-                    memory_operations=memory_wire.memory_intake(engine, _registration()),
+                    memory_operations=memory_wire.memory_intake(
+                        engine, _registration(also=(name,))),
+                    thread_stops=memory_wire.thread_stops(engine, _registration()),
+                    thread_graph=lambda _access: None,
                 ),
                 metrics=Metrics(), bindings=bindings, sessions=sessions,
             )
@@ -260,7 +264,8 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
 
                 await asyncio.sleep(WINDOW.total_seconds() + 1)
                 assert await send("forget", "claim-1") == (
-                    403, {"error": "fresh_proof_required", "step": "sign_in"})
+                    403, {"error": "fresh_proof_required", "step": "sign_in",
+                          "steps": ["code"]})
                 assert await _count(engine, MEMORY_OPERATION) == 0
                 assert await _count(engine, FORGET_REQUEST) == 0
 

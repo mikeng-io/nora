@@ -27,6 +27,7 @@ from nora.memory.adapters.query_engine_ranges import (
 from nora.memory.adapters.query_engine_rows import handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.retrieval_load import (
     _CONDITION_FIELDS,
     _ROLE,
@@ -110,7 +111,7 @@ async def _load_rows(
         )
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
-    deed_details = await _deed_details(read, base)
+    added = {**await _deed_details(read, base), **await sighted_people(read, base)}
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
@@ -119,8 +120,7 @@ async def _load_rows(
             document_id, _, description = documents[graph_id].partition(" ")
             handle = handle_of(UUID(document_id))
             image = {**image, "result": f"Your document {handle} {description}"}
-        if graph_id in deed_details:
-            image = {**image, **deed_details[graph_id]}
+        image = {**image, **added.get(graph_id, {})}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
@@ -136,6 +136,8 @@ async def _load_rows(
             grade = "confirmed"
         keys = {"claim": _VALIDITY_FIELDS, "intention": _CONDITION_FIELDS}.get(row.kind, ())
         close_when = {} if unavailable else {key: image.get(key) for key in keys}
+        if close_when and image.get("event") is not None:
+            close_when["event"] = image["event"]
         if graph_id in scheduled:
             close_when["published_occurrences"] = (
                 None if publication_partial else published.get(graph_id, 0)

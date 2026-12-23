@@ -24,14 +24,14 @@ links:
 
 ## Inputs and panels
 
-Inputs: raised fill, border 7, 44px, 10px radius, a 2px copper focus ring,
+Inputs: raised fill, border 9, 44px, 10px radius, a 2px copper focus ring,
 labels above in sentence case. Panels: surface fill, hairline border, 16px
 radius, 16 to 24px padding, no eyebrow labels.
 
 ## Glass
 
 - **What floats over something that moves or scrolls is glass**: the menu, the
-  conversation, the panels and controls on the map, the phone's bar, the lists that
+  conversation, the panels and controls on the map, the phone's button and its list, the lists that
   open over a page. What a page says is never on glass of its own.
 - **Glass never lies over words inside glass.** A list that opens within a pane, such as
   what @ finds in the conversation, is solid: the inner one could not blur them.
@@ -59,9 +59,9 @@ radius, 16 to 24px padding, no eyebrow labels.
   scene.
 - **Desk, desktop:** a left rail of glass, icon plus
   label, the active item in copper text on paper 4.
-- **Desk, mobile:** a bottom bar of glass with at most five cells and no raised centre
-  button. The conversation with Nora opens as a sheet over any page, and beside it
-  on a desktop.
+- **Desk, mobile:** on a phone, held either way, one round button of glass at the bottom right, which grows into a
+  list of every place with Nora nearest the thumb. The conversation with her opens as a
+  sheet over any page, and beside it on a desktop.
 
 ## Map
 
@@ -78,5 +78,7 @@ Nora is petal. The live-position pulse is the map's only loop.
   series step through indigo, copper 7 and paper 8; petal only for Nora.
   Gridlines are hairline, axis text ink-soft, values mono.
 - **State** is never colour alone: success and danger carry an icon and a word.
-- **Empty:** one sentence in ink-soft saying what would appear here and how it
-  gets there. Mini Nora may appear small; never a generic illustration.
+- **Empty:** what will stand here and what brings it there. A whole page says it in a
+  heading and a sentence, beside a large drawing of its own made of the thread, in which
+  the [ribbon](motion.md) behind the page begins. A part of a page has one sentence in
+  ink-soft. Mini Nora may appear small; never a generic illustration.

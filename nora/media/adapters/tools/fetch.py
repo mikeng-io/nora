@@ -24,6 +24,7 @@ from nora.domain.external_files import (
     resolve_file_code,
 )
 from nora.domain.external_files import recognise as _recognise_file_link
+from nora.domain.instagram_links import is_story_frame_code
 from nora.domain.media import (
     HANDLE_CHARS,
     Sighting,
@@ -61,14 +62,15 @@ def _make_media_fetch(deps):
 
         Args:
             code: The short code from a media marker, from a shared
-                picture's or video's link handle, or from an `instagram_read`
-                item that carries one.
+                picture's or video's link handle, or from a `social_fetch`
+                item that carries one (a story frame's `igstory-` code too).
             url: An http(s) link to a picture or video.
             question: What you want to know about it, when the stored
                 reading does not answer it. Leave empty otherwise.
         """
         from nora.media.adapters.tools.create import _make__serve_media
 
+        is_story = is_story_frame_code(code) or is_story_frame_code(url)
         c = SimpleNamespace(
             code=code,
             url=url,
@@ -88,7 +90,11 @@ def _make_media_fetch(deps):
             video_readings=deps.video_readings,
             vision_cache=deps.vision_cache,
             vision_source=deps.vision_source,
-            _instagram_story_urls=deps._instagram_story_urls,
+            _instagram_story_frames=deps._instagram_story_frames,
+            is_instagram_story=is_story,
+            # One gate for every durable copy, read or write: stories have neither.
+            durable=_MEDIA_READ.get()[1] and not is_story,
+            story_code=None,
             _keep_fetched_media=deps._keep_fetched_media,
             _media_window=deps._media_window,
             _now_ms=deps._now_ms,
@@ -97,32 +103,44 @@ def _make_media_fetch(deps):
             _shared_file_bytes=deps._shared_file_bytes,
             bound_conversation_id=deps.bound_conversation_id,
         )
+        def _finish(result: dict) -> dict:
+            if not c.is_instagram_story or not isinstance(result, dict):
+                return result
+            result = {**result, "source_kind": "instagram_story"}
+            return {**result, "code": c.story_code} if c.story_code else result
+
         k_, _, v_ = await _media_fetch__scan_question(c)
         if k_:
-            return v_
+            return _finish(v_)
+        if c.is_instagram_story:
+            k_, _, v_ = _media_fetch__story_frame(c)
+        else:
+            k_, _, v_ = await _media_fetch__shared_link(c)
+        if k_:
+            return _finish(v_)
         if c.url:
             k_, _, v_ = await _media_fetch__scan_url(c)
             if k_:
-                return v_
+                return _finish(v_)
         elif c.shared is None:
             k_, _, v_ = await _media_fetch__resolve_handle(c)
             if k_:
-                return v_
+                return _finish(v_)
             k_, _, v_ = await _media_fetch__match_media(c)
             if k_:
-                return v_
+                return _finish(v_)
         k_, _, v_ = await _media_fetch__shared_bytes(c)
         if k_:
-            return v_
+            return _finish(v_)
         k_, _, v_ = await _media_fetch__gather_data(c)
         if k_:
-            return v_
+            return _finish(v_)
         k_, _, v_ = await _media_fetch__cut_video(c)
         if k_:
-            return v_
+            return _finish(v_)
         k_, _, v_ = await _media_fetch__answer(c)
         if k_:
-            return v_
+            return _finish(v_)
         return None  # type: ignore[return-value]
 
     return media_fetch
@@ -175,6 +193,27 @@ async def _media_fetch__scan_question(c):
             },
         )
     c.shared: ExternalFileRef | None = None
+    return (False, None, None)
+
+
+def _media_fetch__story_frame(c):
+    """Open a story frame only by this turn's code; any other spelling fails closed, unfetched."""
+    given = (c.code or c.url).strip()
+    url = c._instagram_story_frames.get(given)
+    if url is None:
+        _record_media(c.metrics, "nothing_found", reason="story_code")
+        return (True, None, {
+            "status": "nothing_found",
+            "note": (
+                "That story frame code is no longer valid in this turn; open the story again "
+                "with social_fetch if you need it."
+            ),
+        })
+    c.story_code, c.code, c.url = given, "", url
+    return (False, None, None)
+
+
+async def _media_fetch__shared_link(c):
     c.made_up = quoted_handle_code(c.code or c.url)
     if c.made_up is not None:
         c.named = await c._shared_file_by_code(c.made_up)
@@ -256,11 +295,9 @@ async def _media_fetch__scan_url(c):
         )
     c.sha256 = hashlib.sha256(c.data).hexdigest()
     c.serve_code: str | None = None
-    c.caller, c.persist_look = _MEDIA_READ.get()
     if (
         (c.media_type in _KEEPABLE_IMAGE_TYPES or _modality_of(c.media_type) == "video")
-        and c.persist_look
-        and (c.url not in c._instagram_story_urls)
+        and c.durable
     ):
         # Persisted looks keep verified custody, so follow-up uses a code rather than
         # re-downloading or re-typing the expiring source URL.
@@ -288,6 +325,7 @@ async def _media_fetch__resolve_handle(c):
     try:
         c.reach = await room_sightings(
             c.store,
+            platform=c.room.platform,
             conversation_id=c.bound_conversation_id,
             now_ms=c._now_ms(),
             window=c._media_window,
@@ -337,7 +375,8 @@ async def _media_fetch__resolve_handle(c):
                 if obj.source == ("fetched")
             }
     c.links = await resolve_file_code(
-        c.store, code=c.hex_handle, conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
+        c.store, code=c.hex_handle, platform=c.room.platform,
+            conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
     )
     if c.links.status == "unavailable" and (not c.matches):
         _record_media(c.metrics, "unavailable", reason="store")
@@ -432,7 +471,7 @@ async def _media_fetch__match_media(c):
                     "note": (
                         f"That code is only the cover picture of the item at {c.stale_link}. If "
                         f"that is "
-                        f"the item being asked about, open it with instagram_read."
+                        f"the item being asked about, open it with social_fetch."
                     ),
                 },
             )
@@ -514,7 +553,7 @@ async def _media_fetch__plan_describe(c):
     c.cacheable_modality = c.modality != "video" and c.shared is None
     c.cached_description = (
         await c.vision_cache.aget(c.sha256)
-        if c.vision_cache is not None and (not c.question) and c.cacheable_modality
+        if c.vision_cache is not None and c.durable and not c.question and c.cacheable_modality
         else None
     )
     if c.cached_description is not None:
@@ -533,6 +572,7 @@ async def _media_fetch__plan_describe(c):
     c.video_key: VideoReadingKey | None = None
     if (
         c.modality == "video"
+        and c.durable
         and (not c.question)
         and (c.video_readings is not None)
         and (c.shared is None)
@@ -719,14 +759,12 @@ async def _media_fetch__answer(c):
                 cover=c.is_cover,
             ),
         )
-    c._caller, c.persist = _MEDIA_READ.get()
-    c.persist = c.persist and (not (c.url and c.url in c._instagram_story_urls))
-    if c.video_key is not None and c.video_read_whole and c.persist:
+    if c.video_key is not None and c.video_read_whole and c.durable:
         try:
             await c.video_readings.put(key=c.video_key, reading=c.description)
         except Exception:
             log.exception("media_fetch could not write the video reading cache")
-    if c.vision_cache is not None and c.cacheable_modality and c.persist:
+    if c.vision_cache is not None and c.cacheable_modality and c.durable:
         await c.vision_cache.aput(c.sha256, c.description, model=c.describe_model)
     return (
         True,

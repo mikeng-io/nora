@@ -10,8 +10,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from tests.infra.test_item_registration import _registration, _Writer
 
-pytestmark = pytest.mark.fresh_database
-
 
 @pytest.fixture
 async def engine(clean_pg_url):
@@ -135,6 +133,41 @@ async def test_exchange_forget_and_prune_remove_text_before_a_rebuild(engine, de
         assert indexed == [incremental["text"]]
         await SqlExchanges().rebuild_exchanges(conn)
         assert (await conn.execute(live)).mappings().one() == incremental
+
+
+@pytest.mark.parametrize("edits", [1, 2])
+async def test_an_edit_forgotten_by_its_own_id_leaves_its_exchanges_text(engine, edits):
+    """A forget naming an edit, not its message, rebuilds the exchange without the edit's words."""
+    from dataclasses import replace
+
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.infra.sql.schema import MESSAGE_EDIT
+    from nora.memory.adapters.memory_intake import SqlMemoryIntake
+
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    first = _Writer(engine, registration)._message()
+    said = await store.append(message=replace(first, body="Generated first words"))
+    for n in range(edits):
+        await store.append_edit(message_id=said, message=replace(
+            first, timestamp=first.timestamp + 1000 * (n + 1),
+            body=f"Generated forgotten words {n}"))
+    async with engine.connect() as conn:
+        unit, edit = (await conn.execute(sa.select(MESSAGE_EDIT.c.unit, MESSAGE_EDIT.c.graph_id)
+                                         .order_by(MESSAGE_EDIT.c.id.desc()).limit(1))).one()
+        text = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.text))
+    assert f"Generated forgotten words {edits - 1}" in text
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        unit=unit, author="generated-author", targets=(edit,), at=datetime.now(UTC),
+        delete_now=False,
+    )
+    async with engine.connect() as conn:
+        text = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.text).where(
+            GRAPH_EXCHANGE.c.state == "live"))
+    assert f"Generated forgotten words {edits - 1}" not in text
+    expected = "Generated first words" if edits == 1 else "Generated forgotten words 0"
+    assert text.endswith(expected)
 
 
 async def test_exchange_index_preserves_speaker_boundaries_and_byte_budget(engine):

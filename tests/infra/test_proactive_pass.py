@@ -367,11 +367,9 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "file_fetch",
         "image_create",
         "member_list",
-        "instagram_read",
-        "instagram_search",
+        "social_fetch",
+        "social_search",
         "graph_commit",
-        "linkedin_read",
-        "linkedin_search",
         "transcript_read",
         "member_search",
         "media_fetch",
@@ -396,8 +394,6 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "location_query",
         "location_read",
         "transcript_search",
-        "x_read",
-        "x_search",
     }
 
 

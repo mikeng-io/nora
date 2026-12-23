@@ -9,13 +9,14 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
 from pydantic import ValidationError
 
 from nora.config_identity import IdentityBackendConfig
-from scripts import komodo_deploy, release_bundle
+from scripts import komodo_deploy, release_bundle, secret_delivery
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY_SECRETS = {
@@ -40,10 +41,11 @@ def base_sha() -> str:
     return git("merge-base", "HEAD", "origin/master")
 
 
-def rendered(directory: Path, source: str, revision: str) -> tuple[Path, dict]:
-    images = {name: f"{release_bundle.REGISTRY}{name}@sha256:" + "a" * 64
-              for name in release_bundle.BUILDS}
-    tree, manifest = release_bundle.render(yaml.safe_load(source), images, "v7.0.0", revision)
+def rendered(directory: Path, source: str, revision: str,
+             bundler: ModuleType = release_bundle) -> tuple[Path, dict]:
+    images = {name: f"{bundler.REGISTRY}{name}@sha256:" + "a" * 64
+              for name in bundler.BUILDS}
+    tree, manifest = bundler.render(yaml.safe_load(source), images, "v7.0.0", revision)
     directory.mkdir()
     path = directory / "compose.json"
     path.write_text(json.dumps(tree))
@@ -116,22 +118,68 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
             (ROOT / "deploy/ory" / source).read_bytes()).digest()
 
 
+@DOCKER_CLI
+def test_the_discord_file_changes_only_what_the_installed_kratos_needs(
+    release, tmp_path, monkeypatch,
+):
+    path, _, runtime, variables = release
+    control = tmp_path / "control"
+    control.mkdir()
+    monkeypatch.setattr(komodo_deploy, "__file__", str(control / "komodo_deploy.py"))
+    client = {"DISCORD_CLIENT_ID": "generated-id", "DISCORD_CLIENT_SECRET": "generated-secret"}
+    (runtime / "secret.toml").write_text("[credentials]\n" + "".join(
+        f'{name} = "{value}"\n' for name, value in (variables | ORY_SECRETS | client).items()))
+
+    def installed() -> dict:
+        prefix = ["docker", "compose", "-p", "ory-discord-model", "-f", str(path),
+                  *secret_delivery.prepare(runtime, {}, output_directory=control)]
+        return json.loads(komodo_deploy.run(
+            [*prefix, *komodo_deploy.ory_overlay(prefix, control), "config", "--format", "json"],
+            stage="render-discord", output=True))
+
+    without = installed()
+    (runtime / "compose.d").mkdir()
+    shutil.copy(ROOT / "deploy/ory/sign-in-discord.compose.yaml", runtime / "compose.d")
+    model = installed()
+
+    kratos = model["services"]["kratos"]
+    assert set(kratos["networks"]) == {"ory", "kratos-out"}
+    assert not model["networks"].pop("kratos-out").get("internal", False)
+    del kratos["networks"]["kratos-out"]
+    settings = {name: kratos["environment"].pop(name)
+                for name in set(kratos["environment"]) - set(
+                    without["services"]["kratos"]["environment"])}
+    # The way out is Kratos's alone, and nothing else of the installation moved.
+    assert model == without
+    [provider] = json.loads(settings["SELFSERVICE_METHODS_OIDC_CONFIG_PROVIDERS"])
+    assert (provider["client_id"], provider["client_secret"]) == tuple(client.values())
+    assert provider["pkce"] == "force"
+    assert settings["SELFSERVICE_FLOWS_REGISTRATION_ENABLED"] == "false"
+    assert settings["SQA_OPT_OUT"] == "true"
+
+
 def _policy_mounts(model: dict) -> list[dict]:
     return [mount for mount in model["services"]["presence"]["volumes"]
             if mount.get("target") == "/app/policy.toml"]
 
 @DOCKER_CLI
+def base_script(name: str, revision: str, directory: Path) -> ModuleType:
+    path = directory / f"{name}.py"
+    path.write_text(git("show", f"{revision}:scripts/{name}.py"))
+    spec = importlib.util.spec_from_file_location(f"base_{name}", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
     revision = base_sha()
     old_path, old_manifest = rendered(
-        tmp_path / "old", git("show", f"{revision}:docker-compose.yml"), revision)
-    wrapper_path = tmp_path / "komodo_deploy.py"
-    wrapper_path.write_text(git("show", f"{revision}:scripts/komodo_deploy.py"))
-    spec = importlib.util.spec_from_file_location("base_komodo_deploy", wrapper_path)
-    assert spec is not None and spec.loader is not None
-    old_wrapper = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(old_wrapper)
+        tmp_path / "old", git("show", f"{revision}:docker-compose.yml"), revision,
+        base_script("release_bundle", revision, tmp_path))
+    old_wrapper = base_script("komodo_deploy", revision, tmp_path)
     env = write_env(tmp_path / "base-only.env", variables)
     project = "ory-key-off"
 
@@ -149,7 +197,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Five changes independent of Ory are allowed only forward, from a base that predates them.
+    # Six changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -171,6 +219,9 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             for name in [n for n in service.get("networks") or {} if n.startswith("firecrawl")]:
                 service["networks"].pop(name)
         new_services = [name for name in new_services if not name.startswith("firecrawl")]
+    if "face-recogniser" not in old_model["networks"]:
+        new_model["networks"].pop("face-recogniser")
+        new_nora["networks"].pop("face-recogniser")
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""

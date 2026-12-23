@@ -18,7 +18,13 @@ from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
-from nora.infra.sql.schema import MEMORY_OPERATION, MESSAGES, METADATA
+from nora.infra.sql.schema import (
+    MEMORY_OPERATION,
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGES,
+    METADATA,
+)
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.subject_claims import ClaimRows, actionable_claims
@@ -72,7 +78,7 @@ def _record(row: Any) -> MemoryOperationRecord:
     )
 
 
-async def _find_operation(
+async def find_operation(
     conn: AsyncConnection, actor: str, operation_id: UUID,
 ) -> MemoryOperationRecord | None:
     row = (await conn.execute(sa.select(MEMORY_OPERATION).where(
@@ -81,14 +87,14 @@ async def _find_operation(
     return None if row is None else _record(row)
 
 
-def _held(existing: MemoryOperationRecord, digest: str) -> MemoryOperationWrite:
+def held_operation(existing: MemoryOperationRecord, digest: str) -> MemoryOperationWrite:
     """What an id that already holds a record answers."""
     if existing.digest == digest:
         return MemoryOperationWrite("repeat", existing)
     return MemoryOperationWrite("conflict")
 
 
-async def _write_operation(
+async def write_operation(
     conn: AsyncConnection, op: MemoryOperationIn,
 ) -> MemoryOperationWrite:
     row = (await conn.execute(pg_insert(MEMORY_OPERATION).values(
@@ -97,10 +103,10 @@ async def _write_operation(
     ).on_conflict_do_nothing(index_elements=["actor", "id"]).returning(MEMORY_OPERATION))).first()
     if row is not None:
         return MemoryOperationWrite("written", _record(row))
-    existing = await _find_operation(conn, op.actor, op.id)
+    existing = await find_operation(conn, op.actor, op.id)
     if existing is None:  # the row that won the key was rolled back since
         raise RuntimeError("memory operation key held by no committed record")
-    return _held(existing, op.digest)
+    return held_operation(existing, op.digest)
 
 
 async def _lock_claim(
@@ -144,21 +150,22 @@ class SqlMemoryIntake:
         self, *, actor: str, operation_id: UUID,
     ) -> MemoryOperationRecord | None:
         async with self._engine.connect() as conn:
-            return await _find_operation(conn, actor, operation_id)
+            return await find_operation(conn, actor, operation_id)
 
     async def record_rejection(self, record: MemoryOperationIn) -> MemoryOperationWrite:
         async with self._engine.begin() as conn:
-            return await _write_operation(conn, record)
+            return await write_operation(conn, record)
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
+        """Apply a person's operation once per id; refused when it cannot be linked to them."""
         async with self._engine.connect() as conn:
             trans = await conn.begin()
             committed = False
             try:
                 await lock_claim_unit(conn, record.unit)
-                existing = await _find_operation(conn, record.actor, record.id)
+                existing = await find_operation(conn, record.actor, record.id)
                 if existing is not None:
-                    return _held(existing, record.digest)
+                    return held_operation(existing, record.digest)
                 # The state part of `can_act` again, on the row this transaction holds.
                 claim = await _lock_claim(
                     conn, record.unit, record.subject,
@@ -169,14 +176,14 @@ class SqlMemoryIntake:
                 if record.kind == "forget":
                     await self._forget_in(
                         conn, unit=record.unit, author=record.actor,
-                        targets=(record.subject,), at=at,
+                        targets=(record.subject,), at=at, linked=True,
                     )
                 else:
                     await self._dispute_in(
                         conn, unit=record.unit, author=record.actor,
-                        claim_id=record.subject, at=at, claim=claim,
+                        claim_id=record.subject, at=at, claim=claim, linked=True,
                     )
-                written = await _write_operation(conn, record)
+                written = await write_operation(conn, record)
                 if written.status != "written":
                     return written  # a lost key race: the effect rolls back below
                 try:
@@ -201,14 +208,14 @@ class SqlMemoryIntake:
 
     async def _forget_in(
         self, conn: AsyncConnection, *, unit: str, author: str, targets: Sequence[str],
-        at: datetime, delete_now: bool = False,
+        at: datetime, delete_now: bool = False, linked: bool = False,
     ) -> ForgetResult:
         targets = tuple(sorted(set(targets)))
         tombstoned: list[str] = []
         blocked: list[BlockedTarget] = []
         exchange_sources = await self._lock_exchange_sources(conn, unit, targets)
         planes = await self._registration.planes(
-            conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
+            conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,), linked=linked,
         )
         graph_id: str = planes["graph_id"]
         await conn.execute(sa.update(CLAIM).where(
@@ -247,8 +254,13 @@ class SqlMemoryIntake:
         conn: AsyncConnection, unit: str, targets: tuple[str, ...],
     ) -> list[sa.RowMapping]:
         m = MESSAGES.c
+        # An edit or a removal forgotten by its own id changes its message's exchange too.
+        touched = sa.union(*(
+            sa.select(t.c.message_id).where(t.c.unit == unit, t.c.graph_id.in_(targets))
+            for t in (MESSAGE_EDIT, MESSAGE_DELETE)
+        ))
         selected = sa.select(m.unit, m.platform, m.conversation_id, m.ts, m.id, m.graph_id).where(
-            m.unit == unit, m.graph_id.in_(targets),
+            m.unit == unit, sa.or_(m.graph_id.in_(targets), m.id.in_(touched)),
         )
         rows = (await conn.execute(selected)).mappings().all()
         if not rows:
@@ -268,7 +280,7 @@ class SqlMemoryIntake:
 
     async def _dispute_in(
         self, conn: AsyncConnection, *, unit: str, author: str, claim_id: str, at: datetime,
-        claim: sa.RowMapping | None = None,
+        claim: sa.RowMapping | None = None, linked: bool = False,
     ) -> str:
         if claim is None:
             claim = await _lock_claim(conn, unit, claim_id)
@@ -276,7 +288,7 @@ class SqlMemoryIntake:
             raise sa.exc.NoResultFound("no claim of this unit has this id")
         planes = await self._registration.planes(
             conn, DISPUTE, unit=unit, occurred_at=at, identities=(author,),
-            room=claim["origin_room"],
+            room=claim["origin_room"], linked=linked,
         )
         await conn.execute(sa.insert(DISPUTE).values(
             **planes, author=author, claim_id=claim_id,

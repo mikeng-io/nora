@@ -107,6 +107,10 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
                 content.pop("valid_to", None)
                 content["end_confirmed"] = False
         return content
+    if image.get("source_kind") == "offer":
+        if source == "platform_observation":
+            return {**image["payload"], "by": image.get("actor_id")}
+        return image["source_state"]
     if source == "presence_event":
         # Who and when ride on the row's planes; a place is never on the event.
         return {"event": image.get("event")}
@@ -134,6 +138,7 @@ def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict
         ]
     elif kind in ("story_frame", "post", "reel") and not image.get("media_ref"):
         content["media"] = "media were not kept"
+    content.update({key: image[key] for key in ("sighted", "faces") if image.get(key)})
     return content
 
 

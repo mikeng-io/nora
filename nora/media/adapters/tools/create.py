@@ -26,8 +26,13 @@ from nora.domain.ports import (
     ImageSize,
     OutboundAttachment,
 )
+from nora.memory import remember_tool_words
 
 log = logging.getLogger("nora.tools")
+
+
+class _UnreadableReferenceError(Exception):
+    """A read failed, so whether the reference is held is not known."""
 
 
 class _IncompleteReferenceReadError(Exception):
@@ -65,6 +70,7 @@ def _make__serve_media(deps):
                 "note": f"{withheld} {_COVER_NOTE}" if cover else withheld,
             }
         _record_media(metrics, "ok", cached=cached, chars=len(description))
+        remember_tool_words(description)
         # Vision descriptions are private impressions of someone else's media. Frame them as such to
         # prevent quoting them back as facts.
         served: dict[str, object] = {
@@ -93,7 +99,7 @@ def _make__canonical_self(deps):
             row = await media_store.get(sha256=marker)
         except Exception:
             log.exception("%s could not read the media index", tool)
-            return None
+            raise _UnreadableReferenceError from None
         if row is None or row.sha256 != marker:
             return None
         role = (row.provenance or {}).get("role")
@@ -131,7 +137,8 @@ def _make__held_media(deps):
         try:
             if tool == "image_create":
                 reach = await room_sightings(
-                    store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
+                    store, platform=deps.room.platform, conversation_id=conversation_id,
+                    now_ms=now_ms(), window=_media_window,
                 )
                 truncated = reach.truncated
                 matches = {sha: sighting.media_type
@@ -146,11 +153,11 @@ def _make__held_media(deps):
             if matches and deps.media_store is not None:
                 lookup = await deps.media_store.lookup(sha256s=tuple(matches))
                 if not lookup.available:
-                    return None
+                    raise _UnreadableReferenceError
                 matches = {sha: kind for sha, kind in matches.items() if sha not in lookup.revoked}
         except Exception:
             log.exception("%s could not read the transcript", tool)
-            return None
+            raise _UnreadableReferenceError from None
         if len(matches) > 1:
             # Ambiguous — "not a resolvable reference for this edit"
             # (never pick the first, and never fall through to the
@@ -167,12 +174,12 @@ def _make__held_media(deps):
                 return None
             sha256, media_type = canonical, "image/*"
         if blob_store is None:
-            return None
+            raise _UnreadableReferenceError
         try:
             data = await blob_store.get(key=sha256)
         except Exception:
             log.exception("%s could not open blob %s", tool, sha256[:HANDLE_CHARS])
-            return None
+            raise _UnreadableReferenceError from None
         if data is None:
             return None
         return sha256, data, from_room, media_type
@@ -402,6 +409,12 @@ async def _image_create__generate(c):
             return True, None, {
                 "status": "unavailable",
                 "note": "The chat has older photos outside the lookup. No image was made.",
+            }
+        except _UnreadableReferenceError:
+            return True, None, {
+                "status": "unavailable",
+                "note": "I couldn't check that reference photo just now, so I can't say whether "
+                        "I have it. No image was made.",
             }
         if held is None:
             return True, None, {

@@ -479,6 +479,8 @@ _ROOMLESS_ITEMS = {
     "nora_pass_output", "computer_events", "tool_call_log", "watch_result",
     "presence_event", "forget_request", "dispute",
 }
+#: A stop carries the limits of the intention it ended, so with none it has none.
+_LIMITS_CARRIED = {"intention_stop"}
 _ROOMLESS_AGGREGATES = {
     "activity_session", "rollup_coplay",
     "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
@@ -489,7 +491,7 @@ _ROOMLESS_AGGREGATES = {
 
 
 def test_every_source_without_a_room_has_a_known_answer() -> None:
-    assert set(ITEM_SOURCES) == _ROOMLESS_ITEMS
+    assert set(ITEM_SOURCES) == _ROOMLESS_ITEMS | _LIMITS_CARRIED
     assert set(AGGREGATE_FAMILIES) == _ROOMLESS_AGGREGATES | {
         "claim_support", "lesson_tally", "intention_verdict",
     }
@@ -764,6 +766,8 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "no_answer_due",
         "not_written_here",
         "already_graded",
+        "not_nameable",
+        "already_sighted",
         "not_deed_evidence",
         "deed_not_achieved",
         "tool_not_called",
@@ -772,4 +776,5 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "unknown_tool",
         "shadows_authored_skill",
         "skill_exists",
+        "not_a_speaker", "private_words", "no_later_delivery",
     }

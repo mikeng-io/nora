@@ -10,6 +10,7 @@ import socket
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -34,6 +35,12 @@ def tree_sha256(files: Mapping[str, str]) -> str:
     """One digest for a set of files: over the sorted `path -> sha256` map,
     so the same tree hashes the same whatever order it was read in."""
     return content_sha256(json.dumps(dict(sorted(files.items())), separators=(",", ":")))
+
+
+def _newest(file: str) -> sa.Select[Any]:
+    c = CONFIG_REVISION.c
+    return sa.select(c.content_sha256, c.loaded_at).where(c.file == file).order_by(
+        c.loaded_at.desc(), c.id.desc()).limit(1)
 
 
 class SqlRevisionStore:
@@ -63,16 +70,35 @@ class SqlRevisionStore:
 
     async def record_config(
         self, *, file: str, path: str, content: str, loaded_at: datetime, hostname: str,
+        changed: bool = False,
     ) -> str:
-        """One config file as a process loaded it. Returns its digest."""
+        """One config file as a process loaded it. Returns its digest. With `changed`, only one
+        that differs from the file's newest row is written, and never as older than that."""
         digest = content_sha256(content)
+        if changed and await self.config_stands(file=file, content=content):
+            return digest
         async with self._engine.begin() as conn:
+            if changed:
+                # Two processes that see one change write one row.
+                await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                    sa.func.hashtextextended(f"config_revision:{file}", 0))))
+                last = (await conn.execute(_newest(file))).first()
+                if last is not None:
+                    if last.content_sha256 == digest:
+                        return digest
+                    loaded_at = max(loaded_at, last.loaded_at)
             await self._blobs(conn, {digest: content})
             await conn.execute(sa.insert(CONFIG_REVISION).values(
                 file=file, path=path, content_sha256=digest, loaded_at=sql_clock(conn, loaded_at),
                 hostname=hostname,
             ))
         return digest
+
+    async def config_stands(self, *, file: str, content: str) -> bool:
+        """Whether `content` is what the file's newest row holds."""
+        async with self._engine.connect() as conn:
+            last = (await conn.execute(_newest(file))).first()
+        return last is not None and last.content_sha256 == content_sha256(content)
 
     async def record_reload(self, file: str, path: Path, content: str) -> None:
         """A policy/identity reload about to go live (`ReloadFiles.record_with`),

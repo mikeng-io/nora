@@ -6,6 +6,7 @@ import functools
 import json
 import logging
 import re
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -210,16 +211,19 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     id_list = await (await client.get("/v1/management/identities", headers=HEADERS_A)).json()
     assert id_list["outcome"] == "ok"
     assert id_list["scope"] == {"kind": "self"}
-    assert id_list["payload"]["complete"] is True
+    # Who else is seen is not wired: the caller alone, and the list says it is partial.
+    assert id_list["payload"]["complete"] is False
     assert id_list["payload"]["next_cursor"] is None
-    assert id_list["payload"]["items"] == [{"id": "alice", "display_name": "Alice"}]
+    alice = {"id": "alice", "name": "Alice", "self": True, "look": None,
+             "recognition": None, "social_reading": None}  # not wired: null
+    assert id_list["payload"]["items"] == [alice]
 
     id_item = await (await client.get("/v1/management/identities/alice", headers=HEADERS_A)).json()
     assert id_item["outcome"] == "ok"
-    assert id_item["payload"] == {"id": "alice", "display_name": "Alice"}
+    assert id_item["payload"] == alice
 
     bob_list = await (await client.get("/v1/management/identities", headers=HEADERS_B)).json()
-    assert bob_list["payload"]["items"] == [{"id": "bob", "display_name": "Bob"}]
+    assert bob_list["payload"]["items"] == [{**alice, "id": "bob", "name": "Bob"}]
 
     acct_resp = await client.get("/v1/management/accounts", headers=HEADERS_A)
     assert acct_resp.status == 200
@@ -261,8 +265,6 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     }
 
     for hdrs, not_yours, unknown in (
-        (HEADERS_A, "/v1/management/identities/bob", "/v1/management/identities/no-such-person"),
-        (HEADERS_B, "/v1/management/identities/alice", "/v1/management/identities/no-such-person"),
         (HEADERS_A, f"/v1/management/accounts/{acct_b1}", f"/v1/management/accounts/{uuid4()}"),
         (HEADERS_B, f"/v1/management/accounts/{acct_a1}", f"/v1/management/accounts/{uuid4()}"),
         (HEADERS_A, f"/v1/management/rooms/{handle_b}", f"/v1/management/rooms/{invented_room}"),
@@ -280,37 +282,24 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
 
 
 class _RacyBindingStore(FakeBindingStore):
-    """Injects mid-read revocation, reassignment or caller suspension on `record_for`."""
+    """Revokes an account just before a read of the caller's accounts, or suspends the caller
+    just after it."""
 
     revoke_target: Identifier | None = None
-    reassign_target: Identifier | None = None
     suspend_person: str | None = None
 
-    async def record_for(self, *, account: Identifier) -> ManagedAccount | None:
-        if self.revoke_target == account:
-            self.revoke_target = None
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        if self.revoke_target is not None:
+            account, self.revoke_target = self.revoke_target, None
             await self.revoke_binding(account=account)
-        if self.reassign_target == account:
-            self.reassign_target = None
-            held = await super().record_for(account=account)
-            if held is not None:
-                return ManagedAccount(
-                    account_id=held.account_id,
-                    person_id="someone-else",
-                    platform=held.platform,
-                    identifiers=held.identifiers,
-                    state=AccountState.BOUND,
-                    label=held.label,
-                    revision=held.revision + 1,
-                )
-        result = await super().record_for(account=account)
+        result = await super().bound_accounts(person_ids)
         if self.suspend_person is not None:
             victim, self.suspend_person = self.suspend_person, None
             await self.set_lifecycle(person_id=victim, lifecycle=PersonLifecycle.SUSPENDED)
         return result
 
 
-async def test_revoked_account_between_reads_is_left_out_and_suspended_caller_is_unavailable(
+async def test_an_account_revoked_during_a_read_is_left_out_and_suspended_caller_is_unavailable(
     aiohttp_client: Any,
 ) -> None:
     bindings = _RacyBindingStore()
@@ -354,12 +343,7 @@ async def test_revoked_account_between_reads_is_left_out_and_suspended_caller_is
     pos = await (await client.get("/v1/management/accounts", headers=HEADERS_A)).json()
     assert {item["id"] for item in pos["payload"]["items"]} == {acct_keep, acct_drop}
 
-    # Account reassigned to another person mid-read is left out.
-    bindings.reassign_target = ident_drop
-    reassigned = await (await client.get("/v1/management/accounts", headers=HEADERS_A)).json()
-    assert [item["id"] for item in reassigned["payload"]["items"]] == [acct_keep]
-
-    # Account revoked between accounts_for and record_for is left out.
+    # The accounts are one read, so one is in it with its owner or not at all.
     bindings.revoke_target = ident_drop
     revoked = await (await client.get("/v1/management/accounts", headers=HEADERS_A)).json()
     assert [item["id"] for item in revoked["payload"]["items"]] == [acct_keep]
@@ -678,7 +662,6 @@ async def test_planted_identifiers_never_appear_in_answers_logs_metrics_or_trace
             for path in (
                 "/v1/management/identities",
                 "/v1/management/identities/alice",
-                "/v1/management/identities/other",
                 "/v1/management/accounts",
                 f"/v1/management/accounts/{acct_id}",
                 f"/v1/management/accounts/{uuid4()}",

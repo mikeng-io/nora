@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from nora.documents import wire as wire
     from nora.documents.adapters.api import (
+        DocumentBlobRef as DocumentBlobRef,
+    )
+    from nora.documents.adapters.api import (
         documents_blob_route as documents_blob_route,
     )
     from nora.documents.adapters.api import (
@@ -32,6 +35,9 @@ if TYPE_CHECKING:
         restore_revision as restore_revision,
     )
     from nora.documents.app.media import (
+        RASTER_MEDIA_TYPES as RASTER_MEDIA_TYPES,
+    )
+    from nora.documents.app.media import (
         encode_blob_key as encode_blob_key,
     )
     from nora.documents.app.media import (
@@ -40,8 +46,13 @@ if TYPE_CHECKING:
     from nora.documents.app.media import (
         load_document_picture as load_document_picture,
     )
+    from nora.documents.app.media import (
+        sniff_raster as sniff_raster,
+    )
 
-_API_EXPORTS = frozenset({"documents_route", "documents_operations_route", "documents_blob_route"})
+_API_EXPORTS = frozenset({
+    "DocumentBlobRef", "documents_route", "documents_operations_route", "documents_blob_route",
+})
 _CHANGES_EXPORTS = frozenset({
     "RestoreResult",
     "StateChangeResult",
@@ -49,9 +60,11 @@ _CHANGES_EXPORTS = frozenset({
     "restore_revision",
 })
 _MEDIA_EXPORTS = frozenset({
+    "RASTER_MEDIA_TYPES",
     "encode_blob_key",
     "is_full_sha",
     "load_document_picture",
+    "sniff_raster",
 })
 
 
@@ -87,3 +100,8 @@ def __getattr__(name: str) -> Any:
 def catalog_prompt() -> str:
     """The generated catalog prompt: what a model is told to write a document against."""
     return resources.files(__name__).joinpath("catalog-prompt.md").read_text("utf-8")
+
+
+def card_prompt() -> str:
+    """What Nora is told to write a card against, generated from the portal's blocks."""
+    return resources.files(__name__).joinpath("card-prompt.md").read_text("utf-8")

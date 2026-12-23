@@ -6,15 +6,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
-from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 
 import yt_dlp
 
 from nora.domain.ports import ResolvedTrack
+from nora.infra.blocking import NoThreadFreeError, RunBlocking
 
 log = logging.getLogger("nora.music")
 
@@ -24,23 +26,57 @@ log = logging.getLogger("nora.music")
 _ALLOWED_HOSTS = frozenset(
     {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 )
+# Where the source serves a track's bytes from; the only hosts its stream addresses may name.
+_STREAM_HOST_SUFFIX = ".googlevideo.com"
+# Where it keeps a small picture of each track, 320 by 180.
+_PICTURE_URL = "https://i.ytimg.com/vi/{}/mqdefault.jpg"
+# Its results for words, videos of 4 to 20 minutes only.
+_SHORT_SEARCH = "https://www.youtube.com/results?sp=EgQQARgD&"
 
 # A link shared out of a 500-track "Mix" or someone's personal playlist must
 # not flood a guild's queue from one /music play call.
 _MAX_PLAYLIST_TRACKS = 50
 
+_EXTRACTORS = [r"youtube(:.*)?$"]
+
+# What names one video or playlist in a link.
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+
+
+class _Silent:
+    """Takes yt-dlp's own output, which repeats words, links and ids even when it is quiet."""
+
+    def _nothing(self, _message: str) -> None: ...
+
+    debug = info = warning = error = _nothing
+
+
 # Select one audio format to obtain a playable URL. Decide playlist expansion from link shape.
 _YDL_OPTS: dict[str, Any] = {
     "format": "bestaudio/best",
+    "logger": _Silent(),
+    # A link is only ever YouTube's; without this a redirect may lead to any address.
+    "allowed_extractors": _EXTRACTORS,
+    "playlistend": 1,
     "quiet": True,
     "no_warnings": True,
     "skip_download": True,
     "socket_timeout": 20,
 }
 
+# The best audio that is AAC-LC in stereo and one file, which every phone plays as it is; else the
+# best of any kind. In more channels it would weigh three times as much.
+_AAC_FIRST = (
+    "bestaudio[acodec=mp4a.40.2][audio_channels<=?2][protocol^=http]/bestaudio/best"
+)
+
 # List flat entries because resolving each stream upfront adds a network round trip per track.
 _FLAT_YDL_OPTS: dict[str, Any] = {
     "extract_flat": True,
+    "logger": _Silent(),
+    "allowed_extractors": _EXTRACTORS,
+    # A Mix goes on for hundreds of tracks, a request for every few: read no more than is used.
+    "playlistend": _MAX_PLAYLIST_TRACKS,
     "quiet": True,
     "no_warnings": True,
     "skip_download": True,
@@ -101,10 +137,11 @@ class _RotatingExtractor:
         return self._current().extract_info(url, download=download)
 
 
-def _default_extractor() -> _Extractor:
+def _default_extractor(*, aac_first: bool) -> _Extractor:
     # The option dictionary follows yt-dlp's public API because the stub requires an exact
     # private parameter shape.
-    return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(_YDL_OPTS))  # type: ignore[arg-type]
+    opts = {**_YDL_OPTS, "format": _AAC_FIRST} if aac_first else _YDL_OPTS
+    return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(opts))  # type: ignore[arg-type]
 
 
 def _default_flat_extractor() -> _Extractor:
@@ -112,12 +149,17 @@ def _default_flat_extractor() -> _Extractor:
 
 
 class YtDlpSource:
-    """Satisfies `nora.domain.ports.TrackSource`. NEVER raises."""
+    """Satisfies `nora.domain.ports.TrackSource`. Raises only `NoThreadFreeError`, when `run` has
+    no thread for it: it was not asked, so its answer is not «no tracks»."""
 
     def __init__(
         self, *, extractor: _Extractor | None = None, flat_extractor: _Extractor | None = None,
+        run: RunBlocking = asyncio.to_thread, aac_first: bool = False,
     ) -> None:
-        self._extractor = extractor if extractor is not None else _default_extractor()
+        self._run = run
+        self._extractor = (
+            extractor if extractor is not None else _default_extractor(aac_first=aac_first)
+        )
         self._flat_extractor = (
             flat_extractor if flat_extractor is not None else _default_flat_extractor()
         )
@@ -129,9 +171,11 @@ class YtDlpSource:
         is_playlist = _is_playlist_page(urlsplit(target))
         extractor = self._flat_extractor if is_playlist else self._extractor
         try:
-            info = await asyncio.to_thread(extractor.extract_info, target, download=False)
-        except Exception:
-            log.warning("yt-dlp could not resolve %r", target, exc_info=True)
+            info = await self._run(extractor.extract_info, target, download=False)
+        except NoThreadFreeError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
+            log.warning("yt-dlp could not resolve a track: %s", type(exc).__name__)
             return ()
         if is_playlist:
             return _tracks_from_flat_playlist(info)
@@ -145,16 +189,51 @@ class YtDlpSource:
         # Use a flat seeded Mix because the player can skip unavailable tracks at playback time.
         target = f"{_watch_url(video_id)}&list=RD{video_id}"
         try:
-            info = await asyncio.to_thread(
+            info = await self._run(
                 self._flat_extractor.extract_info, target, download=False,
             )
-        except Exception:
-            log.warning("yt-dlp could not resolve related tracks for %r", locator, exc_info=True)
+        except NoThreadFreeError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the address
+            log.warning("yt-dlp could not resolve related tracks: %s", type(exc).__name__)
             return ()
         tracks = _tracks_from_flat_playlist(info)
         # A Mix always lists its own seed video first -- autoplay must offer
         # something NEW, never re-queue the track that just finished.
         return tuple(t for t in tracks if t.source_id != video_id)
+
+    async def search(
+        self, *, words: str, limit: int, short: bool = False,
+    ) -> Sequence[ResolvedTrack]:
+        """Up to `limit` tracks for words, listed flat: never an address, whatever they say.
+        `short` leaves out what is under 4 or over 20 minutes, as the source counts them."""
+        most = max(1, min(limit, _MAX_PLAYLIST_TRACKS))
+        target = f"ytsearch{most}:{words}"
+        if short:
+            target = _SHORT_SEARCH + urlencode({"search_query": words})
+        try:
+            info = await self._run(
+                self._flat_extractor.extract_info, target, download=False,
+            )
+        except NoThreadFreeError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
+            log.warning("yt-dlp could not search: %s", type(exc).__name__)
+            return ()
+        return _tracks_from_flat_playlist(info)[:most]
+
+    def streams_from(self, url: str) -> bool:
+        """Whether `url` is an https address this source serves a track or its bytes from."""
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        return parsed.scheme == "https" and (
+            host in _ALLOWED_HOSTS or host.endswith(_STREAM_HOST_SUFFIX)
+        )
+
+    def picture_at(self, locator: str) -> str | None:
+        """Where the track's small picture is, always on this source's one picture host."""
+        video_id = _video_id_from_locator(locator)
+        return _PICTURE_URL.format(video_id) if video_id and _ID.match(video_id) else None
 
     async def refresh_session(self) -> None:
         """Rotate both owned extractors together so later locators use fresh visitor sessions.
@@ -170,28 +249,27 @@ def _is_playlist_page(parsed: SplitResult) -> bool:
     return parsed.path.rstrip("/").endswith("/playlist") and "list" in parse_qs(parsed.query)
 
 
-def _without_playlist_params(url: str) -> str:
-    """Strip playlist and radio parameters so a shared video stays a single track."""
-    parsed = urlsplit(url)
-    kept = {
-        k: v for k, v in parse_qs(parsed.query).items()
-        if k not in ("list", "index", "start_radio")
-    }
-    query = urlencode(kept, doseq=True)
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, parsed.fragment))
-
-
 def _target_for(query_or_url: str) -> str | None:
-    """A real URL must be a YouTube host; other input is a search needing no extractor syntax."""
+    """Words are a search; a link is used only by the one video or playlist it names."""
+    # A channel or a page of results would be resolved entry by entry.
     parsed = urlsplit(query_or_url)
-    if parsed.scheme in ("http", "https"):
-        host = (parsed.hostname or "").lower()
-        if host not in _ALLOWED_HOSTS:
-            return None
-        if _is_playlist_page(parsed):
-            return query_or_url
-        return _without_playlist_params(query_or_url)
-    return f"ytsearch1:{query_or_url}"
+    if parsed.scheme not in ("http", "https"):
+        return f"ytsearch1:{query_or_url}"
+    host = (parsed.hostname or "").lower()
+    if host not in _ALLOWED_HOSTS:
+        return None
+    named = parse_qs(parsed.query)
+    if _is_playlist_page(parsed):
+        playlist = named["list"][0]
+        return f"https://www.youtube.com/playlist?list={playlist}" if _ID.match(playlist) else None
+    parts = parsed.path.strip("/").split("/")
+    if host == "youtu.be":
+        video = parts[0] if len(parts) == 1 else ""
+    elif parts == ["watch"]:
+        video = named.get("v", [""])[0]
+    else:
+        video = parts[1] if len(parts) == 2 and parts[0] in ("shorts", "live", "embed") else ""
+    return _watch_url(video) if _ID.match(video) else None
 
 
 def _watch_url(video_id: str) -> str:
@@ -239,6 +317,7 @@ def _track_from_flat_entry(entry: dict[str, Any] | None) -> ResolvedTrack | None
         source="youtube",
         source_id=video_id,
         locator=_watch_url(video_id),
+        by=_maker(entry),
     )
 
 
@@ -259,4 +338,11 @@ def _track_from_resolved_info(info: dict[str, Any] | None) -> ResolvedTrack | No
         source="youtube",
         source_id=video_id,
         locator=locator,
+        by=_maker(info),
     )
+
+
+def _maker(info: dict[str, Any]) -> str | None:
+    """Who made a track; YouTube names an artist's own channel `<name> - Topic`."""
+    name = str(info.get("channel") or info.get("uploader") or "").removesuffix(" - Topic")
+    return name or None

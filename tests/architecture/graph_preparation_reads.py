@@ -117,10 +117,15 @@ def _source_columns(body: list[ast.AST], load: Callable[[str], str | None]) -> N
     }
     # The emission policy names an arrival by its source's network and event kind, never payload.
     names = _body(load("nora.infra.sql.item_registration") or "", "emission_names")
-    assert {ast.unparse(node) for node in names if isinstance(node, ast.Return)} == {
+    assert {ast.unparse(node) for node in names
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return))} == {
+        "c = table.c",
+        "kind: sa.ColumnElement[Any] = c.get('source_kind', c.get('event', sa.null()))",
+        "kind = sa.case((sa.and_(kind == 'offer', c.operation == 'revise'), PICK_EVENT), "
+        "else_=kind)",
         "return ((c.source if table.name == 'activity_event' else "
         "c.get('network', c.get('platform', sa.null()))).label('platform'), "
-        "c.get('source_kind', c.get('event', sa.null())).label('event_kind'))",
+        "kind.label('event_kind'))",
     }
 
 

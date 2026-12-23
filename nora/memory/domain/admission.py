@@ -47,6 +47,7 @@ from nora.memory.domain.review_admission import (
     claim_evidence_refusal,
     review_operation,
 )
+from nora.memory.domain.sightings import SightingRefusal, misplaced_sighting
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -59,14 +60,13 @@ FormRefusal = Literal[
     LessonFormRefusal, ReviewRefusal, skills.SkillFormRefusal,
 ]
 WriteRefusal = Literal[
-    "stale_base", "credential", "doctrine", "content", "unsafe_page_reference",
+    "stale_base", "credential", "doctrine", "content", "unsafe_page_reference", "not_a_speaker",
     "unresolved_match", "unrecorded_match", "not_open", "closing_evidence_not_met",
-    "untyped_condition", "duplicate_delivery",
-    "already_delivered", "uncertain_prior",
-    "not_this_delivery", "passive_commit_only", "citation_outside_pass",
+    "untyped_condition", "duplicate_delivery", "already_delivered", "uncertain_prior",
+    "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
-    LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded",
-    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal,
+    LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
+    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal,
 ]
 RefusalReason = Literal[FormRefusal, WriteRefusal]
 
@@ -111,6 +111,7 @@ _OCCASIONS = {
     "wake": ("committed", "inferred"),
     "operator": ("inferred",),
     "review": ("inferred",),
+    "recognition": ("inferred",),
 }
 _OCCASION_PARTS = {
     "operator": frozenset(skills.LEARNED_PARTS), "review": frozenset({"grade"}),
@@ -273,9 +274,9 @@ class _Admission:
             if isinstance(data, AddEdge) and data.basis not in get_args(graph.GraphBasis):
                 raise _RefusalError("illegal_basis", "basis")
             raise _RefusalError("occasion_basis", "basis")
-        allowed_parts = _OCCASION_PARTS.get(self.context.occasion)
-        if (isinstance(data, CreateClaim) and allowed_parts is not None
-                and data.part not in allowed_parts):
+        parts = _OCCASION_PARTS.get(self.context.occasion)
+        if (isinstance(data, CreateClaim) and parts is not None
+                and data.part not in parts) or misplaced_sighting(proposal, self.context, base):
             raise _RefusalError("occasion_part", "part")
         evidence = self._citations(data, base.kind if survivor and base else kind)
         if echo_id := self_act_citation_refusal(data, evidence, base, self.rows):
@@ -594,6 +595,9 @@ class _Admission:
             room, dm = next(iter(private_rooms)), True
             if room is None:
                 raise _RefusalError("unresolved_room", "origin_room")
+        if self.context.portal_room not in (None, room):
+            # What a pass there writes may hold what was said there: uncited, it would carry it out.
+            raise _RefusalError("missing_evidence", "citations")
         if infer_room and answer is not None and answer.id != room:
             raise _RefusalError("scope_widening", "origin_room")
         lineage = Lineage()

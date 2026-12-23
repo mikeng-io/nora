@@ -19,6 +19,7 @@ from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.app.subject_claims import _SHOWN_PARTS
 from nora.memory.domain.operations import MemoryOperationKind
 from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.sightings import SIGHTING_PART
 
 _OWN_DISPUTE = DISPUTE.alias("own_dispute")
 _CLAIM_REGISTRY = REGISTRY.alias("claim_registry")
@@ -42,7 +43,9 @@ def _about(person: str) -> sa.ColumnElement[bool]:
 
 def readable_claims(viewer: str) -> ClaimRows:
     """The claims the claims read shows `viewer`, before its room and lineage rules."""
-    return ClaimRows(CLAIM, sa.and_(_about(viewer), visible_to_reads(CLAIM)))
+    # A sighting is never shown there, and one person can have any number of them.
+    return ClaimRows(CLAIM, sa.and_(
+        _about(viewer), visible_to_reads(CLAIM), CLAIM.c.part != SIGHTING_PART))
 
 
 def actionable_claims(kind: MemoryOperationKind, actor: str) -> ClaimRows:
@@ -128,56 +131,68 @@ class SqlSubjectClaims:
                 CLAIM.c.unit == unit, rows.allowed,
                 *(() if acting is None else (CLAIM.c.id == acting.claim_id,)),
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
-            if not claims:
-                return ()
-            kinds = _room_kinds(claims[0]["room_kinds"])
-            holders: dict[str, str | None] = {}
-            visible: list[tuple[sa.RowMapping, bool]] = []
-            for claim in claims:
-                origin, origin_is_dm = claim["origin_room"], False
-                for ref in _claim_rooms(origin, claim["lineage"]):
-                    room, kind = kinds.get(ref, (ref, None))
-                    holder = await self._dm_holder(room, holders)
-                    if kind is None and holder is None and split_room(room) in viewer_rooms:
-                        kind = "group"
-                    # A room nothing shows to be shared may be another person's direct room.
-                    is_dm = kind != "group" or holder is not None
-                    if is_dm and holder != viewer:
-                        break
-                    if ref == origin:
-                        origin_is_dm = is_dm
-                else:
-                    visible.append((claim, origin_is_dm))
-            if not visible or acting is not None:
-                return tuple({"id": claim["id"]} for claim, _ in visible)
-            kept = tuple(claim for claim, _ in visible)
-            ids = tuple(claim["id"] for claim in kept)
-            citations = (await conn.execute(_citations(unit, ids, viewer_rooms))).mappings()
-            by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
-            for citation in citations:
-                entry = {"ref": citation["target"], "kind": "unknown"}
-                if citation["message"] is not None:
-                    entry.update(kind="message", text=citation["body"], said_at=citation["ts"],
-                                 person_id=citation["person_id"])
-                by_claim[citation["claim"]].append(entry)
-            dispute_times = dict((await conn.execute(sa.select(
-                DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
-            ).where(
-                DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids), visible_to_reads(DISPUTE),
-            ).group_by(DISPUTE.c.claim_id))).tuples().all())
-            grades = await _guess_grades(conn, unit, kept)
-            return tuple({
-                **{k: v for k, v in claim.items() if k not in ("room_kinds", "lineage")},
-                "dm_origin": origin_is_dm,
-                "evidence": by_claim.get(claim["id"], []),
-                "content": _content_text(claim["content"]),
-                "grade": grades.get(claim["id"], claim["grade"]),
-                "disputed_at": (
-                    dispute_times.get(claim["id"])
-                    if claim["state"] == "awaiting_weighing" else None
-                ),
-                "origin_room": _origin(claim["origin_room"], origin_is_dm, viewer_rooms),
-            } for claim, origin_is_dm in visible)
+            if claims and acting is None:
+                ids = tuple(claim["id"] for claim in claims)
+                citations = (await conn.execute(
+                    _citations(unit, ids, viewer_rooms))).mappings().all()
+                dispute_times = dict((await conn.execute(sa.select(
+                    DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
+                ).where(
+                    DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids),
+                    visible_to_reads(DISPUTE),
+                ).group_by(DISPUTE.c.claim_id))).tuples().all())
+                graded = await _guess_grades(conn, unit, claims)
+        # Asked with the connection given back: the answer takes one of its own from this pool.
+        visible = await self._visible(claims, viewer, viewer_rooms)
+        if not visible or acting is not None:
+            return tuple({"id": claim["id"]} for claim, _ in visible)
+        by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+        for citation in citations:
+            entry = {"ref": citation["target"], "kind": "unknown"}
+            if citation["message"] is not None:
+                entry.update(kind="message", text=citation["body"], said_at=citation["ts"],
+                             person_id=citation["person_id"])
+            by_claim[citation["claim"]].append(entry)
+        shown = {claim["id"]: claim["grade"] for claim, _ in visible}
+        # A grade the viewer may not see leaves the guess it grades as it stands.
+        grades = {guess: shown[grade] for guess, grade in graded if grade in shown}
+        return tuple({
+            **{k: v for k, v in claim.items() if k not in ("room_kinds", "lineage")},
+            "dm_origin": origin_is_dm,
+            "evidence": by_claim.get(claim["id"], []),
+            "content": _content_text(claim["content"]),
+            "grade": grades.get(claim["id"], claim["grade"]),
+            "disputed_at": (
+                dispute_times.get(claim["id"])
+                if claim["state"] == "awaiting_weighing" else None
+            ),
+            "origin_room": _origin(claim["origin_room"], origin_is_dm, viewer_rooms),
+        } for claim, origin_is_dm in visible)
+
+    async def _visible(
+        self, claims: Sequence[sa.RowMapping], viewer: str,
+        viewer_rooms: Collection[tuple[str, str]],
+    ) -> list[tuple[sa.RowMapping, bool]]:
+        """The claims whose rooms `viewer` may see, each with whether its origin is direct."""
+        kinds = _room_kinds(claims[0]["room_kinds"]) if claims else {}
+        holders: dict[str, str | None] = {}
+        visible: list[tuple[sa.RowMapping, bool]] = []
+        for claim in claims:
+            origin, origin_is_dm = claim["origin_room"], False
+            for ref in _claim_rooms(origin, claim["lineage"]):
+                room, kind = kinds.get(ref, (ref, None))
+                holder = await self._dm_holder(room, holders)
+                if kind is None and holder is None and split_room(room) in viewer_rooms:
+                    kind = "group"
+                # A room nothing shows to be shared may be another person's direct room.
+                is_dm = kind != "group" or holder is not None
+                if is_dm and holder != viewer:
+                    break
+                if ref == origin:
+                    origin_is_dm = is_dm
+            else:
+                visible.append((claim, origin_is_dm))
+        return visible
 
 
 def _claim_rooms(origin: str | None, raw_lineage: Any) -> tuple[str, ...]:
@@ -229,19 +244,18 @@ def _origin(ref: str | None, is_dm: bool, rooms: Collection[tuple[str, str]]) ->
 
 async def _guess_grades(
     conn: AsyncConnection, unit: str, claims: Sequence[sa.RowMapping],
-) -> dict[str, str]:
+) -> Sequence[tuple[str, str]]:
     # design/cognition/claims.md:18-23 puts the assessment on a separate claim.
-    grades = {row["id"]: row["grade"] for row in claims
-              if row["part"] == "grade" and row["state"] == "live"}
+    grades = {row["id"] for row in claims if row["part"] == "grade" and row["state"] == "live"}
     guesses = tuple(row["id"] for row in claims if row["part"] == "guess")
     if not grades or not guesses:
-        return {}
+        return ()
     edge = EDGE.c
     links = await conn.execute(sa.select(edge.dst_id, edge.src_id).where(
         edge.unit == unit, edge.type == "grades", edge.state == "live",
         edge.dst_id.in_(guesses), edge.src_id.in_(tuple(grades)), visible_to_reads(EDGE),
     ).order_by(edge.asserted_at, edge.id))
-    return {guess: grades[grade] for guess, grade in links}
+    return links.tuples().all()
 
 
 def _citations(

@@ -317,7 +317,9 @@ async def test_waiting_out_an_outage_fetches_an_attachment_only_once(engine):
 
 async def test_a_person_blocked_until_a_change_is_confirmed_is_recorded_not_waited_for(engine):
     pipeline, _backend, statements, _, _ = await _pipeline(engine)
+    held = next(s for s in await statements.all_statements() if s.subject == Identity(PERSON))
     assert (await statements.change(
+        add=(dataclasses.replace(held, effect=Effect.DENY),),
         narrow=(Identity(PERSON),), operation_id="generated-operation",
     )).status is OutcomeStatus.COMPLETE
 

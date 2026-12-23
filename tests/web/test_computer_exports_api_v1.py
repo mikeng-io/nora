@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from nora.app.api import public_blobs
+from nora.app.blobs_api import public_blobs
+from nora.computer.app import export_reads
+from nora.computer.app.export_reads import encode_export_key
 from nora.domain.api import encode_cursor
+from nora.domain.blobs import PIECE_BYTES, CheckedBlob, HeldBlob
 from nora.domain.computer_exports import ComputerExport
+from nora.domain.identity import room_handle
 from nora.testing import FakeBlobStore, FakeComputerExportStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore
@@ -101,7 +107,8 @@ async def test_the_list_is_the_viewers_rooms_sent_files_and_never_a_kept_one(
     assert page["complete"] is True
     assert page["items"][1] == {
         "id": str(sent.id), "kind": "chat", "title": "sent", "media_type": sent.media_type,
-        "size": len(PDF), "platform": "signal", "room": "Kitchen",
+        "size": len(PDF), "platform": "signal",
+        "room": {"id": room_handle(":".join(ROOM_A)), "name": "Kitchen"},
         "created_at": "2026-12-01T09:01:00Z", "revised": False,
     }
     # Neither the chat id nor the workspace path is anywhere in the answer.
@@ -242,7 +249,7 @@ async def test_a_walk_keeps_its_places_while_new_files_arrive(aiohttp_client: An
 
     first = await _payload(client, f"{LIST}?limit=2")
     assert [e["title"] for e in first["items"]] == ["t2", "t1"]
-    assert first["complete"] is False
+    assert first["complete"] is True
     later = 60 * 24 * 365  # past the walk's start, whenever the test runs
     await files.add(PDF, title="new", at=later)
     rest = await _payload(client, f"{LIST}?limit=2&cursor={first['next_cursor']}")
@@ -280,3 +287,59 @@ async def test_the_shared_blob_path_still_serves_documents_and_declares_both(
 def test_exports_without_the_access_it_needs_are_refused_at_composition() -> None:
     with pytest.raises(ValueError, match="provided together"):
         public_blobs(bindings=FakeBindingStore(), exports=FakeComputerExportStore())
+
+
+class _Slow:
+    """A checked file whose pieces come once `come` is set."""
+
+    def __init__(self, data: bytes) -> None:
+        self._whole = HeldBlob.checked(hashlib.sha256(data).hexdigest(), data)
+        self.sha256, self.size, self.head = self._whole.sha256, len(data), self._whole.head
+        self.asked, self.come = asyncio.Event(), asyncio.Event()
+
+    async def pieces(self, start: int, stop: int) -> AsyncGenerator[bytes, None]:
+        self.asked.set()
+        await self.come.wait()
+        async for piece in self._whole.pieces(start, stop):
+            yield piece
+
+
+class _SlowBlobs(FakeBlobStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.slow: dict[str, _Slow] = {}
+
+    async def open(self, *, key: str) -> CheckedBlob | None:
+        return self.slow.get(key) or await super().open(key=key)
+
+
+async def test_typing_a_long_text_holds_up_only_another_long_one_and_that_one_not_for_ever(
+    aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(export_reads, "LONGEST_TYPE_WAIT", 0)
+    blobs = _SlowBlobs()
+    files = _Files(blobs)
+    texts = [CSV + b"generated,1\n" * (PIECE_BYTES // 10) + b"%d" % n for n in range(3)]
+    known, typing, other = [await files.add(text, path="out/r.csv") for text in texts]
+    small = await files.add(CSV, path="out/r.csv")
+    client = await _world(aiohttp_client, files)
+
+    async def ask(row: ComputerExport) -> tuple[int, str]:
+        key = encode_export_key(str(row.id), row.sha256)
+        response = await client.get(f"{BLOBS}/{key}", headers=HEADERS_A)
+        await response.read()
+        return response.status, response.content_type
+
+    assert await ask(known) == (200, "text/csv")
+    slow = blobs.slow[typing.sha256] = _Slow(texts[1])
+    first = asyncio.ensure_future(ask(typing))
+    await slow.asked.wait()
+
+    async with asyncio.timeout(30):  # a guard against a hang, not a bar
+        assert await ask(small) == (200, "text/csv")
+        assert await ask(known) == (200, "text/csv")
+        assert (await ask(other))[0] == 503
+    slow.come.set()
+
+    assert await first == (200, "text/csv")
+    assert await ask(other) == (200, "text/csv")

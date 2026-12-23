@@ -89,7 +89,10 @@ uv run python scripts/managed_identity_handoff.py apply \
 ```
 
 `--database-url` also accepts `DATABASE_URL`. Optional:
-`--kratos-admin-key-env`, `--keto-key-env`, `--timeout-seconds`.
+`--kratos-admin-key-env`, `--keto-key-env`, `--timeout-seconds`, and `--region`
+when the addresses are the ones an [AWS stack](../operations/ory.md#on-aws) gives:
+each call is then signed as the role of the machine the command runs on. Without a
+role the command says so and changes nothing.
 With all four target flags, `plan` additionally runs the same non-mutating
 preflight apply runs — the durable attribution, the empty-or-owned reads
 and the Kratos absence/collision check — and prints `target: fresh`,
@@ -120,7 +123,8 @@ uv run python -m scripts.managed_operator_bootstrap plan \
 Set `BOOTSTRAP_SCOPE` and `BOOTSTRAP_PERSON` to the approved IDs. Set
 `DATABASE_URL` through the installation's private environment or supply
 `--database-url`. For protected Ory listeners, pass the key variable names
-using `--kratos-admin-key-env` and `--keto-key-env`.
+using `--kratos-admin-key-env` and `--keto-key-env`. On AWS, pass `--region`
+instead, as for the handoff.
 
 Review the read-only plan, then repeat the invocation with `apply` in place of
 `plan`. It delegates `manage_members`, `manage_grants`, and `delegate` at that
@@ -128,6 +132,10 @@ scope. Exit `0` confirms the plan or the completed delegation, `2` means
 refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
 recorded result.
+
+With a Discord server in the policy, `apply` answers `incomplete: rooms-unknown`: this
+command cannot list the server's channels, so it records the delegation and the running
+Nora publishes it, at her start or within `retry_seconds`.
 
 ## What is preserved — and what is refused
 

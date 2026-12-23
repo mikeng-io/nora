@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.model import ForPeople, NativeTool
 
 # The text cap remains configurable through the catalog. The other delivery
 # modes keep their own allowances, so relaying cannot spend the reply budget.
@@ -15,6 +15,10 @@ TOOLS = {
     "transcript_search": NativeTool(
         8,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "Search the chat",
+            "Searches what was said in the room.",
+        ),
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -27,6 +31,10 @@ TOOLS = {
     "transcript_read": NativeTool(
         8,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "Read earlier messages",
+            "Reads back earlier messages.",
+        ),
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -39,6 +47,10 @@ TOOLS = {
     "room_list": NativeTool(
         4,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "Her rooms",
+            "Lists the rooms she is in.",
+        ),
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -51,6 +63,10 @@ TOOLS = {
     "poll_list": NativeTool(
         2,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "Polls in the room",
+            "Lists the polls held in the room.",
+        ),
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -63,6 +79,10 @@ TOOLS = {
     "poll_read": NativeTool(
         4,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "How a poll stands",
+            "Reads how a poll stands.",
+        ),
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -75,6 +95,10 @@ TOOLS = {
     "poll_create": NativeTool(
         2,
         tool_class="noticed",
+        for_people=ForPeople(
+            "chat", "Start a poll",
+            "Starts a poll in the room.",
+        ),
         room_disclosed=True,
         terminal=True,
         side_effect_state="unknown",
@@ -86,6 +110,10 @@ TOOLS = {
     "poll_vote": NativeTool(
         2,
         tool_class="noticed",
+        for_people=ForPeople(
+            "chat", "Vote in a poll",
+            "Votes in a poll when somebody asks her to.",
+        ),
         room_disclosed=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -96,6 +124,10 @@ TOOLS = {
     "observation_query": NativeTool(
         2,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "What changed in the room",
+            "Looks up what changed in the room, such as its name, its members or its pins.",
+        ),
         as_of=True,
         source_tier="remembered",
         read_only=True,
@@ -108,6 +140,10 @@ TOOLS = {
     "message_send": NativeTool(
         6,
         tool_class="noticed",
+        for_people=ForPeople(
+            "chat", "Send a message",
+            "Sends a message, which is the only way she speaks in a chat.",
+        ),
         room_disclosed=True,
         terminal=True,
         side_effect_state="unknown",
@@ -116,9 +152,26 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
+    "draft_create": NativeTool(
+        2,
+        tool_class="shared_work",
+        for_people=ForPeople(
+            "chat", "Prepare a message for another room",
+            "Writes words for another room, sent only once somebody approves them.",
+        ),
+        side_effect_state="confirmed",
+        idempotency="non_idempotent",
+        retry="never",
+        output_contract="three_state",
+        level=2,
+    ),
     "gif_search": NativeTool(
         2,
         tool_class="look",
+        for_people=ForPeople(
+            "chat", "Find a GIF",
+            "Finds a GIF to answer with.",
+        ),
         room_disclosed=True,
         outside=True,
         read_only=True,

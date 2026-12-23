@@ -23,8 +23,8 @@ from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import (
-    DISCORD_ONLY_TOOLS,
     DREAMER_ONLY_TOOLS,
+    MUSIC_TOOLS,
     TOOL_LOAD_MAX_NAMES,
     ToolScope,
     ToolShelf,
@@ -91,7 +91,7 @@ def test_a_signal_catalogue_names_no_tool_a_signal_turn_cannot_load():
     surface = _surface(platform="signal", defer=True)
     named = {line.split(" — ")[0][2:] for line in surface.catalogue.splitlines()}
     assert named == surface.admitted
-    assert not named & DISCORD_ONLY_TOOLS
+    assert not named & MUSIC_TOOLS
     assert not named & DREAMER_ONLY_TOOLS
     assert named <= surface.resident | surface.shelf.names()
 
@@ -123,7 +123,7 @@ def test_a_dreamer_only_verb_needs_the_dreamer():
 
 def test_the_declared_table_scope_admits_everything():
     scope = ToolScope(platform=None)
-    assert all(scope.admits(n) for n in DISCORD_ONLY_TOOLS | DREAMER_ONLY_TOOLS)
+    assert all(scope.admits(n) for n in MUSIC_TOOLS | DREAMER_ONLY_TOOLS)
 
 
 # ---- 3. tool_load -----------------------------------------------------------

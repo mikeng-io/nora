@@ -47,6 +47,8 @@ class _Response:
     def __init__(self, status=200, body=b"{}"):
         self.status = status
         self._body = body
+        self.headers = {}
+        self.links = {}
 
     async def read(self):
         return self._body

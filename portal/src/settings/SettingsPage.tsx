@@ -1,11 +1,14 @@
-import { Bell, Languages, Map as MapIcon, MapPinOff, RadioTower, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Bell, Hourglass, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
 import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { demo, sampled } from "../api/demo";
+import { ANSWERS, demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
+import { LegalLinks } from "../gate/Legal";
 import { language, LANGUAGES, setLanguage, t, type Language } from "../i18n";
-import { ThemeSwitch } from "../shell/Frame";
+import { NightSwitch, ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
@@ -35,14 +38,17 @@ export function SettingsPage() {
       <div className="panes one">
         <Pane>
           <Row mark={<SunMoon className="i" aria-hidden="true" />} name={t("settings.theme")} line={t("settings.themeNote")}><ThemeSwitch /></Row>
+          <Row mark={<Moon className="i" aria-hidden="true" />} name={t("settings.night")} line={t("settings.nightNote")}><NightSwitch /></Row>
           <Row mark={<Languages className="i" aria-hidden="true" />} id="lang" name={t("settings.language")} line={t("settings.languageNote")}>
             <Select id="language" aria-labelledby="lang" value={language.get()} onChange={(e) => speak(e.target.value as Language)}>
               {Object.entries(LANGUAGES).map(([tag, name]) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
             </Select>
           </Row>
-          <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
-            <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
-          </Row>
+          {sampled && (
+            <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
+              <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
+            </Row>
+          )}
           <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
             <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
           </Row>
@@ -50,9 +56,13 @@ export function SettingsPage() {
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
             line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
           />
+          <Row mark={<LogOut className="i" aria-hidden="true" />} name={t("settings.leave")} line={t("settings.leaveNote")}>
+            <Link to="/you" search={{ view: "control" }} className="b sm">{t("settings.toYou")}</Link>
+          </Row>
         </Pane>
         {sampled && <SampleControls />}
       </div>
+      <LegalLinks />
     </div>
   );
 }
@@ -62,6 +72,8 @@ function SampleControls() {
   const lost = demo.signalLost.use();
   const down = demo.locationDown.use();
   const offline = demo.offline.use();
+  const manages = demo.manages.use();
+  const answers = demo.answers.use(), client = useQueryClient();
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
     <Row mark={mark} id={id} name={name} line={line}>
@@ -75,6 +87,12 @@ function SampleControls() {
       </Row>
       {flip(<RadioTower className="i" aria-hidden="true" />, t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
       {flip(<MapPinOff className="i" aria-hidden="true" />, t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}
+      {flip(<SlidersHorizontal className="i" aria-hidden="true" />, t("sample.manages"), t("sample.managesNote"), manages, () => demo.manages.set(!manages), "s-man")}
+      <Row mark={<Hourglass className="i" aria-hidden="true" />} id="s-ans" name={t("sample.answers")} line={t("sample.answersNote")}>
+        <Select aria-labelledby="s-ans" value={answers} onChange={(e) => { demo.answers.set(ANSWERS.find((a) => a === e.target.value)!); void client.resetQueries(); }}>
+          {ANSWERS.map((a) => <option key={a} value={a}>{t(`sample.answers.${a}`)}</option>)}
+        </Select>
+      </Row>
       {flip(<WifiOff className="i" aria-hidden="true" />, t("sample.offline"), t("sample.offlineNote"), offline, () => demo.offline.set(!offline), "s-off")}
     </Pane>
   );

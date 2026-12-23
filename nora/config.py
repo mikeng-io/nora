@@ -24,13 +24,15 @@ from pydantic import (
     model_validator,
 )
 
-from nora.config_api import ApiConfig
+from nora.config_api import ApiConfig, check_notices
+from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import (
     GoogleCloudConfig,
     VertexImageGenConfig,
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_models import BEDROCK, ModelRoute, ProviderConfig, check_bedrock_purposes
 from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
@@ -173,19 +175,6 @@ class LimitsConfig(BaseModel):
     output_tokens: int
 
 
-class ProviderConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    base_url: str
-    api_key_env: str
-    api: Literal["openai-chat-completions"] = "openai-chat-completions"
-
-
-class ModelRoute(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    provider: str = ""
-    model: str = ""
-
-
 class LLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -287,6 +276,10 @@ class StoreConfig(BaseModel):
 
     # Name the PostgreSQL URL variable so credentials stay out of configuration.
     database_url_env: str = "DATABASE_URL"
+    # False: a start only checks the schema, which `nora migrate` brings to head.
+    migrate_at_start: bool = True
+    # False: a connection closes after use, so none stays open while Nora is idle.
+    keep_connections: bool = True
     # A PostgreSQL URL supplies no directory for local media storage.
     data_dir: Path
     max_per_conversation: int
@@ -349,15 +342,50 @@ class DescribersConfig(BaseModel):
 
 
 class RustfsBlobConfig(BaseModel):
-    """S3 encrypted-blob storage, env credentials; misconfigured, it falls back to filesystem."""
+    """S3 encrypted-blob storage. With `region`, AWS's own store signed in to as this process's
+    role, or no start; with `endpoint`, another one by key, or the filesystem."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     endpoint: str = ""
+    region: str = ""
     bucket: str = "nora-media"
     access_key_env: str = "RUSTFS_ROOT_USER"
     secret_key_env: str = "RUSTFS_ROOT_PASSWORD"  # noqa: S105 — names an env var, not a secret
+
+    @model_validator(mode="after")
+    def _region_says_the_whole_store(self) -> RustfsBlobConfig:
+        """A region half set would leave files on a disk that may not last."""
+        if self.region and not self.enabled:
+            raise ValueError("[media.rustfs] region is set without enabled = true")
+        # Bucket names are shared by all of AWS, so the default is somebody else's.
+        if self.region and not (self.bucket and "bucket" in self.model_fields_set):
+            raise ValueError("[media.rustfs] region is set without bucket")
+        if self.region and self.endpoint:
+            raise ValueError("[media.rustfs] region and endpoint name two stores: set one")
+        if self.region and ":" in self.bucket:  # an ARN brings a host and a region of its own
+            raise ValueError("[media.rustfs] bucket must be a bucket's name, not an ARN")
+        return self
+
+
+class RecognitionConfig(BaseModel):
+    """The face recogniser service. While it is off nobody is learned or named."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    url: str = "http://face-recogniser:8000"
+    # The service's own limit is 10 s per picture, waiting for a slot included.
+    timeout_seconds: float = Field(default=15.0, gt=0)
+
+    @model_validator(mode="after")
+    def _matches_on_this_machine(self) -> RecognitionConfig:
+        """Faces are matched on this machine: only the compose service or loopback may do it."""
+        if self.enabled and urlsplit(self.url).hostname not in (
+                "face-recogniser", "localhost", "127.0.0.1", "::1"):
+            raise ValueError("[media.recognition] url must be on this machine")
+        return self
 
 
 class MediaConfig(BaseModel):
@@ -413,6 +441,14 @@ class MediaConfig(BaseModel):
     sticker_timeout_seconds: float = 20.0
     # Accepted for compatibility. Descriptions are rendered separately from the stored body.
     sticker_description_max_chars: int = 200
+    recognition: RecognitionConfig = RecognitionConfig()
+
+    @model_validator(mode="after")
+    def _a_region_keeps_files(self) -> MediaConfig:
+        """The region says that files are held; with custody off none would be."""
+        if self.rustfs.region and not self.enabled:
+            raise ValueError("[media.rustfs] region is set while [media] enabled = false")
+        return self
 
     def describer_for(self, modality: str) -> DescriberConfig | None:
         """Resolve a supported modality, preferring an explicit image key over the
@@ -527,13 +563,7 @@ class AnalyticsConfig(BaseModel):
 
     enabled: bool = False
     tick_seconds: float = Field(default=120.0, gt=0)
-    safety_lag: int = Field(default=600, ge=1)
-    settled_seconds: float = Field(default=900.0, ge=0)
-    # Fires at lag 0 on purpose, because labelling is recency-gated.
-    max_age_seconds: float = Field(default=86_400.0, gt=0)
     batch_limit: int = Field(default=400, ge=1)
-    backfill_batch_limit: int = Field(default=20_000, ge=1)
-    backfill_threshold: int = Field(default=4_000, ge=1)
     grace_seconds: float = Field(default=60.0, ge=0)
     stay_radius_m: float = Field(default=120.0, gt=0)
     stay_min_dwell_seconds: float = Field(default=600.0, gt=0)
@@ -559,9 +589,6 @@ class AnalyticsConfig(BaseModel):
     corridor_cluster_batch_limit: int = Field(default=500, ge=1)
     # A solitary stray fix would contribute a fabricated zero-speed sample.
     min_trip_fixes: int = Field(default=2, ge=2)
-    # Bound a stuck driving flag by elapsed fix time. A silent device cannot advance
-    # that clock, so settlement then depends on a gap when fixes resume.
-    max_trip_duration_seconds: float = Field(default=10800.0, gt=0)
     # Stay radius (120 m) plus resting-scatter median (~50 m); the wander radius merges neighbours.
     colocation_radius_m: float = Field(default=150.0, gt=0)
     # ...and they overlap at least this long: the stay's own min dwell, so a
@@ -1323,6 +1350,11 @@ COGNITION_TURNS = 200
 COGNITION_TOTAL_TOKENS = 10_240_000
 COGNITION_OUTPUT_TOKENS = 120_000
 COGNITION_TIMEOUT_SECONDS = 3600.0
+# A review grades one page of due rows, so it stops well before a wake would.
+REVIEW_TURNS = 40
+REVIEW_TOTAL_TOKENS = 2_048_000
+REVIEW_OUTPUT_TOKENS = 24_000
+REVIEW_TIMEOUT_SECONDS = 900.0
 
 
 class DreamBudgetConfig(BaseModel):
@@ -1392,6 +1424,11 @@ class DreamerConfig(BaseModel):
                 output_tokens=COGNITION_OUTPUT_TOKENS,
                 timeout_seconds=COGNITION_TIMEOUT_SECONDS,
             )
+        if adaptor == "review" and adaptor not in self.budgets:
+            return DreamBudgetConfig(
+                turns=REVIEW_TURNS, total_tokens=REVIEW_TOTAL_TOKENS,
+                output_tokens=REVIEW_OUTPUT_TOKENS, timeout_seconds=REVIEW_TIMEOUT_SECONDS,
+            )
         return self.budgets.get(adaptor, DreamBudgetConfig())
 
 
@@ -1421,8 +1458,8 @@ class CognitionConfig(BaseModel):
     # Include room-bound time stimuli for upcoming open events at the floor wake.
     upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
-    #: Agenda items per session; a starting value.
-    max_items: int = Field(default=12, ge=1)
+    intention_events: bool = False  # An intention may say when and where it takes place.
+    max_items: int = Field(default=12, ge=1)  # Agenda items per session; a starting value.
     # The pass timeout must expire before this deadline. An expired wake releases its
     # unit and returns its stimuli to pending.
     session_timeout_seconds: float = Field(default=3900.0, gt=0)
@@ -1670,6 +1707,8 @@ class ErrorsConfig(BaseModel):
     # into one issue. Free-form; `""` records `unknown` rather than nothing,
     # since an unlabelled issue is worse than a wrongly labelled one.
     environment: str = ""
+    # Whether the web app's crash reports go to the same Sentry; needs `enabled` as well.
+    page_faults: bool = False
 
 
 class ObsConfig(BaseModel):
@@ -1771,7 +1810,7 @@ _REMOVED_MEMORY_KEYS = (
 )
 
 
-class Config(BaseModel):
+class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
     _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
@@ -1809,7 +1848,8 @@ class Config(BaseModel):
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
         selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
-        return endpoint.base_url, self.credentials.get(endpoint.api_key_env, ""), selected
+        address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
+        return address, self.credentials.get(endpoint.api_key_env, ""), selected
 
     @model_validator(mode="after")
     def _validate_model_routes(self) -> Config:
@@ -1834,6 +1874,9 @@ class Config(BaseModel):
                     raise ValueError("unknown media model provider")
                 if describer.enabled and not describer.model:
                     raise ValueError("a media provider requires an explicit model")
+                if self.providers[describer.provider].api == BEDROCK:
+                    raise ValueError("a media provider must be openai-chat-completions")
+        check_bedrock_purposes(self)
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -1844,9 +1887,11 @@ class Config(BaseModel):
         return lift_plugin_aliases(data)
 
     @model_validator(mode="after")
-    def _plugins_resolve(self) -> Config:
+    def _plugins_and_cards_resolve(self) -> Config:
         check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
         check_geocoder(self.plugins, self.presence.geocode_provider)
+        check_cards(self.cards, public_api=self.api.public.enabled)
+        check_notices(self.api, identity_backend=self.identity.backend)
         return self
 
     @model_validator(mode="before")
@@ -1866,6 +1911,13 @@ class Config(BaseModel):
                         "working_set_max_items", "working_set_max_chars"):
                 if key in standing:
                     raise ValueError(f"[standing] {key} has been removed; delete the key")
+        analytics = data.get("analytics")
+        if isinstance(analytics, dict):
+            for key in ("safety_lag", "settled_seconds", "max_age_seconds",
+                        "backfill_batch_limit", "backfill_threshold",
+                        "max_trip_duration_seconds"):
+                if key in analytics:
+                    raise ValueError(f"[analytics] {key} has been removed; delete the key")
         renamed_keys = {"index": {"drain_seconds": "refresh_seconds"}}
         if "memory_index" in data:
             values = data["memory_index"]
@@ -1955,8 +2007,7 @@ class Config(BaseModel):
     # Optional and defaulted, see `VideoGenConfig`. Ships INERT (`enabled = false`): no
     # backend is built and the registry withholds `video_create`.
     video_gen: VideoGenConfig = VideoGenConfig()
-    # Optional and defaulted — see `ToolsConfig`. Empty means no MCP server is mounted.
-    tools: ToolsConfig = ToolsConfig()
+    tools: ToolsConfig = ToolsConfig()  # Optional; empty means no MCP server is mounted.
     proactive: ProactiveConfig = ProactiveConfig()
     reaction: ReactionConfig = ReactionConfig()
     engagement: EngagementConfig
@@ -1966,16 +2017,14 @@ class Config(BaseModel):
     dreamer: DreamerConfig = DreamerConfig()
     # See `CognitionConfig`. Ships OFF: no stimulus written, no wake evaluator run, until `enabled`.
     cognition: CognitionConfig = CognitionConfig()
-    # Optional and defaulted — see `SubagentConfig`. Ships OFF.
-    subagent: SubagentConfig = SubagentConfig()
+    subagent: SubagentConfig = SubagentConfig()  # Optional and defaulted. Ships OFF.
     skills: SkillsConfig = SkillsConfig()
+    cards: CardsConfig = CardsConfig()
     # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
-    # Optional and defaulted — see `LineageConfig`. Ships OFF.
+    # Optional and defaulted, each of these three — see its class. They ship OFF.
     lineage: LineageConfig = LineageConfig()
-    # Optional and defaulted — see `DocumentsConfig`. Ships OFF.
     documents: DocumentsConfig = DocumentsConfig()
-    # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
     external_files: ExternalFilesConfig = ExternalFilesConfig()
     google: GoogleConfig = GoogleConfig()
     google_cloud: GoogleCloudConfig = GoogleCloudConfig()
@@ -2126,12 +2175,14 @@ class Config(BaseModel):
         return self
 
 
-
-def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:
+def load(
+    path: Path, *, require_secrets: bool = True, source: bytes | None = None,
+    starting: bool = False,
+) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
-    Schema-only callers pass require_secrets=False. Credential-source and restart
-    semantics are documented in docs/operations/configuration.md."""
+    Schema-only callers pass require_secrets=False, Nora's own start `starting`. Credential-source
+    and restart semantics are documented in docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
@@ -2147,7 +2198,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
     if cfg.llm.provider:
         provider = cfg.providers[cfg.llm.provider]
         cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
-            "base_url": provider.base_url, "api_key_env": provider.api_key_env,
+            "base_url": provider.address, "api_key_env": provider.api_key_env,
         })})
     cfg._secret_path = path.parent / "secret.toml"
     from nora.secret import read, require
@@ -2155,11 +2206,11 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
         cfg._credentials = read(path.parent / "secret.toml") if require_secrets else None
         if require_secrets:
             default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
-            require(cfg.credentials, default.api_key_env)
-            for route in cfg.model_routes.values():
-                if route.provider:
-                    require(cfg.credentials, cfg.providers[route.provider].api_key_env)
-            cfg.api.check_secrets(cfg.credentials)
+            routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
+            for endpoint in (default, *routed):
+                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+                    require(cfg.credentials, endpoint.api_key_env)
+            cfg.api.check_secrets(cfg.credentials, starting=starting)
     except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg

@@ -182,14 +182,17 @@ class LinkPreview:
 
 @dataclass(frozen=True)
 class AdapterHealth:
-    """Transport health. A degraded adapter may still be connected, so include the
-    reason operators can act on."""
+    """Transport health; a degraded adapter may still be connected, so it says why."""
 
     platform: str
     connected: bool
     last_event_age_seconds: float | None = None
     degraded: bool = False
     detail: str = ""
+    #: Events Nora refused that the bridge keeps as evidence, and the oldest's age; None when
+    #: the bridge does not say, as a bridge on the queue does not: Nora keeps those.
+    set_aside: int | None = None
+    set_aside_oldest_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -230,25 +233,26 @@ class Roster:
 
 @dataclass(frozen=True)
 class RoomActivity:
-    """Human activity since the cutoff. Nora cannot make a room busy. None means
-    nobody spoke, distinct from the epoch."""
+    """Human activity since the cutoff, never Nora's own. None: nobody spoke, not the epoch."""
 
     count: int
     last_ts: int | None = None
-    # Count distinct people over the same window, falling back to the sender ID for
-    # unresolved speakers.
+    # Distinct people over the same window, by sender ID where a speaker is unresolved.
     speakers: int = 0
 
 
 @runtime_checkable
 class ChannelDirectory(Protocol):
-    """Synchronous live guild directory for policy expansion. Deny access when the
-    guild cannot be enumerated."""
+    """Live guild directory for policy expansion; no access when a guild cannot be listed."""
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         """Map text, announcement and forum room IDs to names. Threads belong to
         their parent. Return None if enumeration fails."""
         ...
+
+    def listing_age(self, *, guild_id: str) -> float:
+        """At least how many seconds ago the listing `guild_channels` gives now was read from
+        its source, counted from before that read; asked only when it gives one."""
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         """The channel `channel_id` is a thread OF, or `None` when it is not a thread (or is
@@ -329,15 +333,15 @@ class RecordStore(Protocol):
     ) -> list[TranscriptRow]: ...
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Visible non-Nora media in the caller's room since the cutoff, newest first, independent
-        of the transcript window. Bound rows and folds by as_of_ms. Raise on read failure."""
+        """Visible non-Nora media in this platform's room since the cutoff, newest first, beyond
+        the transcript window too. Bound rows and folds by as_of_ms. Raise on read failure."""
         ...
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Apply media_rows visibility and replay bounds to shared file links."""
@@ -1198,6 +1202,8 @@ class ResolvedTrack:
     source_id: str
     # Never empty: handed back to resolve(), it re-derives this exact track.
     locator: str
+    # Who the source says made it, when it says.
+    by: str | None = None
 
 
 @runtime_checkable
@@ -1227,6 +1233,8 @@ class MusicToolOutcome:
     url: str | None = None
     queued: bool = False
     note: str = ""
+    # The songs that come next, first to last, as far as they are told.
+    upcoming: tuple[str, ...] = ()
 
 
 @runtime_checkable
@@ -1250,6 +1258,45 @@ class MusicToolBridge(Protocol):
     async def set_volume(
         self, *, conversation_id: str, percent: int,
     ) -> MusicToolOutcome: ...
+
+
+@dataclass(frozen=True)
+class MusicAsker:
+    """The person who asks for a change to their group's music, and the chat they ask in. `unit`
+    is None when the chat stands for none: a private one, or a room without one."""
+
+    person_id: str
+    platform: str
+    conversation_id: str
+    unit: str | None
+
+
+@runtime_checkable
+class GroupMusicBridge(Protocol):
+    """Control the list a group shares on the Music page, in the name of one of its people."""
+
+    async def play(self, *, asker: MusicAsker, query_or_url: str) -> MusicToolOutcome: ...
+
+    async def skip(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
+
+    async def top(self, *, asker: MusicAsker, position: int) -> MusicToolOutcome: ...
+
+    async def stop(self, *, asker: MusicAsker) -> MusicToolOutcome:
+        """Pause: the list and the place in the song are kept."""
+        ...
+
+    async def resume(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
+
+    async def status(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
+
+
+@dataclass(frozen=True)
+class MusicBridges:
+    """The players the music tools control: `voice` in a Discord room, `group` in any other chat.
+    None is one that is not there."""
+
+    voice: MusicToolBridge | None = None
+    group: GroupMusicBridge | None = None
 
 
 @dataclass(frozen=True)

@@ -29,7 +29,6 @@ def _at(ms: int) -> datetime:
     return datetime.fromtimestamp(ms / 1000, tz=UTC)
 
 
-@pytest.mark.fresh_database
 async def test_the_stimulus_due_tick_is_the_signed_ceiling_or_refused(
     clean_pg_url: str,
 ) -> None:
@@ -78,7 +77,6 @@ async def test_the_stimulus_due_tick_is_the_signed_ceiling_or_refused(
         assert due_tick == expected, (due_ms, due_tick, expected)
 
 
-@pytest.mark.fresh_database
 async def test_the_reminder_due_tick_is_the_signed_ceiling_or_refused(
     clean_pg_url: str,
 ) -> None:
@@ -116,7 +114,6 @@ async def test_the_reminder_due_tick_is_the_signed_ceiling_or_refused(
         assert due_tick == due_tick_of_at(_at(int(text))), (text, due_tick)
 
 
-@pytest.mark.fresh_database
 async def test_the_snapshot_insert_writes_the_tick_or_derives_it(
     clean_pg_url: str,
 ) -> None:

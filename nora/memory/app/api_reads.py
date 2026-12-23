@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import TypeVar
 
 from nora.agent.egress import mask_coordinates
-from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
+from nora.domain.api import NamedRoom, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.lineage import split_room
 from nora.domain.managed import PersonLifecycle
 from nora.domain.managed_ports import BindingStore
@@ -25,6 +25,7 @@ SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 TextScreen = Callable[[str], str | None]
 RoomKey = tuple[str, str]
 RoomLabel = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 
 
 class NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
@@ -40,7 +41,7 @@ class ActivePerson:
     """An active person named on an answer, by canonical id and screened display name."""
 
     id: str
-    name: str
+    name: str | None
 
 
 def now_utc() -> datetime:
@@ -118,17 +119,18 @@ class ReleaseGuard:
         masked = mask_coordinates(raw)
         return None if self._screen(masked) else masked
 
-    def room_name(
+    def room(
         self, origin_room: str | None, rooms: Collection[RoomKey], label: RoomLabel | None,
-    ) -> str | None:
-        """The name of the room a row came from, only when it is one of the viewer's `rooms`."""
-        if label is None or not origin_room:
+        primary_room: PrimaryRoom | None = None,
+    ) -> NamedRoom | None:
+        """The room a row came from, only when it is one of the viewer's `rooms`."""
+        if not origin_room:
             return None
         platform, conversation_id = split_room(origin_room)
         if platform is None or (platform, conversation_id) not in rooms:
             return None
-        name = label(platform, conversation_id)
-        return self.safe_text(name) if name else None
+        named = NamedRoom.of((platform, conversation_id), label, primary_room)
+        return NamedRoom(named.id, self.safe_text(named.name) if named.name else None)
 
     async def active_people(self, raw_ids: Iterable[str]) -> dict[str, ActivePerson]:
         """Each raw id that resolves to an active, published person, under its canonical id."""
@@ -144,8 +146,8 @@ class ReleaseGuard:
                 continue
             if await self._bindings.identity_held(canonical) is not False:
                 continue
-            name = self.safe_text(person.display_name or canonical)
-            if name is None:
+            name = self.safe_text(person.display_name) if person.display_name else None
+            if name is None and person.display_name:
                 continue
             people[raw_id] = ActivePerson(id=canonical, name=name)
         return people

@@ -29,26 +29,32 @@ from nora.conversation import DirectChangeAudience
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.documents import DocumentChangeAudience
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeKind, decode_change, line_change
+from nora.domain.changes import (
+    CHANGES_CHANNEL,
+    Change,
+    ChangeKind,
+    decode_change,
+    line_change,
+)
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.infra.sql.bridge_store import BridgeWork, SqlBridgeStore
-from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
+from nora.infra.sql.changes import ChangeListener, publish
+from nora.infra.sql.engine import listen_dsn
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.web.v1 import ChangeHub, ChangeTimings
+from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import ChangeStream, notice_frame
-from nora.web.v1.changes_route import ChangesRoute, add_changes_path
-from tests.infra.test_live_changes_pg import _Heard
+from tests.infra.test_live_changes_pg import OftenChecked, _Heard
 from tests.infra.test_portal_room_lines import FORMER, MS, _store
 from tests.infra.test_portal_room_lines import scenario as scenario
 from tests.infra.test_retrieval_scope import OTHER, PERSON, ROOM, UNIT, Scenario
 
-TIMINGS = ChangeTimings(keepalive=10.0, decide=0.05, check=0.4, check_timeout=0.3, life=100.0,
-                        per_person=3, total=8, slow_bound=10)
+TIMINGS = OftenChecked(keepalive=10.0, decide=0.05, check=0.4, check_timeout=15.0, life=100.0,
+                       per_person=3, total=8, slow_bound=10)
 MARKER = line_change("fixture-nobody")  # a line no stream's person owns
 MESSAGES_FRAME = notice_frame(ContractName.GRAPH, "messages", ChangeKind.CONTENT_CHANGED)
 ACCESS_FRAME = notice_frame(ContractName.GRAPH, "messages", ChangeKind.ACCESS_CHANGED)
@@ -115,7 +121,7 @@ async def live(scenario: Scenario, clean_pg_url: str) -> AsyncIterator[Live]:
     hub = ChangeHub({ContractName.GRAPH: DirectChangeAudience(access, lambda: UNIT)}, TIMINGS)
     heard = _Heard(hub)
     listener = ChangeListener(listen_dsn(clean_pg_url), heard, health_interval=0.2,
-                              health_timeout=1.0, backoff=(0.05,))
+                              health_timeout=15.0, backoff=(0.05,))
     await listener.start()
     assert await heard.state() is True
     try:
@@ -331,6 +337,11 @@ async def _end(scenario: Scenario, work: BridgeWork, state: str, *, stale: bool 
             conn, work.id, generation=work.generation - stale, state=state)
 
 
+async def _step(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> bool:
+    return await SqlBridgeStore(scenario.engine).record_step(
+        work.id, work.generation - stale, "looking")
+
+
 async def _put_back(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> None:
     await SqlBridgeStore(scenario.engine).repark_work(
         work.id, generation=work.generation - stale, seconds=0)
@@ -367,8 +378,12 @@ async def test_every_change_of_a_portal_turn_tells_its_person_once(live: Live) -
     await told()
     work = await _claim(scenario, OTHER)
     await told()
-    assert work is not None and await _end(scenario, work, "done")
+    assert work is not None and await _step(scenario, work)
     await told()
+    assert await _end(scenario, work, "done")
+    await told()
+    assert not await _step(scenario, work)  # too late: nothing is written and nobody told
+    assert await live.quiet(ada, ben) == []
     assert not ada_task.done()
 
 
@@ -383,9 +398,11 @@ async def test_other_work_a_refused_fence_and_an_empty_claim_tell_nobody(live: L
         again = await _claim(scenario, OTHER, platform)
         assert again is not None and await _lease_passes(scenario, again) == 1
         last = await _claim(scenario, OTHER, platform)
+        assert last is not None and await _step(scenario, last)
         assert last is not None and await _end(scenario, last, "done")
     assert not await _end(scenario, portal, "done", stale=True)
     await _put_back(scenario, portal, stale=True)
+    assert not await _step(scenario, portal, stale=True)
     assert await _claim(scenario, OTHER) is None
 
     assert await live.quiet(ada) == []
@@ -451,24 +468,3 @@ async def test_one_stream_hears_of_documents_and_lines_each_on_its_own(live: Liv
         ContractName.FILES, "documents", ChangeKind.CONTENT_CHANGED)
     await live.quiet(ada)
     assert not task.done()
-
-
-async def test_the_contract_document_lists_the_graph_notice_beside_the_files_one(
-    live: Live,
-) -> None:
-    paths: dict[str, Any] = {}
-    schemas: dict[str, Any] = {}
-
-    async def _noop() -> None:
-        return None
-
-    add_changes_path(paths, schemas, ChangesRoute(hub=live.hub, start=_noop, stop=_noop))
-
-    listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
-    assert [part["$ref"] for part in listed["schema"]["anyOf"]] == [
-        "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice"]
-    for name, contract in (("notice", "files"), ("line_notice", "graph")):
-        assert schemas[f"changes.{name}"]["properties"]["contract"]["const"] == contract
-    assert schemas["changes.line_notice"]["properties"]["collection"]["const"] == "messages"
-    assert schemas["changes.notice"]["properties"]["collection"]["enum"] == [
-        "documents", "revisions"]

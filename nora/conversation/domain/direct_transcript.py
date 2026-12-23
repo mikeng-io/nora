@@ -10,6 +10,7 @@ from typing import Literal, Protocol
 from nora.domain.managed import CheckResult
 from nora.domain.management import Scope
 from nora.domain.transcript_history import RecordHit
+from nora.domain.turn_step import TurnStep
 
 #: A person's two direct rooms: on Nora's own surface, and across their accounts.
 DirectRoomName = Literal["portal", "accounts"]
@@ -38,6 +39,10 @@ class TranscriptRows(Protocol):
         self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
     ) -> tuple[RecordHit, ...]: ...
 
+    async def direct_line(
+        self, owners: frozenset[str], digest: str, *, as_of_ms: int,
+    ) -> RecordHit | None: ...
+
     async def turn_lines(
         self, owners: frozenset[str], turns: frozenset[int], *, since_ms: int,
     ) -> tuple[RecordHit, ...]: ...
@@ -46,11 +51,20 @@ class TranscriptRows(Protocol):
 @dataclass(frozen=True)
 class OwedTurn:
     """The newest turn a person's portal line is owed: its id, which names her lines, whether
-    it runs under a live lease, and whether it has ended."""
+    it runs under a live lease, whether it has ended, and the step this run of it is at."""
 
     id: int
     working: bool
     ended: bool
+    step: TurnStep | None = None
+
+
+@dataclass(frozen=True)
+class ShownAnswer:
+    """Where the answer a line is owed stands, and while she works on it her step, if any."""
+
+    state: AnswerState
+    step: TurnStep | None = None
 
 
 class OwedTurns(Protocol):

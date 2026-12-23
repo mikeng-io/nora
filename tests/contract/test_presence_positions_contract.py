@@ -12,7 +12,6 @@ import sqlalchemy as sa
 from nora.domain.presence import PositionTarget, PresenceFix, PresencePositionsStore, WireState
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_RESTORE_REVOCATION
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_FIXES
 from nora.testing.presence import FakePresenceStore
@@ -73,7 +72,6 @@ async def harness(_pg_engine_scope: Any, request: pytest.FixtureRequest) -> Any:
         await fake.aclose()
     else:
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         engine = create_sql_engine(clean_pg_url)
         sql_store = PresenceStore(engine)
 
@@ -255,7 +253,6 @@ async def test_lateral_newest_admitted_across_family_units_circles_and_history(
 async def test_sql_read_positions_uses_one_connection_and_at_most_two_statements(
     clean_pg_url: str,
 ) -> None:
-    run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = PresenceStore(engine)
     connects = 0

@@ -27,6 +27,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     OutboundAttachment,
 )
+from nora.memory import remember_tool_words
 
 log = logging.getLogger("nora.tools")
 
@@ -147,6 +148,7 @@ def _make__media_search_room(deps):
         try:
             reach = await room_sightings(
                 store,
+                platform=room.platform,
                 conversation_id=bound_conversation_id,
                 now_ms=_now_ms(),
                 days=span,
@@ -161,7 +163,7 @@ def _make__media_search_room(deps):
         if not look.available:
             return unreadable
         results: list[dict[str, object]] = []
-        unread = 0
+        unread = given_up = 0
         asked = bool(query.strip())
         for photo in photos:
             if photo.sha256 in look.revoked:
@@ -185,7 +187,10 @@ def _make__media_search_room(deps):
             elif not read:
                 # A photo nothing has read cannot match words; count it so
                 # «no match» is not heard as «no such photo».
-                unread += 1
+                if obj is not None and obj.reading_given_up:
+                    given_up += 1
+                else:
+                    unread += 1
         shown = results[:10]
         note = (
             "Photos people sent in this chat, newest first. Each description is "
@@ -200,6 +205,11 @@ def _make__media_search_room(deps):
             note += (
                 f" {unread} photo(s) in this period have not been read yet, so "
                 "a word search could not match them. Say so if it matters."
+            )
+        if given_up:
+            note += (
+                f" {given_up} photo(s) in this period could not be read, so what they show "
+                "is unknown. Say so if it matters, and do not say they show nothing."
             )
         out: dict[str, object] = {
             "status": "ok",
@@ -242,6 +252,10 @@ def _make__room_result(deps):
         }
         if obj is None or not obj.comprehended:
             entry["read"] = False
+            entry["why"] = (
+                "could not be read" if obj is not None and obj.reading_given_up
+                else "not read yet"
+            )
         elif hidden:
             entry["withheld"] = True
         else:
@@ -252,6 +266,7 @@ def _make__room_result(deps):
             text = obj.description or obj.content[:_ROOM_EXCERPT_CHARS]
             if text:
                 entry["description"] = text
+            remember_tool_words(obj.title, text)
         return entry
 
     return _room_result

@@ -50,14 +50,19 @@ async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[s
     } for source, target in edges]
     async with scenario.engine.begin() as conn:
         for table, kind, values in ((CLAIM, "claim", rows), (EDGE, "edge", links)):
-            for start in range(0, len(values), 5000):
-                piece = values[start:start + 5000]
+            for start in range(0, len(values), 1000):
+                piece = values[start:start + 1000]
                 await conn.execute(sa.insert(REGISTRY), [
                     {"id": row["id"], "unit": UNIT, "kind": kind, "table_name": kind}
                     for row in piece])
                 await conn.execute(sa.insert(table), piece)
+                if start == 0:
+                    # The history trigger keeps the plan it made while its table was near empty,
+                    # and reads the table whole for every row, until its counts change.
+                    await conn.exec_driver_sql("ANALYZE row_history")
         # A bulk load leaves the planner's counts behind; a live database's are kept current.
-        await conn.exec_driver_sql("ANALYZE edge")
+        await conn.exec_driver_sql(
+            "ANALYZE edge, claim, messages, graph_restore_revocation, graph_claim_revocation")
 
 
 async def _targets(scenario: Any, count: int) -> list[str]:
@@ -170,6 +175,7 @@ async def test_by_id_finds_a_row_in_the_second_unit_the_viewer_reads(door, scena
     _two_units(door)
     found = await door.payload(f"/{key}")
     assert (found["id"], found["text"]) == (key, f"Nora's own sentence: {key}")
+    assert found["unit"] == OTHER_UNIT
 
 
 class _Refusing:

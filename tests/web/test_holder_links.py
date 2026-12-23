@@ -28,6 +28,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.holder_links import register_holder_routes
 from nora.web.management_auth import AuthenticationVerifier
@@ -72,7 +73,8 @@ async def surface(aiohttp_client):
         workspaces={"generated-workspace"})
     registry = FakeIdentityRegistry()
     links = FakeLinkRequests()
-    services = ManagedServices(store, statements, grants, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links,
+                               proofs=FakeProofAuthority())
     for person, account_id, ident in (
             (PERSON_A, "binding-a", ACCT_A),
             (PERSON_B, "binding-b", ACCT_B),

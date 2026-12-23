@@ -17,19 +17,21 @@ from typing import Any, Protocol
 from aiohttp.web import AppRunner
 
 from . import config
-from .agent.telemetry import setup_agent_tracing
+from .agent.bedrock_models import ModelChoiceError
 from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
+from .app.link_notices import notice_sender
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
+from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
+from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
-from .obs.tracing import build_sampler
 from .people import OPERATOR_TOKEN_ENV
 from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
@@ -45,6 +47,8 @@ DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
 # How long a recorded code request waits for this process to make and send its code.
 OTP_SEND_INTERVAL_SECONDS = 1.0
+# How long what is owed to a link's holders waits for this process to send it.
+LINK_NOTICE_INTERVAL_SECONDS = 5.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -63,7 +67,7 @@ def _read_config(path: Path) -> bytes:
 async def build_app(config_path: Path) -> App:
     try:  # one read: the bytes parsed are the bytes the boot revision records
         source = await asyncio.to_thread(_read_config, config_path)
-        cfg = config.load(config_path, source=source)
+        cfg = config.load(config_path, source=source, starting=True)
     except OSError as exc:
         raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:
@@ -90,23 +94,14 @@ async def build_app(config_path: Path) -> App:
         environment=cfg.obs.errors.environment,
         release=_release,
     )
-    if cfg.obs.tracing.enabled:
-        try:
-            setup_agent_tracing(
-                sampler=build_sampler(), service_name="nora",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            # Tracing is never load-bearing (nora.obs.tracing.span's own rule): a bad
-            # endpoint or an unreachable collector must never take the app down. The
-            # guard lives here because nora.obs may not import nora.agent.
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+    start_tracing(
+        cfg.obs.tracing, service_name="nora", service_version=_release,
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
-    deps = await build_dependencies(cfg, boot_config=(config_path, source))
+    try:
+        deps = await build_dependencies(cfg, boot_config=(config_path, source))
+    except ModelChoiceError as exc:
+        raise StartupError(str(exc)) from exc
     return App(cfg=cfg, deps=deps, config_path=config_path, services=services)
 
 
@@ -160,6 +155,7 @@ class App:
             identity_file=self.cfg.identity_file, policy_file=self.cfg.policy_file,
             config_reload=deps.config_reload.status,
             computer_health=self._computer_health(),
+            bridge_health=deps.bridge_runtime.health if deps.bridge_runtime is not None else None,
         )
 
     def _computer_health(self):
@@ -259,8 +255,9 @@ class App:
             deps.background.spawn(activity.run())
         if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
-            if deps.social_perception is not None:
-                deps.background.spawn(deps.social_perception.run())
+            for beside in (deps.social_perception, deps.recognition_loop):
+                if beside is not None:
+                    deps.background.spawn(beside.run())
         else:
             log.info("social poller disabled ([social.poll] enabled = false)")
         # A story frame's bytes go at their bound even with the poller off.
@@ -268,13 +265,12 @@ class App:
             deps.background.spawn(deps.story_expiry.run())
         else:
             log.info("story media expiry off ([social] story_expiry_enabled = false)")
-        # The computer session sweeper: composition builds it only while
-        # `[computer] enabled`.
+        for loop in () if self.driven else deps.area_loops:
+            deps.background.spawn(loop.run())
+        # Composition builds the computer session sweeper only while `[computer] enabled`.
         if deps.computer_sweeper is not None and deps.computer_lifecycle is None:
             deps.background.spawn(runtime.computer_sweep_loop(
-                deps.computer_sweeper, deps.metrics,
-                interval_seconds=deps.computer_sweep_seconds,
-            ))
+                deps.computer_sweeper, deps.metrics, interval_seconds=deps.computer_sweep_seconds))
         # The scoped computer's queue and tab sweep ([computer.scoped]):
         # composition builds the one lifecycle owner while the scoped
         # runtime is on; `__main__` and the eval subject share it.
@@ -291,10 +287,7 @@ class App:
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
         # Supervise each platform independently so a stalled gateway cannot block others. In bridge
         # mode listen idles because the elected stream reader owns inbound traffic.
-        if deps.bridge_runtime is not None:
-            deps.background.spawn(deps.bridge_runtime.run())
-            # Inspection ticks beside the reader and stops on the same _stop.
-            deps.background.spawn(deps.bridge_runtime.inspect_forever())
+        self._start_bridge()
 
         if self.cfg.identity.backend == "managed":
             deps.background.spawn(deps.managed_services.run_reconciliation(
@@ -335,15 +328,41 @@ class App:
         deps = self.deps
         deps.background.spawn(heartbeat(deps.metrics))
         deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
+        if deps.health_recorder is not None:
+            deps.background.spawn(record_model_forever(deps.model_answers, deps.health_recorder))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
+        if deps.owed_readings is not None and not self.driven:
+            deps.background.spawn(deps.owed_readings.run())
+        if deps.lapsed_files is not None and not self.driven:
+            deps.background.spawn(runtime.prune_loop(
+                deps.lapsed_files, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         # Codes are made and sent here, where the accounts' platforms are held; any process
         # sharing the database may record the request.
         if deps.otp is not None and not self.driven:
             deps.background.spawn(deps.otp.send_forever(
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
+        if self.cfg.identity.backend == "managed" and not self.driven:
+            deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
+                interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
+        if deps.drafts is not None and not self.driven:
+            deps.background.spawn(deps.drafts.send_forever())
+            deps.background.spawn(runtime.prune_loop(
+                deps.drafts, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
+
+    def _start_bridge(self) -> None:
+        """Work on messages, its inspection and the record of whether it goes on: a task each."""
+        deps = self.deps
+        bridge = deps.bridge_runtime
+        if bridge is None:
+            return
+        deps.background.spawn(bridge.run())
+        # Inspection ticks beside the reader and stops on the same _stop.
+        deps.background.spawn(bridge.inspect_forever())
+        if deps.health_recorder is not None:
+            deps.background.spawn(record_messages_forever(bridge.health, deps.health_recorder))
 
     async def _adopt_pending(self) -> None:
         """Discard counts to satisfy the background task's None return contract."""
@@ -359,7 +378,7 @@ class App:
         """Keep Signal's age series unlabelled, since a label breaks bare-name selectors."""
         recorder = self.deps.health_recorder
         while True:
-            await asyncio.sleep(10.0)
+            await asyncio.sleep(SAMPLE_SECONDS)
             for adapter in self.deps.registry:
                 try:
                     health = await adapter.health()
@@ -418,6 +437,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="config.toml")
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
+    cli.add_migrate_subcommand(subparsers, parent)
     door = subparsers.add_parser(
         "public-door", parents=[parent],
         help="serve Nora's public API door on its own, as [api.public] says",
@@ -428,13 +448,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def _public_door(args: argparse.Namespace) -> int:
     """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
-    from .app.public_door_process import PublicDoorStartupError, public_door_process
+    from .app.public_door_process import (
+        PublicDoorStartupError,
+        public_door_process,
+        start_tracing,
+    )
 
     try:
         process = public_door_process(Path(args.config))
         logging_cfg = process.cfg.obs.logging
         setup_logging(level=logging_cfg.level, format=logging_cfg.format,
                       secrets=process.cfg.redaction_values())
+        start_tracing(process.cfg)
         await run_until_stopped(process)
     except PublicDoorStartupError as exc:
         print(f"public door not started: {exc}", file=sys.stderr)

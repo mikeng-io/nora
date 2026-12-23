@@ -237,30 +237,33 @@ _AMBIGUOUS: frozenset[str] = frozenset(
     {
         # Binding adapters and holder services share these verbs; this AST gate
         # cannot attribute them to one implementation and reports them unchecked.
-        "account_for", "account_record", "accounts_for",
-        "add_alias", "all_statements", "begin_commit",
-        "bind_identifiers", "blocked_subjects", "canonical_person",
-        "challenge", "change", "clear_blocks", "consolidate",
-        "correlate_kratos", "decide", "drop_membership_support",
+        "account_for", "account_record", "accounts_for", "accounts_on",
+        "add_alias", "all_statements", "announce_client_sign_ins", "begin_commit",
+        "bind_identifiers", "blocked_subjects", "bound_accounts", "canonical_person",
+        "challenge", "change", "clear_blocks", "client_sign_ins_ended", "consolidate",
+        "correlate_kratos", "decide", "drop_membership_support", "end_client_sign_ins",
         "expire", "former_persons", "hold_identity",
-        "identity_held", "incomplete_operations", "latest_profile_operation",
+        "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
-        "mutation", "observation_for", "operation",
-        "person", "person_lifecycle", "persons",
+        "mutation", "observation_for", "open_for", "opened_since", "operation",
+        "person", "person_lifecycle", "person_lock", "persons",
         "record_for", "record_observation", "record_operation",
         "release_identity_hold", "revoke_binding", "scoped_name_for",
         "set_display_name", "set_lifecycle", "set_membership",
-        "set_scoped_name", "update_operation",
+        "set_scoped_name", "tell_in_force", "that_brought", "update_operation",
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
+        "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         "release",  # compute job leases; `asyncio.Lock`-shaped holders share the verb.
         # Room holds share these verbs with `RoomHold`, `ConversationSlots` and the job leases.
         "held", "renew", "take",
+        # A group's music's list change and its store share these with other stores.
+        "remember", "write",
         # The change listener opens and closes with the door, like every other lifecycle.
         "start", "close",
         # Computer session selection and audit reads both use the bound unit scope.
@@ -280,9 +283,13 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SubagentBackend.cancel` is a `ComputeBackend` method, not a store's, and
         # shares its name with a store's.
         "cancel",
-        "revisions",
+        # The portal's record store answers a room's files by owner, and the cleaning of unsent
+        # files shares its sweep and its question with the message record's and the stories'.
+        "external_file_rows", "media_rows", "held_elsewhere", "revisions",
         # The graph embedding tick shares its name with other workers.
         "run_once",
+        # The stored channel directory answers the port the Discord directories answer.
+        "guild_channels", "listing_age", "parent_channel", "refresh",
         # `SqlObservationStore.current` shares the name with
         # `VersionManifest.current`, `WeatherSource.current` and the two
         # config watchers (`nora/config_reload.py`,
@@ -322,7 +329,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
 # own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
-        "account_links.py", "managed_identity.py", "statement_record.py",
+        "account_links.py", "managed_client_sign_ins.py", "managed_identity.py",
+        "statement_record.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
@@ -331,7 +339,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
         "changes.py", "decision_log.py", "documents.py",
-        "fetched_pages.py",
+        "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memory_embed.py",
         "graph_read.py", "graph_search_embed.py", "mobility.py",
@@ -344,7 +352,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "room_roster.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
-        "activity.py", "source_health.py", "tag_debounce.py",
+        "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",
         "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
         "video_readings.py",
     }

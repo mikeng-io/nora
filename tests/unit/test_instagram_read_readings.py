@@ -13,6 +13,7 @@ import copy
 import json
 import re
 import time
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -259,7 +260,7 @@ async def test_a_cancelled_read_returns_only_after_every_look_has_stopped():
 
 
 async def test_two_reads_in_one_turn_share_the_same_four_slots():
-    """Two `instagram_read` calls the model batches in one turn run their
+    """Two `social_fetch` calls the model batches in one turn run their
     looks through ONE set of slots, never eight at once."""
     look = ScriptedLook(delay=0.03)
     turn = TurnLook(look)
@@ -559,15 +560,14 @@ class _NoStore:
         return []
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ):
         return []
 
 
 async def _one_window_clip(args, timeout_seconds, data):
-    """`_run_video`'s stand-in: ffprobe says 12.5 s, each window cut is some
-    bytes. No ffmpeg runs (the shape `tests/test_media_fetch.py` uses)."""
+    """Stand in for `_run_video`: a 12.5 s clip whose windows are a few bytes."""
     if args[0] == "ffprobe":
         return 0, b"12.5", b""
     return 0, b"window " + data[:24], b""
@@ -575,7 +575,7 @@ async def _one_window_clip(args, timeout_seconds, data):
 
 @pytest.fixture
 def world(bridge, tmp_path, monkeypatch):
-    """`make(**turn) -> instagram_read`, over ONE registry, so its vision
+    """`make(**turn) -> social_fetch`, over ONE registry, so its vision
     cache lives across calls as it does in production. Returns the pieces a
     test reads back as attributes of the fixture's own namespace."""
     fake, root = bridge
@@ -632,7 +632,7 @@ def world(bridge, tmp_path, monkeypatch):
         return {s.name: s.call for s in specs}
 
     def make(**turn):
-        return tools(**turn)["instagram_read"]
+        return partial(tools(**turn)["social_fetch"], platform="instagram")
 
     class World:
         pass
@@ -718,15 +718,15 @@ async def test_a_story_frame_is_read_but_never_written_to_a_cache(world):
 
 
 async def test_an_automatic_reading_is_counted_apart_from_the_models_own(world):
-    """`nora_media_fetch_total{caller}`: `instagram_read` for the readings,
+    """`nora_media_fetch_total{caller}`: `social_fetch` for the readings,
     `model` for a `media_fetch` the model makes itself."""
     await world.make()(link=_POST_LINK)
-    assert world.metrics.get("nora_media_fetch_total", caller="instagram_read") == 3
+    assert world.metrics.get("nora_media_fetch_total", caller="social_fetch") == 3
     assert world.metrics.get("nora_media_fetch_total", caller="model") == 0
 
     await world.tools()["media_fetch"](url=_URLS[0])
     assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
-    assert world.metrics.get("nora_media_fetch_total", caller="instagram_read") == 3
+    assert world.metrics.get("nora_media_fetch_total", caller="social_fetch") == 3
 
 
 async def test_one_failed_item_says_so_and_the_others_still_return(world):

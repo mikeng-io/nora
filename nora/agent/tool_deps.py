@@ -81,9 +81,10 @@ from nora.domain.ports import (
     GifSource,
     ImageGenerator,
     MediaObjectStore,
-    MusicToolBridge,
+    MusicBridges,
     SandboxRuntime,
 )
+from nora.infra.social.policy import LiveReadBudget
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 from nora.infra.vision.preprocess import (
     VIDEO_CHUNK_SECONDS,
@@ -118,8 +119,8 @@ class ToolDeps:
     fetch_source: Any = None
     fetched_pages: Any = None
     social_source: Any = None
-    linkedin_source: Any = None
     presence_source: Any = None
+    unit_places: Any = None
     presence_circles: Any = ()
     location_trusted: bool = False
     mobility: Any = None
@@ -133,6 +134,7 @@ class ToolDeps:
     display_name: str = ""
     fire_turn: bool = False
     relay_turn: bool = False
+    social_budget: LiveReadBudget | None = None
     dream_adaptor: str = ""
     grant: frozenset[str] | None = None
     subagent_job: str = ""
@@ -141,6 +143,8 @@ class ToolDeps:
     # Reads answer as of `clock`, a past instant: a replayed pass, never a live one.
     historical: bool = False
     links: LinkCarry | None = None
+    # Grounds a card for the portal room (`DocumentService`); None while `[cards]` is off.
+    cards: Any = None
     versions: Any = None
     releases: Any = None
     giphy_source: GifSource | None = None
@@ -160,7 +164,7 @@ class ToolDeps:
     relay: Relay | None = None
     unit_for: Callable[[str, str], str | None] | None = None
     supplied_unit: str | None = None
-    music: MusicToolBridge | None = None
+    music: MusicBridges | None = None
     image_generator: ImageGenerator | None = None
     image_refs_allowed: bool = False
     media_store: MediaObjectStore | None = None
@@ -188,6 +192,8 @@ class ToolDeps:
     intention_admission: Any = None
     # The graph's dispute and forget verbs (`SqlMemoryIntake`).
     memory_intake: Any = None
+    # Turns one person's face recognition off, by their canonical id.
+    recognition_off: Any = None
     all_memory_surfaces: bool = False
     content_checks: bool = True
     now_fn: Any = field(init=False, default=None)
@@ -220,7 +226,7 @@ class ToolDeps:
     _search_person_names: Any = field(init=False, default=None)
     unwired_owners: Any = field(init=False, default=None)
     _instagram_slots: Any = field(init=False, default=None)
-    _instagram_story_urls: Any = field(init=False, default=None)
+    _instagram_story_frames: Any = field(init=False, default=None)
     _instagram_pages: Any = field(init=False, default=None)
     reaction_asked: Any = field(init=False, default=None)
     gif_candidates: Any = field(init=False, default=None)
@@ -322,8 +328,8 @@ class ToolDeps:
         object.__setattr__(self, "unwired_owners", unwired_owners)
         _instagram_slots = asyncio.Semaphore(_INSTAGRAM_READ_CONCURRENCY)
         object.__setattr__(self, "_instagram_slots", _instagram_slots)
-        _instagram_story_urls: set[str] = set()
-        object.__setattr__(self, "_instagram_story_urls", _instagram_story_urls)
+        _instagram_story_frames: dict[str, str] = {}
+        object.__setattr__(self, "_instagram_story_frames", _instagram_story_frames)
         _instagram_pages: dict[str, tuple[tuple[str, str], list[dict], str | None]] = {}
         object.__setattr__(self, "_instagram_pages", _instagram_pages)
         self._init_derived()
@@ -497,6 +503,7 @@ class ToolDeps:
         found = await resolve_file_code(
             self.store,
             code=hex_code,
+            platform=self.room.platform,
             conversation_id=self.bound_conversation_id,
             now_ms=self._now_ms(),
         )

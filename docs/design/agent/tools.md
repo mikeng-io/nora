@@ -44,6 +44,14 @@ file owns the registry the surface is drawn from and the contract of a tool's re
 | the schema | how to invoke it | on every call that offers the tool |
 | the result | what happened and what the reply may say | only for the tool that fired |
 
+Those texts are for the model. The declaration also carries words for the people she serves,
+which [they read](skills.md#what-people-read-of-her) and no prompt holds. The model's own
+texts are never shown to them.
+
+A tool that fronts a table of operations, such as a [platform's
+own](../platform/administration.md), answers a request for help with the part of the table this pass
+may use. Its schema stays one line however long the table grows.
+
 A catalogue line is the opening of the tool's own description, spent on telling confusable siblings
 apart; it states no cap on the work. A fully resident surface already carries every description and
 adds no second capability block. Names follow [the canonical table](../../adr/0042-every-tool-name-is-canonical.md);

@@ -46,8 +46,11 @@ A room is one audience, so a Telegram chat is one room however it is divided:
 - A message sent on behalf of a chat, by an anonymous administrator or a linked
   channel, names no person. Telegram fills in a stand-in sender there, and that
   stand-in is never resolved to an identity.
-- Telegram gives a group a new id when it becomes a supergroup; the old one is an
-  alias that policy declares, never guessed.
+- Telegram gives a group a new id when it becomes a supergroup. The two ids are one room,
+  and that is never guessed: policy declares the old id as an alias for a declared room, and
+  for a room registered from a chat the [registry
+  records](../identity/resources.md#declared-registered-from-a-chat-and-discovered)
+  Telegram's own notice of the move.
 - An answer returns to the topic of the message it answers.
 - A bot cannot open a private chat: a person writes first, and until then a send
   there is rejected.

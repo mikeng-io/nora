@@ -76,6 +76,7 @@ _CONTENT: dict[sa.Table, tuple[str, ...]] = {
         "drop_when_form",
         "drop_when",
         "trigger",
+        "event",
     ),
     EDGE: (),
 }
@@ -173,6 +174,7 @@ _SOURCE_CONTENT = {
     "presence_event": ("event", "episode_ts", "at_ts", "source_healthy"),
     "forget_request": ("targets", "delete_now"),
     "dispute": ("claim_id",),
+    "intention_stop": ("intention_id",),
     "claim_support": ("support_count", "last_evidenced_at"),
     "lesson_tally": ("claim_id", "support", "contradiction"),
     "intention_verdict": ("intention_id", "ending", "ended_at", "witness_id",
@@ -438,13 +440,17 @@ class SqlCognitiveGraph:
         retire: bool = False,
         merge: tuple[str, str] | None = None,
         topics: Sequence[AdmissionTopic] = (),
+        before_lock: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         before_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         after_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
     ) -> None:
-        """Write a model proposal and all its edges as one graph transaction."""
+        """Write a model proposal and all its edges as one graph transaction. `before_lock`
+        takes the locks that come before the unit's claim lock."""
         committing = False
         try:
             async with self._engine.begin() as conn:
+                if before_lock is not None:
+                    await before_lock(conn)
                 if table is CLAIM:
                     await lock_claim_unit(conn, row["unit"])
                 if before_write is not None:
@@ -524,7 +530,7 @@ class SqlCognitiveGraph:
     async def end_intention_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *,
         witness_id: str, witness_at: datetime, witness_scope: Mapping[str, Any],
-        witness_source: str, pass_id: str | None = None,
+        witness_source: str, pass_id: str | None = None, writer: str = "ConditionMatcher",
     ) -> None:
         origin = witness_scope.get("origin_room") or witness_scope.get("conversation_id")
         platform = witness_scope.get("platform")
@@ -567,7 +573,7 @@ class SqlCognitiveGraph:
         await self._insert(conn, EDGE, {
             "id": f"edge:{uuid4().hex}", "unit": unit, "kind": "edge",
             "src_id": intention_id, "dst_id": witness_id, "type": "closed_by",
-            "basis": "computed", "state": "live", "writer": "ConditionMatcher",
+            "basis": "computed", "state": "live", "writer": writer,
             # The closing pass, in the update's transaction: what it wrote is attributable.
             "pass": pass_id,
             "origin_room": intention["origin_room"], "occurred_at": witness_at,

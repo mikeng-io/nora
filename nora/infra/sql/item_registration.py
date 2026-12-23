@@ -20,16 +20,18 @@ from sqlalchemy.sql import FromClause
 from sqlalchemy.sql.dml import Insert
 
 from nora.domain.cues import graph_item_cues
-from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
+from nora.domain.graph_stimuli import EVENT_CUES, PICK_EVENT, EmissionPolicy, GraphStimulus
 from nora.domain.identity import listed_units
 from nora.domain.lineage import PORTAL, room_key, room_ref
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id, room_hub_ref
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.managed_registration import _canonical_person as canonical_person_in
+from nora.infra.sql.schema import MESSAGES, PLATFORM_OBSERVATION
 from nora.infra.version import DEFAULT_MANIFEST_PATH
 
 if TYPE_CHECKING:
@@ -56,13 +58,16 @@ def stimulates_graph_item(
 def emission_names(table: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
     """The platform and event kind a stored row's arrival was judged by at intake."""
     c = table.c
+    kind: sa.ColumnElement[Any] = c.get("source_kind", c.get("event", sa.null()))
+    if table is PLATFORM_OBSERVATION:
+        kind = sa.case((sa.and_(kind == "offer", c.operation == "revise"), PICK_EVENT), else_=kind)
     return (
         (
             c.source
             if table.name == "activity_event"
             else c.get("network", c.get("platform", sa.null()))
         ).label("platform"),
-        c.get("source_kind", c.get("event", sa.null())).label("event_kind"),
+        kind.label("event_kind"),
     )
 
 
@@ -77,6 +82,7 @@ def item_stimulus(
     if not stimulates_graph_item(source, own=own, failed=failed, platform=platform,
                                  event_kind=event_kind, emission=emission):
         return None
+    cues = cues or EVENT_CUES.get((source, event_kind or ""), ())
     return GraphStimulus(
         unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
         graph_id, at, source, room, identity, cues, platform=platform, event_kind=event_kind,
@@ -218,6 +224,10 @@ def _item_edges(candidates: FromClause, targets: list[dict[str, str]]) -> FromCl
     ))).distinct().subquery()
 
 
+class UnlinkedPersonError(RuntimeError):
+    """A row that must be linked to its person names someone nobody holds: it is not written."""
+
+
 class RegistrationScope:
     """The current process's policy and identity snapshot at a source write."""
 
@@ -240,6 +250,13 @@ class RegistrationScope:
             return None
         canonical = self._persons.subject_id_for(person)
         return canonical if canonical in self._persons.by_person else None
+
+    async def _canonical_in(self, conn: AsyncConnection, person: str) -> str | None:
+        # A second connection taken while this one is held would leave the writers waiting for
+        # each other once the pool is empty.
+        if self._managed is not None:
+            return await canonical_person_in(conn, person)
+        return await self._canonical_person(person)
 
     async def register_pointers_in(self, conn: AsyncConnection) -> None:
         pointers: set[tuple[str, str, str]] = set()
@@ -264,12 +281,16 @@ class RegistrationScope:
                     m.person_id for m in unit_members if m.state is MembershipState.MEMBER
                 )
             for person in people:
-                if canonical := await self._canonical_person(person):
+                if canonical := await self._canonical_in(conn, person):
                     pointers.add((unit, "identity", canonical))
         # The authored snapshot supplies the same anchors at every registered cut.
         await SqlCognitiveGraph.pointers_in(conn, pointers, historical_at=_EPOCH)
 
-    async def write_about_in(self, conn: AsyncConnection, items: Sequence[ItemPointers]) -> None:
+    async def write_about_in(
+        self, conn: AsyncConnection, items: Sequence[ItemPointers], *, linked: bool = False,
+    ) -> None:
+        """Link each item to what it is about. With `linked`, raise when a person of theirs
+        cannot be; otherwise that link is left out."""
         records = [{
             "graph_id": item.graph_id, "unit": item.unit, "people": item.people, "room": item.room,
             "occurred_at": item.occurred_at.isoformat() if item.occurred_at else None,
@@ -282,7 +303,8 @@ class RegistrationScope:
         keys.update((item.unit, "nora", "nora") for item in items if item.own)
         keys.update((item.unit, "source", item.source_key)
                     for item in items if item.source_key is not None)
-        await self._write_resolved_about(conn, _item_candidates(records), keys, historical=False)
+        await self._write_resolved_about(conn, _item_candidates(records), keys, historical=False,
+                                         linked=linked)
 
     async def write_stored_about_in(
         self, conn: AsyncConnection, records: list[dict[str, Any]],
@@ -294,7 +316,7 @@ class RegistrationScope:
 
     async def _write_resolved_about(
         self, conn: AsyncConnection, candidates: FromClause, keys: set[tuple[str, str, str]], *,
-        historical: bool,
+        historical: bool, linked: bool = False,
     ) -> None:
         if not keys:
             return
@@ -311,8 +333,10 @@ class RegistrationScope:
             resolved = room_hub_ref(ref) if kind == "room" else ref
             if kind == "identity":
                 if ref not in canonical:
-                    canonical[ref] = await self._canonical_person(ref)
+                    canonical[ref] = await self._canonical_in(conn, ref)
                 if (person := canonical[ref]) is None:
+                    if linked:
+                        raise UnlinkedPersonError
                     continue
                 resolved = person
             pointers.add((unit, kind, resolved))
@@ -360,12 +384,17 @@ class RegistrationScope:
         return person.person_id if person else None
 
     async def person_units(self, person: str) -> tuple[str, ...]:
+        """The person's units; none too when membership is unavailable, so a source is kept."""
+        return await self.known_person_units(person) or ()
+
+    async def known_person_units(self, person: str) -> tuple[str, ...] | None:
+        """The person's units, or None when membership could not be read."""
         if self._managed is not None:
             try:
                 return await self._managed.member_units(person)
-            except Exception:  # noqa: BLE001 — retain the source without unit placement
+            except Exception:  # noqa: BLE001 — unavailable is not «in no unit»
                 log.warning("graph registration membership unavailable")
-                return ()
+                return None
         return self._file_person_units(person)
 
     def _file_person_units(self, person: str) -> tuple[str, ...]:
@@ -401,7 +430,10 @@ class RegistrationScope:
             return None
 
     async def health_units(self, source: str, scope: str) -> tuple[str, ...]:
-        """The units admitted to a source now, or none when membership cannot say."""
+        """The units admitted to a source now, or none when membership cannot say. A reading for
+        the status read is no unit's evidence."""
+        if scope == STATUS_SCOPE:
+            return ()
         if source == "presence":
             placements = await self.circle_placements(scope)
             return tuple(unit for unit in placements or {} if unit is not None)
@@ -540,8 +572,10 @@ class SqlItemRegistration:
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
         mentioned_people: tuple[str, ...] = (),
         source_key: tuple[str, str] | None = None, stimulate: bool = True,
-        platform: str | None = None, event_kind: str | None = None,
+        platform: str | None = None, event_kind: str | None = None, linked: bool = False,
     ) -> dict[str, Any]:
+        """Register one row and answer its plane columns. With `linked`, raise unless the row is
+        in a unit and every person of it is linked."""
         if asserted_at is None:
             asserted_at = self.semantic_now()
         room = room_ref(platform, room)
@@ -552,6 +586,8 @@ class SqlItemRegistration:
             "asserted_at": asserted_at if asserted_at is not None else sa.func.clock_timestamp(),
             **self._revisions.current(),
         }
+        if linked and not (unit and people):
+            raise UnlinkedPersonError
         if unit is None:
             return values
         if key is None:
@@ -570,7 +606,7 @@ class SqlItemRegistration:
             graph_id, unit, (*people, *mentioned_people), room, occurred_at, asserted_at,
             own and table is MESSAGES,
             json.dumps(source_key, ensure_ascii=False) if source_key else None,
-        ),))
+        ),), linked=linked)
         if stimulate and stimulates_graph_item(
             table.name, own=own, failed=failed, platform=platform, event_kind=event_kind,
             emission=self.emission,

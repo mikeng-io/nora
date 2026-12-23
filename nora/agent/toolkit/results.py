@@ -11,6 +11,7 @@ from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.memo import MemoRevision
 from nora.domain.ports import OutboundQuote
 from nora.domain.time_text import read_time
+from nora.memory import STOPPED
 
 log = logging.getLogger("nora.tools")
 
@@ -52,16 +53,19 @@ def _send_status(
         return SENT
     if getattr(deliverer, "last_outcome", None) == "non_engagement_pass":
         return UNAVAILABLE
+    if getattr(deliverer, "last_outcome", None) == STOPPED:
+        return HELD  # Withheld on a person's word: nothing failed, and nothing is tried again.
     return HELD if deliverer.held_count > held_before else REFUSED
 
 
 async def send_message_text(
     deliverer: Any, text: str, *, source: str = "tool", quote: OutboundQuote | None = None,
-    fulfils: bool = True,
+    fulfils: bool = True, record_metadata: Mapping[str, Any] | None = None,
 ) -> bool:
     """The calling-room text path, shared with deterministic prose recovery."""
     return await deliverer.deliver(
         _strip_media_markers(text), source=source, quote=quote, fulfils=fulfils,
+        record_metadata=record_metadata,
     )
 
 

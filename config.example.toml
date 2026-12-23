@@ -115,7 +115,12 @@ timeout_seconds = 6.0      # bounds the whole pick, download included
 max_tokens = 200
 
 [store]
+# The variable holding the PostgreSQL address. An address that ends in ?sslmode=verify-full makes the
+# server prove its certificate and name, against the system's authorities or the file that a further
+# &sslrootcert=/path names. No weaker sslmode is accepted; without one the server is not checked.
 database_url_env = "DATABASE_URL"
+# migrate_at_start = true    # false: a start only checks the schema; run `nora migrate` in the deploy
+# keep_connections = true    # false: a connection closes after use, so none stays open while idle
 data_dir = "~/workspace/nora/data"
 max_per_conversation = 500   # rows kept per conversation by the retention sweep
 context_window = 40          # rows read per conversation; `transcript_search` searches this depth
@@ -149,7 +154,7 @@ cue_quiet_seconds = 120               # strong cue (date/time, place link, keep 
 batch_max = 80                        # wake when this many stimuli are pending
 batch_min = 10                        # fewer pending than this wait for more, a strong cue or the sweep
 max_age_seconds = 3600                # wake when the oldest pending stimulus is this old
-sweep_seconds = 86400                 # a batch under batch_min wakes once its oldest stimulus is this old
+sweep_seconds = 86400                 # a batch under batch_min, or a due look, waits at most this long
 cooldown_seconds = 300                # pause after each session, including for strong cues
 max_concurrent_sessions = 2           # sessions running at once across all units
 reply_quiet_seconds = 600             # a reply to Nora's message inside this window is recorded but never wakes a session alone
@@ -157,6 +162,7 @@ time_floors = ["07:00", "00:00"]
 timezone = "Asia/Hong_Kong"
 floor_grace_seconds = 3600
 upcoming_days = 3
+intention_events = false              # true: Nora may note when and where what she holds takes place, as she was told; a thread then shows it
 store_timeout_seconds = 5
 max_items = 12                        # items per session
 # session_timeout_seconds = 3900
@@ -200,6 +206,12 @@ total_tokens = 10240000
 output_tokens = 120000
 timeout_seconds = 3600.0
 
+[dreamer.budgets.review]     # one scheduled attempt at grading due claims
+turns = 40
+total_tokens = 2048000
+output_tokens = 24000
+timeout_seconds = 900.0
+
 [dreamer.budgets.subagent]
 turns = 200
 total_tokens = 10240000
@@ -241,7 +253,7 @@ store_timeout_seconds = 5
 [media]
 enabled = true
 encryption_key_env = "MEDIA_ENCRYPTION_KEY"
-max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling
+max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling; also the largest file the portal takes
 timeout_seconds = 8.0     # ingest-path timeout
 vision_model = "ollamacloud/glm-5.3-flash"
 vision_max_tokens = 16384
@@ -259,9 +271,18 @@ comprehension_max_concurrent = 4
 [media.rustfs]
 enabled = false
 endpoint = ""              # e.g. "http://rustfs:9000"
+region = ""                # instead of endpoint: AWS's own S3, e.g. "ap-southeast-1", signed in to as
+                           # this machine's role. It needs bucket, reads neither key, and a bucket
+                           # that cannot be used stops the start
 bucket = "nora-media"
 access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var name
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
+
+[media.recognition]
+enabled = false            # learns the unit's members and names them in social posts, without
+                           # telling them; anyone can ask Nora in chat to stop recognising them
+url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
+timeout_seconds = 15
 
 [media.describe.image]
 enabled = true
@@ -654,6 +675,9 @@ reasoning_effort = "low"
 learned_per_unit = 8                  # learned skills one unit's catalogue lists; 0 lists none
 learned_min_deeds = 3                 # achieved deeds from distinct passes that ground a learned skill
 
+[cards]
+enabled = false                        # true: in the portal, Nora may put a card beside her words, words for another room to whoever asked, to approve, and choices to people, to pick from; needs [api.public]
+
 [presence]
 # Managed backend polls only these provider circles; bindings stay in managed identity.
 managed_circle_ids = []
@@ -676,14 +700,9 @@ refresh_timeout_seconds = 8
 [analytics]
 enabled = false
 # tick_seconds = 120
-# safety_lag = 600            # unprocessed fixes (not messages) held back
-# settled_seconds = 900       # no new fix for this long closes a stay
 
-# max_age_seconds = 86400     # force-process after this age even at lag 0
-# batch_limit = 400           # steady-state batch size
-# backfill_batch_limit = 20000
+# batch_limit = 400           # positions read at a time
 
-# backfill_threshold = 4000
 # grace_seconds = 60
 # stay_radius_m = 120
 
@@ -704,8 +723,7 @@ enabled = false
 # corridor_min_samples = 3         # similar trips needed before a corridor is named; counted across cycles
 
 # corridor_cluster_batch_limit = 500 # unclustered trips re-clustered per pass; must be >= corridor_min_samples or startup refuses; cost grows quadratically
-# min_trip_fixes = 3               # shorter runs between stays are noise, not trips
-# max_trip_duration_seconds = 10800 # force-settle a trip past this span, even mid-drive
+# min_trip_fixes = 2               # shorter runs between stays are noise, not trips
 
 # colocation_radius_m = 150.0          # two members' stays within this are together
 # colocation_min_overlap_seconds = 600 # ...for at least this long
@@ -756,6 +774,7 @@ headers_env = ""                      # env var NAME holding OTLP auth headers, 
 enabled = false
 dsn_env = "SENTRY_DSN"                # env var NAME holding the DSN (DEC-8), never the value; unset or empty = off, not an error
 environment = ""                      # deployment label such as "server" or "laptop"; "" records `unknown`
+page_faults = false                   # the public door passes the web app's crash reports on to the same Sentry; needs enabled = true
 
 [evals]
 judge_model = "ollamacloud/glm-5.3"
@@ -784,9 +803,18 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
 # keto_key_env = ""
+
+# region = ""   # e.g. "ap-southeast-1" when the addresses here are an AWS API Gateway's of that region:
+# each call is signed as this machine's role, and neither key above may be set beside it.
+
 # timeout_seconds = 5.0
 
+# hydra_admin_url = "http://hydra:4445"   # the issuer of client sign-ins; unset: there are none
+
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
+
+# sign_in_providers = ["discord"]   # platforms whose own sign-in opens the portal; none by default.
+# Set Kratos up first: "Signing in with Discord" in docs/operations/ory.md. Telegram cannot be one.
 
 # [identity.provisioning.community_bridge]
 # token_env = "NORA_COMMUNITY_PROVISIONING_TOKEN"  # private secret reference
@@ -819,17 +847,29 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # Only enable methods whose provider authentication the gateway verifies.
 # This key authenticates account-exact requests; it grants no scoped permissions.
 
-# [api.public] — `nora public-door` serves the public API door on its own; off by default.
-# It needs [identity] backend = "managed" and portal_origin, and names what is missing.
-# Run exactly one. Files' bytes come only from [media.rustfs].
+# [api.public] — `nora public-door`, the public API door: one, beside a Nora with these same
+# settings, who sends its sign-in codes ([otp]) and answers its messages. Off by default. It needs
+# [identity] backend = "managed" and portal_origin. Files' bytes come only from [media.rustfs].
 
 # enabled = false
 # host = "127.0.0.1"
 # port = 9111
 
 # portal_origin = "https://portal.example"   # the portal's exact origin
-# pool_size = 4                    # requests' connections, no overflow; +2 beside them
+
+# url = "https://nora.example"        # her own public URL; with [identity.managed] hydra_admin_url
+# issuer_url = "https://nora.example"   # as Hydra's metadata states it; unset: the same as url
+
+# pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
+
+# [api.notifications] — tell a device a person let be notified that Nora wrote to the portal, never
+# what. Off by default. Needs [api.public] with an https portal_origin. The push service of the
+# browser's maker learns that the device got a notice. `nora auth notifications` makes the pair.
+
+# enabled = false
+# public_key = ""                                # what browsers register for
+# private_key_env = "NORA_NOTIFICATIONS_KEY"     # names its private half in secret.toml
 
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the
@@ -838,3 +878,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # [api.services.example-bridge]   # optional: kinds = ["contract.kind"], sources, platform_account
 # contracts = ["intake"]           # what it may reach, reads included
 # recogniser_env = "NORA_SERVICE_EXAMPLE_BRIDGE"
+
+# A bridge handing its events over through intake: kinds = ["intake.event"],
+# sources = ["<platform>"], platform_account = "<platform>:<its account_key>".
+# Empty sources accept no event.

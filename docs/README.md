@@ -4,7 +4,7 @@
 
 | class | document | subject |
 |---|---|---|
-| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes |
+| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes, and the event an intention is about |
 | design | [design/agent/README.md](design/agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion |
 | design | [design/agent/assembly.md](design/agent/assembly.md) | context assembly, how every model-facing prompt is built from declared blocks |
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
@@ -46,13 +46,15 @@
 | design | [design/computer/sandbox.md](design/computer/sandbox.md) | the computer runtime, its sessions and audit, and how files move in and out |
 | design | [design/conversation/README.md](design/conversation/README.md) | how a platform message becomes one typed value and how an edit or quote is recorded and shown |
 | design | [design/documents/README.md](design/documents/README.md) | a document is a closed JSON specification Nora writes for a reader and a fixed portal renders |
-| design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
+| design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary of blocks, how stored forms become blocks and the checking every document passes |
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, owner and audience, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
 | design | [design/identity/access.md](design/identity/access.md) | the access contract, the store that evaluates it and the one management boundary that changes it |
+| design | [design/identity/administration.md](design/identity/administration.md) | administering Nora from a chat: the marked request, what it may change and how a room joins |
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's two private conversations with Nora, one across their linked accounts and one on her own surface |
 | design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
+| design | [design/identity/registration.md](design/identity/registration.md) | which people are registered as identities without anyone's work, and when, on every platform |
 | design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
 | design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
 | design | [design/location/README.md](design/location/README.md) | location, reading where people have been and grounding journeys, places and live conditions |
@@ -64,7 +66,8 @@
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
 | design | [design/media/recognition.md](design/media/recognition.md) | recognition, naming the people and things a held picture shows, learned from pictures Nora already holds |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
-| design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract |
+| design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, how their events are handed over to Nora, admission, durable capture and one outbound contract |
+| design | [design/platform/administration.md](design/platform/administration.md) | a platform's own operations: the table that admits them, how they are forwarded and how Nora finds them |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |
 | design | [design/platform/instagram.md](design/platform/instagram.md) | how Instagram group messaging joins Nora through the instagram bridge |
 | design | [design/platform/liveness.md](design/platform/liveness.md) | how one platform's failure stays on that platform and a degraded platform recovers without a restart |
@@ -84,14 +87,19 @@
 | design | [design/social/x.md](design/social/x.md) | how Nora reads and searches X |
 | design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once |
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
+| design | [design/system/README.md](design/system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
-| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
+| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
+| design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
+| design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
+| design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
+| design | [design/web/status.md](design/web/status.md) | status, the place that says whether every part of Nora works, what a fault means for people, and since when |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
 | design | [design/web/world.md](design/web/world.md) | the world, a shared 3D place that is a presentation of what Nora holds |
@@ -144,7 +152,14 @@
 | adr | [adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md](adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md) | Nora runs in two deployment lanes, local self-hosted and serverless AWS, to scale elastically on demand over one cloud-agnostic cognitive core |
 | adr | [adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md](adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md) | The portal's controls are plain elements in Nora's own look, and its conversation runs on assistant-ui's unstyled parts |
 | adr | [adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md](adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md) | What floats over the portal's pages is glass, drawn with its switches and choices by the Glisse library |
+| adr | [adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md](adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md) | People administer Nora by a marked message in ordinary language, and each platform's own operations are forwarded from a closed table |
+| adr | [adr/0050-work-issues-live-in-a-private-github-repository.md](adr/0050-work-issues-live-in-a-private-github-repository.md) | work issues live in a private GitHub repository, not in Linear or a self-hosted tracker |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
+| guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
+| guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |
+| guide | [guide/concepts.md](guide/concepts.md) | the words the guide uses, in plain terms, and the design term behind each |
+| guide | [guide/how-she-works.md](guide/how-she-works.md) | how Nora works in plain words, from what happened to a reply, a promise and a lesson |
+| guide | [guide/trust-and-privacy.md](guide/trust-and-privacy.md) | what stays where, who decides and what is not guaranteed, for the people Nora talks with |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
 | operations | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |

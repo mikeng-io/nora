@@ -3,12 +3,9 @@ their expiry go, and only the blob keys no other row names come back."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from typing import Any
-from uuid import uuid4
 
-import psycopg
 import pytest
 import sqlalchemy as sa
 
@@ -34,20 +31,8 @@ def _page(conversation: str, url: str, key: str, *, live: bool) -> FetchedPage:
 
 
 @pytest.fixture(scope="module")
-def _db(pg_admin: Any, pg_template: str) -> Iterator[str]:
-    dbname = "t_fetched_pages_" + uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
-    url = (f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-           f"@{pg_admin.host}:{pg_admin.port}/{dbname}")
-    try:
-        yield url
-    finally:
-        with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = %s AND pid <> pg_backend_pid()", (dbname,))
-            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}"')
+def _db(pg_module_url: str) -> str:
+    return pg_module_url
 
 
 @pytest.fixture

@@ -22,7 +22,8 @@ listening are observed ([observation](../cognition/observation.md)).
   destination comes from that person, never a guessed channel. Once connected,
   ordinary controls work without every controller being in it.
 - Tool calls resolve the actual Discord account behind the person, including several
-  mapped accounts, and exist only on Discord.
+  mapped accounts. They reach this player only from a Discord room; in any other chat
+  the same tools control [the group's music](../web/music.md#asked-for-in-a-chat).
 - Every transition that can change a guild's player runs under that guild's lock:
   natural completion, skip, stop, stream failure, connection death, idle expiry, an
   empty channel and restart reconciliation. They cannot interleave into a double

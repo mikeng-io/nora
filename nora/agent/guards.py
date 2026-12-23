@@ -4,31 +4,15 @@ are per-invocation by construction rather than by bookkeeping.
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Collection, Mapping
-from datetime import datetime
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol
-
-from pydantic import TypeAdapter
-from strands.hooks import (
-    AfterModelCallEvent,
-    AfterToolCallEvent,
-    BeforeModelCallEvent,
-    BeforeToolCallEvent,
-    HookProvider,
-    HookRegistry,
-)
-
-from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.catalog.entries.conversation import MESSAGE_MODE_BUDGETS
-from nora.agent.pass_tools import PassToolRecorder, _unwrap_tool_status
-from nora.agent.toolkit.clock import utc_now
 
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
-from ..domain.audience import ONE_TIME_CODE
+from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
+from ..domain.cards import card_lines, card_texts
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -41,37 +25,32 @@ from ..domain.models import (
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..domain.room_hold import CURRENT_HOLD
-from ..memory import ActRefused
+from ..memory import STOPPED, ActRefused
 from ..obs.metrics import Metrics
-from . import tool_choice
-from .call_ledger import CallLedger
-from .egress import LeakGuard, internal_span, scan_reply
+from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
 from .poll_acts import PollActs
 from .portal_line import PortalLine
+from .tool_hooks import (
+    ReplyGuard as ReplyGuard,
+)
+from .tool_hooks import (
+    ToolCallLog as ToolCallLog,
+)
+from .tool_hooks import (
+    _list_tool_names as _list_tool_names,
+)
+from .tool_hooks import (
+    _unwrap_tool_status as _unwrap_tool_status,
+)
+from .tool_hooks import (
+    unknown_arguments_veto as unknown_arguments_veto,
+)
+from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
-
-#: A send flag, validated as Strands validates the tool's own input.
-_SEND_FLAG: TypeAdapter[bool | None] = TypeAdapter(bool | None)
-
-
-def _flag(tool_input: Mapping[str, Any], key: str) -> bool:
-    """A send flag read with pydantic's lax bool; unreadable is False."""
-    try:
-        return bool(_SEND_FLAG.validate_python(tool_input.get(key)))
-    except ValueError:
-        return False
-
-
-def _message_budget_key(tool_input: Mapping[str, Any]) -> str:
-    for argument in ("room", "media", "reaction"):
-        if tool_input.get(argument) is not None:
-            return f"message_send.{argument}"
-    return "message_send"
-
 
 class DeliveredObserver(Protocol):
     """Notify engagement only after delivery. Indicator failures must never interrupt the turn."""
@@ -156,6 +135,7 @@ class Deliverer(PollActs):
         self._polled = False
         self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
+        self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
         self._sent_texts: list[str] = []
@@ -223,9 +203,10 @@ class Deliverer(PollActs):
         return self._attempts >= self._message_cap
 
     def _log_failure(self, event: str, error: Exception) -> None:
-        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge; errors quote rows
+        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge
+        notice = self._audience in NOTICE_AUDIENCES  # an error may quote the row with its text
         log.error("%s (tag=%s): %s", event, "one-time code" if otp else self._tag_id,
-                  type(error).__name__, exc_info=None if otp else error)
+                  type(error).__name__, exc_info=None if notice else error)
 
     async def _compose(self, styled: Styled) -> Outbound:
         """Preserve styled text if optional mention lookup fails."""
@@ -237,6 +218,19 @@ class Deliverer(PollActs):
             log.exception("compose raised (tag=%s); sending plain text", self._tag_id)
             return Outbound(styled)
 
+    async def _withheld(self, text: str) -> bool:
+        """Whether this send may not go now: held for publication, or its matter was stopped."""
+        try:
+            allowed = (await self._send_permitted() if callable(self._send_permitted)
+                       else self._send_permitted)
+        except ActRefused as refusal:
+            self._last_outcome = str(refusal)
+            return True
+        if not allowed:
+            self._held_texts.append(text)
+            self._last_outcome = "held"
+        return not allowed
+
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
@@ -244,7 +238,9 @@ class Deliverer(PollActs):
             self._last_outcome = "cap_spent"
             return False
         failure = ""
-        scanned = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
+        drafted = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
+        # Both forms, as `deliver` checks them: Markdown can split an identifier or uncover one.
+        scanned = tuple(f for t in drafted for f in (t, render_markdown(t).text))
         kinds = (internal_span(t) or scan_reply(t, content_checks=self._content_checks)
                  for t in scanned)
         if not all(t.strip() for t in texts):
@@ -260,12 +256,34 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
             self._last_outcome = failure
             return False
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            self._held_texts.append("\n".join(texts))
-            self._last_outcome = "held"
-            return False
-        return await self._hold_confirmed()
+        return await self._hold_confirmed() and not await self._withheld("\n".join(texts))
+
+    def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
+        """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
+        its own whatever is wrong with the text, then with the text as it leaves. A text at fault
+        itself is `deliver`'s."""
+        def fault(written: str, drawn: str) -> str:
+            if self._leak.check(written) or self._leak.check(drawn):
+                return "doctrine_leak"
+            return internal_span(written, drawn=drawn) or next(
+                (k for f in (written, drawn)
+                 if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
+
+        card = card_texts(spec)
+        if any(self._links.scrub(form) != form for form in card):
+            return "document_link"
+        # The portal withholds positions from what it shows, whatever the content checks say.
+        found = fault(*card) or ("coordinate" if has_position(card_lines(spec)) else "")
+        if not found:
+            text = self._links.scrub(text)
+            plain = render_markdown(text).text
+            if not fault(text, plain):
+                found = fault(f"{text}\n{card[0]}", f"{plain}\n{card[1]}")
+        if found == "doctrine_leak":
+            self._metrics.inc("nora_leak_blocks_total")
+        elif found:
+            self._metrics.inc("nora_egress_blocks_total", kind=found)
+        return found
 
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""
@@ -273,7 +291,7 @@ class Deliverer(PollActs):
         if not await self._admit((emoji,)):
             return False
         self._attempts += 1
-        ok = False
+        ok = withdrawn = False
         supported = True
         try:
             await self._on_delivered.prepare_reaction()
@@ -293,10 +311,15 @@ class Deliverer(PollActs):
             )
             if result is not None:
                 ok, supported = result.ok, result.supported
+        except ActRefused as refusal:
+            withdrawn = str(refusal) == STOPPED
         except Exception:
             log.exception("reaction failed (tag=%s)", self._tag_id)
         finally:
             self._on_delivered.finish_reaction(ok=ok)
+        if withdrawn:
+            self._last_outcome = STOPPED
+            return False
         status = "sent" if ok else "failed" if supported else "unsupported"
         self._last_outcome = "sent" if ok else "send_failed" if supported else "unsupported"
         self._metrics.inc("nora_reactions_total", phase="reply", status=status,
@@ -327,6 +350,14 @@ class Deliverer(PollActs):
             log.exception("reaction audit failed (tag=%s)", self._tag_id)
         self._on_delivered.settle()
         return True
+
+    def _settled(self, result: SendResult, *, answers: bool) -> bool:
+        """The send has its outcome; an answer that may have arrived stands for unsent words."""
+        self.send_unresolved -= 1
+        arrived = result.ok or getattr(result, "uncertain", False)
+        if self.unsent is not None and answers and arrived:
+            self.unsent.answered()
+        return result.ok
 
     async def deliver(
         self, text: str, *, source: str = "tool", fulfils: bool = True,
@@ -415,17 +446,13 @@ class Deliverer(PollActs):
             self._last_outcome = "egress_block"
             return False
 
-        # Apply the last-inch send decision before auditing or reaching the wire.
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            log.info(
-                "send held for publication (tag=%s, %d chars)",
-                self._tag_id, len(styled.text),
-            )
-            self._held_texts.append(styled.text)
-            self._last_outcome = "held"
-            return False
+        # The room's hold first: the decision after it may use up the one try a draft has.
         if not await self._hold_confirmed():
+            return False
+        # Apply the last-inch send decision before auditing or reaching the wire.
+        if await self._withheld(styled.text):
+            log.info("send withheld: %s (tag=%s, %d chars)",
+                     self._last_outcome, self._tag_id, len(styled.text))
             return False
 
         self._attempts += 1
@@ -446,9 +473,9 @@ class Deliverer(PollActs):
                  **({} if record_metadata is None else dict(record_metadata))},
             media_blobs=media_blobs,
         )
-        # In a portal room her line is the delivery: written once, sent, never left pending.
-        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1, fulfils,
-                           bool(attachments)) if self._target.platform == PORTAL else None)
+        line = (await PortalLine.of(self._store, self._adapter, row, self._attempts - 1, fulfils,
+                                    attachments, outbound.text)
+                if self._target.platform == PORTAL else None)
         try:                                                   # record-first
             row_id = line.row_id if line else await self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
@@ -483,12 +510,12 @@ class Deliverer(PollActs):
             if self._delivery_acts is None:
                 result = await send()
             else:
-                otp = self._audience == ONE_TIME_CODE
+                turn = self._audience not in NOTICE_AUDIENCES  # else no model stands behind it
                 result = (await self._delivery_acts.run(
-                    "platform.otp" if otp else "platform.reply",
-                    self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
-                    author=self._target.conversation_id if otp else None,
+                    "platform.otp" if self._audience == ONE_TIME_CODE else "platform.reply",
+                    self._target, self._tag_id.removeprefix("otp-"),
+                    self._attempts - 1, send, from_pass=turn, fulfils=fulfils and turn,
+                    author=None if turn else self._target.conversation_id,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:
@@ -503,7 +530,8 @@ class Deliverer(PollActs):
                 await self._store.set_delivery_outcome(
                     row_id=row_id,
                     status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                            if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
+                            if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
+                            if act_refusal == STOPPED else DeliveryStatus.FAILED),
                     ts=result.timestamp,          # the platform's stamp, not ours
                     # Save a handle for edits, reactions and quotes only on confirmed sends
                     # because failures and uncertain sends cannot establish an ID.
@@ -533,7 +561,7 @@ class Deliverer(PollActs):
                 "nora_silent_failures_total", reason="send_uncertain",
                 platform=self._target.platform, audience=self._audience,
             )
-        else:
+        elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
             self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
             self._metrics.inc(
                 "nora_silent_failures_total", reason="send_failed",
@@ -551,402 +579,4 @@ class Deliverer(PollActs):
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )
-        self.send_unresolved -= 1
-        return result.ok
-
-
-def _list_tool_names(names: Any) -> str:
-    """Sort names for deterministic unknown-tool guidance."""
-    ordered = sorted(names)
-    if len(ordered) <= 1:
-        return ", ".join(ordered)
-    return ", ".join(ordered[:-1]) + " or " + ordered[-1]
-
-
-def _unknown_argument_result(
-    tool_name: str, *, unknown: frozenset[str], accepted: frozenset[str],
-) -> str:
-    """Return argument vetoes in the same status and note format as tool results."""
-    what_it_takes = (
-        f"It accepts {_list_tool_names(accepted)}." if accepted
-        else "It takes no arguments."
-    )
-    note = (
-        f"{tool_name} does not declare {_list_tool_names(unknown)}. "
-        f"{what_it_takes} Call it again with only the arguments it accepts."
-    )
-    # Not `unavailable`: that means "could not check" and stays true for the whole turn, so a
-    # malformed call would read as a broken tool; this call, as written, could not run.
-    return json.dumps({"status": "bad_arguments", "note": note})
-
-
-def unknown_arguments_veto(
-    tool_name: str, tool_input: dict, param_names: Mapping[str, frozenset[str]] | None,
-) -> str | None:
-    """Reject undeclared arguments only for known signatures. Missing metadata, including plugin and
-    MCP tools, cannot justify a veto."""
-    if param_names is None:
-        return None
-    accepted = param_names.get(tool_name)
-    if accepted is None:
-        return None
-    # Exempt: an invented conversation_id is counted and never vetoed, on the tag path and here.
-    unknown = frozenset(tool_input or {}) - accepted - {"conversation_id"}
-    if not unknown:
-        return None
-    return _unknown_argument_result(tool_name, unknown=unknown, accepted=accepted)
-
-
-class ToolCallLog(PassToolRecorder):
-    """Cache successful recallable tools and retain every in-pass call."""
-
-    def __init__(
-        self, *, conversation_id: str, conversation_type: str, tag_id: str,
-        cacheable: frozenset[str], store: Any, metrics: Metrics,
-        clock: Callable[[], datetime] = utc_now,
-    ) -> None:
-        self._conversation_id = conversation_id
-        self._conversation_type = conversation_type
-        self._tag_id = tag_id
-        self._cacheable = cacheable
-        self._store = store
-        self._metrics = metrics
-        self._clock = clock
-
-    async def _after_tool_async(self, event: Any) -> None:
-        try:
-            if getattr(event, "cancel_message", None) is not None:
-                return
-            name = (getattr(event, "tool_use", None) or {}).get("name", "")
-            if name not in self._cacheable or self._store is None:
-                return
-            if _unwrap_tool_status(event.result, name) != "ok":
-                return
-            tool_input = (getattr(event, "tool_use", None) or {}).get("input") or {}
-            # Only public name lookups are safe to replay without a new disclosure.
-            if name == "place_read" and (
-                tool_input.get("lat") is not None or tool_input.get("lng") is not None
-            ):
-                return
-            try:
-                tool_result = json.loads(event.result["content"][0]["text"])
-            except (KeyError, IndexError, TypeError, json.JSONDecodeError):
-                return
-            from uuid import uuid4
-
-            from nora.domain.tool_call_log import ToolCallLogEntry
-
-            entry = ToolCallLogEntry(
-                id=uuid4(), conversation_id=self._conversation_id,
-                conversation_type=self._conversation_type, tag_id=self._tag_id,
-                tool_name=name, tool_input=tool_input, tool_result=tool_result,
-                created_at=self._clock(),
-            )
-            await self._store.append(entry)
-            self._metrics.inc("nora_tool_call_log_writes_total", tool=name, outcome="ok")
-        except Exception:
-            # Decoration on a turn that has already completed correctly without
-            # it: a log write must never cost the reply that already went out.
-            log.exception("ToolCallLog write failed; ignoring")
-            self._metrics.inc(
-                "nora_tool_call_log_writes_total",
-                tool=name if "name" in locals() else "unknown",
-                outcome="failed",
-            )
-
-    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
-        super().register_hooks(registry, **kwargs)
-        registry.add_callback(AfterToolCallEvent, self._after_tool_async)
-
-
-class ReplyGuard(HookProvider):
-    """Keep veto state per tag and separate pure decisions from SDK hooks. `terminal` has no
-    default: under required tool choice a guard that ends no turn could never stop the loop."""
-
-    def __init__(
-        self, *, conversation_id: str, budgets: Mapping[str, int],
-        terminal: Collection[str], deliverer=None, metrics: Metrics,
-        forced_first_tool: str | None = None,
-        param_names: Mapping[str, frozenset[str]] | None = None,
-    ) -> None:
-        self._conversation_id = conversation_id
-        self._budgets = dict(budgets)
-        self._terminal = frozenset(terminal)
-        self._deliverer = deliverer
-        self._metrics = metrics
-        # Share reservation semantics with Dreamer so parallel calls count immediately.
-        self._ledger = CallLedger({
-            **self._budgets,
-            **(MESSAGE_MODE_BUDGETS if "message_send" in self._budgets else {}),
-        })
-        self.recovering_reply = False
-        # Set by `_after_tool` when a terminal verb has actually RUN, not when
-        # one was merely attempted. See `_before_model`.
-        self._spoke = False
-        self._turn_is_over = False
-        # A landed local heads-up leaves its answer outstanding for prose recovery.
-        self._followup_owed = False
-        # Recovery must ignore synthetic assistant text emitted by a guard cancellation.
-        self.cancelled_model_call = False
-        # None abstains. Release the forced tool after the first model call so later calls can
-        # answer.
-        self._forced_first_tool = forced_first_tool
-        # Count completions because the SDK fires the before hook on every retry.
-        self._model_calls = 0
-        # Admitted, uncancelled, uncounted: a retry must not recount; a cancelled call is no answer.
-        self._model_call_in_flight = False
-        # Use callable signatures for accepted input names. None disables the check instead of
-        # marking every parameter unknown.
-        self._param_names: Mapping[str, frozenset[str]] | None = param_names
-
-    def _veto(self, rule: str, message: str) -> str:
-        self._metrics.inc("nora_guard_vetoes_total", rule=rule)
-        log.warning("guard veto %s: %s", rule, message)
-        return message
-
-    @property
-    def counts(self) -> dict[str, int]:
-        """Calls that COMPLETED this tag, per tool. The ledger's own dict, read
-        by the guard test files."""
-        return self._ledger.counts
-
-    def record(self, tool_name: str) -> None:
-        self._ledger.record(tool_name)
-
-    def reserve(self, tool_name: str, *, ref: str = "") -> None:
-        """Mark a call ADMITTED BUT NOT YET FINISHED, so it counts against the
-        ceiling while it runs (see `nora.agent.call_ledger`)."""
-        self._ledger.reserve(tool_name, ref=ref)
-
-    def release(self, tool_name: str, *, ref: str = "") -> None:
-        """Drop a reservation, whatever the call's outcome."""
-        self._ledger.release(tool_name, ref=ref)
-
-    def evaluate(self, tool_name: str, tool_input: dict) -> str | None:
-        if tool_name not in self._budgets:
-            return self._veto(
-                "R-7", f"The tool {tool_name!r} does not exist. "
-                       f"Use {_list_tool_names(self._budgets)}.",
-            )
-
-        # Reject extra arguments before Strands silently drops them during validation.
-        bad_arguments = unknown_arguments_veto(tool_name, tool_input, self._param_names)
-        if bad_arguments is not None:
-            return self._veto("R-99", bad_arguments)
-
-        # Check raw input before Strands drops undeclared arguments. Count only supplied
-        # conversation IDs because valid calls omit the bound ID. Workers cannot redirect transcript
-        # reads.
-        target = (tool_input or {}).get("conversation_id")
-        if target is not None and target != self._conversation_id:
-            log.warning(
-                "tool scope mismatch on %s: model supplied conversation_id=%r (not a "
-                "parameter of any tool); the bound %r is used regardless",
-                tool_name, target, self._conversation_id,
-            )
-            self._metrics.inc("nora_tool_scope_violations_total", tool=tool_name)
-
-        send = tool_name == "message_send"
-        message_mode = _message_budget_key(tool_input or {}) if send else tool_name
-        if self.recovering_reply and (
-            not send or message_mode != "message_send"
-            or (tool_input or {}).get("reply_to") is not None
-            or (tool_input or {}).get("caption") is not None
-            or _flag(tool_input or {}, "more") or _flag(tool_input or {}, "heads_up")
-        ):
-            return self._veto("R-3", "Send the recovered text here without other arguments.")
-
-        # Count finished and in-flight calls before checking the delivery latch.
-        # Relays and attachments have their own allowances, so they cannot
-        # exhaust the text budget of the calling room.
-        if self._ledger.at_ceiling(message_mode):
-            if message_mode == "message_send":
-                # Keep both ceilings under the delivery label because the refusal looks identical.
-                # Review both when changing the cap.
-                return self._veto(
-                    "R-2", "You already sent your reply. Do not call message_send "
-                           "again. If you still need something, use one of the "
-                           "other tools; otherwise finish your turn.",
-                )
-            # Quote reservations too so a parallel veto never suggests the model has calls left.
-            spent = self._ledger.spent(message_mode)
-            if tool_name == "skills":
-                # Each skill name loads different content, so a generic reuse warning would promise
-                # unavailable context.
-                return self._veto(
-                    "R-7", f"You already called {spent} skill(s) this turn, and "
-                           "that is the limit. Any skill that did not come back is "
-                           "not in front of you: answer from the ones that did, "
-                           "and say you cannot check the rest rather than "
-                           "describing what they say.",
-                )
-            spec = NATIVE_TOOLS.get(tool_name)
-            if spec is not None and not spec.read_only:
-                # A write tool's earlier calls may all have failed, so "you have that context" is
-                # false and "answer" invites a claim it did not earn.
-                return self._veto(
-                    "R-7", f"You already called {tool_name} {spent} time(s), which is the "
-                           "limit, and no more will run. Only a call that returned ok did "
-                           "anything: say what was not done, and do not say it was.",
-                )
-            return self._veto(
-                "R-7", f"You already called {tool_name} "
-                       f"{spent} time(s), the limit. This lookup did not run. "
-                       "You have not seen its result. Say what you could not check.",
-            )
-
-        if message_mode == "message_send":
-            text = (tool_input or {}).get("text")
-            if (isinstance(text, str) and not text.strip()
-                    and (tool_input or {}).get("caption") is None):
-                return self._veto("R-4", "Your reply text is empty. "
-                                         "Send real text or end your turn.")
-            # Consult the deliverer's attempt latch because only it knows what reached the platform.
-            if self._deliverer is not None and self._deliverer.exhausted:
-                return self._veto(
-                    "R-2", "You already sent your reply. Do not call message_send "
-                           "again. If you still need something, use one of the "
-                           "other tools; otherwise finish your turn.",
-                )
-
-        return None
-
-    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
-        registry.add_callback(BeforeToolCallEvent, self._before_tool)
-        registry.add_callback(AfterToolCallEvent, self._after_tool)
-        registry.add_callback(BeforeModelCallEvent, self._before_model)
-        registry.add_callback(AfterModelCallEvent, self._after_model)
-
-    @property
-    def answer_still_owed(self) -> bool:
-        return not (self._deliverer and self._deliverer.delivered) or self.reply_still_owed
-
-    @property
-    def reply_still_owed(self) -> bool:
-        """A landed local heads-up still owes the answer it announced."""
-        return self._followup_owed
-
-    @staticmethod
-    def _landed(result: Any) -> bool:
-        try:
-            text = result["content"][0]["text"]
-        except (KeyError, IndexError, TypeError):
-            return False
-        if not isinstance(text, str):
-            return False
-        if text.strip() in ("sent", "held_for_review"):
-            return True
-        try:
-            payload = json.loads(text)
-        except (ValueError, TypeError):
-            return False
-        return isinstance(payload, dict) and payload.get("status") in {"ok", "held_for_review"}
-
-    @staticmethod
-    def _reply_closes_turn(name: str, tool_input: Any, result: Any) -> bool:
-        """True when a landed local `message_send` carried no `more` or `heads_up`."""
-        if name != "message_send" or not isinstance(tool_input, dict):
-            return False
-        if tool_input.get("room") is not None:
-            return False
-        if _flag(tool_input, "more") or _flag(tool_input, "heads_up"):
-            return False
-        return ReplyGuard._landed(result)
-
-    def _before_model(self, event: BeforeModelCallEvent) -> None:
-        """Cancel at the cap before relaxing tool choice so skipped calls never mutate the model."""
-        if self._turn_is_over:
-            event.cancel = "Reply already sent — the turn is finished."
-            # Mark cancellation so recovery cannot deliver the SDK's synthetic assistant text.
-            self.cancelled_model_call = True
-            return
-        model = getattr(getattr(event, "agent", None), "model", None)
-        # A real call from here on. Set before the `_spoke` return so a relaxed
-        # call is counted like any other.
-        self._model_call_in_flight = True
-        # Which call this is, counting from 1: completed calls plus this one. A
-        # retry pass re-enters here with `_model_calls` unchanged, so it
-        # re-computes the same index and re-applies the same pin.
-        call_index = self._model_calls + 1
-        if self.recovering_reply:
-            return
-        if self._spoke:
-            tool_choice.relax(model)
-            return
-        # Release the first-call pin only before speech. Keep tools required because prose alone
-        # cannot deliver. After speech, leave the relaxed choice alone.
-        if self._forced_first_tool is not None:
-            if call_index == 1:
-                tool_choice.force(model, self._forced_first_tool)
-            elif call_index == 2:
-                tool_choice.require(model)
-
-    def _after_model(self, event: AfterModelCallEvent) -> None:
-        """Count answers since retries repeat before hooks and later hooks may set retry."""
-        try:
-            if not self._model_call_in_flight:
-                return                      # a call this guard cancelled
-            if getattr(event, "exception", None) is not None:
-                return                      # attempt failed; a retry re-uses the index
-            self._model_calls += 1
-            self._model_call_in_flight = False
-        except Exception:
-            log.exception("ReplyGuard._after_model raised; ignoring")
-
-    def _before_tool(self, event) -> None:
-        try:
-            tool_use = getattr(event, "tool_use", None) or {}
-            name = tool_use.get("name", "")
-            tool_input = tool_use.get("input") or {}
-            if not name:
-                return
-            message = self.evaluate(name, tool_input)
-            if message:
-                event.cancel_tool = message
-                return
-            # Reserve before parallel siblings check the budget.
-            key = _message_budget_key(tool_input) if name == "message_send" else name
-            self.reserve(key, ref=str(tool_use.get("toolUseId") or ""))
-        except Exception:
-            log.exception("ReplyGuard._before_tool raised; allowing the call")
-
-    def _after_tool(self, event) -> None:
-        """Release on every exit, then charge only calls that actually ran."""
-        try:
-            # Release first because failed calls also stop running and must leave capacity for later
-            # calls.
-            tool_use = getattr(event, "tool_use", None) or {}
-            name = tool_use.get("name", "")
-            # Use toolUseId because a vetoed sibling also fires this hook without a reservation.
-            tool_input = tool_use.get("input") or {}
-            key = _message_budget_key(tool_input) if name == "message_send" else name
-            self.release(key, ref=str(tool_use.get("toolUseId") or ""))
-            if getattr(event, "exception", None) is not None:
-                return                       # a failed call does not consume budget
-            # Only cancel_message distinguishes a veto with no exception. Do not spend the terminal
-            # budget or the model could lose its only chance to correct the reply.
-            if getattr(event, "cancel_message", None) is not None:
-                return
-            self.record(key)
-            if name not in self._terminal:
-                return
-            if name == "message_send":
-                if tool_input.get("room") is not None:
-                    return
-                result = getattr(event, "result", None)
-                if self._landed(result):
-                    self._spoke = True
-                    self._followup_owed = _flag(tool_input, "heads_up")
-                    self._turn_is_over |= self._reply_closes_turn(name, tool_input, result)
-                if (key == name and not _flag(tool_input, "more")
-                        and not _flag(tool_input, "heads_up")):
-                    self._turn_is_over |= self.counts[name] >= self._budgets[name]
-            elif name == "poll_create":
-                # A poll is the answer once it lands; a failed one leaves her free to say so.
-                if self._landed(getattr(event, "result", None)):
-                    self._spoke = self._turn_is_over = True
-            else:
-                self._spoke = True
-                self._turn_is_over |= self.counts.get(name, 0) >= self._budgets.get(name, 0)
-        except Exception:
-            log.exception("ReplyGuard._after_tool raised; ignoring")
+        return self._settled(result, answers=fulfils and bool(outbound.text.strip()))

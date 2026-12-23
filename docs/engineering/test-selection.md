@@ -29,7 +29,7 @@ a full run. Automatic success does not attest to complete acceptance.
 The automatic baseline targets three minutes with a five-minute upper bound
 ([ADR 0038](../adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md)).
 Most component jobs time out at four or five minutes; the browser journey (15),
-Affected shards (14, or 20 for ALL) and dispatched runs have their own limits in
+Affected shards (14, or 20 for ALL), Complete shards (18) and dispatched runs have their own limits in
 the workflows, and are not covered by that target. Hosted elapsed time must be
 read back before claiming the target is met. If a component cannot fit, move
 that expensive validation to the manual path rather than increasing the budget.
@@ -37,6 +37,51 @@ that expensive validation to the manual path rather than increasing the budget.
 Python CodeQL is on demand through manual CI dispatch; its hosted analysis exceeded
 the automatic budget. Other selected security scans remain automatic. A skipped
 Python scan is no claim that Python security analysis passed.
+
+## What a path reaches
+
+Affected runs a test only when the diff reaches it, and a component job only when
+the diff hits its paths. A path that nothing reaches runs nothing.
+
+| Changed path | Tests it reaches |
+|---|---|
+| a test file | itself, and the tests that import it |
+| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also every test that ran the file, the tests that import it and the ones that ran a module importing it |
+| a test helper | the tests that import it or use its fixtures |
+| a migration | the tests that use the database, and the ones that list the migrations |
+| any other file | the tests that opened it, or that name it |
+| an added or deleted file | also the tests that listed its directory |
+| every path | the `tests/architecture/` checks that read the tree through git |
+
+These run every test: `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`,
+`alembic.ini`, `.github/actions/`, a `conftest.py` the suite loads, a data file under
+`nora/` that no recorded test opened, and a missing or unreadable record unless the diff
+holds only documents, tests and test data.
+
+A record matches one set of dependencies, so for a while after a dependency change merges none
+matches. A diff that changes no recorded Python then uses the last record made before that
+change, because a package update does not change which files a test opens. Any other diff runs
+every test until Complete publishes a new record.
+
+Import-time code is everything a module does while it loads. A changed function counts
+as import-time code when its docstring changed, because a tool's docstring is prompt
+text, or when its module or a direct importer uses it while loading.
+
+The record is from an earlier master run, so other changes have merged since. They
+are not in the diff and select nothing. A test newer than the record goes by its
+imports. A test that is red on master is not rerun for an unrelated change.
+
+A miss is possible: code reached two or more imports away through a changed constant
+is not followed. Complete runs every test after the merge and catches it. A red Complete run
+of a push reports each failed test as selected or `ESCAPED`: whether the merged change, with
+the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
+random, can show as `ESCAPED`: check the runs before it counts against the selection.
+
+`ory`, `ory-journey`, `portal-browser` and `graph-reader-pins` run on a pull request
+only for the paths listed in `scripts/ci_plan.py`. All but the last run on every
+master push.
+
+## Records and limits
 
 Affected and local `make test` read the dependency map Complete publishes; a
 dispatched CI run records one for its own run but does not publish it for later

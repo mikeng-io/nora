@@ -19,7 +19,7 @@ from aiohttp import web
 from nora.__main__ import build_parser
 from nora.app import cli
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
+from nora.infra.sql import SqlRecordStore, create_sql_engine
 from nora.persons import load_persons
 from nora.policy import load_policy
 
@@ -119,7 +119,6 @@ async def env(tmp_path, aiohttp_server, monkeypatch, clean_pg_url, example_confi
     with config_path.open("wb") as f:
         tomli_w.dump(cfg, f)
 
-    run_migrations(clean_pg_url)
     state.update(path=config_path, tmp=tmp_path, url=clean_pg_url)
     return state
 
@@ -599,3 +598,10 @@ def test_render_presence_members_is_paste_ready():
 def test_render_presence_members_notes_an_empty_result():
     from nora.app.report import render_presence_members
     assert any("No circles" in line for line in render_presence_members([]))
+
+
+async def test_recognise_is_reached_through_the_command_line(env, capsys):
+    assert await invoke(env, "persons", "recognise", "nobody") == 0
+    assert "nothing changed" in capsys.readouterr().out
+    assert await invoke(env, "persons", "recognise", "stranger") == 1
+    assert "no person 'stranger'" in capsys.readouterr().err

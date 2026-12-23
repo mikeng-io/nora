@@ -10,7 +10,7 @@ from typing import Any
 from ..domain.actions import ActionOwner
 from ..domain.models import DeliveryStatus, NormalizedMessage
 from ..domain.ports import SendResult
-from ..memory import ActRefused
+from ..memory import STOPPED, ActRefused
 
 log = logging.getLogger("nora.guards")
 
@@ -129,24 +129,28 @@ class PollActs:
     async def _poll_settled(self, row_id: int, body: str, result: SendResult,
                             refusal: str) -> str:
         """Settle the poll's audit row; only a confirmed create counts as delivered."""
-        status = ("sent" if result.ok else "uncertain" if result.uncertain
+        status = ("withheld" if refusal == STOPPED else "sent" if result.ok
+                  else "uncertain" if result.uncertain
                   else "failed" if result.supported else "unsupported")
         try:
             await self._store.set_delivery_outcome(
                 row_id=row_id, ts=result.timestamp,
                 status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                        if result.uncertain else DeliveryStatus.FAILED),
+                        if result.uncertain else DeliveryStatus.WITHHELD
+                        if refusal == STOPPED else DeliveryStatus.FAILED),
                 platform_message_id=result.platform_message_id if result.ok else None,
                 platform_message_ids=tuple(result.platform_message_ids) if result.ok else None)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("poll delivery_status update failed", error)
-        self._metrics.inc("nora_replies_total", status=status, platform=self._target.platform)
+        if status != "withheld":
+            self._metrics.inc("nora_replies_total", status=status,
+                              platform=self._target.platform)
         if result.ok:
             self._sent_message_ids.append(row_id)
             self._sent_texts.append(body)
             self._delivered_count += 1
             self._on_delivered.settle()
-        elif status != "unsupported":
+        elif status not in ("unsupported", "withheld"):
             self._metrics.inc("nora_silent_failures_total", reason=f"send_{status}",
                               platform=self._target.platform, audience=self._audience)
         self._last_outcome = refusal or {"sent": "sent", "uncertain": "send_uncertain",
@@ -162,9 +166,12 @@ class PollActs:
             return "send_uncertain"
         if not hasattr(self._adapter, "vote"):
             return "unsupported"
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            return "held"
+        try:
+            if not (await self._send_permitted() if callable(self._send_permitted)
+                    else self._send_permitted):
+                return "held"
+        except ActRefused as refusal:
+            return str(refusal)
         if not await self._hold_confirmed():
             return self._last_outcome
 

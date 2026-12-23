@@ -1,0 +1,318 @@
+"""What the written template says, read from the file an installer deploys."""
+
+import json
+import re
+import tomllib
+from base64 import b64decode
+from pathlib import Path
+
+import pytest
+import yaml
+
+BUCKET = {"Ref": "FILES"}
+BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
+IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
+ORY = Path(__file__).resolve().parents[1] / "ory"
+
+
+def _only(template: dict, kind: str, starts: str = "") -> dict:
+    [made] = [made for name, made in _all(template, kind).items() if name.startswith(starts)]
+    return made
+
+
+def _all(template: dict, kind: str) -> dict:
+    return {name: made for name, made in template["Resources"].items() if made["Type"] == kind}
+
+
+def _named(template: dict, reference: dict) -> str:
+    """What a `Ref` or `Fn::GetAtt` names, without the end CDK adds."""
+    [name] = [reference["Ref"]] if "Ref" in reference else reference["Fn::GetAtt"][:1]
+    assert name in template["Resources"] or name in template["Parameters"]
+    return name if name in template["Parameters"] else name[:-8]
+
+
+def test_the_template_stands_alone(written, template):
+    assert set(template) == {"Parameters", "Resources", "Outputs"}  # no rule or condition
+    assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
+        "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
+        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "EC2::InternetGateway", "EC2::Route",
+        "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
+        "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
+        "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
+        "IAM::Policy", "IAM::Role", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
+        "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
+        "ServiceDiscovery::Service"}
+    # The CDK command sends a template up to this size by itself; a larger one needs a bucket.
+    assert len((written / "Nora.template.json").read_bytes()) < 50 * 1024
+    stack = json.loads((written / "manifest.json").read_text())["artifacts"]["Nora"]["properties"]
+    assert not {"requiresBootstrapStackVersion", "stackTemplateAssetObjectUrl",
+                "assumeRoleArn", "cloudFormationExecutionRoleArn"} & set(stack)
+    assert not list(written.glob("*asset*"))
+
+
+def test_public_access_is_blocked(template):
+    assert _only(template, "AWS::S3::Bucket")["Properties"]["PublicAccessBlockConfiguration"] == {
+        "BlockPublicAcls": True, "BlockPublicPolicy": True,
+        "IgnorePublicAcls": True, "RestrictPublicBuckets": True}
+
+
+def test_requests_without_tls_are_denied(template):
+    policy = _only(template, "AWS::S3::BucketPolicy")["Properties"]
+    assert policy["Bucket"] == BUCKET
+    assert policy["PolicyDocument"]["Statement"] == [{
+        "Effect": "Deny", "Principal": {"AWS": "*"}, "Action": "s3:*",
+        "Resource": [BUCKET_ARN, IN_THE_BUCKET],
+        "Condition": {"Bool": {"aws:SecureTransport": "false"}}}]
+
+
+@pytest.mark.parametrize("kind", ["AWS::S3::Bucket", "AWS::S3::BucketPolicy"])
+def test_the_bucket_and_its_rule_stay_when_the_stack_is_deleted(template, kind):
+    made = _only(template, kind)
+    assert (made["DeletionPolicy"], made["UpdateReplacePolicy"]) == (
+        "RetainExceptOnCreate", "Retain")
+
+
+@pytest.mark.parametrize(("policy", "on_the_bucket", "on_a_file"), [
+    ("FilesWrite", ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
+     ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"]),
+    ("FilesDoor", "s3:ListBucket",
+     ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]),
+])
+def test_a_policy_grants_what_the_guide_names_here_only(
+    template, policy, on_the_bucket, on_a_file,
+):
+    here = {"StringEquals": {"aws:ResourceAccount": {"Ref": "AWS::AccountId"}}}
+    made = _only(template, "AWS::IAM::ManagedPolicy", policy)
+    assert made["Properties"]["PolicyDocument"]["Statement"] == [
+        {"Effect": "Allow", "Action": on_the_bucket, "Resource": BUCKET_ARN, "Condition": here},
+        {"Effect": "Allow", "Action": on_a_file, "Resource": IN_THE_BUCKET, "Condition": here}]
+
+
+def test_the_outputs_are_the_config_and_each_policy(template):
+    outputs = {name: output["Value"] for name, output in template["Outputs"].items()}
+    policies = {name: made for name, made in template["Resources"].items()
+                if made["Type"] == "AWS::IAM::ManagedPolicy"}
+    assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy", "SignInToml",
+                            "SignInPolicy", "SignInAdminPolicy"}
+    assert outputs["ConfigToml"] == {"Fn::Join": ["", [
+        '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
+        '"\nbucket = "', BUCKET, '"\n']]}
+    said = "".join(
+        part if isinstance(part, str) else "REGION" if part == {"Ref": "AWS::Region"}
+        else f"https://{_named(template, part)}" for part in outputs["SignInToml"]["Fn::Join"][1])
+    assert tomllib.loads(said) == {"identity": {"managed": {
+        "region": "REGION", "kratos_admin_url": "https://SignInApi/kratos-admin",
+        "kratos_public_url": "https://SignInApi/kratos-public",
+        "keto_read_url": "https://SignInApi/keto-read",
+        "keto_write_url": "https://SignInApi/keto-write"}}}
+    for output, starts in (("WritePolicy", "FilesWrite"), ("DoorPolicy", "FilesDoor"),
+                           ("SignInPolicy", "SignInCall"), ("SignInAdminPolicy", "SignInAdmin")):
+        assert outputs[output]["Ref"] in policies and outputs[output]["Ref"].startswith(starts)
+
+
+def test_the_only_input_is_the_database_address_and_it_is_not_shown(template):
+    [(name, address)] = template["Parameters"].items()
+    assert (name, address["Type"], address["NoEcho"]) == ("DatabaseAddress", "String", True)
+    assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
+    # It goes into its secret and nowhere else.
+    assert json.dumps(template).count('{"Ref": "DatabaseAddress"}') == 1
+    kept = _only(template, "AWS::SecretsManager::Secret", "DatabaseAddressSecret")
+    assert kept["Properties"] == {"SecretString": {"Ref": "DatabaseAddress"}}
+
+
+@pytest.mark.parametrize(("address", "fits"), [
+    ("postgresql://me:secret@db.example/nora", True),
+    ("postgres://me:secret@db.example/nora", True),
+    ("postgresql://me:secret@db.example:5432/nora", True),
+    ("postgresql://me:secret@db.example/nora?sslmode=require&channel_binding=require", True),
+    ("postgresql://me:secret@db.example:5432/nora?options=endpoint%3Dep-1", True),
+    ("postgresql://me:s%2Fe%3Fc%40r%25et@db.example/nora", True),
+    ('"postgresql://me:secret@db.example/nora"', False),
+    ("'postgresql://me:secret@db.example/nora'", False),
+    (" postgresql://me:secret@db.example/nora", False),
+    ("postgresql://me:secret@db.example/nora ", False),
+    ("postgresql://me:secret@db.example/nora\n", False),
+    ("psql postgresql://me:secret@db.example/nora", False),
+    ("jdbc:postgresql://me:secret@db.example/nora", False),
+    ("host=db.example user=me password=secret sslmode=disable", False),
+    ("postgresql://me:sec%ret@db.example/nora", False),
+    ("postgresql://me:sec%00ret@db.example/nora", False),
+    ("postgresql://me:sec%", False),
+    ("postgresql://me:sec/ret@db.example/nora", False),
+    ("postgresql://me:sec?ret@db.example/nora", False),
+    ("postgresql://me:sec@ret@db.example/nora", False),
+    ("postgresql://me:s@e/c?ret@db.example/nora", False),
+    ("postgresql://me:sec ret@db.example/nora", False),
+    ("postgresql://db.example/nora", False),
+    ("postgresql://me@db.example/nora", False),
+    ("postgresql://me:secret@db.example", False),
+    ("", False),
+])
+def test_only_a_well_formed_address_is_taken(template, address, fits):
+    # CloudFormation matches the whole value, as `fullmatch` does.
+    allowed = template["Parameters"]["DatabaseAddress"]["AllowedPattern"]
+    assert bool(re.fullmatch(allowed, address)) is fits
+
+
+def test_aws_makes_every_other_credential(template):
+    made = {name[:-8]: secret["Properties"]
+            for name, secret in _all(template, "AWS::SecretsManager::Secret").items()}
+    del made["DatabaseAddressSecret"]
+    assert made == {name: {
+        "GenerateSecretString": {"ExcludePunctuation": True, "PasswordLength": 32}}
+        for name in ("KratosPassword", "KetoPassword", "KratosSecret")}
+
+
+def test_a_container_gets_its_own_credentials_and_no_other(template, containers):
+    got = {name: {secret["Name"]: _named(template, secret["ValueFrom"])
+                  for secret in made.get("Secrets", [])} for name, made in containers.items()}
+    assert got == {
+        "prepare": {"ADDRESS": "DatabaseAddressSecret", "KRATOS_PASSWORD": "KratosPassword",
+                    "KETO_PASSWORD": "KetoPassword"},
+        "kratos": {"PASSWORD": "KratosPassword", "SECRETS_DEFAULT": "KratosSecret"},
+        "keto": {"PASSWORD": "KetoPassword"}, "router": {}}
+
+
+def test_no_credential_is_in_the_plain_environment_or_an_output(template, containers):
+    secret = set(_all(template, "AWS::SecretsManager::Secret")) | {"DatabaseAddress"}
+    plain = [made.get("Environment", []) for made in containers.values()]
+    assert [[value["Name"] for value in each] for each in plain] == [
+        [], ["SETTINGS"], ["SETTINGS"], ["SETTINGS"]]
+    # Settings are plain text, not a reference that could bring a value in.
+    assert all(isinstance(value["Value"], str) for each in plain for value in each)
+    shown = json.dumps([template["Outputs"], plain, [c["Command"] for c in containers.values()]])
+    assert not [name for name in secret if name in shown]
+    assert "resolve:" not in json.dumps(template)
+
+
+def test_no_nat_gateway_and_no_way_in_from_the_internet(template):
+    assert not _all(template, "AWS::EC2::NatGateway")
+    assert len(_all(template, "AWS::EC2::Subnet")) == 2
+    groups = _all(template, "AWS::EC2::SecurityGroup").values()
+    assert not [group for group in groups if "SecurityGroupIngress" in group["Properties"]]
+    way_in = _only(template, "AWS::EC2::SecurityGroupIngress")["Properties"]
+    assert "CidrIp" not in way_in and "CidrIpv6" not in way_in
+    assert (_named(template, way_in["GroupId"]), way_in["FromPort"], way_in["ToPort"]) == (
+        "SignInTaskGroup", 8080, 8080)
+    assert _named(template, way_in["SourceSecurityGroupId"]) == "GatewayLinkGroup"
+    service = _only(template, "AWS::ECS::Service")["Properties"]
+    where = service["NetworkConfiguration"]["AwsvpcConfiguration"]
+    assert [_named(template, group) for group in where["SecurityGroups"]] == ["SignInTaskGroup"]
+    # Without a NAT gateway its own address is the only way out, to its images and the database.
+    assert where["AssignPublicIp"] == "ENABLED"
+    link = _only(template, "AWS::ApiGatewayV2::VpcLink")["Properties"]
+    assert [_named(template, group) for group in link["SecurityGroupIds"]] == ["GatewayLinkGroup"]
+
+
+def test_every_route_asks_for_a_signature_and_leads_to_its_own_door(template):
+    doors = {}
+    for route in _all(template, "AWS::ApiGatewayV2::Route").values():
+        assert route["Properties"]["AuthorizationType"] == "AWS_IAM"
+        integration = route["Properties"]["Target"]["Fn::Join"][1][1]["Ref"]
+        to = template["Resources"][integration]["Properties"]
+        assert (to["ConnectionType"], to["IntegrationType"]) == ("VPC_LINK", "HTTP_PROXY")
+        doors[route["Properties"]["RouteKey"]] = to["RequestParameters"]
+    assert doors == {f"ANY /{door}/{{proxy+}}": {"overwrite:header.x-nora-door": door}
+                     for door in ("kratos-public", "kratos-admin", "keto-read", "keto-write")}
+
+
+METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+
+
+def _allows(template: dict, policy: str, method: str, path: str) -> bool:
+    """Whether IAM lets the call through: a `*` matches any text, `/` included."""
+    [statement] = _only(template, "AWS::IAM::ManagedPolicy", policy)["Properties"][
+        "PolicyDocument"]["Statement"]
+    assert (statement["Effect"], statement["Action"]) == ("Allow", "execute-api:Invoke")
+    resources = statement["Resource"]
+    patterns = []
+    for resource in resources if isinstance(resources, list) else [resources]:
+        *_, api, call = resource["Fn::Join"][1]
+        assert _named(template, api) == "SignInApi" and "?" not in call
+        patterns.append(".*".join(map(re.escape, call.split("*"))))
+    return any(re.fullmatch(p, f"/$default/{method}{path}", re.S) for p in patterns)
+
+
+@pytest.mark.parametrize("policy", ["SignInCall", "SignInAdmin"])
+@pytest.mark.parametrize(("method", "path"), [
+    ("GET", "/kratos-public/sessions/whoami"),
+    ("POST", "/kratos-public/self-service/recovery"),
+    ("DELETE", "/kratos-public/self-service/logout/api"),
+    ("GET", "/keto-read/relation-tuples"),
+    ("POST", "/keto-read/relation-tuples/batch/check"),
+])
+def test_both_policies_allow_the_ordinary_calls_nora_makes(template, policy, method, path):
+    assert _allows(template, policy, method, path)
+
+
+@pytest.mark.parametrize("up", ["..", "%2e%2e", "%2E%2E", ".%2e"])
+@pytest.mark.parametrize("path", [
+    "/kratos-admin/admin/identities",
+    "/kratos-admin/kratos-public/{up}/identities",
+    "/kratos-admin/kratos-public/{up}/admin/recovery/code",
+    "/kratos-admin/GET/kratos-public/{up}/{up}/identities",
+    "/keto-write/admin/relation-tuples",
+    "/keto-write/keto-read/{up}/admin/relation-tuples",
+    "/keto-write/POST/keto-read/{up}/{up}/admin/relation-tuples",
+])
+def test_the_ordinary_policy_reaches_no_admin_or_write_route(template, path, up):
+    crafted = path.format(up=up)
+    assert not [method for method in METHODS if _allows(template, "SignInCall", method, crafted)]
+    assert _allows(template, "SignInAdmin", "POST", crafted)
+
+
+def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
+    pinned = yaml.safe_load((ORY / "compose.yaml").read_text())["services"]
+    for service in ("kratos", "keto"):
+        assert containers[service]["Image"].split("@") == [
+            f"oryd/{service}", pinned[service]["image"].split("@")[1]]
+        wanted = yaml.safe_load((ORY / service / f"{service}.dev.yaml").read_text())
+        [settings] = containers[service]["Environment"]
+        made = json.loads(settings["Value"])
+        file = {"kratos": lambda s: s["identity"]["schemas"][0], "keto": lambda s: s["namespaces"]}
+        key, name = {"kratos": ("url", "identity.schema.json"),
+                     "keto": ("location", "namespaces.ts")}[service]
+        held = file[service](made).pop(key)
+        assert b64decode(held.removeprefix("base64://")) == (ORY / service / name).read_bytes()
+        del wanted["dsn"], file[service](wanted)[key]
+        assert made == wanted
+        assert "--dev" not in containers[service]["Command"][0]
+    assert all("@sha256:" in made["Image"] for made in containers.values())
+
+
+def test_every_database_connection_checks_the_certificate(containers):
+    for name in ("prepare", "kratos", "keto"):
+        script = containers[name]["Command"][0]
+        assert "sslmode=verify-full" in script
+        assert script.count("sslmode=") == 1
+    assert "sslrootcert=system" in containers["prepare"]["Command"][0]
+
+
+def test_nothing_serves_before_the_first_step_ended_well(template, containers):
+    assert containers["prepare"]["Essential"] is False  # ECS asks this of a step that ends
+    for service in ("kratos", "keto"):
+        assert containers[service]["Essential"] is True
+        assert containers[service]["DependsOn"] == [
+            {"ContainerName": "prepare", "Condition": "SUCCESS"}]
+        script = containers[service]["Command"][0]
+        assert script.startswith("set -eu\n")
+        assert script.index(f"{service} migrate ") < script.index(f"exec {service} serve ")
+    deployed = _only(template, "AWS::ECS::Service")["Properties"]["DeploymentConfiguration"]
+    assert deployed["DeploymentCircuitBreaker"] == {"Enable": True, "Rollback": True}
+    assert _only(template, "AWS::Logs::LogGroup")["DeletionPolicy"] == "Retain"  # it says why
+
+
+def test_the_health_check_asks_alive_and_never_ready(containers):
+    asked = {name: made["HealthCheck"]["Command"][-1]
+             for name, made in containers.items() if "HealthCheck" in made}
+    assert asked == {"kratos": "http://127.0.0.1:4434/health/alive",
+                     "keto": "http://127.0.0.1:4466/health/alive"}
+    # The first migrations run before a service answers.
+    assert {containers[name]["HealthCheck"]["StartPeriod"] for name in asked} == {300}
+
+
+def test_the_task_is_the_smallest_there_is(template):
+    task = _only(template, "AWS::ECS::TaskDefinition")["Properties"]
+    assert (task["Cpu"], task["Memory"], task["RuntimePlatform"]["CpuArchitecture"]) == (
+        "256", "512", "ARM64")
+    assert "DesiredCount" not in _only(template, "AWS::ECS::Service")["Properties"]

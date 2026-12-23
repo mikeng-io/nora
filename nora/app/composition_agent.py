@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -11,6 +12,7 @@ from nora.agent.subagent_desk import SubagentDesk
 from nora.app.composition_helpers import _note_unit_of, _reasoning_effort
 from nora.app.composition_media import _describe_max_bytes, _describe_models, _describe_providers
 from nora.app.composition_readers import external_files_source, google_credentials
+from nora.app.composition_recognition import recognition_off
 from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
@@ -212,9 +214,11 @@ def _build_tool_registry(
         # The document tools: ships OFF, and off the
         # registry withholds all three from every turn.
         documents=document_service if cfg.documents.enabled else None,
+        cards=document_service if cfg.cards.enabled else None,
         # Budget names are validated at configuration load.
         budget_overrides=cfg.llm.budgets,
         content_checks=content_checks,
+        recognition_off=recognition_off(cfg, engine, lineage._access),
         **_memory_tool_args(
             profile_reader=profile_reader,
             engine=engine, lineage=lineage,
@@ -241,7 +245,7 @@ def _build_tool_registry(
             computer_settings=computer_settings,
         ),
         **_room_tool_args(
-            geocoder=geocoder,
+            engine=engine, geocoder=geocoder,
             mobility=mobility, presence_circles=presence_circles,
             presence_reader=presence_reader, presence_store=presence_store,
         ),
@@ -366,7 +370,7 @@ def _computer_tool_args(
 
 
 def _room_tool_args(
-    geocoder: Any, mobility: Any, presence_circles: Any,
+    engine: Any, geocoder: Any, mobility: Any, presence_circles: Any,
     presence_reader: Any, presence_store: Any,
 ) -> Any:
     """The room-aware tools: presence, where-been, online state."""
@@ -375,6 +379,7 @@ def _room_tool_args(
         "circles": presence_circles,
         # Share derived location reads with the dashboard's mobility store.
         "mobility": mobility,
+        "unit_places": importlib.import_module("nora.location").wire.unit_places(engine),
         # `room_list`/`transcript_read` read through the
         # SAME presence reader `<presence>` renders from: one model of which
         # rooms exist, not a second one for the tools.
@@ -397,10 +402,6 @@ def _lookup_tool_args(
         "fetch": fetch_client,
         "social": social_client,
         "social_actions": social_actions,
-        # The same router, for the two LinkedIn tools, only when LinkedIn is
-        # switched on. The config
-        # refuses `[social.linkedin]` without `[social]`, so a router exists.
-        "linkedin": social_client if cfg.social.linkedin.enabled else None,
         "relay": relay,
         "refresher": refresher,
         "versions": version_manifest,

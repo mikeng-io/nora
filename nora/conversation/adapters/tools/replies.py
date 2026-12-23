@@ -9,10 +9,12 @@ from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
 from nora.agent.toolkit.results import HELD, _record, _send_status, send_message_text
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
+from nora.conversation.adapters.tools.cards import with_cards
 from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
     OutboundQuote,
 )
+from nora.memory import STOPPED
 from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
@@ -122,9 +124,18 @@ def _make_send_text(deps):
     _react = _make__react(deps)
     _resolve_quote = _make__resolve_quote(deps)
 
-    async def send_text(text: str, reply_to: int | None, *, fulfils: bool) -> str:
+    async def send_text(
+        text: str, reply_to: int | None, *, fulfils: bool, record: dict | None = None,
+    ) -> str:
         clean = _strip_media_markers(text)
         quote = _resolve_quote(reply_to)
+        if record is not None:  # a card stands under these words: no GIF goes with them
+            held_before = deliverer.held_count
+            sent = await send_message_text(
+                deliverer, clean, quote=quote, fulfils=fulfils, record_metadata=record)
+            if sent:
+                add_eval_event("nora.reply.delivered", {})
+            return _send_status(deliverer, sent=sent, held_before=held_before)
         short = len(clean) <= ALONE_MAX_CHARS
         reaction, gif = await _react(clean) if short else (None, None)
         held_before = deliverer.held_count
@@ -303,6 +314,13 @@ def _make_message_send(deps):
             handoff_note: Private note to your next pass here: what you decided or left
                 open and did not say. Never sent. Only on the send that ends your turn.
         """
+        return await act(text, room, reply_to, media, reaction, caption, more, heads_up,
+                         handoff_note)
+
+    async def act(
+        text=None, room=None, reply_to=None, media=None, reaction=None, caption=None,
+        more=False, heads_up=False, handoff_note=None, record=None,
+    ) -> dict:
         note_text: str | None = None
         if handoff_note is not None:
             cleaned = handoff_note.strip()
@@ -319,7 +337,10 @@ def _make_message_send(deps):
                     _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
                     return result
                 note_text = cleaned
-        result = await dispatch(text, room, reply_to, media, reaction, caption, heads_up)
+        result = await dispatch(
+            text, room, reply_to, media, reaction, caption, heads_up, record)
+        if result.get("status") == HELD and deps.deliverer.last_outcome == STOPPED:
+            result = {"status": HELD, "note": _STOPPED_NOTE}
         if result.get("status") == "ok" and note_text is not None:
             from nora.memory import record_pass_handoff_note
 
@@ -327,7 +348,9 @@ def _make_message_send(deps):
         _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
         return result
 
-    async def dispatch(text, room, reply_to, media, reaction, caption, heads_up) -> dict:
+    async def dispatch(
+        text, room, reply_to, media, reaction, caption, heads_up, record,
+    ) -> dict:
         parts = (text, media, reaction)
         # A blank local text goes on so the Deliverer refuses and counts it.
         if sum(part is not None for part in parts) != 1 or any(
@@ -354,10 +377,18 @@ def _make_message_send(deps):
             return {**result, "delivery": "reaction"}
         if media is not None:
             return await send_media(media, caption or "", resolve_quote(reply_to))
-        status = await send_local_text(cast(str, text), reply_to, fulfils=not heads_up)
+        status = await send_local_text(
+            cast(str, text), reply_to, fulfils=not heads_up, record=record)
         return _text_result(status)
 
-    return message_send
+    carded = with_cards(deps, message_send, act)
+    return message_send if carded is None else carded
+
+
+_STOPPED_NOTE = (
+    "A person stopped the matter this message is for, so nothing was sent. "
+    "Do not send it again or in other words."
+)
 
 
 def _text_result(status: str) -> dict:

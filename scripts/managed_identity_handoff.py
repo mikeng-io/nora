@@ -58,8 +58,12 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import NoReturn
 
+from pydantic import ValidationError
+
+from nora.app.composition_recognition import recognition_erasers
 from nora.config_identity import ManagedOryConfig
 from nora.domain.managed import Outcome, OutcomeStatus
+from nora.infra.ory import OrySignInError
 from nora.people.app.managed_admission import (
     FileAdmission,
     PreparedImport,
@@ -105,6 +109,7 @@ _PREFIX_REASONS = {
     "transport:": "transport-unavailable",
     "status:": "remote-status",
     "redirect:": "remote-redirect",
+    "gateway:": "remote-status",
     "unsupported-input:dm-admission:": "unsupported-input:dm-admission",
 }
 
@@ -166,6 +171,10 @@ def _parser() -> argparse.ArgumentParser:
         target.add_argument("--keto-write-url", default="")
         target.add_argument("--kratos-admin-key-env", default="")
         target.add_argument("--keto-key-env", default="")
+        target.add_argument(
+            "--region", default="",
+            help="[identity.managed] region: sign each Ory call as this machine's AWS role",
+        )
         target.add_argument("--timeout-seconds", type=float, default=5.0)
     return parser
 
@@ -180,7 +189,7 @@ async def _target_services(
     from nora.infra.ory import KratosClient
     from nora.infra.sql.engine import create_sql_engine
     from nora.people.adapters.managed_handoff import KratosAdmission, SqlAdmissionProbe
-    from nora.people.wire import managed_services
+    from nora.people.wire import managed_services, ory_session
 
     def api_key(name: str) -> str | None:
         if not name:
@@ -196,14 +205,17 @@ async def _target_services(
         keto_write_url=args.keto_write_url,
         kratos_admin_key_env=args.kratos_admin_key_env,
         keto_key_env=args.keto_key_env,
+        region=args.region,
         timeout_seconds=args.timeout_seconds,
     )
     engine = create_sql_engine(args.database_url)
     try:
         async with aiohttp.ClientSession() as session:
+            calls = await ory_session(managed, session)
             services = managed_services(
-                managed=managed, session=session, policy=prepared.policy,
+                managed=managed, session=calls, policy=prepared.policy,
                 engine=engine, credentials=os.environ,
+                recognition_erasers=recognition_erasers(),
             )
             try:
                 yield FileAdmission(
@@ -211,7 +223,7 @@ async def _target_services(
                     statements=services.statements,
                     grants=services.grants,
                     kratos=KratosAdmission(KratosClient(
-                        session=session,
+                        session=calls,
                         admin_url=args.kratos_admin_url,
                         timeout_seconds=args.timeout_seconds,
                         api_key=api_key(args.kratos_admin_key_env),
@@ -229,7 +241,7 @@ RuntimeFactory = Callable[[], AbstractAsyncContextManager[FileAdmission]]
 
 _TARGET_FLAGS = (
     "database_url", "kratos_admin_url", "keto_read_url", "keto_write_url",
-    "kratos_admin_key_env", "keto_key_env",
+    "kratos_admin_key_env", "keto_key_env", "region",
 )
 
 
@@ -276,9 +288,15 @@ async def run(
             else:
                 outcome = await admission.apply_prepared(prepared)
             stage = "target-close"
-    except Exception:  # noqa: BLE001 — every stage stays unavailable;
+    except OrySignInError as exc:  # it names the setting and holds nothing of a sign-in
+        print(f"unavailable: {exc}")
+        return RETRYABLE
+    except Exception as exc:  # noqa: BLE001 — every stage stays unavailable;
         # a cleanup fault after a committed import is still honestly
         # unavailable until an exact retry confirms the durable receipt.
+        if args.region and stage == "target-setup" and isinstance(exc, ValidationError):
+            print("refused: invalid-arguments")  # trying again would not help
+            return REFUSED
         print(f"unavailable: {stage}")
         return RETRYABLE
     if outcome is None:  # unreachable: the except returns on every fault

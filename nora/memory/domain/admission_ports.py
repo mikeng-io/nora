@@ -7,7 +7,7 @@ from typing import Protocol
 
 from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
 from nora.memory.domain.admission import Admitted, Refusal
-from nora.memory.domain.admission_proposals import PassContext, RowFacts
+from nora.memory.domain.admission_proposals import CreateClaim, PassContext, RowFacts
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory
 from nora.memory.domain.skill_admission import DeedRecord, SkillInventory, SkillRules
@@ -77,6 +77,8 @@ class AdmissionStore(Protocol):
 
     async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool: ...
 
+    async def waits_on_offer(self, unit: str, intention: str) -> bool: ...
+
     async def confirmed(
         self, context: PassContext, graph_id: str, witness: str | None,
     ) -> bool: ...
@@ -89,6 +91,8 @@ class AdmissionStore(Protocol):
         self, deed_id: str, revision: int, written: tuple[str, ...],
         dismissal_reason: str | None, context: PassContext,
     ) -> Stored | Refusal: ...
+
+    async def check_grade(self, unit: str, proposal: CreateClaim) -> None: ...
 
     async def persist_admitted_proposal(
         self, decision: Admitted, context: PassContext, stored: Stored,

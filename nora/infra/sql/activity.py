@@ -23,6 +23,7 @@ from nora.domain.activity import (
 from nora.domain.activity_emission import disposition
 from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry
 from nora.domain.source_coverage import CoverageReference, judge
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.activity_schema import COPLAY, EVENT, HEAD, MILESTONES, SESSION
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id, visible_to_reads
@@ -128,6 +129,14 @@ class SqlActivityStore:
         self.registration = registration
         self._graph = SqlCognitiveGraph(engine)
         self._health = SqlSourceHealthLog(engine, registration=registration)
+
+    async def record_source(self, source: str, outcome: str) -> bool:
+        """What a round found of the source itself, for the status read alone."""
+        now = self.registration.semantic_now() or datetime.now(UTC)
+        return await self._health.record(
+            source="activity." + source, scope=STATUS_SCOPE, event="poll", outcome=outcome,
+            at_ms=epoch_millis(now),
+        )
 
     async def retire_unlinked(self, source: str, linked: set[str]) -> None:
         """Retire accounts missing from a complete poll roster, even when it is empty."""

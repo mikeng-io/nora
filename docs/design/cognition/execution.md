@@ -100,8 +100,8 @@ uncertain when an effect may have happened ([acts](acts.md)).
 
 The wake evaluator considers a unit when a wake-capable source group's input has
 settled, an [urgent](observation.md#stimuli) stimulus needs a quicker look,
-enough work has accumulated, the oldest input has waited too long, or a clock
-stimulus is due. Per-source settling windows, batching, ride-along handling,
+enough work has accumulated, the oldest input has waited too long, a deadline
+has passed, or a [due look](wake-policy.md#accounting-attribution-and-anti-starvation-invariants) has waited its limit. Per-source settling windows, batching, ride-along handling,
 source cooldowns and daily caps are governed by one canonical
 [wake policy](wake-policy.md) shared identically by live evaluation and replay.
 These are reasons to consider a pass, never reasons to speak.
@@ -125,9 +125,8 @@ work, in-flight state and per-source trigger history after a restart or in
 replay.
 
 **A later look is an intention's review time.** When a pass wants to return to
-a matter, it commits or revises an intention with a review time; when due, the
-clock stimulus starts a pass that reads the subjects as they are then. There
-is no separate self-wake.
+a matter, it commits or revises an intention with a review time; once due, the
+next pass reads the subjects as they are then. There is no separate self-wake.
 
 ## Replaying history
 

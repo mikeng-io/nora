@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.access import IdentityAccess
+from nora.agent import step_watch
 from nora.agent.catalog.model import turn_occasion
 from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
@@ -58,7 +59,7 @@ from nora.tag import Debounce
 
 from .graph_context import EngagementGraph
 from .mentions import MentionRenderer
-from .portal_records import PortalRoomRecords
+from .portal_records import PortalRoomRecords, note_prompt
 from .slots import ConversationSlots, Key
 from .stages import admission, command, deliver, indicate, invoke
 from .stages.admission import Admission
@@ -228,6 +229,8 @@ class EngagementPipeline:
         """Render the called pass from assembled context identically for live and
         replay callers."""
         msg = ctx.message
+        if msg.platform == PORTAL:
+            note_prompt(ctx)
         convo = self._policy.conversation(msg.platform, msg.conversation_id)
         return await self._graph.prompt(
             "called", ctx, floor=floor, unit=convo.unit if convo else None,
@@ -316,11 +319,15 @@ class EngagementPipeline:
                     verdict = admission.run(
                         message=message, identity=identity,
                         debounce=self._debounce, slots=self._slots,
-                        metrics=self._metrics, slot_key=slot_key,
+                        metrics=self._metrics, slot_key=slot_key, note=False,
                     )
                 annotate(**{"nora.admission": verdict.name})
                 if admission_sink is not None:
                     await admission_sink(verdict.name)
+                if verdict is not Admission.REJECTED:
+                    # Only now, because a try that stored no verdict is tried again at once and
+                    # is no repeat. The slot keeps another tag of the room out until here.
+                    self._debounce.note((message.platform, message.conversation_id))
             else:
                 verdict = Admission[persisted_admission["verdict"]]
                 annotate(**{"nora.admission": f"{verdict.name} (persisted)"})
@@ -400,7 +407,8 @@ class EngagementPipeline:
                                              adapter=adapter, disposition=disposition)
             else:
                 await self._run_turn(request, identity, indicator, adapter=adapter,
-                                     disposition=disposition)
+                                     disposition=disposition,
+                                     steps=step_watch.begin(adapter, self._spawn))
 
     async def _run_room_command(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -421,7 +429,8 @@ class EngagementPipeline:
 
     async def _run_turn(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
-        adapter: Any = None, disposition: dict[str, str] | None = None,
+        adapter: Any = None, disposition: dict[str, str] | None = None, *,
+        steps: tuple[Any, ...] = (),
     ) -> None:
         msg = request.message
         started = time.perf_counter()
@@ -476,7 +485,7 @@ class EngagementPipeline:
                 conversation_id=msg.conversation_id,
                 budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
                 terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
-                param_names=self._tool_registry.tool_param_names(),
+                param_names=self._tool_registry.param_names_in(msg.platform),
                 audience=audience_names.TAG,
                 cacheable_tools=self._tool_registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,
@@ -546,7 +555,7 @@ class EngagementPipeline:
                     runner=self._runner, doctrine=doctrine, tools=surface.tools, pre_fill=pre_fill,
                     guard=handle.guard, tool_call_log=handle.tool_call_log,
                     reasoning_watch=handle.reasoning_watch,
-                    tool_hooks=surface.hooks,
+                    tool_hooks=(*surface.hooks, *steps),
                     tag_message=tag_message, limits=surface.limits(self._limits), ctx=ctx,
                     timeout_seconds=self._timeout_seconds, metrics=self._metrics,
                     # This pipeline IS the tag path; the NAME stays explicit at
@@ -555,10 +564,10 @@ class EngagementPipeline:
                     audience=audience_names.TAG,
                     force_reply_send=request.occasion == "tag",
                 )
-                # Attribute the stop reason to invocation because the turn can still
-                # recover.
+                # Attribute the stop reason to invocation because the turn can still recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
-            if not ok:
+            said = await deliver.send_unsent_words(handle)
+            if not ok and not (said and not _nothing_answered(handle)):
                 # A failed invocation may already have delivered replies. Preserve
                 # partial delivery and avoid duplicate sends. No canned fallback: it would
                 # forge a partial reply. A max_tokens salvage delivers her own words.

@@ -19,6 +19,7 @@ from nora.people import (
 )
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
+from tests.infra.signed_gateway import reached
 from tests.integration.managed_ory import kratos_service
 
 
@@ -52,15 +53,14 @@ def _fake_world() -> _World:
     return _World(opener, authority, down, admit, suspend)
 
 
-@pytest.fixture(params=["fake", "kratos"])
+@pytest.fixture(params=["fake", "kratos", "kratos behind a gateway"])
 async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
     if request.param == "fake":
         yield _fake_world()
         return
     public_url, admin_url = request.getfixturevalue("kratos_urls")
-    async with aiohttp.ClientSession() as http:
-        admin = KratosClient(http, admin_url)
-        public = KratosPublicClient(http, public_url)
+    async with aiohttp.ClientSession() as http, reached(
+            request, http, public_url=public_url, admin_url=admin_url) as (public, admin):
         nowhere = "http://127.0.0.1:1"
 
         async def admit(person: str) -> None:

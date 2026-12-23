@@ -6,11 +6,17 @@
   "properties": {
     "traits": {
       "type": "object",
-      "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait carries an ory.sh/kratos extension and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.",
+      "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.",
       "properties": {
         "display_name": {
           "type": "string",
-          "description": "The person's display name. Descriptive, never matchable."
+          "description": "The person's display name. Descriptive, never matchable. It also names a passkey or a second factor on the device that holds it.",
+          "ory.sh/kratos": {
+            "credentials": {
+              "passkey": {"display_name": true},
+              "totp": {"account_name": true}
+            }
+          }
         },
         "social": {
           "type": "boolean",

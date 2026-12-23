@@ -18,10 +18,16 @@ identity:
       url: file:///etc/kratos/identity.schema.json
 session:
   lifespan: 720h
+  whoami:
+    # A session says who a person is; Nora asks for the second factor act by act.
+    required_aal: aal1
 feature_flags:
   use_continue_with_transitions: true
 # Nora checks sign-in codes herself and uses Kratos's admin recovery code only
 # to open a session on an active identity without storing an address in Kratos.
+# Nora drives passkeys and the second factor through the API flows; `rp` names the
+# portal: its host, and its exact origin. `passwordless_enabled` signs nobody in, since
+# no identity has an address here; without it Kratos refuses to remove a last passkey.
 # Password, link, registration and verification stay off.
 selfservice:
   default_browser_return_url: http://127.0.0.1:4455/return
@@ -32,11 +38,26 @@ selfservice:
       enabled: false
     link:
       enabled: false
+    passkey:
+      enabled: true
+      config:
+        rp:
+          id: localhost
+          display_name: Nora
+          origins:
+            - http://localhost:4455
+    totp:
+      enabled: true
+      config:
+        issuer: Nora
     code:
       enabled: true
+      passwordless_enabled: true
       config:
         lifespan: 5m
   flows:
+    settings:
+      required_aal: aal1
     registration:
       enabled: false
     verification:

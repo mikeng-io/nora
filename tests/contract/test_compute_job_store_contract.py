@@ -14,7 +14,6 @@ import pytest
 from nora.domain.compute import ComputeJob, ComputeJobState, NaiveComputeJobDatetimeError
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.testing import FakeComputeJobStore
 
 
@@ -37,7 +36,6 @@ async def store(_pg_engine_scope, request):
         s = FakeComputeJobStore()
     else:
         clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
         s = SqlComputeJobStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()

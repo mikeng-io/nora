@@ -1,7 +1,8 @@
 """Check exports in Nora because the sandbox VM is untrusted. Stop at the first failed group;
 a refusal is repairable and a checker error is never ok. Bound nodes before recursion because schema
 cannot count them, then check schema and cross-field rules. Derive title, search text, canonical
-bytes and hash once. Normalize NFC and integral floats so each document has one hash."""
+bytes and hash once. Normalize NFC and integral floats so each document has one hash. A card
+(docs/design/web/cards.md) is judged by the same code against its own schema and a smaller size."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 MAX_BYTES = 256 * 1024
+CARD_MAX_BYTES = 16 * 1024  # a page of messages carries and screens every card on it
 MAX_NODES = 500
 MAX_DEPTH = 8
 MAX_CHILDREN = 200
@@ -30,7 +32,8 @@ MAX_FINDINGS = 10
 _MESSAGE_CHARS = 320  # our own sentences; content echoed from a document is capped at _ECHO_CHARS
 _ECHO_CHARS = 40  # how much of the document a finding may repeat back to the model
 
-_SCHEMA_PATH = Path(__file__).with_name("document.schema.json")
+_DOCUMENT_SCHEMA = "document.schema.json"
+_CARD_SCHEMA = "card.schema.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,8 +77,8 @@ def _clip(value: object, limit: int = _ECHO_CHARS) -> str:
 
 
 @functools.cache
-def _validator() -> Draft202012Validator:
-    schema = json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+def _validator(name: str) -> Draft202012Validator:
+    schema = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
@@ -107,9 +110,9 @@ def _to_bytes(raw: bytes | str | dict[str, Any]) -> tuple[bytes | None, Finding 
         return None, Finding("", "json", f"cannot be written as JSON ({type(exc).__name__})")
 
 
-def _parse(data: bytes) -> tuple[Any, Finding | None]:
-    if len(data) > MAX_BYTES:
-        return None, Finding("", "size", f"{len(data)} bytes; the limit is {MAX_BYTES}")
+def _parse(data: bytes, limit: int) -> tuple[Any, Finding | None]:
+    if len(data) > limit:
+        return None, Finding("", "size", f"{len(data)} bytes; the limit is {limit}")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -216,7 +219,18 @@ _PATTERNS = {
 }
 
 
-def _describe(error: ValidationError) -> str:
+_CARD_PATTERNS = {
+    **_PATTERNS,
+    "text": (
+        "a card holds no link: leave out [words](address), [name]: address and <address>, and "
+        "lead to a record with an Open block"
+    ),
+    "date": "must be a date written YYYY-MM-DD",
+    "at": "must be a time with its offset, such as 2026-12-22T18:00:00+08:00",
+}
+
+
+def _describe(error: ValidationError, patterns: Mapping[str, str]) -> str:
     """Describe failures without echoing long hostile values that could instruct the model."""
     # The stubs type these as `Any | Unset`; a ValidationError raised by iter_errors always
     # carries all three, so they are read as plain values.
@@ -252,11 +266,23 @@ def _describe(error: ValidationError) -> str:
     if rule in ("minimum", "maximum"):
         return f"must be {'at least' if rule == 'minimum' else 'at most'} {want}"
     if rule == "pattern":
-        return _PATTERNS.get(last, "does not have the required form")
+        return patterns.get(last, "does not have the required form")
     return _clip(f"breaks the schema rule {rule}", _MESSAGE_CHARS)
 
 
-def _schema_findings(document: Any) -> list[Finding]:
+def _closest(error: ValidationError) -> Iterator[ValidationError]:
+    """What is wrong with the form a block comes nearest to, where it may take several."""
+    if error.validator != "anyOf" or not error.context:
+        yield error
+        return
+    forms: dict[Any, list[ValidationError]] = {}
+    for inner in error.context:
+        forms.setdefault(inner.schema_path[0], []).append(inner)
+    for inner in min(forms.values(), key=len):
+        yield from _closest(inner)
+
+
+def _schema_findings(document: Any, schema: str) -> list[Finding]:
     # Most useful first. A wrong `type` (a Markdown where a Section belongs) is the
     # finding that explains several below it, so it leads; then a missing or an
     # unknown key; then the detail. Within a rank, document order.
@@ -271,15 +297,18 @@ def _schema_findings(document: Any) -> list[Finding]:
             rank = 2
         return rank, [str(p) for p in error.absolute_path]
 
+    patterns = _CARD_PATTERNS if schema == _CARD_SCHEMA else _PATTERNS
     out: list[Finding] = []
     seen: set[tuple[str, str]] = set()
-    for error in sorted(_validator().iter_errors(document), key=order):
+    errors = (e for found in _validator(schema).iter_errors(document) for e in _closest(found))
+    for error in sorted(errors, key=order):
         path = "".join(_pointer("", part) for part in error.absolute_path)
         key = (path, str(error.validator))
         if key in seen:
             continue
         seen.add(key)
-        out.append(Finding(path, str(error.validator), _clip(_describe(error), _MESSAGE_CHARS)))
+        message = _clip(_describe(error, patterns), _MESSAGE_CHARS)
+        out.append(Finding(path, str(error.validator), message))
         if len(out) == MAX_FINDINGS:
             break
     return out
@@ -380,7 +409,9 @@ def _rule_findings(document: dict[str, Any]) -> list[Finding]:
                         "a donut takes 2 to 8 slices, every value above zero",
                     )
                 )
-        if kind == "Countdown":
+        if kind == "Compare" and sum(1 for o in props.get("options", ()) if o.get("best")) > 1:
+            out.append(Finding(f"{where}/props/options", "one_best", "recommend one option only"))
+        if kind == "Countdown" or (kind == "Figure" and "date" in props):
             try:
                 date.fromisoformat(props["date"])
             except ValueError:
@@ -390,12 +421,13 @@ def _rule_findings(document: dict[str, Any]) -> list[Finding]:
         if kind == "Seating":
             capacity = props.get("capacity", 10)
             for index, table in enumerate(props["tables"]):
-                if len(table["seats"]) > capacity:
+                seated = sum(seat.get("status") != "declined" for seat in table["seats"])
+                if seated > capacity:
                     out.append(
                         Finding(
                             f"{where}/props/tables/{index}/seats",
                             "table_over_capacity",
-                            f"{len(table['seats'])} guests at a table of {capacity}",
+                            f"{seated} guests at a table of {capacity}",
                         )
                     )
         if kind == "Sources":
@@ -652,11 +684,20 @@ def readable(document: dict[str, Any]) -> str:
 def check_document(raw: bytes | str | dict[str, Any]) -> Checked:
     """Judge one document. Never raises: a failure of the checker itself is
     `status="error"`, which no caller may read as `ok`."""
+    return _check(raw, _DOCUMENT_SCHEMA, MAX_BYTES)
+
+
+def check_card(raw: bytes | str | dict[str, Any]) -> Checked:
+    """Judge one card as a document is judged; it has no title or text of its own to find it by."""
+    return _check(raw, _CARD_SCHEMA, CARD_MAX_BYTES)
+
+
+def _check(raw: bytes | str | dict[str, Any], schema: str, limit: int) -> Checked:
     try:
         data, problem = _to_bytes(raw)
         if data is None or problem:
             return _refused(problem or Finding("", "json", "unreadable"))
-        document, problem = _parse(data)
+        document, problem = _parse(data, limit)
         if problem:
             return _refused(problem)
         problem = _shape(document) or _characters(document) or _strip_ansi(document)
@@ -665,30 +706,30 @@ def check_document(raw: bytes | str | dict[str, Any]) -> Checked:
         document, problem = _normalise(document)
         if problem:
             return _refused(problem)
-        findings = _schema_findings(document)
-        if findings:
-            return Checked(status="refused", findings=tuple(findings))
-        findings = _rule_findings(document)
+        findings = _schema_findings(document, schema) or _rule_findings(document)
         if findings:
             return Checked(status="refused", findings=tuple(findings[:MAX_FINDINGS]))
-        size = len(readable(document))
-        if size > READ_CHARS:
-            return _refused(Finding(
-                "", "text", f"{size} readable characters, limit {READ_CHARS}. "
-                "Shorten it or split it into linked documents.",
-            ))
-        text = "\n".join(
-            part for node, _, _ in _walk(document["root"])
-            for raw in _strings(node["type"], node.get("props", {}))
-            if (part := _squash(raw))
-        )
+        title, text = "", ""
+        if schema == _DOCUMENT_SCHEMA:
+            size = len(readable(document))
+            if size > READ_CHARS:
+                return _refused(Finding(
+                    "", "text", f"{size} readable characters, limit {READ_CHARS}. "
+                    "Shorten it or split it into linked documents.",
+                ))
+            title = str(document["root"]["props"]["title"])
+            text = "\n".join(
+                part for node, _, _ in _walk(document["root"])
+                for raw in _strings(node["type"], node.get("props", {}))
+                if (part := _squash(raw))
+            )
         canonical = json.dumps(
             document, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
         )
         return Checked(
             status="ok",
             document=document,
-            title=str(document["root"]["props"]["title"]),
+            title=title,
             text=text,
             canonical=canonical,
             sha256=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),

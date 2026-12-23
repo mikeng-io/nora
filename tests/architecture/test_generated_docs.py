@@ -5,13 +5,18 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from scripts.generate_docs_index import render, stale
+from scripts.generate_docs_index import ROOT, documents, render, stale
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "documents" / "tree"
 
 
 def _tree(root: Path) -> dict[str, str]:
     return {str(p.relative_to(root)): p.read_text(encoding="utf-8") for p in root.rglob("*.md")}
+
+
+def test_the_repositorys_own_views_are_current():
+    """Red after a frontmatter change: run `python -m scripts.generate_docs_index --write`."""
+    assert stale(ROOT, documents()) == []
 
 
 def test_the_views_are_derived_from_frontmatter():

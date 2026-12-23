@@ -1,4 +1,4 @@
-"""Fold presence evidence in recorded order and resume from the last consumed event. Advance
+"""Fold presence evidence in recorded order and resume from the last fix consumed. Advance
 time only on recorded evidence because silence can mean collection failure.
 """
 
@@ -22,19 +22,13 @@ LOCAL_TZ = "Asia/Hong_Kong"
 
 
 class EventPosition(NamedTuple):
-    """Order events consistently at the watermark so splitting reads across runs cannot alter
+    """Order fixes consistently at the watermark so splitting reads across runs cannot alter
     the fold.
     """
 
     recorded_ms: int
-    rank: int
     id: int
 
-
-#: A fix sorts before a poll recorded at the same instant (the collector
-#: writes a cycle's fixes, then its poll row).
-FIX_RANK = 0
-POLL_RANK = 1
 
 #: Before every event, whatever its time (a synthetic Record may start before
 #: the epoch; a real one never does).
@@ -43,7 +37,7 @@ NEVER = -(2**62)
 
 def start_position() -> EventPosition:
     """Where a fold that has read nothing stands: before every event."""
-    return EventPosition(NEVER, 0, 0)
+    return EventPosition(NEVER, 0)
 
 
 @dataclass(frozen=True)
@@ -53,26 +47,14 @@ class FixEvent:
 
 
 @dataclass(frozen=True)
-class PollEvent:
-    """Only successful polls advance observed time because failed reads provide no evidence of
-    continued absence.
-    """
-
-    position: EventPosition
-    at_ms: int
-
-
-Event = FixEvent | PollEvent
-
-
-@dataclass(frozen=True)
 class FoldState:
-    """Resume one person's build with its open stay. Count late fixes separately because
-    finalized stays must remain stable.
+    """Resume one person's build with its open stay. A fix older than the newest one folded
+    is only counted, because finished stays must not change.
     """
 
     position: EventPosition = field(default_factory=start_position)
     logical_now_ms: int = NEVER
+    #: The time of the newest fix folded.
     frontier_ts: int = NEVER
     window_ids: tuple[int, ...] = ()
     tags_sha256: str | None = None
@@ -427,7 +409,7 @@ def colocations(
             saved_place_id=saved[0] if saved else None,
             at_home_of=tuple(at_home), homes_unknown=tuple(unknown),
             stay_count=len(spans),
-            open=any(s.open and s.ended_ts >= end for s in spans),
+            open=any(ordered[e[0]].open and ordered[e[1]].open for e in group_edges),
             # The row's OWN newest evidence, never the unit's clock: a clock
             # stamp would rewrite every unit rollup row on every run.
             as_of_ms=max(s.ended_ts for s in spans),
@@ -994,17 +976,14 @@ def silent_runs(
 
 
 __all__ = [
-    "FIX_RANK",
     "FOLLOW_NAMES",
     "FOLLOW_WINDOW_SECONDS",
     "LOCAL_TZ",
     "NEVER",
-    "POLL_RANK",
     "Citation",
     "Colocation",
     "Daybook",
     "Deviation",
-    "Event",
     "EventPosition",
     "FixEvent",
     "FoldState",
@@ -1015,7 +994,6 @@ __all__ = [
     "MessageFact",
     "NoRollupBuildError",
     "Outing",
-    "PollEvent",
     "ReactionFact",
     "Resolution",
     "Response",

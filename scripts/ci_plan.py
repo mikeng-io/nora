@@ -10,10 +10,9 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
-import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -38,6 +37,7 @@ JOBS = (
     "portal-static",
     "whatsapp-bridge",
     "go",
+    "aws",
     "dependency-review",
     "codeql-python",
     "codeql-javascript",
@@ -47,20 +47,42 @@ JOBS = (
 
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
+# What each real-service job runs, beyond its own tests. A pull request starts the job
+# only for these; every master push runs all of them.
+_ORY_PATHS = (
+    "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
+    "nora/infra/sql/otp.py", "nora/persons.py", "nora/platform/signal/consent.py",
+    "nora/policy.py", "scripts/check_ory_", "tests/integration/test_managed_",
+)
+_BROWSER_PATHS = (
+    "app/", "deploy/ory/", "nora/people/", "nora/web/", "nora/infra/computer/",
+    "nora/agent/web_browse", "nora/app/computer_", "nora/domain/computer.py",
+    "nora/infra/ory/", "nora/infra/sql/documents.py", "nora/infra/sql/otp.py",
+    "nora/persons.py", "nora/platform/signal/consent.py", "nora/policy.py",
+    "tests/integration/browser_driver.py",
+    "tests/integration/managed_ory.py", "tests/integration/test_managed_identity_journey.py",
+    "tests/integration/test_managed_portal_browser.py",
+    "tests/integration/test_web_browse_journey.py", "tests/unit/test_web_browse_tool.py",
+)
+_GRAPH_READER_PATHS = (
+    "nora/", "evals/", "scripts/", "tests/architecture/graph_", "tests/architecture/test_graph_",
+)
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
 def classify(
-    paths: list[str], repo: Path = affected_tests.ROOT, *, pull_request: bool = False
+    paths: list[str], repo: Path = affected_tests.ROOT,
 ) -> dict[str, bool]:
     plan = dict.fromkeys(JOBS, False)
     plan["contracts"] = True
     for path in paths:
-        if (Path(path).suffix != ".md" and path.startswith((
-            "deploy/ory/", "nora/infra/ory/", "nora/people/",
-            "nora/domain/", "scripts/check_ory_", "tests/integration/test_managed_",
-        ))) or path in _PYTHON_DEPS or ci_ory.needs_ory(path):
+        source, locked = Path(path).suffix != ".md", path in _PYTHON_DEPS
+        if locked or (source and path.startswith(_ORY_PATHS)) or ci_ory.needs_ory(path):
             plan["ory"] = True
+        if locked or (source and path.startswith(_BROWSER_PATHS)):
+            plan["portal-browser"] = True
+        if source and path.startswith(_GRAPH_READER_PATHS):
+            plan["graph-reader-pins"] = True
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
             plan["portal"] = plan["codeql-javascript"] = True
@@ -103,6 +125,8 @@ def classify(
             path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")) and suffix != ".md"
         ):
             plan["go"] = plan["codeql-go"] = True
+        elif path.startswith("deploy/aws/") and suffix != ".md":
+            plan["aws"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
         elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in _PYTHON_DEPS:
@@ -115,13 +139,6 @@ def classify(
         else:
             plan = dict.fromkeys(JOBS, True)
             break
-    plan["graph-reader-pins"] = pull_request
-    if pull_request:
-        # NOR-1 acceptance: the managed-identity Ory gate runs on every PR
-        # head, so the join never sees the named item-1 job skipped. Item 5
-        # adds the same guarantee for the managed portal browser journey.
-        plan["ory"] = True
-        plan["portal-browser"] = True
     # The Ory gate is split in two for wall-clock headroom; both halves share
     # one selection so the join holds each on exactly the same diffs.
     plan["ory-journey"] = plan["ory"]
@@ -384,60 +401,6 @@ def escape_lines(failed: list[str], selected) -> list[str]:
     return lines
 
 
-def _node_path(classname: str) -> str:
-    parts = classname.split(".")
-    for i, part in enumerate(parts):
-        if part.startswith("test_"):
-            return "/".join(parts[: i + 1]) + ".py"
-    return "/".join(parts) + ".py"
-
-
-def _junit_failures(directory: Path) -> list[str]:
-    failed = []
-    for report in sorted(directory.glob("*.xml")):
-        for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- owned pytest JUnit reports
-            if any(child.tag in ("failure", "error") for child in case):
-                file = case.get("file") or _node_path(case.get("classname", ""))
-                failed.append(f"{file}::{case.get('name', '')}")
-    return failed
-
-
-def _escape(repo: Path, event: dict) -> list[str]:
-    """Selection the merged diff would have had, versus what actually failed.
-
-    The record just written by this run's full suite reflects the MERGED tree;
-    the pull request would have used the previous one, so the escape check
-    fetches the newest matching artifact (this run's upload happens later) and
-    puts the fresh record back afterwards.
-    """
-    from scripts.fixture_record import RECORD_NAME
-
-    with tempfile.TemporaryDirectory(dir=repo) as directory:
-        stashed: dict[Path, Path] = {}
-        try:
-            for name in (testmon_record.DB_NAME, RECORD_NAME):
-                fresh, stash = repo / name, Path(directory) / name
-                if fresh.is_file():
-                    fresh.rename(stash)
-                stashed[fresh] = stash
-            testmon_record.fetch(repo)
-            testmon_record.fetch_fixtures(repo)
-            try:
-                paths = changed_paths(event, repo)
-                selected = affected_tests.select(paths, repo) if paths else affected_tests.ALL
-            except Exception as exc:  # noqa: BLE001 - never report a made-up selection
-                return [
-                    "### Escape report",
-                    f"unavailable: could not reconstruct the merged diff's selection ({exc})",
-                ]
-            return escape_lines(_junit_failures(repo / "backend-results"), selected)
-        finally:
-            for fresh, stash in stashed.items():
-                fresh.unlink(missing_ok=True)
-                if stash.is_file():
-                    stash.rename(fresh)
-
-
 def verify(plan: dict[str, bool], needs: dict, jobs: tuple[str, ...] = JOBS) -> bool:
     if set(plan) != set(jobs) or any(type(v) is not bool for v in plan.values()):
         return False
@@ -459,12 +422,7 @@ def changed_paths(event: dict, repo: Path) -> list[str]:
     # SHAs are argv values, never shell or git options.
     if any(len(ref) != 40 or any(c not in "0123456789abcdef" for c in ref) for ref in (base, head)):
         raise ValueError("Expected immutable commit SHAs")
-    merge = subprocess.check_output(["git", "merge-base", base, head], cwd=repo, text=True).strip()  # noqa: S603,S607
-    data = subprocess.check_output(  # noqa: S603 -- fixed argv, validated refs
-        ["git", "diff", "--name-only", "--no-renames", "-z", merge, head],  # noqa: S607
-        cwd=repo,
-    )
-    return [p.decode("utf-8") for p in data.split(b"\0") if p]
+    return affected_tests.git_changed_paths(repo, base, head=head)
 
 
 def codeql_findings(event: dict, repo: Path, directory: Path) -> int:
@@ -552,22 +510,37 @@ def _check_ledger(repo: Path, base: str) -> int:
     return int(bool(errors))
 
 
-def _change_reached(repo: Path):
+def _change_reached(repo: Path) -> tuple[list[str] | str, str | None]:
+    """What the change under this run selects, as `ci_affected.selection_before` answers."""
+    from scripts import ci_affected
+
     event_name = os.environ.get("GITHUB_EVENT_NAME")
     if event_name == "schedule":
-        return affected_tests.ALL
+        return affected_tests.ALL, "a scheduled run has no change"
     if event_name == "push":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        paths = changed_paths(event, repo)
+        base, paths = event["before"], changed_paths(event, repo)
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
-        diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
-        paths = list(filter(None, diff.split("\0")))
-    testmon_record.fetch(repo)
-    if any(affected_tests.needs_record(path) for path in paths):
-        testmon_record.fetch_fixtures(repo)
-    return affected_tests.select(paths, repo)
+        paths = affected_tests.git_changed_paths(repo, base)
+    return ci_affected.selection_before(repo, paths, base)
+
+
+def _escape_report(
+    attempts: list[ci_ledger.Results],
+    selection: Callable[[], tuple[list[str] | str, str | None]],
+) -> list[str]:
+    failed = sorted({node for report in attempts for node in report.failed})
+    if not failed:
+        return []
+    try:
+        selected, cause = selection()
+    except Exception as exc:  # noqa: BLE001 - never report a made-up selection
+        selected, cause = affected_tests.ALL, f"{type(exc).__name__}: {exc}"
+    if cause:
+        return ["### Escape report", f"unavailable: the change's selection is unknown ({cause})"]
+    return escape_lines(failed, selected)
 
 
 def _write_run_report(lines: list[str]) -> None:
@@ -611,9 +584,11 @@ def _verify_complete(
     attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt, sharded=sharded)
     selection = functools.cache(lambda: _change_reached(repo))
     verdict = ci_ledger.compare_attempts(
-        attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
+        attempts, entries, lambda node: _covered(selection()[0], node.split("::", 1)[0]),
     )
     lines = ci_ledger.verdict_lines(verdict)
+    if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
+        lines.extend(_escape_report(attempts, selection))
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
         try:
             lines.extend(_candidate_lines(repo, attempts, entries))
@@ -735,9 +710,6 @@ def main() -> int:
         blocked = codeql_findings(event, repo, repo / ".codeql-results")
         print(f"CodeQL findings above threshold on added PR lines: {blocked}")
         return 1 if blocked else 0
-    if sys.argv[1:] == ["escape"]:
-        print("\n".join(_escape(repo, event)))
-        return 0
     paths: list[str] = []
     docs: list[str] = []
     eligible = False
@@ -745,7 +717,7 @@ def main() -> int:
     try:
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
-        plan = classify(paths, repo, pull_request=True) if is_pr else dict.fromkeys(JOBS, True)
+        plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
         docs = [p for p in paths if affected_tests._is_doc_or_data(p, repo)]
         # Retain selector metadata for explicit consumers. Automatic backend
         # CI uses the fixed fast baseline rather than this dependency record.

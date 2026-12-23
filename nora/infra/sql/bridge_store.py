@@ -4,6 +4,7 @@ cannot duplicate an event.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import line_change
 from nora.domain.lineage import PORTAL, room_key
+from nora.domain.turn_step import TurnStep
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
@@ -38,12 +40,28 @@ WORK_KINDS = frozenset({
     "receipt",
 })
 
+#: SQLSTATE classes that condemn the data: data exception, program limit exceeded.
+_DATA_REFUSED = frozenset({"22", "54"})
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                            "uncertain", "cancelled"})
 #: Named positively so the claim reads the state index, never the finished history.
 WORK_UNFINISHED = ("pending", "running", "retryable_failure")
 EVENT_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                             "uncertain"})
+
+
+class EventSourceConflictError(LookupError):
+    """An event id already held for a different source; `event_ref` names the held event."""
+
+    def __init__(self, event_ref: str) -> None:
+        super().__init__("event id held for another source")
+        self.event_ref = event_ref
+
+
+#: The retained work that keeps a queue entry which was set aside.
+_SET_ASIDE = sa.and_(
+    BRIDGE_WORK.c.state == "failed_retained", BRIDGE_WORK.c.event_id.is_(None),
+    BRIDGE_WORK.c.result.has_key("set_aside"))
 
 
 @dataclass(frozen=True)
@@ -70,6 +88,13 @@ def _work(row: sa.RowMapping | dict[str, Any]) -> BridgeWork:
         payload=dict(row["payload"]),
         result=dict(row["result"]) if row["result"] else None,
     )
+
+
+def refused_data(error: sa.exc.DBAPIError) -> str | None:
+    """The SQLSTATE with which the store or its driver refused the data itself, or None when the
+    error says nothing of it, as when the store is away."""
+    state = getattr(error.orig, "sqlstate", None)
+    return state if state is not None and state[:2] in _DATA_REFUSED else None
 
 
 def request_hash(request: dict[str, Any]) -> str:
@@ -107,12 +132,17 @@ class SqlBridgeStore:
         queued_ms: int, time_quality: str, payload: dict[str, Any],
         admission_rev: int | None,
     ) -> tuple[str, bool]:
-        """Check the alias first, then the source digest because key rotation can give an
-        existing event a new alias. Register both within the caller's transaction.
-        """
+        """Check the id first, then the source digest because key rotation can give an
+        existing event a new alias. Register both within the caller's transaction. An id held
+        for another source raises `EventSourceConflictError` before anything is written."""
         alias = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
             BRIDGE_EVENT_ALIAS.c.event_id == event_id))
-        if (ref := alias.scalar_one_or_none()) is not None:
+        ref = alias.scalar_one_or_none()
+        held = (await conn.execute(sa.select(BRIDGE_EVENT.c.source_digest).where(
+            BRIDGE_EVENT.c.id == (ref or event_id)))).scalar_one_or_none()
+        if held is not None and held != source_digest:
+            raise EventSourceConflictError(ref or event_id)
+        if ref is not None:
             return ref, False
         stmt = pg_insert(BRIDGE_EVENT).values(
             id=event_id, platform=platform, account_key=account_key,
@@ -138,6 +168,23 @@ class SqlBridgeStore:
                 event_id=event_id, event_ref=existing).on_conflict_do_nothing())
             return existing, False
         return existing, True
+
+    @staticmethod
+    async def _event_ref(conn: AsyncConnection, alias: str) -> str | None:
+        """The canonical id an alias names: itself when it is the first-seen id."""
+        found = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
+            BRIDGE_EVENT_ALIAS.c.event_id == alias).union_all(
+            sa.select(BRIDGE_EVENT.c.id).where(BRIDGE_EVENT.c.id == alias)))
+        return found.scalars().first()
+
+    async def event_by_alias(self, alias: str) -> sa.RowMapping | None:
+        """The recorded event either of its ids names, or None."""
+        async with self._engine.connect() as conn:
+            ref = await self._event_ref(conn, alias)
+            if ref is None:
+                return None
+            row = await conn.execute(sa.select(BRIDGE_EVENT).where(BRIDGE_EVENT.c.id == ref))
+            return row.mappings().one_or_none()
 
     async def set_event_state(self, conn: AsyncConnection, event_id: str,
                               state: str, *, reason: str | None = None,
@@ -218,15 +265,42 @@ class SqlBridgeStore:
             completed_at=sql_clock(conn, sa.func.now()),
         ).on_conflict_do_nothing(constraint="uq_bridge_work_obligation"))
 
+    async def set_aside_entry(
+        self, *, platform: str, account_key: str, stream: str, stream_id: str,
+        fields: Mapping[bytes, bytes], reason: str, error: str,
+    ) -> None:
+        """Keep, once, a queue entry that cannot be registered: its bytes in base64, as neither
+        text nor JSONB holds every byte, on retained work that names no event."""
+        place = {"stream": stream, "stream_id": stream_id}
+        kept = [[base64.b64encode(part).decode() for part in field] for field in fields.items()]
+        async with self._engine.begin() as conn:
+            if not await conn.scalar(sa.select(sa.exists().where(
+                    _SET_ASIDE, BRIDGE_WORK.c.payload.contains(place)))):
+                await self.retain_obligation(
+                    conn, event_id=None, kind="ingest", ordinal=0, platform=platform,
+                    account_key=account_key, conversation_id="",
+                    payload={**place, "fields": kept},
+                    result={"set_aside": reason, "error": error})
+
+    async def set_aside_report(self) -> dict[str, tuple[int, float]]:
+        """Per platform, how many queue entries are set aside and the oldest's age in seconds."""
+        age = sa.func.extract("epoch", sa.func.now() - sa.func.min(BRIDGE_WORK.c.created_at))
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(sa.select(
+                BRIDGE_WORK.c.platform, sa.func.count(), age,
+            ).where(_SET_ASIDE).group_by(BRIDGE_WORK.c.platform))
+            return {platform: (count, float(oldest)) for platform, count, oldest in rows}
+
     async def claim_next(self, *, owner: str, lease_seconds: int = 300,
                          platform: str | None = None,
                          conversation_id: str | None = None,
                          kinds: frozenset[str] | tuple[str, ...] | None = None,
                          platforms: frozenset[str] | None = None,
+                         portal: bool | None = None,
                          ) -> BridgeWork | None:
-        """Claim the earliest unlocked due work. Carry its generation through completions and
-        actions because a reclaimed lease invalidates its prior owner.
-        """
+        """Claim the earliest unlocked due work, of the portal alone or without it as `portal`
+        says. Carry its generation through completions and actions because a reclaimed lease
+        invalidates its prior owner."""
         earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now(),
@@ -246,6 +320,9 @@ class SqlBridgeStore:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
             # platform's work waits, pending, for its promotion.
             cond += [BRIDGE_WORK.c.platform.in_(tuple(sorted(platforms)))]
+        if portal is not None:
+            cond += [(BRIDGE_WORK.c.platform == PORTAL) if portal
+                     else (BRIDGE_WORK.c.platform != PORTAL)]
         if platform is not None:
             cond += [BRIDGE_WORK.c.platform == platform]
         if conversation_id is not None:
@@ -340,6 +417,20 @@ class SqlBridgeStore:
             .concat(sa.cast({"admission": admission}, pg.JSONB)),
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
+
+    async def record_step(self, work_id: int, generation: int, step: TurnStep | None) -> bool:
+        """Keep the step of the run that holds this turn, and tell its person. False, and nothing
+        written, once that run has ended or another has taken over."""
+        work = BRIDGE_WORK.c
+        async with self._engine.begin() as conn:
+            held = await conn.execute(sa.update(BRIDGE_WORK).where(
+                work.id == work_id, work.generation == generation, work.state == "running").values(
+                result=sa.func.coalesce(work.result, sa.cast({}, pg.JSONB)).concat(
+                    sa.cast({"step": {"at": step, "generation": generation}}, pg.JSONB)))
+                .returning(work.kind, work.platform, work.conversation_id))
+            told = held.mappings().all()
+            await _tell_of_turns(conn, *told)
+            return bool(told)
 
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
         """Boot-scan + sweep source: work a dead owner left non-terminal.

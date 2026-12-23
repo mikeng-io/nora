@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 from nora.agent.egress import internal_span, text_fragments
 from nora.agent.security import PlaceLocator
-from nora.app.documents_media import document_maps, ground_maps, resolve_media
+from nora.app.documents_media import document_places, ground_maps, resolve_media
 from nora.documents import catalog_prompt
 from nora.documents.check import Checked, Finding, check_document
 from nora.domain.documents import (
@@ -111,6 +111,15 @@ def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
         if convo.platform == platform and conversation_id in convo.ids:
             return convo.label
     return ""
+
+
+def primary_room(policy: Policy, platform: str, conversation_id: str) -> str:
+    """Return the id a room is registered under, given any of its ids; one that no allowed room
+    has is its own."""
+    for convo in policy.rooms():
+        if convo.platform == platform and conversation_id in convo.ids:
+            return convo.primary_id or min(convo.ids)
+    return conversation_id
 
 
 _T = TypeVar("_T")
@@ -418,6 +427,25 @@ class DocumentService:
             "ok", document_id=document_id, revision=revision, url=self._link(document_id)
         )
 
+    async def ground_card(
+        self, *, platform: str, conversation_id: str, card: dict[str, Any],
+        person_names: frozenset[str] | None, live_addresses: frozenset[str],
+    ) -> tuple[dict[str, Any], tuple[str, ...], tuple[Finding, ...]] | None:
+        """A checked card with this room's pictures by their hashes and its public places looked
+        up, as `publish` grounds a document; None when either could not be read."""
+        rewritten, media, findings, down = await resolve_media(
+            records=self._records, media=self._media, room_ids=self._room_ids,
+            now_ms=self._now_ms, window=self._window, platform=platform,
+            conversation_id=conversation_id, document=card, room_unit=self._room_unit,
+        )
+        if down or findings:
+            return None if down else (card, (), tuple(findings))
+        rewritten, findings, down = await ground_maps(
+            place_locator=self._place_locator, content_checks=self._content_checks,
+            document=rewritten, person_names=person_names, live_addresses=live_addresses,
+        )
+        return None if down else (rewritten, media, tuple(findings))
+
     # ---------------------------------------------------------------- publish
     async def _autonomous_revise(
         self, *, platform: str, conversation_id: str, person_id: DocumentAuthority,
@@ -591,7 +619,7 @@ class DocumentService:
             )
         if findings:
             return PublishResult("refused", findings=tuple(findings))
-        if document_maps(rewritten):
+        if document_places(rewritten):
             early = await self._target_problem(
                 platform, conversation_id, document_id, base_revision, person_id)
             if early is not None:
@@ -692,6 +720,7 @@ __all__ = [
     "PublishResult",
     "ReadResult",
     "StateResult",
+    "primary_room",
     "room_label",
     "room_names_audience",
     "rooms_named",

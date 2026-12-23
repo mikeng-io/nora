@@ -54,13 +54,13 @@ from nora import config
 from nora.app.voice_events import VoiceEventConsumer
 from nora.infra.music.ytdlp_source import YtDlpSource
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.migrations_runner import start_database
 from nora.infra.sql.music_queue import SqlMusicQueueStore
 from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
@@ -99,6 +99,7 @@ BOT_TOKEN = os.environ["DISCORD_BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
 JOURNAL = Journal(Path(os.environ["NORA_BRIDGE_JOURNAL"]))
+INTAKE = IntakeSettings.from_env(os.environ)  # None: the queue; both or neither: no start
 PROJ_DIR = Path(os.environ.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"))
 CUSTODY_DIR = (
     Path(os.environ["NORA_BRIDGE_ATTACH_DIR"])
@@ -195,8 +196,8 @@ def _voice_graph(
 
 async def main() -> None:
     cfg = config.load(Path(_parse_args().config), require_secrets=False)
-    run_migrations(DATABASE_URL)
-    engine = create_sql_engine(DATABASE_URL)
+    engine = start_database(DATABASE_URL, migrate_at_start=cfg.store.migrate_at_start,
+                            keep_connections=cfg.store.keep_connections)
     envelope = memory.wire.bridge_act_envelope(engine)
     effects = memory.EffectRecorder(envelope)
 
@@ -207,7 +208,9 @@ async def main() -> None:
     hub, manager, consumer = _voice_graph(cfg, engine, effects)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
-    redis = aioredis.from_url(os.environ["NORA_REDIS_URL"])
+    producer: StreamProducer | IntakeProducer = (
+        INTAKE.producer(Path(os.environ["NORA_BRIDGE_JOURNAL"])) if INTAKE is not None
+        else StreamProducer(aioredis.from_url(os.environ["NORA_REDIS_URL"]), STREAM))
     metrics = Metrics()
     # The shared durable halves (nora.platform.bridge.service) — the same
     # collaborators Signal runs: the ONE journal→stream publisher (capture
@@ -218,8 +221,7 @@ async def main() -> None:
     # the REAL Discord REST path — SDK send/react/edit/typing semantics
     # stay behind `DiscordRestActionService`, never reimplemented.
     publisher = JournalPublisher(
-        journal=JOURNAL, producer=StreamProducer(redis, STREAM),
-        metrics=metrics)
+        journal=JOURNAL, producer=producer, metrics=metrics)
     bridge = DiscordBridge(
         api_token=TOKEN, account_key=ACCOUNT_KEY, metrics=metrics,
         client_factory=_client,

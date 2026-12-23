@@ -142,7 +142,6 @@ async def test_time_snapshot(query_backend, scenario):
         assert [row.graph_id for row in acquired.values] == ["held", "committed-later"]
 
 
-@pytest.mark.fresh_database
 async def test_time_snapshot_reports_missing_history_path(query_backend, scenario):
     await _put(scenario, query_backend, "present-at-cut")
     cut = await scenario.now()

@@ -2,7 +2,6 @@ import pytest
 
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.obs.health import LLMState, build_health_app
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
@@ -16,7 +15,6 @@ class _BrokenStore(FakeRecordStore):
 
 @pytest.fixture
 async def store(clean_pg_url):
-    run_migrations(clean_pg_url)
     s = SqlRecordStore(create_sql_engine(clean_pg_url))
     yield s
     await s.aclose()
@@ -383,3 +381,30 @@ async def test_a_hung_degraded_bridge_is_never_called_for_health(aiohttp_client)
     assert (await response.json())["platforms"]["whatsapp"]["state"] == "degraded"
     assert upstream == 0, "the degraded latch answered before the bridge transport"
     await bridge.close()
+
+
+@pytest.mark.parametrize(("measured", "status"), [
+    ({"ok": True, "detail": ""}, 200),
+    ({"ok": False, "detail": "work unavailable"}, 503),
+    (RuntimeError("gone"), 503),
+])
+async def test_health_says_when_nothing_works_on_what_bridges_hand_her(
+    aiohttp_client, measured, status,
+):
+    from pathlib import Path
+
+    from nora.doctrine.loader import DoctrineStore
+
+    async def bridge_health():
+        if isinstance(measured, Exception):
+            raise measured
+        return measured
+
+    metrics = Metrics()
+    app = build_health_app(
+        adapter=SinkSender(), store=FakeRecordStore(), metrics=metrics,
+        doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C", metrics=metrics),
+        started_at=0.0, llm_state=LLMState(), bridge_health=bridge_health)
+    answer = await (await aiohttp_client(app)).get("/health")
+    body = await answer.json()
+    assert (answer.status, body["bridge"]["ok"]) == (status, status == 200)

@@ -152,6 +152,33 @@ def test_raw_pytest_cannot_bypass_worker_cap_or_parallelize_timing_contracts(tmp
     assert allowed.returncode == 0 and "1 passed" in allowed.stdout
 
 
+@pytest.mark.parametrize("workers", [[], ["-n", "2"]], ids=["serial", "workers"])
+def test_a_local_run_stops_at_the_cap_before_any_test_runs(tmp_path, monkeypatch, workers):
+    root = _project(tmp_path)
+    cap = gate.MAX_LOCAL_TESTS
+    generated = root / "test_generated.py"
+    source = generated.read_text()
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv(gate.LARGE_RUN_ENV, raising=False)
+
+    generated.write_text(source.replace("[0, 1]", f"range({cap + 1})"))
+    refused = _pytest(root, *workers)
+    assert refused.returncode == 4, refused.stdout + refused.stderr
+    message = refused.stdout + refused.stderr
+    assert f"{cap + 1} tests selected" in message and f"{gate.LARGE_RUN_ENV}=1" in message
+    assert not list(root.glob("ran-*"))
+    assert _pytest(root, *workers, "--collect-only").returncode == 0
+    narrowed = _pytest(root, *workers, "-k", "test_it and 7")
+    assert narrowed.returncode == 0, narrowed.stdout + narrowed.stderr
+
+    for name in (gate.LARGE_RUN_ENV, "CI"):
+        with monkeypatch.context() as patch:
+            patch.setenv(name, "1")
+            assert _pytest(root, *workers).returncode == 0, name
+    generated.write_text(source.replace("[0, 1]", f"range({cap})"))
+    assert _pytest(root, *workers).returncode == 0
+
+
 def test_timing_guard_and_default_targets_are_independent_of_caller_cwd(tmp_path, monkeypatch):
     root = _project(tmp_path / "checkout")
     outside = tmp_path / "caller"
@@ -326,10 +353,11 @@ def test_missing_block_write_entries_are_distinct_from_observed_zero(tmp_path):
             {"io_service_bytes_recursive": [{"op": "write", "value": 0}]},
             {"io_service_bytes_recursive": [{"op": "write", "value": 8192}]},
         ])
-        def _pg_container(request, monkeypatch):
-            monkeypatch.setattr(psycopg, 'connect', lambda **kw: nullcontext(SimpleNamespace(
+        def _pg_container(request):
+            # Read when the session ends, so no test's patch may own it.
+            psycopg.connect = lambda **kw: nullcontext(SimpleNamespace(
                 execute=lambda query: SimpleNamespace(fetchone=lambda: (123, 4)),
-            )))
+            ))
             container = SimpleNamespace(
                 id=str(request.param_index),
                 stats=lambda *, stream, one_shot: {"blkio_stats": request.param},
@@ -349,7 +377,8 @@ def test_missing_block_write_entries_are_distinct_from_observed_zero(tmp_path):
 
     receipt, = (root / ".git").glob("nora-test-cost-*.json")
     phase, = json.loads(receipt.read_text())["phases"]
-    assert [(row["status"], row.get("block_write_bytes")) for row in phase["servers"]] == [
+    assert [(row["status"], row.get("block_write_bytes"))
+            for row in sorted(phase["servers"], key=lambda row: row["container_id"])] == [
         ("no_entries", 0), ("no_entries", 0), ("no_entries", 0), ("ok", 0), ("ok", 8192),
     ]
     assert phase["outcome_counts"] == {"passed": 5}

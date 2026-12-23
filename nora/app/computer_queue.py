@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from opentelemetry.instrumentation.utils import suppress_instrumentation
+
 from nora.app.computer_task_acts import ComputerTaskActs
 from nora.domain.computer_tasks import (
     QUEUED,
@@ -379,8 +381,7 @@ class ComputerAdmission:
                 and (parent.deadline_at is None or parent.deadline_at > now)
                 and self.executors.executor(parent.id) is not None)
             if live and parent is not None and parent.scope == scope:
-                return SubmittedTask(task=_ephemeral(scope, kind, now),
-                                     inherited=True)
+                return SubmittedTask(task=_ephemeral(scope, kind, now), inherited=True)
             if live:
                 # Reject partition changes because a moved unit or DM anchor cannot inherit the
                 # original scope's grant.
@@ -402,36 +403,35 @@ class ComputerAdmission:
             created_at=now, updated_at=now, deadline_at=deadline_at,
         )
         task = await self._tasks.enqueue(task)
-        claimed = await self._acts.start(
-            task, _stream(scope), lambda: self._tasks.try_claim_head(task.id, now=self._clock()),
-        )
+        claimed = await self._acts.start(task, _stream(scope), lambda: self._tasks.try_claim_head(
+            task.id, now=self._clock()))
         if claimed is not None:
             return SubmittedTask(task=claimed, granted=True)
         # Once the runner owns dispatch, the caller may only observe its terminal result.
         deadline = asyncio.get_running_loop().time() + wait_seconds
-        while asyncio.get_running_loop().time() < deadline:
-            row = await self._tasks.get(task.id)
-            if row is None or row.status in TERMINAL:
-                return SubmittedTask(task=task, result=row)
-            await asyncio.sleep(self._poll)
+        with suppress_instrumentation():  # a poll: each round would be spans in the turn's trace
+            while asyncio.get_running_loop().time() < deadline:
+                row = await self._tasks.get(task.id)
+                if row is None or row.status in TERMINAL:
+                    return SubmittedTask(task=task, result=row)
+                await asyncio.sleep(self._poll)
         row = await self._tasks.get(task.id)
         return SubmittedTask(
             task=task, result=row if row is not None and row.status in TERMINAL else None)
 
     async def wait_for_grant(self, task_id: UUID, *, until: datetime) -> ComputerTask | None:
-        """A WORKER submitter's wait for its own claim: `try_claim_head`
-        until the row grants, goes terminal, or `until` passes. Worker rows
-        have no dispatcher, so the submitter's claim is the only grant."""
-        while self._clock() < until:
-            row = await self._tasks.get(task_id)
-            if row is None or row.status in TERMINAL:
-                return row
-            if row.deadline_at is not None and row.deadline_at <= self._clock():
-                return row  # past its bound: never claim expired work
-            claimed = await self._tasks.try_claim_head(task_id, now=self._clock())
-            if claimed is not None:
-                return claimed
-            await asyncio.sleep(self._poll)
+        """A worker's wait for its own claim, until the row grants, goes terminal or `until`
+        passes. Worker rows have no dispatcher, so this claim is the only grant."""
+        with suppress_instrumentation():
+            while self._clock() < until:
+                row = await self._tasks.get(task_id)
+                if (row is None or row.status in TERMINAL  # or past its bound: never claimed
+                        or (row.deadline_at is not None and row.deadline_at <= self._clock())):
+                    return row
+                claimed = await self._tasks.try_claim_head(task_id, now=self._clock())
+                if claimed is not None:
+                    return claimed
+                await asyncio.sleep(self._poll)
         return await self._tasks.get(task_id)
 
     async def run_segment(

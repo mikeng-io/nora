@@ -67,7 +67,7 @@ _ALLOWED: dict[str, str] = {
     # no in-memory implementation yet; `CannedSearchProvider` (evals) answers
     # every query `ok` and is not under it either.
     "tests/test_web_fetch_tool.py::_FakeSearchProvider": _NO_SHARED_FAKE,
-    "tests/test_tools.py::_GifSource": _NO_SHARED_FAKE,
+    "tests/tool_helpers.py::_GifSource": _NO_SHARED_FAKE,
     "tests/unit/test_reaction.py::_Gifs": _NO_SHARED_FAKE,
     # TrackSource / MusicToolBridge — nora/testing/music.py holds the two
     # STORE fakes; the source and the bridge have none.
@@ -214,7 +214,9 @@ def test_the_matcher_sees_the_shared_fakes_it_points_at() -> None:
     """Positive control for the gate below: an empty offender list must mean
     «no inline stand-ins», not «the matcher went blind»."""
     ports = port_methods()
-    seen = {(h.key.split("::")[1], h.port) for h in stand_ins(SHARED_FAKES, ports)}
+    seen = {(h.key.split("::")[1], h.port)
+            for path in (SHARED_FAKES, SHARED_FAKES.with_name("blobs.py"))
+            for h in stand_ins(path, ports)}
     for fake, port in (
         ("FakeBlobStore", "BlobStore"),
         ("FakeRosterSource", "RosterSource"),
@@ -222,7 +224,7 @@ def test_the_matcher_sees_the_shared_fakes_it_points_at() -> None:
         ("FakeMediaObjectStore", "MediaObjectStore"),
         ("FakeReverseGeocoder", "ReverseGeocoder"),
     ):
-        assert (fake, port) in seen, f"nora/testing/fakes.py::{fake} not seen as a {port}"
+        assert (fake, port) in seen, f"nora/testing::{fake} not seen as a {port}"
 
 
 def test_a_port_stand_in_outside_nora_testing_is_pinned_with_a_reason() -> None:

@@ -1,16 +1,7 @@
-"""`instagram_search` end to end below the model: the tool validates and
-screens the query, the REAL router dispatches the `named` read to the bridge
-row, and the REAL client reads `GET /accounts?query=`.
-
-Only the bridge is fake: an aiohttp server answering the shared contract
-fixtures the Go handlers generate (`tests/fixtures/instagram_bridge/
-accounts_search_*.json`), on a CATCH-ALL route that records every request,
-any method and any path, before it answers. «No request reached the bridge»
-is asserted on that record, never on a status, and each such negative sits
-beside a positive control showing the same world does reach it.
-
-Every name, handle and id here is synthetic.
-"""
+"""`social_search` end to end below the model: the tool validates and screens the query, the
+REAL router dispatches the `named` read to the bridge row, and the REAL client reads `GET
+/accounts?query=`.
+Every name, handle and id here is synthetic."""
 
 from __future__ import annotations
 
@@ -19,6 +10,7 @@ import json
 import logging
 import re
 import typing
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -32,7 +24,7 @@ from nora.agent.room import Room
 from nora.infra.social.instagram_client import SEARCH_MAX_ACCOUNTS, InstagramSocialClient
 from nora.infra.social.router import SocialRouter
 from nora.obs.metrics import Metrics
-from nora.social.adapters.tools.shared import _INSTAGRAM_SEARCH_MAX_ACCOUNTS, social_read_vocabulary
+from nora.social.adapters.tools.shared import _INSTAGRAM_SEARCH_MAX_ACCOUNTS
 from nora.testing import FakeSocialProvider
 from tests.fakes import SinkSender
 
@@ -110,12 +102,13 @@ def _specs(social, *, metrics=None, fire_turn=False, dream_adaptor=""):
 
 
 def _tool(social, **kwargs):
-    return {s.name: s.call for s in _specs(social, **kwargs)}["instagram_search"]
+    search = next(s.call for s in _specs(social, **kwargs) if s.name == "social_search")
+    return partial(search, platform="instagram")
 
 
 @pytest.fixture
 def world(bridge):
-    """`make(**turn) -> (fake_bridge, instagram_search)`: the production router
+    """`make(**turn) -> (fake_bridge, social_search)`: the production router
     and client over one fake bridge, with NO person index: the search row is
     `named` and needs none (the router would refuse a person row without)."""
     fake, root = bridge
@@ -256,7 +249,6 @@ async def test_at_most_the_stated_number_of_accounts_come_back(world):
     assert out["truncated"] is True
     assert [a["username"] for a in out["accounts"]] == [f"example_{i}" for i in range(5)]
     assert _INSTAGRAM_SEARCH_MAX_ACCOUNTS == SEARCH_MAX_ACCOUNTS
-    assert f"up to {SEARCH_MAX_ACCOUNTS}" in " ".join(_doc().split())
 
 
 # ---- the three states --------------------------------------------------------
@@ -413,7 +405,7 @@ async def test_the_call_is_counted_and_the_query_is_never_logged(world, caplog):
     with caplog.at_level(logging.DEBUG):
         await search(query="secret_example_query")
     assert metrics.get(
-        "nora_tool_calls_total", tool="instagram_search", status="unavailable",
+        "nora_tool_calls_total", tool="social_search", status="unavailable",
     ) == 1
     assert fake.calls == [("GET", "/accounts", ["secret_example_query"])]
     # Nora's own log lines only: the FAKE bridge's aiohttp access log prints
@@ -422,23 +414,23 @@ async def test_the_call_is_counted_and_the_query_is_never_logged(world, caplog):
     assert not [line for line in nora_lines if "secret_example_query" in line]
     # Positive control: the failure WAS logged, just not with the query.
     assert any("409" in line for line in nora_lines)
+    assert any(
+        rec.name == "nora.tools" and getattr(rec, "platform", None) == "instagram"
+        and "status=unavailable" in rec.getMessage()
+        for rec in caplog.records
+    )
 
 
 # ---- the surface ---------------------------------------------------------------
 
 
-def _doc() -> str:
-    spec = next(s for s in _specs(None) if s.name == "instagram_search")
-    return spec.call.__doc__ or ""
-
-
-def test_the_schema_takes_a_query_and_nothing_else():
+def test_the_schema_requires_platform_and_query():
     from nora.agent.ports import adapt
 
-    spec = next(s for s in _specs(None) if s.name == "instagram_search")
+    spec = next(s for s in _specs(None) if s.name == "social_search")
     schema = adapt(spec).tool_spec["inputSchema"]["json"]
-    assert set(schema["properties"]) == {"query"}
-    assert schema["required"] == ["query"]
+    assert set(schema["properties"]) == {"platform", "query", "limit"}
+    assert set(schema["required"]) == {"platform", "query"}
 
 
 def test_the_description_meets_adr_0015():
@@ -453,7 +445,7 @@ def test_the_description_meets_adr_0015():
     enc = tiktoken.get_encoding("cl100k_base")
     ceilings = {1: 80, 2: 160, 3: 320}
     specs = {s.name: s for s in _specs(None)}
-    for name in ("instagram_search",):
+    for name in ("social_search",):
         level = NATIVE_TOOLS[name].level
         assert level in ceilings, name
         sent = adapt(specs[name]).tool_spec
@@ -463,28 +455,10 @@ def test_the_description_meets_adr_0015():
         assert not re.search("[^\x00-ɏ]", whole), name
 
 
-def test_the_catalogue_lines_separate_the_two_instagram_tools_and_x():
-    lines = {
-        ln.split(" ")[1]: ln for ln in ToolRegistry().tool_catalogue().splitlines()
-        if ln.startswith((
-            "- instagram_search ", "- instagram_read ", "- x_read ", "- x_search ",
-        ))
-    }
-    assert "account" in lines["instagram_search"]
-    assert "Instagram" not in lines["x_read"]
-    assert "Instagram" not in lines["x_search"]
-    assert "story" not in lines["instagram_search"]
-
-
 def test_the_native_tool_row_is_complete_read_only_and_not_hot():
-    row = NATIVE_TOOLS["instagram_search"]
+    row = NATIVE_TOOLS["social_search"]
     assert row.read_only is True
     assert row.output_contract == "three_state"
     assert row.source_tier == "web"
-    assert row.level == 3
     assert (row.side_effect_state, row.idempotency, row.retry) == ("none", "idempotent", "safe")
-    assert "instagram_search" not in HOT_TOOLS
-
-
-def test_the_vocabulary_is_one_row_and_the_bridges():
-    assert social_read_vocabulary()["instagram_search"] == frozenset({("instagram", "search")})
+    assert "social_search" not in HOT_TOOLS

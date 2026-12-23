@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
+from collections.abc import Collection, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from nora.domain.access_contract import (
@@ -55,12 +58,16 @@ from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
 
+#: When every operation here was recorded.
+RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
 
 class FakeBindingStore(BindingStore):
     """In-memory bindings with switchable outages."""
 
     def __init__(self) -> None:
         self._mutation_lock = asyncio.Lock()
+        self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.identity_holds: set[tuple[str, str]] = set()
         self.people: dict[str, ManagedPerson] = {}
         self.accounts: dict[str, ManagedAccount] = {}
@@ -71,11 +78,17 @@ class FakeBindingStore(BindingStore):
         self.operations: dict[str, OperationRecord] = {}
         self.scoped_names: dict[tuple[str, Scope], tuple[str, str]] = {}
         self.observations: dict[tuple[str, str, Scope], SourceObservation] = {}
+        self.sign_ins_ended: dict[str, int] = {}
+        self.announced: list[str] = []
         self.down = False
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
         self._up()
         return self._mutation_lock
+
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        self._up()
+        return self._person_locks[person_id]
 
     def _up(self) -> None:
         if self.down:
@@ -117,6 +130,26 @@ class FakeBindingStore(BindingStore):
             for a in self.accounts.values()
             if a.person_id == pid and a.state is AccountState.BOUND
         )
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        self._up()
+        return tuple(
+            a.bound_account() for a in self.accounts.values()
+            if a.platform == platform and a.state is AccountState.BOUND
+            and self.people[a.person_id].lifecycle is PersonLifecycle.ACTIVE
+        )
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        return {one: frozenset(
+            (account.platform, identifier.value) for account in await self.accounts_for(one)
+            for identifier in account.identifiers) for one in person_ids}
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        self._up()
+        return tuple(a for a in self.accounts.values()
+                     if a.person_id in person_ids and a.state is AccountState.BOUND)
 
     async def canonical_person(self, person_id: str) -> str | None:
         self._up()
@@ -213,7 +246,9 @@ class FakeBindingStore(BindingStore):
                 raise IdentifierConflictError(
                     f"{ident} is owned by a different bound account"
                 )
-        self.people.setdefault(person.person_id, person)
+        # As a database stamps each row when it is written.
+        self.people.setdefault(person.person_id, replace(
+            person, registered_at=person.registered_at or datetime.now(UTC)))
         for ident in account.identifiers:
             owner = self.owners.get(ident)
             held = self.accounts.get(owner or "")
@@ -295,7 +330,7 @@ class FakeBindingStore(BindingStore):
                 person_id=person.person_id, lifecycle=person.lifecycle,
                 kratos_identity_id=kratos_identity_id,
                 display_name=person.display_name,
-                revision=person.revision + 1,
+                revision=person.revision + 1, registered_at=person.registered_at,
             )
             return complete()
         if person.kratos_identity_id == kratos_identity_id:
@@ -313,9 +348,24 @@ class FakeBindingStore(BindingStore):
             person_id=person.person_id, lifecycle=lifecycle,
             kratos_identity_id=person.kratos_identity_id,
             display_name=person.display_name,
-            revision=person.revision + 1,
+            revision=person.revision + 1, registered_at=person.registered_at,
         )
+        if lifecycle is PersonLifecycle.SUSPENDED:
+            await self.end_client_sign_ins(person_id)
         return complete()
+
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        self._up()
+        self.sign_ins_ended[person_id] = self.sign_ins_ended.get(person_id, 0) + 1
+        return complete()
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        self._up()
+        return self.sign_ins_ended.get(person_id, 0) if person_id in self.people else None
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        self._up()
+        self.announced.append(person_id)
 
     async def set_display_name(
         self, *, person_id: str, display_name: str
@@ -328,7 +378,7 @@ class FakeBindingStore(BindingStore):
             person_id=person.person_id, lifecycle=person.lifecycle,
             kratos_identity_id=person.kratos_identity_id,
             display_name=display_name,
-            revision=person.revision,
+            revision=person.revision, registered_at=person.registered_at,
         )
         return complete()
 
@@ -368,7 +418,7 @@ class FakeBindingStore(BindingStore):
             state=AccountState.REVOKED, label=held.label,
             revision=held.revision + 1,
         )
-        return complete()
+        return await self.end_client_sign_ins(held.person_id)
 
     async def set_membership(
         self, *, person_id: str, scope: Scope,
@@ -508,7 +558,7 @@ class FakeBindingStore(BindingStore):
         self._up()
         existing = self.operations.get(record.operation_id)
         if existing is None:
-            self.operations[record.operation_id] = record
+            self.operations[record.operation_id] = replace(record, recorded_at=RECORDED_AT)
             return complete()
         if existing.kind != record.kind or existing.snapshot != record.snapshot:
             raise OperationConflictError(
@@ -524,7 +574,10 @@ class FakeBindingStore(BindingStore):
         self._up()
         if record.operation_id not in self.operations:
             return denied("absent")
-        self.operations[record.operation_id] = record
+        # As the table does: who asked, and when, are written once.
+        held = self.operations[record.operation_id]
+        self.operations[record.operation_id] = replace(
+            record, actor=held.actor, recorded_at=held.recorded_at)
         return complete()
 
     async def incomplete_operations(self) -> tuple[OperationRecord, ...]:
@@ -639,6 +692,10 @@ class FakeTopologySource(TopologySource):
         self.room_aliases: dict[str, str] = dict(room_aliases or {})
         self.primary_unit: str | None = primary_unit
         self.down = False
+        self.partial = False  # as in a process that cannot list a space's rooms
+
+    async def rooms_known(self) -> bool:
+        return not self.partial
 
     def _room_unit(self, room_id: str) -> str | None:
         canonical = self.room_aliases.get(room_id, room_id)

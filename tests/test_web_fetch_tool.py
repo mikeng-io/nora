@@ -1,12 +1,5 @@
-"""`web_fetch`'s own closure (DEC-116) — the egress screen, the unwired/raising
-degradations, and that a refused/unwired call never reaches the provider.
-
-Mirrors `tests/test_reminder_tools.py`'s lightweight `_tools` pattern: built
-through `ToolRegistry.specs(...)`, no database, no real Tavily. `web_search`'s
-provider-call path is covered by `tests/test_tavily.py`; this file is about the
-closure IN `nora.agent.tools` that sits in front of it — the part
-`tests/unit/test_tool_registry.py`/`tests/test_tools.py` (name, budget, tier)
-and `tests/test_tavily.py` (provider behaviour) do not reach.
+"""`web_fetch`'s own closure: the egress screen, the degradations when unwired or
+raising, and that a refused or unwired call never reaches the provider.
 """
 
 from __future__ import annotations
@@ -174,7 +167,7 @@ async def test_a_raising_provider_degrades_to_unavailable():
     assert out["status"] == "unavailable"
 
 
-# ---- an Instagram page is instagram_read's ----------------------------------
+# ---- an Instagram page is social_fetch's ----------------------------------
 # A shared post's page link must not be fetched here. The guard is the one
 # `media_fetch` has, through the same helper. Every link below is synthetic.
 
@@ -193,16 +186,14 @@ _INSTAGRAM_PAGES = {
 
 
 async def test_an_instagram_page_link_is_routed_to_instagram_read_and_never_fetched():
-    """Each page kind, with and without a scheme: `nothing_found`, a note
-    naming `instagram_read`, and no call to the provider at all. Positive
-    control on the SAME fake: an ordinary page and an Instagram CDN file
-    (not a page) still reach it."""
+    """Each page kind, with and without a scheme: `nothing_found`, a note naming
+    `social_fetch`, and no call to the provider at all."""
     fake = _FakeSearchProvider()
     tools = _tools(search=fake)
     for kind, url in _INSTAGRAM_PAGES.items():
         out = await tools["web_fetch"](url=url)
         assert out["status"] == "nothing_found", kind
-        assert "instagram_read" in out["note"], kind
+        assert "social_fetch" in out["note"], kind
         assert url not in out["note"], kind
     assert fake.fetch_calls == []
 
@@ -213,11 +204,8 @@ async def test_an_instagram_page_link_is_routed_to_instagram_read_and_never_fetc
 
 
 async def test_the_guard_holds_with_instagram_off_and_in_a_fire_turn():
-    """This harness wires no social backend, so Instagram is OFF here, and
-    the guard still answers: it does not depend on `instagram_read` being
-    usable. In a fire turn (a reminder, a proactive turn) `instagram_read`
-    refuses to open a post nobody asked about; without this guard,
-    `web_fetch` would have been the way round that rule."""
+    """This harness wires no social backend, so Instagram is OFF here, and the guard still
+    answers: it does not depend on `social_fetch` being usable."""
     fake = _FakeSearchProvider()
     tools = _tools(search=fake, fire_turn=True)
     out = await tools["web_fetch"](url=_INSTAGRAM_PAGES["post"])
@@ -228,7 +216,7 @@ async def test_the_guard_holds_with_instagram_off_and_in_a_fire_turn():
 
 
 async def test_a_mobile_instagram_page_link_asks_for_the_www_link():
-    """`m.instagram.com` is a host `instagram_read` refuses, so the note does
+    """`m.instagram.com` is a host `social_fetch` refuses, so the note does
     not send her there: it asks for the www link. Nothing is fetched."""
     fake = _FakeSearchProvider()
     tools = _tools(search=fake)
@@ -239,8 +227,8 @@ async def test_a_mobile_instagram_page_link_asks_for_the_www_link():
     assert fake.fetch_calls == []
 
 
-# ---- an X post/profile or LinkedIn person/company link is x_read's/
-# linkedin_read's. Every link below is synthetic.
+# ---- an X post/profile or LinkedIn person/company link is social_fetch's/
+# social_fetch's. Every link below is synthetic.
 
 _X_PAGES = {
     "post": "https://x.com/synth_user01/status/9000000000000000001",
@@ -262,17 +250,15 @@ _X_PAGES = {
 
 
 async def test_an_x_link_is_routed_to_x_read_and_never_fetched():
-    """Each X shape the parser accepts — a post, a profile, and every
-    mobile/alternate host `x_links.X_HOSTS` already reads: `nothing_found`, a
-    note naming `x_read`, and no call to the provider. Positive control on
-    the SAME fake: X's shortener, X's own CDN, a reserved X page and a
-    lookalike host still reach it."""
+    """Each X shape the parser accepts — a post, a profile, and every mobile/alternate host
+    `x_links.X_HOSTS` already reads: `nothing_found`, a note naming `social_fetch`, and no
+    call to the provider."""
     fake = _FakeSearchProvider()
     tools = _tools(search=fake)
     for kind, url in _X_PAGES.items():
         out = await tools["web_fetch"](url=url)
         assert out["status"] == "nothing_found", kind
-        assert "x_read" in out["note"], kind
+        assert "social_fetch" in out["note"], kind
         assert url not in out["note"], kind
     assert fake.fetch_calls == []
 
@@ -302,16 +288,15 @@ async def test_a_linkedin_person_or_company_link_is_routed_to_linkedin_read():
     for kind, url in _LINKEDIN_PAGES.items():
         out = await tools["web_fetch"](url=url)
         assert out["status"] == "nothing_found", kind
-        assert "linkedin_read" in out["note"], kind
+        assert "social_fetch" in out["note"], kind
         assert url not in out["note"], kind
     assert fake.fetch_calls == []
 
 
 async def test_a_mobile_linkedin_link_asks_for_the_www_link():
-    """`m.linkedin.com` is a host the parser's own charset refuses (a country
-    subdomain is exactly two letters, and `m` is one) — the same shape as
-    Instagram's mobile host, so the note asks for the www link instead of
-    naming `linkedin_read`. Nothing is fetched."""
+    """`m.linkedin.com` is a host the parser's own charset refuses (a country subdomain is
+    exactly two letters, and `m` is one) — the same shape as Instagram's mobile host, so
+    the note asks for the www link instead of naming `social_fetch`."""
     fake = _FakeSearchProvider()
     tools = _tools(search=fake)
     for url in (
@@ -325,10 +310,9 @@ async def test_a_mobile_linkedin_link_asks_for_the_www_link():
 
 
 async def test_a_linkedin_post_and_other_unclaimed_linkedin_urls_still_fetch():
-    """A LinkedIn post is never claimed: `linkedin_read` cannot read one from
-    its link, and a public post page is something `web_fetch` may still be
-    able to read. Same treatment as `lnkd.in`
-    and LinkedIn's own CDN host."""
+    """A LinkedIn post is never claimed: `social_fetch` cannot read one from its link, and a
+    public post page is something `web_fetch` may still be able to read.
+    Same treatment as `lnkd.in` and LinkedIn's own CDN host."""
     fake = _FakeSearchProvider()
     tools = _tools(search=fake)
     still_fetched = (

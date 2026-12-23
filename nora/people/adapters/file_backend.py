@@ -4,12 +4,13 @@ success would misrepresent that boundary."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from typing import Any
 
 from nora.domain.access_contract import (
+    Action,
     Question,
     ResourceAddress,
     ResourceRegistry,
@@ -66,6 +67,9 @@ class FileBindingStore(BindingStore):
     def mutation(self) -> AbstractAsyncContextManager[None]:
         return nullcontext()
 
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        return nullcontext()
+
     async def identity_held(self, person_id: str) -> bool:
         return False
 
@@ -92,6 +96,21 @@ class FileBindingStore(BindingStore):
 
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         return self._persons.accounts_for(person_id)
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        return tuple(account for person in await self.persons()
+                     for account in self._persons.accounts_for(person.person_id, platform))
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        return {one: frozenset(
+            (account.platform, identifier.value) for account in await self.accounts_for(one)
+            for identifier in account.identifiers) for one in person_ids}
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        # A file's account has no id or revision to answer with, as in `record_for`.
+        return ()
 
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
@@ -177,6 +196,15 @@ class FileBindingStore(BindingStore):
     async def revoke_binding(self, *, account: Identifier) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        return denied(_OPERATOR_MAINTAINED)
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        return None  # file mode has no client sign-in
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        """File mode has no page to tell."""
+
     async def set_membership(
         self, *, person_id: str, scope: Scope,
         member: bool, source: str,
@@ -250,21 +278,40 @@ class FileBindingStore(BindingStore):
 
 class FileTopologySource(TopologySource):
     """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, spaces, units, and the units' workspaces."""
+    rooms, spaces, units, and the units' workspaces. `keeps_rooms`: this is the running Nora,
+    whose own sightings are the record of a space's rooms, also while its platform is away."""
 
-    def __init__(self, policy: Policy) -> None:
+    def __init__(self, policy: Policy, *, keeps_rooms: bool = False) -> None:
         self._policy = policy
+        self._keeps_rooms = keeps_rooms
+
+    async def rooms_known(self) -> bool:
+        registry = self._policy.registry
+        if self._keeps_rooms or not isinstance(registry, PolicyRegistry):
+            return True
+        registry.refresh()
+        return registry.discovery_complete
 
     async def registry(self) -> ResourceRegistry:
         return self._policy.registry
 
     async def address_of(self, scope: Scope) -> ResourceAddress | None:
+        self._refuse_unknown(scope)
         return self._policy.registry.address_of(scope)
+
+    def _refuse_unknown(self, scope: Scope) -> None:
+        """Raise for a room in a space whose rooms are not known now: it is not absent."""
+        registry = self._policy.registry
+        platform, _, cid = scope.id.partition("/")
+        if (scope.kind is ScopeKind.ROOM and isinstance(registry, PolicyRegistry)
+                and registry.room_unknown(platform, cid)):
+            raise RuntimeError("room discovery is incomplete")
 
     async def scope_exists(self, scope: Scope) -> bool:
         return await self.address_of(scope) is not None
 
     async def parent_of(self, scope: Scope) -> Scope | None:
+        self._refuse_unknown(scope)
         if scope.kind is ScopeKind.ROOM:
             platform, sep, conversation_id = scope.id.partition("/")
             if not sep or not platform.strip() or not conversation_id.strip():
@@ -365,6 +412,9 @@ class FileStatementRecord(StatementRecord):
     ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        """Nothing is written here, so nothing comes in force."""
+
     async def blocked_subjects(self) -> frozenset[Subject]:
         return frozenset()
 
@@ -426,10 +476,22 @@ class FileLinkRequests(LinkRequestStore):
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def close(self, request_id: str) -> None:
+        raise LinkStateError(_OPERATOR_MAINTAINED)
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 

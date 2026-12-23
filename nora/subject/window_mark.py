@@ -68,7 +68,7 @@ _HANDLED_ITEM_SOURCES = frozenset({
     "watch_result", "nora_act_outcome",
 })
 _NON_STIMULATING_SOURCES = frozenset({
-    "nora_act", "nora_pass_output", "computer_events", "tool_call_log",
+    "nora_act", "nora_pass_output", "computer_events", "tool_call_log", "intention_stop",
 })
 _KNOWN_ITEM_SOURCES = _HANDLED_ITEM_SOURCES | _NON_STIMULATING_SOURCES
 #: Arrivals that already have a stimulus, of whatever kind, by graph id and occurrence.
@@ -515,6 +515,7 @@ async def mark_unit_window(
             conn, registration, unit=unit, members=unit_rooms.members,
             since_ms=int(since.timestamp() * 1000), until_ms=int(until.timestamp() * 1000),
             gap_ms=int(analytics_cfg.health_max_poll_gap_seconds * 1000),
+            radius_m=analytics_cfg.stay_radius_m,
             min_dwell_ms=int(analytics_cfg.stay_min_dwell_seconds * 1000),
             people=people, until=until,
         )

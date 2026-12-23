@@ -37,8 +37,6 @@ from nora.domain.ports import (
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
-from .channels import StaticChannelDirectory
-
 log = logging.getLogger("nora.discord.bridge")
 
 
@@ -292,44 +290,48 @@ class BridgeDiscordRoster:
 
 
 class BridgeChannelDirectory:
-    """Cache bounded snapshots because synchronous policy checks cannot await bridge reads. Once
+    """Cache each server's listing because synchronous policy checks cannot await bridge reads. Once
     stale, return None. A callable `guild_ids` is re-read each refresh, so a policy reload's new
     guild is enumerated without a restart."""
 
     def __init__(
         self, *, control: BridgeControlClient,
         guild_ids: Iterable[str] | Callable[[], Iterable[str]] = (),
-        ttl_seconds: float = 30.0,
+        ttl_seconds: float = 30.0, read_seconds: float = 10.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._control = control
+        self._control, self._read_seconds = control, read_seconds
         self._guild_ids = guild_ids
         self._ttl = ttl_seconds
         self._clock = clock
-        self._fetched_at = 0.0
-        self._snapshot = StaticChannelDirectory()
+        #: Each server's read time, taken before the read, with its channels and threads.
+        self._held: dict[str, tuple[float, dict[str, str], dict[str, str]]] = {}
 
     async def refresh(self) -> None:
-        """One read per guild → one swapped snapshot. A guild the bridge
-        cannot enumerate is simply absent from the new map (its reads go
-        `None`, unavailable) — it is never synthesized as empty."""
-        channels: dict[str, dict[str, str]] = {}
-        threads: dict[str, str] = {}
-        guild_ids = (
-            self._guild_ids() if callable(self._guild_ids) else self._guild_ids)
-        for guild_id in guild_ids:
-            data = await self._control.read("channels", {"guild_id": guild_id})
-            if data is None or not data.get("available"):
-                continue
-            value = data.get("value") or {}
-            gmap = value.get("channels")
-            if isinstance(gmap, dict):
-                channels[guild_id] = {str(k): str(v) for k, v in gmap.items()}
-            tmap = value.get("threads")
-            if isinstance(tmap, dict):
-                threads.update({str(k): str(v) for k, v in tmap.items()})
-        self._snapshot = StaticChannelDirectory(channels=channels, threads=threads)
-        self._fetched_at = self._clock()
+        """Read every server at once, each on its own, so one that hangs holds up no other. A
+        server the bridge cannot list is forgotten (unavailable), never synthesized as empty."""
+        guild_ids = set(self._guild_ids() if callable(self._guild_ids) else self._guild_ids)
+        for gone in self._held.keys() - guild_ids:
+            del self._held[gone]
+        await asyncio.gather(*(self._refresh_one(guild_id) for guild_id in guild_ids))
+
+    async def _refresh_one(self, guild_id: str) -> None:
+        asked = self._clock()
+        try:
+            async with asyncio.timeout(self._read_seconds):
+                data = await self._control.read("channels", {"guild_id": guild_id})
+        except TimeoutError:
+            data = None
+        value = data.get("value") if data and data.get("available") else None
+        channels, threads = (
+            (value.get("channels"), value.get("threads")) if isinstance(value, dict)
+            else (None, None))
+        if not isinstance(channels, dict):
+            self._held.pop(guild_id, None)
+            return
+        self._held[guild_id] = (
+            asked, {str(k): str(v) for k, v in channels.items()},
+            {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {})
 
     async def run(self, *, interval_seconds: float = 5.0) -> None:
         """The refresh loop the composition spawns as a background task —
@@ -342,18 +344,18 @@ class BridgeChannelDirectory:
                 log.exception("bridge channel directory refresh failed")
             await asyncio.sleep(interval_seconds)
 
-    def _fresh(self) -> bool:
-        return self._fetched_at > 0 and (self._clock() - self._fetched_at) <= self._ttl
+    def _fresh(self, guild_id: str) -> bool:
+        return guild_id in self._held and self.listing_age(guild_id=guild_id) <= self._ttl
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
-        if not self._fresh():
-            return None
-        return self._snapshot.guild_channels(guild_id=guild_id)
+        return self._held[guild_id][1] if self._fresh(guild_id) else None
+
+    def listing_age(self, *, guild_id: str) -> float:
+        return self._clock() - self._held[guild_id][0]
 
     def parent_channel(self, *, channel_id: str) -> str | None:
-        if not self._fresh():
-            return None
-        return self._snapshot.parent_channel(channel_id=channel_id)
+        return next((threads[channel_id] for guild_id, (_, _, threads) in self._held.items()
+                     if channel_id in threads and self._fresh(guild_id)), None)
 
 
 class BridgeDiscordAdapter(DegradeLatch):

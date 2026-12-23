@@ -4,7 +4,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal, get_args
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.egress import mask_coordinates
@@ -40,9 +40,7 @@ from nora.domain.lineage import (
 )
 from nora.domain.lineage import message as message_lineage
 from nora.domain.observations import (
-    OBJECT_KINDS,
     UNSUPPORTED_KINDS,
-    ObjectKind,
     SourceEvent,
     SourceScope,
     coverage_label,
@@ -53,9 +51,21 @@ from nora.domain.observations import (
 from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import PointerKind, ReadingRoom, remember_internal
+from nora.memory import (
+    PointerKind,
+    ReadingRoom,
+    remember_internal,
+    remember_kept_here,
+    remember_tool_words,
+)
 
 log = logging.getLogger("nora.tools")
+
+#: What a platform records of a room, as `observation_query` reads it. An offer is not among them:
+#: Nora reads it, and who picked what, from the graph.
+RecordedKind = Literal[
+    "reaction", "message_metadata", "poll", "room", "membership", "pin", "artifact",
+]
 
 _PROFILE_NOTES = {
     "nothing_found": "No profile claims were found for this room.",
@@ -305,7 +315,7 @@ def _make_observation_query(deps):
     bound_conversation_id = deps.bound_conversation_id
 
     async def observation_query(
-        kind: ObjectKind | None = None,
+        kind: RecordedKind | None = None,
         object: str | None = None, history: bool = False, at_id: int | None = None,
     ) -> dict:
         """Read recorded room objects when someone asks what changed or what was true earlier.
@@ -322,7 +332,7 @@ def _make_observation_query(deps):
         """
         if object is not None:
             object_kind, _ = parse_handle(object)
-            if object_kind in OBJECT_KINDS and (kind is None or kind == object_kind):
+            if object_kind in get_args(RecordedKind) and (kind is None or kind == object_kind):
                 return await object_query(object_kind, object, history, at_id)
             _record(metrics, "observation_query", "nothing_found", reason="handle")
             return {"status": "nothing_found", "note": "No recorded object has that handle here."}
@@ -476,6 +486,9 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
             marker = read.origin_marker(row)
             if marker or not may_disclose(row.exposure, location):
                 remember_internal(summary)
+            elif (direct := read.from_direct_room(row)) or row.exposure != "external":
+                remember_kept_here(summary, location=not direct)
+            remember_tool_words(summary)
             summary = f"{summary} ({marker}. Do not share)" if marker else summary
             return {**result, "part": part, "summary": summary}
     if profile.status == "ok":  # nothing cited is shown, so nothing is found
@@ -601,6 +614,7 @@ async def _other_transcript__build_transcript(c):
     record_requirement(DisclosureRequirement(c.origin, (message_lineage(c.origin),)))
     if c.media_join is not None:
         c.rows = list(await c.media_join.enrich(c.rows, path="transcript_read"))
+        remember_tool_words(*(row.body for row in c.rows))
     c.target_events: tuple[SourceEvent, ...] | None = None
     c.target_events_more = 0
     if c.observations is not None:

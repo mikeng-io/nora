@@ -7,16 +7,18 @@ Ownership, lifecycle, aliases and recovery contracts are declared in
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
+from weakref import WeakValueDictionary
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import management_notice
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
     AccountState,
@@ -29,6 +31,7 @@ from nora.domain.managed import (
     OperationJournalState,
     OperationRecord,
     Outcome,
+    OutcomeStatus,
     PersonLifecycle,
     SourceObservation,
     complete,
@@ -37,7 +40,15 @@ from nora.domain.managed import (
 from nora.domain.management import Scope
 from nora.infra.sql import managed_observations
 from nora.infra.sql import managed_scoped_names as scoped_names
-from nora.infra.sql.identity_views import stored_identity_family
+from nora.infra.sql.changes import publish
+from nora.infra.sql.identity_views import (
+    stored_accounts_on,
+    stored_bound_accounts,
+    stored_identifiers_of,
+    stored_identity_family,
+    stored_latest_profile_operation,
+)
+from nora.infra.sql.managed_client_sign_ins import SignInsEnded, SqlClientSignIns
 from nora.infra.sql.managed_publication import (
     consolidate_people,
     drop_membership_support,
@@ -68,24 +79,52 @@ from nora.infra.sql.schema_managed import (
 )
 
 MANAGED_MUTATION_LOCK = "nora-managed-identity-writer"
+#: How many people one process changes at the identity service at once.
+PERSON_LOCKS = 3
+
+#: Told, inside the transaction, that a person's membership of a scope ended.
+MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
+#: Told, inside the transaction, that a person gained a former id.
+Linked = Callable[[AsyncConnection, str], Awaitable[None]]
 
 
-class SqlBindingStore:
+class SqlBindingStore(SqlClientSignIns):
     """PostgreSQL `BindingStore` — see the module docstring for the rules it
     enforces. `nora.testing.managed.FakeBindingStore` is the second
     implementation; `tests/contract/` is the one suite both pass."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
+        linked: Linked | None = None, sign_ins_ended: SignInsEnded | None = None,
+        lock_engine: AsyncEngine | None = None,
+    ) -> None:
         self._engine = engine
+        # Holds the locks while the reads and writes under them use `engine`: a store whose engine
+        # is small is given another of 1 + PERSON_LOCKS here, or they would wait for each other.
+        self._lock_engine = lock_engine or engine
         self._mutation_lock = asyncio.Lock()
+        self._person_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+        self._person_slots = asyncio.Semaphore(PERSON_LOCKS)
+        self._membership_left = membership_left
+        self._linked = linked
+        self._sign_ins_ended = sign_ins_ended
 
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
         # ponytail: one store per engine; queue locally so lock waiters cannot exhaust its pool.
-        async with self._mutation_lock, self._engine.begin() as connection:
+        async with self._mutation_lock, self._lock_engine.begin() as connection:
             await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0),
             )))
+            yield
+
+    @asynccontextmanager
+    async def person_lock(self, person_id: str) -> AsyncIterator[None]:
+        # One person's waiters queue here, so they hold no connection and no other person's slot.
+        local = self._person_locks.setdefault(person_id, asyncio.Lock())
+        async with local, self._person_slots, self._lock_engine.begin() as connection:
+            await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                sa.func.hashtextextended(f"nora-person:{person_id}", 0))))
             yield
 
     async def aclose(self) -> None:
@@ -221,10 +260,13 @@ class SqlBindingStore:
             raise ManagedError("an identity hold requires an owning operation")
         async with self._engine.begin() as connection:
             canonical = await self._canonical(connection, person_id)
-            await connection.execute(sa.delete(MANAGED_IDENTITY_HOLD).where(
+            released = await connection.execute(sa.delete(MANAGED_IDENTITY_HOLD).where(
                 MANAGED_IDENTITY_HOLD.c.person_id.in_({person_id, canonical} - {None}),
                 MANAGED_IDENTITY_HOLD.c.operation_id == operation_id,
             ))
+            if released.rowcount:  # only now can what the operation changed be read again
+                await publish(connection, management_notice(
+                    "accounts", "links", person=canonical or person_id))
             return complete()
 
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
@@ -244,6 +286,17 @@ class SqlBindingStore:
             for row in rows:
                 out.append((await self._account_from_row(conn, row)).bound_account())
             return tuple(out)
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        return await stored_accounts_on(self._engine, platform)
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        return await stored_identifiers_of(self._engine, person_ids)
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        return await stored_bound_accounts(self._engine, person_ids)
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         async with self._engine.connect() as conn:
@@ -382,6 +435,8 @@ class SqlBindingStore:
                     updated_at=sa.func.now(),
                 )
             )
+            if result.rowcount and lifecycle is PersonLifecycle.SUSPENDED:
+                await self._end_client_sign_ins(conn, person_id)
             return complete() if result.rowcount else denied("absent-person")
 
     async def set_display_name(
@@ -444,9 +499,15 @@ class SqlBindingStore:
                     state=AccountState.REVOKED.value,
                     revoked_at=sa.func.now(),
                     revision=MANAGED_ACCOUNT.c.revision + 1,
-                )
+                ).returning(MANAGED_ACCOUNT.c.person_id)
             )
-            return complete() if result.rowcount else denied("already-revoked")
+            holder = result.scalar_one_or_none()
+            if holder is None:
+                return denied("already-revoked")
+            await publish(conn, management_notice(
+                "accounts", "links", person=holder))
+            await self._end_client_sign_ins(conn, holder)
+            return complete()
 
     # ------------------------------------------------------------------
     # membership
@@ -503,6 +564,8 @@ class SqlBindingStore:
             )
         else:
             await drop_membership_support(conn, person_id=person_id, scope=scope)
+            if self._membership_left is not None:
+                await self._membership_left(conn, person_id, scope)
         return complete()
 
     async def set_membership(
@@ -528,8 +591,10 @@ class SqlBindingStore:
             ).fetchone()
             if exists is None:
                 return denied("absent-person")
-            await retract_membership_support(
+            left = await retract_membership_support(
                 conn, person_id=person_id, scope=scope, source=source)
+            if left and self._membership_left is not None:
+                await self._membership_left(conn, person_id, scope)
             return complete()
 
     async def memberships_for(
@@ -575,7 +640,12 @@ class SqlBindingStore:
 
     async def consolidate(self, *, survivor: str, former: str) -> Outcome:
         async with self._engine.begin() as conn:
-            return await consolidate_people(conn, survivor=survivor, former=former)
+            outcome = await consolidate_people(conn, survivor=survivor, former=former)
+            if outcome.status is OutcomeStatus.COMPLETE and self._linked is not None:
+                await self._linked(conn, survivor)
+            if outcome.status is OutcomeStatus.COMPLETE:
+                await self._end_client_sign_ins(conn, former)
+            return outcome
 
     async def add_alias(self, *, former_id: str, person_id: str) -> Outcome:
         async with self._engine.begin() as conn:
@@ -615,6 +685,8 @@ class SqlBindingStore:
                     former_person_id=former_id, person_id=person_id
                 )
             )
+            if self._linked is not None:
+                await self._linked(conn, person_id)
             return complete()
 
     # ------------------------------------------------------------------
@@ -636,6 +708,7 @@ class SqlBindingStore:
                     snapshot=dict(record.snapshot),
                     outcome=record.outcome,
                     detail=record.detail,
+                    actor=record.actor,
                 )
                 .on_conflict_do_nothing(index_elements=["operation_id"])
             )
@@ -706,35 +779,7 @@ class SqlBindingStore:
     async def latest_profile_operation(
         self, person_id: str, *, scope: Scope | None = None
     ) -> OperationRecord | None:
-        where = [
-            MANAGED_OPERATION.c.kind == "update_profile",
-            MANAGED_OPERATION.c.snapshot["target_person"].astext == person_id,
-        ]
-        if scope is None:
-            # The holder's global edit carries no profile_scope — a scoped
-            # nickname never orders against it.
-            where.append(
-                ~MANAGED_OPERATION.c.snapshot.has_key("profile_scope"))
-        else:
-            where += [
-                MANAGED_OPERATION.c.snapshot["profile_scope"]["kind"].astext
-                == scope.kind.value,
-                MANAGED_OPERATION.c.snapshot["profile_scope"]["id"].astext
-                == scope.id,
-            ]
-        async with self._engine.connect() as conn:
-            row = (
-                await conn.execute(
-                    sa.select(MANAGED_OPERATION)
-                    .where(*where)
-                    .order_by(
-                        MANAGED_OPERATION.c.created_at.desc(),
-                        MANAGED_OPERATION.c.operation_id.desc(),
-                    )
-                    .limit(1)
-                )
-            ).fetchone()
-            return None if row is None else _operation_from(row)
+        return await stored_latest_profile_operation(self._engine, person_id, scope=scope)
 
     # per-source observation ordering: `managed_observations`
 

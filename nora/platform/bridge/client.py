@@ -29,6 +29,7 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.platform.bridge.wire import attachment_key_ok
 from nora.platform.signal.directory import ids_of
 
 log = logging.getLogger("nora.platform.bridge.client")
@@ -220,6 +221,14 @@ class BridgeAdapter(DegradeLatch):
             target, text, mentions=mentions, styles=styles, preview=preview,
             attachments=attachments, quote=quote)
 
+    async def _recipient_allowed(self, target: ConversationTarget) -> bool:
+        """Refuse an unadmitted 1:1 here, because the bridge has no policy file."""
+        if target.conversation_type != "dm":
+            return True
+        if self._dm_gate is not None:
+            return await self._dm_gate(target.conversation_id)
+        return not self._dm_recipients or target.conversation_id in self._dm_recipients
+
     async def send_via_bridge(self, target: ConversationTarget, text: str,
                               *, mentions: tuple[Mention, ...] = (),
                               styles: tuple[TextStyle, ...] = (),
@@ -227,16 +236,8 @@ class BridgeAdapter(DegradeLatch):
                               attachments: tuple[OutboundAttachment, ...] = (),
                               quote: OutboundQuote | None = None) -> SendResult:
         """Keep target and text positional for wrappers delegating platform sends."""
-        # The same DM-recipient guard `SignalSender`/`WhatsAppSender` run
-        # app-side: a 1:1 to an address `identity.toml` does not know is
-        # refused here, not delegated to the bridge (it has no policy file).
-        if target.conversation_type == "dm":
-            if self._dm_gate is not None:
-                if not await self._dm_gate(target.conversation_id):
-                    return SendResult(ok=False)
-            elif self._dm_recipients \
-                    and target.conversation_id not in self._dm_recipients:
-                return SendResult(ok=False)
+        if not await self._recipient_allowed(target):
+            return SendResult(ok=False)
         # Upload custody keys before minting the action ID because each key consumes a send ordinal.
         # Retries must reproduce that order and reject changed bytes.
         keys = []
@@ -316,14 +317,14 @@ class BridgeAdapter(DegradeLatch):
     async def poll(self, *, target: ConversationTarget, question: str,
                    options: tuple[str, ...], multiple: bool) -> SendResult:
         """Create a native poll; the bridge records its definition once the platform confirms."""
-        return await self._settled("poll", {
+        return await self._settled("poll", target, {
             "target": self._target(target), "question": question,
             "options": list(options), "multiple": multiple})
 
     async def vote(self, *, target: ConversationTarget, poll: str,
                    options: tuple[str, ...]) -> SendResult:
         """Replace Nora's selection on a recorded poll, named by the bridge's own object refs."""
-        return await self._settled("vote", {
+        return await self._settled("vote", target, {
             "target": self._target(target), "poll": poll, "options": list(options)})
 
     @staticmethod
@@ -331,8 +332,16 @@ class BridgeAdapter(DegradeLatch):
         return {"kind": "dm" if target.conversation_type == "dm" else "group",
                 "id": target.conversation_id, "thread": target.thread}
 
-    async def _settled(self, op: str, request: dict[str, Any]) -> SendResult:
+    async def _settled(self, op: str, target: ConversationTarget,
+                       request: dict[str, Any]) -> SendResult:
         """Read a lost answer back by id; an unsupported op is refused before any effect."""
+        try:
+            allowed = await self._recipient_allowed(target)
+        except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
+            log.error("recipient check failed; %s not sent: error=%s", op, type(error).__name__)
+            allowed = False
+        if not allowed:
+            return SendResult(ok=False)
         action_id = self._next_action_id(op)
         try:
             data = await self._action(op, request, action_id)
@@ -373,10 +382,14 @@ class BridgeAdapter(DegradeLatch):
     async def health(self) -> AdapterHealth:
         try:
             data = await self._get("/v1/health")
+            aside, oldest = data.get("set_aside"), data.get("set_aside_oldest_seconds")
             return AdapterHealth(
                 platform=self.platform, connected=bool(data.get("ok")),
                 degraded=bool(data.get("degraded", False)),
-                detail=str(data.get("detail") or ""))
+                detail=str(data.get("detail") or ""),
+                set_aside=aside if type(aside) is int else None,
+                set_aside_oldest_seconds=(float(oldest) if isinstance(oldest, int | float)
+                                          and not isinstance(oldest, bool) else None))
         except BridgeUnavailableError as exc:
             return AdapterHealth(platform=self.platform, connected=False,
                                  detail=str(exc))
@@ -393,6 +406,9 @@ class BridgeMediaSource:
 
     async def fetch(self, *, ref: Any) -> Any:
         from nora.domain.media import MediaBytes
+        if not attachment_key_ok(ref.platform_id):
+            # No bridge holds bytes under such a key, and it could name another path of the bridge.
+            return MediaBytes(available=False, reason="absent")
         try:
             async with aiohttp.ClientSession(headers={
                     "Authorization": f"Bearer {self._endpoint.token}"}) as s, s.get(

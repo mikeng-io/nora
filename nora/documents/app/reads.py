@@ -10,13 +10,14 @@ from typing import Generic, TypeVar
 from uuid import UUID
 
 from nora.documents.app.media import (
-    DocumentPicture,
+    OpenedPicture,
     decode_blob_key,
-    load_document_picture,
+    open_document_picture,
 )
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     InvalidCursorError,
+    NamedRoom,
     Page,
     Read,
     ReadOutcome,
@@ -25,6 +26,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.blobs import CheckedBlobs
 from nora.domain.documents import (
     DocumentCursor,
     DocumentStore,
@@ -42,7 +44,6 @@ from nora.domain.managed import CheckResult, MembershipState, PersonLifecycle, r
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
-from nora.domain.ports import BlobStore
 
 log = logging.getLogger("nora.documents.reads")
 
@@ -56,6 +57,7 @@ _BLOBS_SOURCE = "documents.blobs"
 _MAX_REVISION = 2**31 - 1
 
 RoomLabel = Callable[[str, str], str]
+PrimaryRoom = Callable[[str, str], str]
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
@@ -163,7 +165,7 @@ class Shown(Generic[T]):
 
     stored: T
     created_by: CreatorView | None
-    room: str | None
+    room: NamedRoom | None
 
 
 @dataclass(frozen=True)
@@ -191,8 +193,9 @@ class DocumentReads:
         store: DocumentStore,
         bindings: BindingStore,
         named_rooms: NamedRooms,
-        blobs: BlobStore | None = None,
+        blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
+        primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._store = store
@@ -200,6 +203,7 @@ class DocumentReads:
         self._named_rooms = named_rooms
         self._blobs = blobs
         self._room_label = room_label
+        self._primary_room = primary_room
         self._clock = clock
 
     async def _rooms(self, viewer: str) -> frozenset[RoomKey]:
@@ -253,12 +257,15 @@ class DocumentReads:
         creator = creators.get(summary.created_by)
         if creator is not None and creator.via is not None and not creator.via & _scopes(rooms):
             creator = None
-        return Shown(stored, creator.view if creator else None, self._room_name(rooms, summary))
+        return Shown(stored, creator.view if creator else None, self._named_room(rooms, summary))
 
-    def _room_name(self, rooms: frozenset[RoomKey], summary: DocumentSummary) -> str | None:
-        if self._room_label is None or (summary.platform, summary.conversation_id) not in rooms:
+    def _named_room(
+        self, rooms: frozenset[RoomKey], summary: DocumentSummary,
+    ) -> NamedRoom | None:
+        room = (summary.platform, summary.conversation_id)
+        if room not in rooms:
             return None
-        return self._room_label(summary.platform, summary.conversation_id) or None
+        return NamedRoom.of(room, self._room_label, self._primary_room)
 
     async def _visible_creators(
         self,
@@ -337,9 +344,8 @@ class DocumentReads:
                 raise _Unsettled
             return Page(
                 items=tuple(self._shown(item, item, creators, rooms) for item in kept),
-                order="updated_at desc,id",
+                order="changed_at desc,id",
                 next_cursor=encode_document_cursor(sliced.next) if sliced.next else None,
-                complete=not sliced.has_more,
             )
 
         return await self._answer(_DOCS_SOURCE, _work)
@@ -374,7 +380,6 @@ class DocumentReads:
                 items=sliced.items, order="revision desc",
                 next_cursor=(encode_revision_cursor(sliced.items[-1].revision)
                              if sliced.has_more else None),
-                complete=not sliced.has_more,
             )
 
         return await self._answer(_REVISIONS_SOURCE, _work)
@@ -397,12 +402,13 @@ class DocumentReads:
 
         return await self._answer(_REVISIONS_SOURCE, _work)
 
-    async def get_blob(self, viewer: str, key: str) -> Read[DocumentPicture]:
-        """Read one picture named by a visible document, checking access again after bytes load."""
+    async def get_blob(self, viewer: str, key: str) -> Read[OpenedPicture]:
+        """Open one picture a visible document names, asking for access again once it is checked."""
         decoded = decode_blob_key(key)
 
-        async def _work() -> DocumentPicture:
-            if self._blobs is None:
+        async def _work() -> OpenedPicture:
+            blobs = self._blobs
+            if blobs is None:
                 raise _Unsettled
             if decoded is None:
                 raise _NotVisible
@@ -410,9 +416,9 @@ class DocumentReads:
 
             async def _load(
                 stored: StoredDocument, _rooms: frozenset[RoomKey],
-            ) -> DocumentPicture | None:
-                return await load_document_picture(
-                    store=self._store, blobs=self._blobs, stored=stored, sha256=sha256,
+            ) -> OpenedPicture | None:
+                return await open_document_picture(
+                    store=self._store, blobs=blobs, stored=stored, sha256=sha256,
                 )
 
             return (await self._opened(viewer, str(doc_id), _load))[0]

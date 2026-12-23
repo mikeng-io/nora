@@ -1,16 +1,29 @@
-"""Route declarations for `management` `resources` and `statements`: what a person manages, and
-who is allowed or denied what there. People only; closed to MCP by saying nothing."""
+"""Route declarations for `management` `resources`, `statements` and `subjects`: what a person
+manages, who is allowed or denied what there, and what each holder holds within a resource.
+People only; closed to MCP by saying nothing.
+
+A part of a name is free text, so `subjects` takes it through `POST /v1/management/queries`,
+never in a query string, which is logged; every other filter is an id or a word of the contract."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
-from nora.domain.access_contract import Identity
+from nora.domain.access_contract import ANYONE, Action, Identity, Subject
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -36,8 +49,14 @@ from nora.people.app.management_reach import (
     statement_key,
     still_held,
 )
+from nora.people.app.management_subjects import (
+    STATEMENT_BOUND,
+    ShownSubject,
+    SubjectsFilter,
+    list_subjects,
+)
 from nora.people.domain.statement_record import StatementRecord
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef
 
 log = logging.getLogger("nora.people.management_reach")
 
@@ -47,6 +66,16 @@ _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _RESOURCES_SOURCE = "people.resources"
 _STATEMENTS_SOURCE = "people.statements"
 _DISCOVERY_SOURCE = "people.discovery"
+_SUBJECTS_SOURCE = "people.subjects"
+_ActionName = Literal["speak", "view", "direct", "manage_members", "manage_grants", "delegate"]
+_EffectName = Literal["allow", "deny"]
+def _storable(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("holds a character no stored id or name can hold")
+    return value
+
+
+_Id = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_storable)]
 
 
 def _without_none(data: dict[str, Any], *keep: str) -> dict[str, Any]:
@@ -92,15 +121,6 @@ class ResourceItem(BaseModel):
         return _without_none(handler(self), "parent")
 
 
-class SubjectItem(BaseModel):
-    id: str
-    name: str | None = None
-
-    @model_serializer(mode="wrap")
-    def _omit_missing(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        return _without_none(handler(self))
-
-
 class SourceItem(BaseModel):
     """`member_list` names its resource only when that is within the caller's reach."""
 
@@ -116,18 +136,58 @@ class StatementItem(BaseModel):
     """One statement standing on the asked resource, never a verdict; `in_force` is false
     while its publishing waits or its resource is retired."""
 
-    subject: SubjectItem | Literal["anyone"]
-    action: Literal["speak", "view", "direct", "manage_members", "manage_grants", "delegate"]
-    effect: Literal["allow", "deny"]
+    subject: PersonRef | Literal["anyone"]
+    action: _ActionName
+    effect: _EffectName
     sources: list[SourceItem]
     since: datetime
     in_force: bool
+    #: What the caller may read for this subject on this resource, all of it: a change names it.
+    revision: str
+
+
+class PlacedStatementItem(BaseModel):
+    """A statement as `statements` shows it, with the id of the resource it stands on."""
+
+    resource: str
+    action: _ActionName
+    effect: _EffectName
+    sources: list[SourceItem]
+    since: datetime
+    in_force: bool
+    revision: str
+
+
+class HoldingsItem(BaseModel):
+    """One holder and every statement they hold within the scope that the caller may read.
+    Pages count holders. A cursor whose last holder no longer holds anything this same
+    question finds is refused (400), as any invalid cursor is: start again from the first page."""
+
+    subject: PersonRef | Literal["anyone"]
+    statements: list[PlacedStatementItem]
 
 
 class StatementsQuery(BaseModel):
     """Statements are read one resource at a time; the filter is required."""
 
     resource: str = Field(min_length=1, max_length=128)
+
+
+class SubjectsQuery(BaseModel):
+    """`within` a resource id, `action` repeatable, `person` an identity id or `anyone`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    within: _Id
+    action: list[_ActionName] = Field(default_factory=list, max_length=6)
+    person: _Id | None = None
+
+
+class SubjectsSearch(SubjectsQuery):
+    """The same filters and `words`, a part of a name: case ignored, each character meant as
+    itself."""
+
+    words: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
 
 
 def _now_utc() -> datetime:
@@ -175,16 +235,60 @@ def _project_resource(item: ReachedResource) -> ResourceItem:
     })
 
 
-def _project_statement(item: ShownStatement) -> StatementItem:
-    return StatementItem.model_validate({
-        "subject": (
-            {"id": item.holder.id, "name": item.name or None}
-            if isinstance(item.holder, Identity) else "anyone"
-        ),
+def _subject(holder: Subject, name: str) -> dict[str, Any] | str:
+    return {"id": holder.id, "name": name or None} if isinstance(holder, Identity) else "anyone"
+
+
+def _statement_fields(item: ShownStatement) -> dict[str, Any]:
+    return {
         "action": item.action.value, "effect": item.effect.value,
         "sources": [{"kind": s.kind, "resource": s.resource} for s in item.sources],
-        "since": item.since, "in_force": item.in_force,
+        "since": item.since, "in_force": item.in_force, "revision": item.revision,
+    }
+
+
+def _project_statement(item: ShownStatement) -> StatementItem:
+    return StatementItem.model_validate(
+        {"subject": _subject(item.holder, item.name), **_statement_fields(item)})
+
+
+def _project_holdings(item: ShownSubject) -> HoldingsItem:
+    return HoldingsItem.model_validate({
+        "subject": _subject(item.holder, item.name),
+        "statements": [
+            {"resource": resource, **_statement_fields(shown)}
+            for resource, shown in item.statements
+        ],
     })
+
+
+def _subjects_filter(params: SubjectsQuery) -> tuple[SubjectsFilter, str]:
+    """The filter, and the digest a cursor is bound to: no name or text travels in it."""
+    person: Subject | None = None
+    if params.person == "anyone":
+        person = ANYONE
+    elif params.person is not None:
+        person = Identity(params.person)
+    text = params.words if isinstance(params, SubjectsSearch) else None
+    actions = frozenset(Action(name) for name in params.action)
+    canonical = json.dumps(
+        [params.within, sorted(a.value for a in actions), params.person, text],
+        separators=(",", ":"), ensure_ascii=True)
+    digest = hashlib.sha256(canonical.encode("ascii")).hexdigest()[:32]
+    return SubjectsFilter(params.within, actions, person, text), digest
+
+
+def _subjects_after(cursor: str | None, digest: str) -> Subject | None:
+    """The holder a cursor names; one minted for another question is refused."""
+    if cursor is None:
+        return None
+    data = decode_cursor(cursor)
+    if set(data) != {"v", "f", "after"} or data["v"] != 1 or data["f"] != digest:
+        raise InvalidCursorError("invalid subjects cursor")
+    after = data["after"]
+    if not isinstance(after, str) or after != after.strip() or "\x00" in after:
+        raise InvalidCursorError("invalid subjects cursor")
+    return Identity(after) if after else ANYONE
 
 
 def _after(request: ReadRequest, bound: dict[str, Any]) -> Any:
@@ -199,7 +303,7 @@ def _after(request: ReadRequest, bound: dict[str, Any]) -> Any:
 
 def _page(
     items: Sequence[T], keys: Sequence[Any], request: ReadRequest, order: str,
-    bound: dict[str, Any],
+    bound: dict[str, Any], *, partial: bool = False,
 ) -> Page[T]:
     after = _after(request, bound)
     try:
@@ -211,7 +315,7 @@ def _page(
     taken = tuple(items[start:start + limit])
     more = start + limit < len(items)
     cursor = encode_cursor({**bound, "after": keys[start + limit - 1]}) if more else None
-    return Page(items=taken, order=order, next_cursor=cursor, complete=not more)
+    return Page(items=taken, order=order, next_cursor=cursor, complete=not partial)
 
 
 def resources_route(
@@ -239,7 +343,8 @@ def resources_route(
         if not reach.resources:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
         items = [_project_resource(item) for item in reach.resources]
-        page = _page(items, [item.id for item in items], request, "id", {})
+        page = _page(items, [item.id for item in items], request, "id", {},
+                     partial=reach.partial)
         return _ok(_RESOURCES_SOURCE, observed_at, page, partial=reach.partial)
 
     async def _get(request: ReadRequest) -> Read[ResourceItem]:
@@ -293,4 +398,53 @@ def statements_route(
         contract=ContractName.MANAGEMENT, collection="statements", stable_name="statements",
         item_type=StatementItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=StatementsQuery, paged=True,
+    )
+
+
+def subjects_route(
+    *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
+    record: StatementRecord, bindings: BindingStore,
+    services: Mapping[str, frozenset[str]] | None = None,
+    clock: Callable[[], datetime] = _now_utc, bound: int = STATEMENT_BOUND,
+) -> CollectionRoute[HoldingsItem]:
+    """Declare the `management` `subjects` collection; its paging counts subjects, and a page
+    ends early before `bound` statements unless its one subject holds more. A cursor is
+    refused (400) once its last holder holds nothing the same question finds: start again."""
+    platforms: Mapping[str, frozenset[str]] = services or {}
+
+    async def _list(request: ReadRequest) -> Read[Page[HoldingsItem]]:
+        observed_at = clock()
+        asked, digest = _subjects_filter(request.params)
+        after = _subjects_after(request.cursor, digest)
+        try:
+            outcome, page = await list_subjects(
+                request.caller, asked, after=after, limit=request.limit or DEFAULT_PAGE_LIMIT,
+                topology=topology, authority=authority, reads=reads, record=record,
+                bindings=bindings, services=platforms, bound=bound,
+            )
+        except InvalidCursorError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — fail closed without logging subjects or keys
+            log.error("subjects read unavailable: %s", type(exc).__name__)
+            return _unavailable(_SUBJECTS_SOURCE, observed_at)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return _unavailable(_SUBJECTS_SOURCE, observed_at)
+        if page is None:
+            return _nothing_found(_SUBJECTS_SOURCE, observed_at)
+        cursor = None
+        if page.after is not None:
+            place = page.after.id if isinstance(page.after, Identity) else ""
+            cursor = encode_cursor({"v": 1, "f": digest, "after": place})
+        payload: Page[HoldingsItem] = Page(
+            items=tuple(_project_holdings(item) for item in page.subjects),
+            order="anyone,name,id", next_cursor=cursor, complete=not page.partial)
+        return _ok(_SUBJECTS_SOURCE, observed_at, payload, partial=page.partial)
+
+    return CollectionRoute(
+        contract=ContractName.MANAGEMENT, collection="subjects", stable_name="subjects",
+        item_type=HoldingsItem, callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list, query_type=SubjectsQuery, paged=True,
+        query_body_type=SubjectsSearch, query_handler=_list,
+        description="Who holds what within a resource the caller manages, `anyone` first and "
+        "then in the order of `people`: by name with case ignored, the nameless last, then by id.",
     )

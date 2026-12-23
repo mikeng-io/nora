@@ -36,7 +36,7 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.schema import BRIDGE_WORK, MEMORY_OPERATION, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.memory.wire import memory_intake, subject_claims
+from nora.memory.wire import memory_intake, subject_claims, thread_stops
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.persons import Persons
@@ -109,6 +109,7 @@ class World:
     access: Access
     lines: SqlPortalLines
     metrics: Metrics
+    persons: Persons
     unit: list[str | None] = field(default_factory=lambda: [UNIT])
     turn_fails: list[bool] = field(default_factory=lambda: [False])
 
@@ -149,14 +150,16 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
             primary_unit=lambda: UNIT, transcript=SqlTranscriptHistory(engine),
         ),
         operations=public_operations(
-            **common, fresh_proof_seconds=300, memory_operations=memory_intake(
+            **common, statements=statements, fresh_proof_seconds=300,
+            memory_operations=memory_intake(
                 engine, _registration()), claims=reader,
+            thread_stops=thread_stops(engine, _registration()), thread_graph=lambda _access: None,
             portal_lines=lines, direct_access=access,
             primary_unit=lambda: world_box[0].unit[0], portal_answered=answered,
         ),
         metrics=metrics, bindings=bindings, sessions=sessions,
     )
-    world = World(await aiohttp_client(app), engine, access, lines, metrics)
+    world = World(await aiohttp_client(app), engine, access, lines, metrics, persons)
     world_box.append(world)
     return world
 
@@ -211,11 +214,11 @@ async def test_a_person_sends_and_their_portal_room_holds_one_owned_line_with_it
 
     assert status == 200 and body["outcome"] == "complete", body
     payload = body["payload"]
-    assert set(payload) == {"id", "kind", "message_id", "recorded_at"}
+    assert set(payload) == {"id", "kind", "subject", "outcome", "recorded_at"}
     assert (payload["id"], payload["kind"]) == (op_id, "message")
     shown = await portal_lines(world)
-    assert [(m["id"], m["text"], m["said_by"], m["person_id"]) for m in shown] == [
-        (payload["message_id"], TEXT, "person", PERSON)]
+    assert [(m["id"], m["text"], m["author"]) for m in shown] == [
+        (payload["subject"], TEXT, "person")]
     assert await portal_lines(world, OTHER) == []
     async with world.engine.connect() as conn:
         line = (await conn.execute(sa.select(MESSAGES))).one()
@@ -232,7 +235,7 @@ async def test_a_person_sends_and_their_portal_room_holds_one_owned_line_with_it
     assert (message.platform, message.conversation_id, message.conversation_type,
             message.sender_id, message.body, message.message_id, message.timestamp) == (
         PORTAL, PERSON, "dm", PERSON, TEXT, op_id, line.ts)
-    assert turn["message_row_id"] == line.id == int(payload["message_id"])
+    assert turn["message_row_id"] == line.id == int(payload["subject"])
     assert turn["decision"]["engage"] is True and turn["occasion"] == "tag"
     assert turn["admission"] is None and turn["stream"] is None and turn["tag_id"]
     assert (await read_back(world, op_id))["payload"] == payload
@@ -324,12 +327,16 @@ def _holder_unread(world: World) -> None:
     world.access.holder_unread = True
 
 
+def _person_unlinked(world: World) -> None:
+    world.persons.by_person.pop(PERSON)
+
+
 def _turn_row_fails(world: World) -> None:
     world.turn_fails[0] = True
 
 
 @pytest.mark.parametrize(
-    "fault", [_access_down, _no_primary_unit, _holder_unread, _turn_row_fails])
+    "fault", [_access_down, _no_primary_unit, _holder_unread, _person_unlinked, _turn_row_fails])
 async def test_what_cannot_be_asked_or_written_is_unavailable_and_leaves_nothing(
     world: World, fault: Callable[[World], None],
 ) -> None:
@@ -381,10 +388,25 @@ async def test_four_thousand_four_byte_characters_pass(world: World) -> None:
     assert status == 200 and body["outcome"] == "complete", body
 
 
+async def test_ten_files_with_the_longest_names_and_words_are_not_too_large(world: World) -> None:
+    status, body = await send(
+        world, text="\U0001f600" * 4000, attachments=_files(10, name="\U0001f600" * 255))
+
+    assert (status, body["outcome"]) == (503, "unavailable"), body  # this door takes no files
+
+
+def _files(count: int, name: str = "a.jpg") -> list[dict[str, Any]]:
+    return [{"key": str(uuid4()), "name": name} for _ in range(count)]
+
+
 @pytest.mark.parametrize("extra", [
     {"text": "\U0001f600" * 4001}, {"text": "   "}, {"text": "a\x00b"},
     {"sender": OTHER}, {"room": "portal:fixture-room"}, {"platform": "signal"},
     {"unit": UNIT}, {"time": "2026-12-22T00:00:00Z"},
+    {"text": "", "attachments": []}, {"attachments": _files(11)}, {"attachments": _files(1) * 2},
+    {"attachments": [{"key": "../secret", "name": "a.jpg"}]},
+    {"attachments": [{"key": str(uuid4()), "name": "a" * 256}]},
+    {"attachments": [{"key": str(uuid4()), "name": "a.jpg", "media_type": "image/png"}]},
 ])
 async def test_too_long_blank_or_an_unknown_field_is_refused(
     world: World, extra: dict[str, Any],
@@ -399,7 +421,7 @@ async def test_only_the_intake_path_takes_the_larger_body(world: World) -> None:
     big = {"id": str(uuid4()), "kind": "noop", "pad": "x" * 5000}
     other = await world.client.post("/v1/management/operations", json=big, headers=headers())
     huge = await world.client.post(
-        PATH, json={**big, "kind": "message", "pad": "x" * 41_000}, headers=headers())
+        PATH, json={**big, "kind": "message", "pad": "x" * 58_000}, headers=headers())
 
     assert other.status == 413 and huge.status == 413
 
@@ -418,7 +440,7 @@ async def test_another_persons_operation_id_is_nothing_found_and_theirs_when_the
 
     assert back["outcome"] == "nothing_found" and back["payload"] is None
     assert status == 200 and theirs["outcome"] == "complete"
-    assert theirs["payload"]["message_id"] != mine[1]["payload"]["message_id"]
+    assert theirs["payload"]["subject"] != mine[1]["payload"]["subject"]
     assert [m["text"] for m in await portal_lines(world, OTHER)] == ["Generated other words"]
     assert [m["text"] for m in await portal_lines(world)] == [TEXT]
 

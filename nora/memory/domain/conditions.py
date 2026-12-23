@@ -234,6 +234,14 @@ def trigger_identity(trigger: object) -> str | None:
     return None
 
 
+def awaited_person(trigger: object) -> str | None:
+    """The identity of the person whose acts a delivery trigger waits for, or None."""
+    condition = decode_condition_trigger(trigger)
+    if isinstance(condition, IdentityEvent):
+        return condition.identity_id
+    return trigger_identity(trigger)
+
+
 def trigger_places(trigger: object) -> tuple[str, ...]:
     """The places an item match compares with, each by the graph ID its items carry."""
     condition = decode_condition_trigger(trigger)

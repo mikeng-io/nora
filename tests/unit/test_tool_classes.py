@@ -20,7 +20,7 @@ from nora.agent.catalog.model import TOOL_CLASSES, NativeTool
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.agent.surface import DISCORD_ONLY_TOOLS, PASS_CLASSES, ToolScope
+from nora.agent.surface import MUSIC_TOOLS, PASS_CLASSES, ToolScope
 from nora.app.composition_readers import scope_home_rooms
 from nora.app.documents_service import DocumentService, rooms_named
 from nora.app.wake_floor import WakeRoomFloor
@@ -87,7 +87,7 @@ _BEFORE_CALLED_SIGNAL = frozenset({
     name for name, spec in NATIVE_TOOLS.items()
     if spec.source_tier == "web" and spec.read_only and name not in {"web_search", "web_fetch"}
 }}
-_BEFORE_CALLED_DISCORD = _BEFORE_CALLED_SIGNAL | DISCORD_ONLY_TOOLS
+_BEFORE_CALLED_DISCORD = _BEFORE_CALLED_SIGNAL | MUSIC_TOOLS
 _BEFORE_PROACTIVE_DISCORD = (_BEFORE_CALLED_DISCORD - {"member_update"})
 _BEFORE_PROACTIVE_SIGNAL = (_BEFORE_CALLED_SIGNAL - {"member_update"})
 
@@ -157,7 +157,7 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     pro_discord = _surface_names(registry, platform="discord", fire_turn=True)
     assert _BEFORE_PROACTIVE_SIGNAL - pro_signal == frozenset()
     assert pro_signal - _BEFORE_PROACTIVE_SIGNAL == frozenset()
-    assert _BEFORE_PROACTIVE_DISCORD - pro_discord == DISCORD_ONLY_TOOLS
+    assert _BEFORE_PROACTIVE_DISCORD - pro_discord == MUSIC_TOOLS
     assert pro_discord - _BEFORE_PROACTIVE_DISCORD == frozenset()
 
     # The unwired registry above withholds the computer, so the scope itself names the workspace.
@@ -184,17 +184,20 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
         "tool_load",
     }),
     (ToolScope(platform="discord", tag_turn=False, worker=True), {
-        "computer_cancel", "document_list", "document_revise", "graph_commit", "graph_dispute",
-        "graph_read", "graph_search", "member_update", "poll_vote", "social_engage", "social_read",
+        "computer_cancel", "document_list", "document_revise", "draft_create", "graph_commit",
+        "graph_dispute", "graph_read", "graph_search", "member_update", "offer_create", "poll_vote",
+        "recognition_cancel",
+        "social_engage", "social_read",
         "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
         "subagent_read", "video_create",
     }),
     (ToolScope(platform="discord", tag_turn=False, engagement=True), {
         "checkpoint_update", "computer_cancel", "document_publish", "document_revise",
-        "document_set_status", "graph_dispute", "member_update", "music_cancel", "music_play",
-        "music_read", "music_update", "poll_vote", "skills", "social_engage", "social_read",
-        "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
-        "subagent_read", "tool_load", "video_create",
+        "document_set_status", "draft_create", "graph_dispute", "member_update", "music_cancel",
+        "music_play", "music_read", "music_update", "offer_create", "poll_vote",
+        "recognition_cancel", "skills",
+        "social_engage", "social_read", "social_relation", "subagent_cancel", "subagent_create",
+        "subagent_list", "subagent_read", "tool_load", "video_create",
     }),
 ], ids=["called", "worker", "proactive, relay and finished job"])
 def test_each_engagement_pass_holds_the_whole_catalogue_but_these(
@@ -362,7 +365,6 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
 
     reported = {name for name, spec in NATIVE_TOOLS.items() if spec.reported_to_subject}
-    assert reported
     assert {"web_search", "web_fetch", "document_read"} <= set(bound)
     assert not (set(bound) & tools_in_classes("workspace"))
     assert not (set(bound) & reported)

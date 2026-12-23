@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_origin
 
 from aiohttp import web
 from pydantic import BaseModel, ValidationError
@@ -37,10 +37,20 @@ def parse_query_params(
     paged: bool,
     max_limit: int = MAX_PAGE_LIMIT,
 ) -> tuple[Any, str | None, int | None] | None:
-    """Parse typed query params and paging controls; return None on any malformed or extra key."""
-    if len(request.query) != len(set(request.query)):
-        return None
-    raw = dict(request.query)
+    """Parse typed query params and paging controls; return None on any malformed or extra key.
+    Only a field typed as a list may be given more than once, and it is read as all of them."""
+    repeatable = frozenset(
+        name for name, info in (query_type.model_fields if query_type is not None else {}).items()
+        if get_origin(info.annotation) is list
+    )
+    raw: dict[str, Any] = {}
+    for key in request.query:
+        if key in repeatable:
+            raw[key] = request.query.getall(key)
+        elif key in raw:
+            return None
+        else:
+            raw[key] = request.query[key]
     cursor: str | None = None
     limit: int | None = None
     if paged:

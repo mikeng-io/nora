@@ -48,9 +48,9 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.sql.changes import LISTENER_NAME, ChangeListener, listen_dsn, publish
+from nora.infra.sql.changes import LISTENER_NAME, ChangeListener, publish
 from nora.infra.sql.documents import SqlDocumentStore
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
 from nora.testing import FakeMediaObjectStore
@@ -87,6 +87,14 @@ def _spec(title: str) -> dict[str, Any]:
 def _rev(title: str) -> RevisionIn:
     return RevisionIn(title=title, spec=_spec(title), text=title, sha256="a" * 64, media=(),
                       written_by="tag:1")
+
+
+class OftenChecked(ChangeTimings):
+    """Checks a fraction of a second apart, each with far longer to be answered: a stream whose
+    check is late ends, and a busy machine stalls longer than such a test can wait between two."""
+
+    def __post_init__(self) -> None:
+        """Skip Nora's own rules: they refuse an answer that may come after the next check."""
 
 
 class _Heard:

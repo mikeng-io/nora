@@ -199,6 +199,24 @@ async def test_an_unread_photo_cannot_match_words_and_is_counted_not_hidden(pers
     assert listed["results"][0]["read"] is False
 
 
+@pytest.mark.parametrize(("state", "why", "said"), [
+    ("owed", "not read yet", "1 photo(s) in this period have not been read yet"),
+    ("reading", "not read yet", "1 photo(s) in this period have not been read yet"),
+    ("gave_up", "could not be read", "1 photo(s) in this period could not be read"),
+])
+async def test_an_unread_photo_says_whether_it_is_waiting_or_given_up(
+    persons, world, state, why, said,
+):
+    world["media"].objs[DINNER] = MediaObject(
+        sha256=DINNER, media_type="image/jpeg", size=4, source="inbound", description="",
+        provenance={"reading": {"state": state}}, created_at_ms=NOW_MS)
+    await _send(world, ROOM_B, DINNER)
+    [listed] = (await _room(persons, world))["results"]
+    assert (listed["read"], listed["why"]) == (False, why)
+    note = (await _room(persons, world, query="dinner"))["note"]
+    assert said in note and note.count("photo(s)") == 1
+
+
 async def test_a_description_with_an_identifier_is_withheld(persons, world):
     _read(world, DINNER, title="a card", description="call 90000101 or +85290000101")
     await _send(world, ROOM_B, DINNER)
@@ -245,7 +263,7 @@ async def test_a_video_sent_in_another_room_is_not_found(persons, world):
 # ---- a code room search returned resolves in media_fetch -------------------
 
 from nora.testing import FakeBlobStore  # noqa: E402
-from tests.test_media_fetch import PNG_SHA, RED_PNG, CountingVision  # noqa: E402
+from tests.media_fetch_helpers import PNG_SHA, RED_PNG, CountingVision  # noqa: E402
 
 
 def _fetch(persons, world, room_id: str = ROOM_B):

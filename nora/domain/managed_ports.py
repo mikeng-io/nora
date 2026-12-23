@@ -4,13 +4,20 @@ operator-maintained configuration cannot accept writes.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from nora.domain.access_contract import ResourceAddress, ResourceRegistry, Statement, Subject
+from nora.domain.access_contract import (
+    Action,
+    Identity,
+    ResourceAddress,
+    ResourceRegistry,
+    Statement,
+    Subject,
+)
 from nora.domain.account_linking import ConsentProof, PendingLink
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
@@ -48,6 +55,19 @@ class PersonDirectory(Protocol):
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         """Every active binding on the canonical person — empty for an
         unknown person, and aliases resolve before the read."""
+        ...
+
+    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+        """Every bound account on one platform whose person is active."""
+        ...
+
+    async def identifiers_of(
+        self, person_ids: Sequence[str],
+    ) -> dict[str, frozenset[tuple[str, str]]]:
+        """In one read, the `(platform, value)` of every active binding of each canonical person."""
+
+    async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
+        """Every account bound to one of these people now, by one read; an alias finds none."""
         ...
 
     async def canonical_person(self, person_id: str) -> str | None:
@@ -103,6 +123,12 @@ class BindingStore(PersonDirectory, Protocol):
         """Serialize managed orchestration while preserving individually committed saga steps."""
         ...
 
+    def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
+        """Serialize what is changed at the identity service for one person, across processes,
+        while everybody else goes on. Taken inside `mutation()` where both are, never around
+        it."""
+        ...
+
     async def hold_identity(self, *, person_id: str, operation_id: str) -> Outcome:
         """Persist the owning operation's publication hold before changing dependent stores."""
         ...
@@ -153,7 +179,21 @@ class BindingStore(PersonDirectory, Protocol):
 
     async def revoke_binding(self, *, account: Identifier) -> Outcome:
         """End one account's binding — `denied` when the identifier is not
-        bound. Other accounts and the person are untouched."""
+        bound. Other accounts are untouched; every client sign-in of the person ends."""
+        ...
+
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        """End every client sign-in of the person as of now. Suspending somebody and revoking a
+        binding do it in the same write."""
+        ...
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        """How often all of this person's client sign-ins were ended: an approval stands only
+        while the count it was given at does. `None` for an id nobody holds, a former one too."""
+        ...
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        """Tell the person's open pages that their client sign-ins changed."""
         ...
 
     async def set_membership(
@@ -290,6 +330,11 @@ class TopologySource(Protocol):
         """
         ...
 
+    async def rooms_known(self) -> bool:
+        """Whether what this process lists is every room there is. While it is not, a room it
+        does not list may exist, so nothing may be taken away because it is missing."""
+        ...
+
 
 @runtime_checkable
 class IdentityRegistry(Protocol):
@@ -330,6 +375,11 @@ class IdentityRegistry(Protocol):
         """Patch only display_name to preserve credentials and unrelated traits. Distinguish
         absence from inability to confirm the write.
         """
+        ...
+
+    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
+        """Patch only the holder's choice about their social accounts being read, retired
+        identities included, and confirm it."""
         ...
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:
@@ -412,14 +462,31 @@ class LinkRequestStore(Protocol):
         does not authenticate it, and idempotent on a true retry."""
         ...
 
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        """The requests naming `person_id` as a holder that are undecided at `now` or being
+        carried out, oldest first."""
+        ...
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        """Every request opened at or after `moment`, whatever became of it, oldest first."""
+        ...
+
+    async def that_brought(self, account_ids: Collection[str]) -> tuple[PendingLink, ...]:
+        """The completed links whose `brought` holds one of `account_ids`, oldest first."""
+        ...
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         """Atomically move a fully-approved request to `COMMITTING`,
         revalidating the recorded owners/lifecycle/revisions against these
         live reads. `LinkStateError` on any drift."""
+        ...
+
+    async def close(self, request_id: str) -> None:
+        """End a request nobody carried out and nobody ever can; one that moved on stays."""
         ...
 
     async def mark_committed(self, request_id: str) -> PendingLink:
@@ -443,10 +510,105 @@ class HeldStatement:
     since: datetime
 
 
+@dataclass(frozen=True)
+class SubjectsAsked:
+    """The statements a page of subjects is read from: on each place, only the actions named
+    there; then only those of `person` (*anyone* is ANYONE) and of a holder whose display
+    name holds `text`, case ignored and every character literal."""
+
+    places: Mapping[ResourceAddress, frozenset[Action]]
+    person: Subject | None = None
+    text: str | None = None
+
+
+@dataclass(frozen=True)
+class HeldSubject:
+    """A holder of statements as `subjects_within` finds them, with how many statements (a
+    resource, an action and an effect) they hold there."""
+
+    holder: Subject
+    name: str
+    statements: int
+
+
+def subject_place(holder: Subject, name: str) -> tuple[int, str, str]:
+    """The order of subjects and a cursor's place in it: *anyone*, then by display name case
+    ignored, then by id; nameless last. Compared code point by code point, as SQL's "C"."""
+    if not isinstance(holder, Identity):
+        return 0, "", ""
+    return (1 if name else 2), name.lower(), holder.id
+
+
+@dataclass(frozen=True)
+class PeopleAsked:
+    """Whom a page of people is read from: the members of `scopes`, and the holders of a
+    statement on `places` for the actions named there; then only a display name holding
+    `text`, case ignored and every character literal."""
+
+    scopes: frozenset[Scope]
+    places: Mapping[ResourceAddress, frozenset[Action]]
+    text: str | None = None
+
+
+@dataclass(frozen=True)
+class KnownPerson:
+    """An identity `people_within` finds, with their memberships in the asked scopes alone,
+    each with its sources, and every bound account, seen there or not."""
+
+    person_id: str
+    name: str
+    suspended: bool
+    seen: tuple[tuple[Scope, frozenset[str]], ...]
+    accounts: tuple[ManagedAccount, ...]
+
+
+@dataclass(frozen=True)
+class StatementChange:
+    """A source of a statement that began or ended. `by` is who made it, where recorded."""
+
+    holder: Subject
+    name: str
+    statement: Statement
+    given: bool
+    at: datetime
+    by: Identity | None = None
+    by_name: str = ""
+
+
 @runtime_checkable
 class StatementReads(Protocol):
-    """Reads Nora's statement record one resource at a time; a failure raises."""
+    """Reads Nora's record for whoever manages a resource: the statements on it, a page of
+    subjects or of people across many, and what changed on it; a failure raises."""
 
     async def statements_on(self, resource: ResourceAddress) -> tuple[HeldStatement, ...]:
         """Every row standing on `resource` itself, never on its ancestors or children."""
+        ...
+
+    async def subjects_within(
+        self, asked: SubjectsAsked, *, after: Subject | None, limit: int,
+    ) -> tuple[HeldSubject, ...] | None:
+        """At most `limit` holders of a statement `asked` names, in `subject_place` order and
+        past `after`'s place among them. None when `after` is not among them: a holder's
+        place is read only from what this same question finds."""
+        ...
+
+    async def statements_of(
+        self, asked: SubjectsAsked, holders: tuple[Subject, ...],
+    ) -> tuple[HeldStatement, ...]:
+        """Every row `asked` names that `holders` hold, a merged subject's under its survivor."""
+        ...
+
+    async def people_within(
+        self, asked: PeopleAsked, *, after: str | None, limit: int,
+    ) -> tuple[KnownPerson, ...] | None:
+        """At most `limit` identities on record whom `asked` names, suspended ones too, in
+        `subject_place` order past `after`'s place among them; None when `after` is not."""
+        ...
+
+    async def changes_of(
+        self, asked: SubjectsAsked, *, before: datetime | None, skip: int, limit: int,
+    ) -> tuple[StatementChange, ...]:
+        """At most `limit` changes of the statements `asked` names, newest first, at `before`
+        or earlier and past the first `skip`. Identities that became one read as if they
+        always were: joining them is no change."""
         ...

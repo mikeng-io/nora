@@ -20,13 +20,21 @@ links:
 - **One ribbon of thread lies behind the pages.** It drifts, parts around the
   pointer and moves to a new lie when the page changes, so going somewhere is
   following the thread. On the sign-in page it leaves the last knot of the story
-  and opens out; on Nora's own page it leaves her clasp. It is always behind the
-  words and faint where there are many, it says nothing the page does not say, and
+  and opens out; on Nora's own page it leaves her clasp; on an empty page it
+  begins in what is drawn there, which is drawn once and then stands still. It runs
+  through no words, and lies where the page leaves it room: under the last line or the shorter
+  column, in the corner beside the title where a page is longer than the window, at the free side
+  of the list of threads, and behind the card that You begins with. It says nothing the page does not say, and
   it is put away on the map, which is a world of its own.
+- **The [graph](../web/graph.md) is a world of its own too, and it is made of that ribbon.**
+  Arriving there, the strands behind the last page unwind into the threads of the graph.
+  A camera moves through it only when a hand or a telling asks for it, and comes to rest within
+  two or three seconds; the words of a telling stand still meanwhile. A thread that is touched
+  is plucked and rings out. At rest only what is still open drifts.
 - **Nora's rosette is her live state.** Her thread is wound about the clasp in five
   petals. It turns slowly while she is awake, opens as someone types to her, gathers
   into a swell that runs round while she works, ripples when her words arrive, and lies grey and still
-  when her state cannot be read. Words beside it say the same.
+  when she cannot answer or [nobody can say](../web/status.md#how-she-is). Words beside it say the same.
 - **What is touched answers.** The thread beside a row leans to the hand and springs
   back, a length of time is pulled between two knots, a tool on her thread swings, a
   figure rolls to its value, a document grows out of its sheet. An answer ends when

@@ -237,7 +237,7 @@ class BridgeChannelDirectory:
     ) -> None:
         self._url, self._token = reads_url, token
         self._ttl, self._clock = ttl_seconds, clock
-        self._fetched_at = 0.0
+        self._fetched_at = self._asked_at = 0.0
         self._channels: dict[str, dict[str, str]] = {}
         self._threads: dict[str, str] = {}
         self._needed: set[str] = set()
@@ -250,6 +250,9 @@ class BridgeChannelDirectory:
         if not self._live():
             return None                      # stale == unavailable, deny
         return self._channels.get(guild_id)  # absent == unread/denied guild
+
+    def listing_age(self, *, guild_id: str) -> float:
+        return self._clock() - self._asked_at
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         if not self._live():
@@ -284,6 +287,7 @@ class BridgeChannelDirectory:
         headers = (
             {"Authorization": f"Bearer {self._token}"} if self._token else {}
         )
+        asked = self._clock()
         channels: dict[str, dict[str, str]] = {}
         threads: dict[str, str] = {}
         failed: set[str] = set()
@@ -312,7 +316,7 @@ class BridgeChannelDirectory:
                     type(exc).__name__,
                 )
         self._channels, self._threads, self._failed = channels, threads, failed
-        self._fetched_at = self._clock()
+        self._asked_at, self._fetched_at = asked, self._clock()
 
 
 class ProjectionPublisher:

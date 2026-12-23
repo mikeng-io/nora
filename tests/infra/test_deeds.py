@@ -148,6 +148,7 @@ def _send_deps(deliverer: SimpleNamespace) -> SimpleNamespace:
         media_library=None,
         media_store=None,
         blob_store=None,
+        cards=None,
         _in_library=lambda _handle: False,
         gif_candidates={},
         gif_query=[""],

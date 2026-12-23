@@ -73,6 +73,12 @@ To tell "quiet" from "broken":
    platform's stream dropped, the DB is unreachable, or the LLM hasn't answered
    recently.
 
+   **`bridge`** says whether what the bridges hand her is read and worked on. While `ok` is
+   false she hears nobody, even with every platform connected: `redis unavailable`, or
+   `work unavailable` and `reading unavailable` while the database or the queue is away. She
+   goes on by herself once it is back, with everything that waited. `not running` needs a
+   restart. The backlog gauges are absent while nothing measures them.
+
    **Check `platforms` first, not `sse`.** `sse` is Signal's block and only Signal's;
    it is kept top-level because `/health` is additive-only — removing a key is a
    breaking change for anything reading it. `nora_last_event_age_seconds`
@@ -88,8 +94,8 @@ To tell "quiet" from "broken":
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
    and promotes it to `live` without a restart. Re-pairing the bridge is the
-   whole fix. `/health` is `503` only when no enabled platform is live
-   (docs/design/platform/README.md). A refused credential
+   whole fix. A degraded platform alone never makes `/health` `503`; no live platform at
+   all does (docs/design/platform/README.md). A refused credential
    (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 
@@ -551,6 +557,32 @@ These use the existing queue gauges and inspection counter, not stream length
 or metrics-endpoint health as a proxy for completed work. Read the retained
 work/action before retrying; an uncertain action may already have taken effect.
 
+**A queue entry Nora can never record is set aside.** Its platform goes on; the entry is
+retained work without an event, so the rule above pages. `system` health counts it as
+`set_aside` on its platform, and the log line `set_aside` has its reason. Its bytes are a
+message: never print them into a log or a ticket.
+
+```bash
+docker compose exec -T db psql -U nora -d nora -c "SELECT id, platform, created_at, result,
+  payload->>'stream' AS stream FROM bridge_work WHERE state = 'failed_retained' AND result ? 'set_aside'"
+```
+
+`unknown_version` or `unknown_kind` on many entries means a bridge newer than Nora: deploy
+Nora, then hand them in again, the oldest first. Handing in puts the same bytes at the end of
+the stream, so she answers them as a message that arrives now; then close the row, which ends
+the page and keeps the evidence. A hand-in that fails leaves the row open: `-e` makes
+`redis-cli` fail when Redis answers with an error.
+
+```bash
+set -o pipefail
+docker compose exec -T db psql -U nora -d nora -Atc \
+  "SELECT payload->'fields'->0->>1 FROM bridge_work WHERE id = $ID" | base64 -d |
+  docker compose exec -T redis sh -c 'REDISCLI_AUTH="$NORA_REDIS_PRODUCER_PASSWORD" \
+    redis-cli -e --user nq-producer -x XADD "$1" "*" e' sh "$STREAM" &&
+docker compose exec -T db psql -U nora -d nora -c \
+  "UPDATE bridge_work SET state = 'cancelled' WHERE id = $ID AND state = 'failed_retained'"
+```
+
 SigNoz deployment identity comes from each bridge image's baked
 `OTEL_SERVICE_VERSION`; reused images retain their own build version. The
 backend's private `NORA_DEPLOYMENT_ENVIRONMENT` names the deployment environment
@@ -750,6 +782,10 @@ Use trace readback to inspect the underlying execution evidence.
 neither writes to the daemon, and both work with the Nora container **stopped**
 — the 3am path is docker, an editor and these. Neither needs
 `OMNIROUTE_API_KEY`; listing group ids has nothing to do with the LLM.
+
+`nora persons recognise <person id>` writes: it turns face recognition on again for one person who
+turned it off in chat and has asked for it back. It is refused where people sign in, because there
+only they may do it, under You. What was learned of them before stays erased.
 
 `nora config set/get/unset/validate/path --config <path>` is the WRITE surface (`path` prints the resolved config location):
 schema-validated, atomic (tmp + rename), prints the diff, and prints a Compose
@@ -1120,7 +1156,7 @@ approval; this section does not authorize host actions.
 
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 
-The browser runtime behind the X and LinkedIn tools (DEC-201) is four pieces on the
+The browser runtime behind the X and LinkedIn tools is four pieces on the
 host, all systemd **user** services or user installs — none of them is the
 Nora container, and Nora runs fine with all of them down (the tool answers
 `unavailable`). See [Configuration](configuration.md) and [the content-filter decision](../adr/0030-content-filters-are-disabled-by-default-and-reversible.md).
@@ -1263,8 +1299,11 @@ systemctl --user restart nora-social-bridge        # the /read seam; cheap and s
 curl -s http://127.0.0.1:19826/health              # {"ok": true} when the bridge is up
 ```
 
-`x_read` or `x_search` answering `unavailable` → check the bridge first (the status
-and health curl above), then `opencli doctor` (below).
+When `social_fetch` or `social_search` answers `unavailable`, check the
+resolved `platform` in the tool log. For X or LinkedIn, check
+`nora-social-bridge` with the status and health commands above, then run
+`opencli doctor` (below). For Instagram, check `instagram-bridge` with
+`docker compose ps instagram-bridge` and `docker compose logs instagram-bridge`.
 
 After any Chrome restart, confirm the Browser Bridge extension reconnected with
 `opencli doctor` (below) before assuming reads will work.

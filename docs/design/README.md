@@ -4,7 +4,7 @@
 
 | bundle | subject | code area | tracked by |
 |---|---|---|---|
-| [agenda](agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes | agenda |  |
+| [agenda](agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes, and the event an intention is about | agenda |  |
 | [agent](agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion | agent |  |
 | [api](api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something | web |  |
 | [appearance](appearance/README.md) | appearance, the visual system every surface of Nora is drawn in | appearance |  |
@@ -16,10 +16,11 @@
 | [location](location/README.md) | location, reading where people have been and grounding journeys, places and live conditions | location |  |
 | [media](media/README.md) | media, the images, audio and video Nora holds, reads and makes | media |  |
 | [obs](obs/README.md) | observability, the evidence a claim about a turn is re-derived from | obs |  |
-| [platform](platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract | platform |  |
+| [platform](platform/README.md) | the platform layer: bridges, how their events are handed over to Nora, admission, durable capture and one outbound contract | platform |  |
 | [presence](presence/README.md) | presence sources, the spatial collector, its episodes and the shared presence head | presence |  |
 | [security](security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts | security |  |
 | [social](social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules | social |  |
 | [subagents](subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once | subagents |  |
+| [system](system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect | system |  |
 | [voice](voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room | voice |  |
 | [web](web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her | web |  |

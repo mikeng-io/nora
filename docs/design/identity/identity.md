@@ -96,6 +96,19 @@ an account name reaches a person entry through its verified binding.
   provider are two kinds, not interchangeable values.
 - An identifier has exactly one owner, enforced where the binding is written.
   Repeated and concurrent discovery returns the existing registration.
+- **An account's permanent identifier decides.** A platform may give some identifiers,
+  such as a phone number, to somebody else later, so a binding also records the permanent
+  one. It comes from the platform: its own listing of the account, or the sender it
+  authenticated on a message where that is already the permanent identifier, as on Discord
+  and Telegram. It never comes from what a message says. A sender known only by another
+  identifier is looked up on the platform first. A binding made without a permanent one
+  resolves nobody until that is done, by code or by the operator.
+  A sender whose permanent identifier is not the recorded one is unresolved, whatever else
+  the message carries.
+- **The same holds for what Nora sends in private.** It goes to the recorded permanent
+  identifier. Where a platform is addressed by another one, such as a phone number, it is
+  sent only once the platform confirms that this still names the same account; otherwise it
+  is refused.
 - Resolving an identifier returns the exact account it names, never a preferred
   account of the identity, because that account is what a proof binds to.
 - The identifier Nora receives and the one an operator can read are often
@@ -112,7 +125,7 @@ an account name reaches a person entry through its verified binding.
 | what it may do | [access](access.md) statements, in Nora's record and published to the grant store |
 | consent to a link | Nora's [bilateral link service](linking.md) |
 | a [client sign-in](../api/callers.md#client-sign-in): the client, the person's approval and its tokens | the issuer, Ory Hydra, which knows the person only by canonical person id |
-| the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration |
+| the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration, the platforms' reports and registrations made from a chat |
 
 - Each fact has that one writer. A store that cannot answer is unavailable: nothing
   falls back to a file, an earlier answer or a wider rule.
@@ -128,8 +141,9 @@ an account name reaches a person entry through its verified binding.
 ## Configuration ownership
 
 - `identity.toml` holds the operator-curated nicknames, keyed by canonical person id.
-- `policy.toml` declares the [resource registry](resources.md): workspaces, units,
-  spaces, rooms and their settings. It names no person and grants nothing.
+- `policy.toml` declares the operator's part of the [resource registry](resources.md):
+  workspaces, units, spaces, rooms and their settings. It names no person and grants
+  nothing.
 - The [display name cache](#display-name-cache) holds current platform names.
 
 ## Social consent
@@ -138,10 +152,16 @@ The social opt-out is a consent decision. It is set explicitly at registration
 and read across the identity and every retired identity it absorbed, so an
 opt-out recorded on either applies after linking. A missing or malformed
 preference is unavailable to the reader, and a changed preference stops later
-input from reaching a model. Only the holder may clear their preference.
+input from reaching a model. Only the holder may clear their preference: they turn it off or
+on under You, on with [fresh proof](../web/sign-in.md#fresh-proof), and nobody else is told.
+On is written under every identity they hold, since any one that is off keeps them off. A
+retired identity the store confirms it never held has no preference of its own: once the
+holder has turned it on themselves, their choice decides.
 
 The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
-the same way, and only its holder may turn it on again.
+the same way. Its holder may turn it off from any room by asking Nora, and turns it on again with
+fresh proof. An installation that does not run [these stores](#where-each-fact-is-held) yet has no sign-in to
+prove it with, so there, and only there, the operator turns it on at the host when the person asks.
 
 ## Lifecycle
 

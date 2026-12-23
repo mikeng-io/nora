@@ -40,8 +40,11 @@ from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, GRAPH_STIMULUS
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MEMORY_OPERATION
+from nora.memory.adapters.api import UNIT_MAX_LENGTH
+from nora.memory.adapters.intake_api import StopThreadOperation
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.wire import memory_intake, subject_claims
+from nora.memory.domain.threads import thread_address
+from nora.memory.wire import memory_intake, subject_claims, thread_stops
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeClaim, FakeMemoryOperations
@@ -200,14 +203,15 @@ async def make_world(
     await make_claim(engine, "claim-bob", about=("bob",))
     reader = subject_claims(engine, access=_DirectRooms())  # type: ignore[arg-type]
     claims = Interleave(reader)
-    intake = memory_intake(engine, _registration())
+    intake = memory_intake(engine, _registration(also=("alice", "bob")))
     common = {"bindings": bindings, "sessions": sessions, "topology": topology,
               "authority": authority}
     app = build_public_door(
         routes=public_routes(**common, subject_claims=reader.read, screen=lambda _text: None),
         operations=public_operations(
-            **common, fresh_proof_seconds=300,
+            **common, statements=statements, fresh_proof_seconds=300,
             memory_operations=store or intake, claims=claims,
+            thread_stops=thread_stops(engine, _registration()), thread_graph=lambda _access: None,
         ),
         metrics=metrics or Metrics(), bindings=bindings, sessions=sessions,
         portal_origin=PORTAL_ORIGIN,
@@ -300,7 +304,8 @@ async def test_the_same_send_twice_acts_once_and_another_subject_on_its_id_chang
 
 async def test_a_forget_needs_a_fresh_proof_and_a_dispute_does_not(world: World) -> None:
     status, body, _ = await send(world, "claim-1", kind="forget", headers=HEADERS_A_OLD)
-    assert (status, body) == (403, {"error": "fresh_proof_required", "step": "sign_in"})
+    assert (status, body) == (
+        403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
     assert await count(world.engine, MEMORY_OPERATION) == 0
     assert await state(world.engine, "claim-1") == "live"
 
@@ -341,6 +346,22 @@ async def test_unreachable_authority_is_unavailable_and_records_nothing(world: W
     assert await count(world.engine, MEMORY_OPERATION) == 0
 
 
+@pytest.mark.parametrize("kind", ["dispute", "forget"])
+async def test_an_operation_that_cannot_be_linked_to_its_person_is_refused_and_changes_nothing(
+    engine: Any, aiohttp_client: Any, kind: str,
+) -> None:
+    # The registration knows neither alice nor bob.
+    world = await make_world(engine, aiohttp_client, memory_intake(engine, _registration()))
+    before = await effects(engine)
+
+    status, body, _ = await send(world, "claim-1", kind=kind)
+
+    assert status == 503 and body["outcome"] == "unavailable" and body["payload"] is None
+    assert await state(engine, "claim-1") == "live"
+    assert await effects(engine) == before
+    assert await count(engine, MEMORY_OPERATION) == 0
+
+
 async def test_a_cookie_needs_the_portal_origin_and_a_bearer_needs_none(world: World) -> None:
     cookie = {"Cookie": f"{SESSION_COOKIE_NAME}={TOKEN_A}"}
     for headers in (cookie, {**cookie, "Origin": "https://evil.example"}):
@@ -357,7 +378,8 @@ async def test_undeclared_kinds_and_malformed_bodies_are_400_and_the_contract_ma
 ) -> None:
     for body in (
         {"id": str(uuid4()), "kind": "message", "unit": _UNIT, "text": "hello"},
-        {"id": str(uuid4()), "kind": "stop", "unit": _UNIT, "subject": "claim-1"},
+        {"id": str(uuid4()), "kind": "stop", "unit": _UNIT, "subject": ""},
+        {"id": str(uuid4()), "kind": "stop", "unit": _UNIT, "subject": "t", "person": "bob"},
         {"id": str(uuid4()), "kind": "dispute", "unit": _UNIT, "subject": " claim-1"},
         {"id": str(uuid4()), "kind": "dispute", "unit": _UNIT, "subject": "claim-1",
          "delete_now": True},
@@ -397,6 +419,7 @@ def test_intake_without_people_s_fresh_proof_does_not_build() -> None:
         public_operations(
             topology=FakeTopologySource(), authority=object(),  # type: ignore[arg-type]
             memory_operations=FakeMemoryOperations(), claims=FakeMemoryOperations(),
+            thread_stops=object(), thread_graph=lambda _access: None,  # type: ignore[arg-type]
         )
 
 
@@ -420,3 +443,11 @@ async def test_no_log_line_metric_or_span_names_a_claim_unit_person_or_text(
     assert "intake" in held[-1]  # the operations were counted, by contract, kind and outcome
     for needle in (secret, "claim-2", "claim-bob", _UNIT, "alice", "bob", "generated "):
         assert not any(needle in line for line in held), needle
+
+
+def test_the_address_of_a_matter_in_the_longest_unit_id_fits_what_a_stop_takes() -> None:
+    address = thread_address("u" * UNIT_MAX_LENGTH, f"intention:{uuid4().hex}")
+
+    taken = StopThreadOperation(id=uuid4(), kind="stop", unit=_UNIT, subject=address)
+
+    assert taken.subject == address

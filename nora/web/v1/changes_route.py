@@ -3,23 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from aiohttp import web
-from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import ChangeKind, FilesCollection, GraphCollection
+from nora.domain.changes import CHANGE_SHAPES, ChangeKind
 
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, REIDENTIFY_KEY, proves_same_origin
 from .changes import ChangeHub, Reidentify
-from .envelope import (
-    SCHEMA_REF_TEMPLATE,
-    UNAUTHORIZED_RESPONSE,
-    UNIDENTIFIED_SCHEMA,
-    register_schema_defs,
-)
+from .envelope import UNAUTHORIZED_RESPONSE, UNIDENTIFIED_SCHEMA
 from .responses import bad_request, not_found, unavailable_auth
 
 CHANGES_PATH = "/v1/changes"
@@ -31,35 +26,19 @@ _HEADERS = {
     "X-Accel-Buffering": "no",
 }
 Hook = Callable[[], Awaitable[None]]
-
-
-class ChangeNotice(BaseModel):
-    """A files notice, one of the two shapes a stream's `data:` line carries."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    contract: Literal[ContractName.FILES]
-    collection: FilesCollection
-    kind: ChangeKind
-
-
-class LineNotice(BaseModel):
-    """A `graph` notice: a line of the caller's own direct room changed."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    contract: Literal[ContractName.GRAPH]
-    collection: GraphCollection
-    kind: ChangeKind
+#: Entered with a person and whether their browser hung up, while it holds the stream.
+LookedAt = Callable[[str, Callable[[], bool]], AbstractAsyncContextManager[None]]
 
 
 @dataclass(frozen=True)
 class ChangesRoute:
-    """The live change stream, with the hooks that open and close its listener with the door."""
+    """The live change stream, with the hooks that open and close its listener with the door, and
+    `looked_at`, told of each stream a browser holds, since a portal holds one only while seen."""
 
     hub: ChangeHub
     start: Hook
     stop: Hook
+    looked_at: LookedAt | None = None
     callers: frozenset[CallerKind] = field(default=frozenset({CallerKind.PERSON}))
     stable_name: str = "changes"
     path: str = CHANGES_PATH
@@ -89,7 +68,10 @@ def register_changes_route(
         try:
             response = web.StreamResponse(status=200, headers=_HEADERS)
             await response.prepare(request)
-            await stream.run(response.write)
+            looked = nullcontext() if route.looked_at is None or not request[COOKIE_AUTH_KEY] \
+                else route.looked_at(stream.person_id, lambda: _hung_up(request))
+            async with looked:
+                await stream.run(response.write)
         finally:
             route.hub.release(stream)
         return response
@@ -106,12 +88,32 @@ def register_changes_route(
     app.on_shutdown.append(_stop)
 
 
+def _hung_up(request: web.Request) -> bool:
+    return request.transport is None or request.transport.is_closing()
+
+
+def _notice_schemas() -> dict[str, dict[str, Any]]:
+    """One notice for each contract that publishes changes, with every collection it names."""
+    named: dict[ContractName, set[str]] = {}
+    for shape in CHANGE_SHAPES.values():
+        named.setdefault(shape.contract, set()).update(shape.collections)
+    return {f"changes.{contract.value}_notice": {
+        "type": "object",
+        "description": f"One `data:` line of the stream: something in `{contract.value}` changed.",
+        "additionalProperties": False,
+        "properties": {
+            "contract": {"type": "string", "const": contract.value},
+            "collection": {"type": "string", "enum": sorted(collections)},
+            "kind": {"type": "string", "enum": [kind.value for kind in ChangeKind]},
+        },
+        "required": ["contract", "collection", "kind"],
+    } for contract, collections in named.items()}
+
+
 def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: ChangesRoute) -> None:
     """Describe the stream in the contract document."""
-    for name, model in (("changes.notice", ChangeNotice), ("changes.line_notice", LineNotice)):
-        raw = model.model_json_schema(ref_template=SCHEMA_REF_TEMPLATE)
-        register_schema_defs(schemas, raw)
-        schemas[name] = raw
+    notices = _notice_schemas()
+    schemas.update(notices)
     error = {"application/json": {"schema": UNIDENTIFIED_SCHEMA}}
     paths[route.path] = {
         "get": {
@@ -128,9 +130,7 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
                                    "comment lines keep the connection open.",
                     "content": {"text/event-stream": {
                         "schema": {"anyOf": [
-                            {"$ref": "#/components/schemas/changes.notice"},
-                            {"$ref": "#/components/schemas/changes.line_notice"},
-                        ]},
+                            {"$ref": f"#/components/schemas/{name}"} for name in notices]},
                     }},
                 },
                 "400": {"description": "Unexpected query parameters or a body.", "content": error},
