@@ -38,12 +38,15 @@ class _Model(_ScriptedModel):
     event to wait on for ever."""
 
     entered: asyncio.Event
+    clock: FakeClock | None = None  # moved 70 s by each call that fails
 
     async def stream(self, messages: Any, *args: Any, **kwargs: Any) -> AsyncIterable[Any]:
         kind, value = self._script[0] if self._script else SAY
         if kind == "error":
             self._script.pop(0)
             self.seen.append([])
+            if self.clock is not None:
+                self.clock.advance(70)
             raise value
         if kind == "hangs":
             self.entered.set()
@@ -128,6 +131,14 @@ async def test_a_call_repeated_inside_the_turn_until_it_is_answered_is_an_answer
     assert turn.said() == ANSWERS
 
 
+@pytest.mark.parametrize(("then", "said"), [
+    (("error", _Status(400)), None), (("stops", "max_tokens"), ANSWERS),
+], ids=["turned_down", "cut_short"])
+async def test_how_the_last_call_of_a_turn_went_is_what_counts(turn, then, said):
+    await _ends_in_error(turn, ("error", ModelThrottledException("busy")), then)
+    assert turn.said() == said
+
+
 @pytest.mark.parametrize("ends", ["end_turn", "content_filtered", "guardrail_intervened"])
 async def test_an_answer_she_did_not_want_to_give_is_an_answer(turn, ends):
     await turn.run(("stops", ends))
@@ -184,10 +195,13 @@ async def test_a_turn_cut_off_while_it_waits_for_the_model(turn, script, seconds
 async def test_an_outage_began_at_the_first_failing_call_of_the_first_failing_turn(turn):
     first = turn.clock()
     for _ in range(3):
-        await _ends_in_error(turn, ("error", _Status(503)))
-        turn.clock.advance(100)
+        model = _Model([("error", ModelThrottledException("busy"))] * 2)
+        model.clock = turn.clock
+        with pytest.raises(ModelThrottledException):
+            await turn.run(model=model)
+        assert len(model.seen) == 2
     answering, since = turn.answers.known()
-    assert answering is False and 0 <= since - first < 60 and since % 60 == 0
+    assert answering is False and 0 <= since - (first + 70) < 60 and since % 60 == 0
 
 
 async def test_a_call_that_she_was_not_allowed_to_make_says_nothing(turn):
