@@ -32,15 +32,6 @@
     "title": "AccountItem",
     "type": "object"
    },
-   "ChangeKind": {
-    "description": "What a notice says changed: something the person may see, or what they may see at all.",
-    "enum": [
-     "content_changed",
-     "access_changed"
-    ],
-    "title": "ChangeKind",
-    "type": "string"
-   },
    "ClaimItem": {
     "description": "One external claim Nora holds about the signed-in viewer in a unit.",
     "properties": {
@@ -4432,80 +4423,27 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
-   "changes.holdings_notice": {
+   "changes.files_notice": {
     "additionalProperties": false,
-    "description": "A `graph` notice: something Nora holds that the caller may see, a claim, an intention or\none of their lines, changed, so the holdings and the threads that show it may have.",
-    "properties": {
-     "collection": {
-      "enum": [
-       "holdings",
-       "threads"
-      ],
-      "title": "Collection",
-      "type": "string"
-     },
-     "contract": {
-      "const": "graph",
-      "title": "Contract",
-      "type": "string"
-     },
-     "kind": {
-      "$ref": "#/components/schemas/ChangeKind"
-     }
-    },
-    "required": [
-     "contract",
-     "collection",
-     "kind"
-    ],
-    "title": "HoldingsNotice",
-    "type": "object"
-   },
-   "changes.line_notice": {
-    "additionalProperties": false,
-    "description": "A `graph` notice: a line of the caller's own direct room changed.",
-    "properties": {
-     "collection": {
-      "const": "messages",
-      "title": "Collection",
-      "type": "string"
-     },
-     "contract": {
-      "const": "graph",
-      "title": "Contract",
-      "type": "string"
-     },
-     "kind": {
-      "$ref": "#/components/schemas/ChangeKind"
-     }
-    },
-    "required": [
-     "contract",
-     "collection",
-     "kind"
-    ],
-    "title": "LineNotice",
-    "type": "object"
-   },
-   "changes.notice": {
-    "additionalProperties": false,
-    "description": "A files notice, one of the shapes a stream's `data:` line carries.",
+    "description": "One `data:` line of the stream: something in `files` changed.",
     "properties": {
      "collection": {
       "enum": [
        "documents",
        "revisions"
       ],
-      "title": "Collection",
       "type": "string"
      },
      "contract": {
       "const": "files",
-      "title": "Contract",
       "type": "string"
      },
      "kind": {
-      "$ref": "#/components/schemas/ChangeKind"
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
      }
     },
     "required": [
@@ -4513,7 +4451,67 @@
      "collection",
      "kind"
     ],
-    "title": "ChangeNotice",
+    "type": "object"
+   },
+   "changes.graph_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `graph` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "holdings",
+       "messages",
+       "threads"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "graph",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "changes.music_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `music` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "lists",
+       "songs"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "music",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
     "type": "object"
    },
    "claims.list": {
@@ -7696,13 +7694,13 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/changes.notice"
+           "$ref": "#/components/schemas/changes.files_notice"
           },
           {
-           "$ref": "#/components/schemas/changes.line_notice"
+           "$ref": "#/components/schemas/changes.graph_notice"
           },
           {
-           "$ref": "#/components/schemas/changes.holdings_notice"
+           "$ref": "#/components/schemas/changes.music_notice"
           }
          ]
         }

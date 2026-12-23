@@ -103,6 +103,7 @@ from nora.domain.ports import (
     BlobStore,
     ContextAssembler,
     EngagePolicy,
+    MusicBridges,
     Speaker,
 )
 from nora.engagement.graph_context import EngagementGraph
@@ -650,7 +651,11 @@ async def _compose_dependencies(
         voice_hub=voice_hub,
     )
     discord_presence = _voice_platforms.discord_presence
-    music_bridge = _voice_platforms.music_bridge
+    music_bridge = MusicBridges(voice=_voice_platforms.music_bridge, group=importlib.import_module(
+        "nora.music").wire.chat(
+            engine, member_units=access.member_units, canonical_person=access.canonical_person,
+            effects=memory_area.EffectRecorder(_memory_wire.act_envelope(engine)),
+        ) if cfg.api.public.enabled else None)
     voice_presence = _voice_platforms.voice_presence
     _agent_desk = desk(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service

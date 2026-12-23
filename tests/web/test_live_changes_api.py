@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import itertools
 import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from jsonschema import Draft202012Validator
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -32,6 +34,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import Caller, CallerKind, ContractName
 from nora.domain.authentication import PersonSession
+from nora.domain.changes import CHANGE_SHAPES, ChangeKind, ChangeShape
 from nora.domain.documents import WRITTEN_COLLECTIONS, document_change
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -49,7 +52,8 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangesRoute, ChangeTimings, build_door
-from nora.web.v1.changes_route import ChangeNotice
+from nora.web.v1.changes import notice_frame
+from nora.web.v1.changes_route import add_changes_path
 from tests.fakes import ManualClock
 from tests.unit.test_live_change_streams import _SlowGrants
 
@@ -154,7 +158,7 @@ async def test_a_stream_carries_only_closed_notices_and_its_headers_name_nothing
         if line.startswith("data: "):
             body = json.loads(line[len("data: "):])
             assert set(body) == {"contract", "collection", "kind"}
-            ChangeNotice.model_validate(body)
+            assert _declared(body)
         else:
             assert line in ("", ":")
     seen = raw.decode() + json.dumps(dict(resp.headers))
@@ -371,3 +375,23 @@ async def test_access_notices_reach_no_span_log_or_metric_and_the_span_does_not_
     text = caplog.text + world["metrics"].render() + repr(dict(many.attributes or {}))
     assert not [p for p in PLANTED if p in text]
     provider.shutdown()
+
+
+def _declared(notice: dict[str, Any]) -> bool:
+    """Whether the contract document describes `notice` as a line of the stream."""
+    paths: dict[str, Any] = {}
+    schemas: dict[str, Any] = {}
+    unused = cast("Any", None)
+    add_changes_path(paths, schemas, ChangesRoute(hub=unused, start=unused, stop=unused))
+    listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
+    document = {**listed["schema"], "components": {"schemas": schemas}}
+    return bool(Draft202012Validator(document).is_valid(notice))
+
+
+@pytest.mark.parametrize("shape", CHANGE_SHAPES.values(), ids=list(CHANGE_SHAPES))
+def test_the_contract_describes_every_notice_the_stream_can_send(shape: ChangeShape) -> None:
+    for collection, kind in itertools.product(shape.collections, ChangeKind):
+        sent = notice_frame(shape.contract, collection, kind).decode()
+        assert _declared(json.loads(sent.removeprefix("data: ")))
+    assert not _declared(
+        {"contract": shape.contract.value, "collection": "undeclared", "kind": "content_changed"})

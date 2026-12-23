@@ -149,9 +149,9 @@ subject; this bundle owns only the handoff.
 
 Bridges and the app talk over a private network. Each service proves itself with a
 credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
-as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge sees the queue or `intake`,
-its own session state and its own journal, never the app's database or model
-configuration, and the app never holds a platform credential.
+as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge uses the queue or `intake`,
+its own session state, its own journal and the action records it writes in Nora's database, never
+the graph or the model configuration, and the app never holds a platform credential.
 
 ## Why this shape
 
