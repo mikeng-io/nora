@@ -59,7 +59,7 @@ DEFAULT_READ_TIMEOUT_SECONDS = 5.0
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "graph.messages"
 _ANSWERS = "graph.messages.answers"
-_ORDER = "said_at desc,id"
+_ORDER = "sent_at desc,id"
 _MAX_MS = 2**62
 #: How far the clocks of the processes that write a room's lines may differ.
 _CLOCK_SLACK_MS = 60_000
@@ -100,7 +100,6 @@ class ShownMessage:
     text: str | None
     said_at: datetime
     said_by: Literal["nora", "person"]
-    person_id: str | None
     platform: str
     attachments: tuple[Attachment, ...]
     reply_to: ShownReply | None = None
@@ -234,7 +233,7 @@ class DirectTranscriptReads:
         if result.verdict is not Verdict.ALLOWED:
             raise _Unsettled
 
-    def _shown(self, viewer: str, hit: RecordHit, replies: dict[int, ShownReply],
+    def _shown(self, hit: RecordHit, replies: dict[int, ShownReply],
                answers: Mapping[int, AnswerState]) -> ShownMessage | None:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
@@ -247,7 +246,6 @@ class DirectTranscriptReads:
             text=text or None,
             said_at=datetime.fromtimestamp(row.ts / 1000, tz=UTC),
             said_by="nora" if row.is_nora else "person",
-            person_id=None if row.is_nora else viewer,
             platform=hit.platform,
             attachments=attachments,
             reply_to=replies.get(row.id),
@@ -332,7 +330,7 @@ class DirectTranscriptReads:
             last = taken[-1].row if taken else None
             return Page(
                 items=tuple(s for h in taken
-                            if (s := self._shown(viewer, h, replies, answers)) is not None),
+                            if (s := self._shown(h, replies, answers)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),

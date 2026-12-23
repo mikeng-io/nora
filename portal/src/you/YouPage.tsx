@@ -2,13 +2,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
-import { acted, api, type Schemas } from "../api/client";
+import type { Schemas } from "../api/client";
+import { sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
-import { askAbout } from "../conversation/state";
+import { submit } from "../api/submit";
+import { askAbout, talk } from "../conversation/state";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -16,9 +19,9 @@ import { useAct } from "../shell/act";
 import { Spool } from "../shell/icons";
 import { Pane, Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
-import { Avatar, platformName } from "../shell/people";
+import { Avatar, nameOf, platformName } from "../shell/people";
 import { signedOut } from "../shell/session";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -38,13 +41,12 @@ const BELIEFS = 9;
 
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units, again, answered, error } = useUnits();
   return (
     <div className="in wide">
       <Portrait />
-      <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      <ReadNotice error={error} what={t("read.beliefs")} />
+      {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
       <div className="panes">
         <Choices />
@@ -60,12 +62,39 @@ export function YouPage() {
   );
 }
 
+type Claims = Schemas["claims.list"];
+/** The list without one belief, as Nora gives it once its person called it wrong or had it forgotten. */
+const without = (id: string) => (said?: Claims): Claims | undefined => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((c) => c.id !== id) } } : said;
+/** What stays on the page for this visit though Nora hides it: called wrong, so that it can still be forgotten, or spoken about without an answer, so that it can be tried again. */
+type Kept = ReadonlyMap<string, { claim: Claim; wrong: boolean }>;
+/** The list with what is kept, each where it stood; one that Nora still lists is as she tells it. */
+function withKept(said: Claims, kept: Kept): Claims {
+  if (!kept.size) return said;
+  const listed = said.payload?.items ?? [], gone = [...kept.values()].map((k) => k.claim).filter((c) => !listed.some((l) => l.id === c.id));
+  const items = [...listed, ...gone].sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
+  return { ...said, payload: { complete: true, next_cursor: null, order: "default", ...said.payload, items } };
+}
+
+/** Gives the keyboard a place where what it was on is gone. The window that asked for proof takes it along, so that one closes first. */
+function settle(next: HTMLElement | null | undefined) {
+  const give = () => { if (document.activeElement === document.body) next?.focus({ preventScroll: true }); };
+  const window = document.querySelector("dialog[open]");
+  if (window) window.addEventListener("close", () => setTimeout(give), { once: true });
+  else give();
+}
+
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
+  const [kept, setKept] = useState<Kept>(new Map());
+  const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
+  // Once Nora's list was let go of, what the page kept of it goes too.
+  const gone = claims.data === undefined;
+  useEffect(() => { if (gone) setKept(new Map()); }, [gone]);
+  const keep = (claim: Claim, wrong: boolean | null) => setKept((was) => new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={useQuery(q.claims(unit))} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
+      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
         const held = items.filter(g.holds);
         return held.length > 0 && (
           <section className={`held ${g.how}`} key={g.title}>
@@ -73,7 +102,9 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
               <span className="tile">{g.mark}</span>
               <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
             </header>
-            <ul className="slips">{held.map((c) => <Belief key={c.id} claim={c} />)}</ul>
+            <ul className="slips">{held.map((c) => (
+              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong) => keep(c, wrong)} />
+            ))}</ul>
           </section>
         );
       })}</Held>
@@ -81,32 +112,62 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   );
 }
 
-function Belief({ claim }: { claim: Claim }) {
+/** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
+function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null) => void }) {
   const [open, setOpen] = useState(false);
-  const [forgetting, setForgetting] = useState(false);
+  const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useAct();
-  const disputed = claim.state === "disputed";
+  const client = useQueryClient(), slip = useRef<HTMLLIElement>(null), last = useRef<HTMLButtonElement>(null);
+  /** What got no answer may have been carried out. */
+  const unheard = useRef(new Set<string>());
+  const tell = async (kind: "dispute" | "forget") => {
+    let answer = "unavailable";
+    // Nora may hide it before her answer is here.
+    keep(wrong);
+    const done = await act(async (person) => {
+      const told = await withProof(() => submit("/v1/intake/operations", person, { kind, unit: claim.unit, subject: claim.id }));
+      answer = told.outcome;
+      return told;
+    });
+    if (answer === "unavailable") unheard.current.add(kind);
+    else if (answer === "complete" || answer === "rejected") unheard.current.delete(kind);
+    if (done) {
+      const slips = [...document.querySelectorAll(".slip")], at = slips.indexOf(slip.current!);
+      const next = kind === "dispute" ? last.current : (slips[at + 1] ?? slips[at - 1])?.querySelector<HTMLElement>("[aria-expanded]") ?? document.querySelector<HTMLElement>("main button");
+      // Nora said that she hides it, so it is not shown again either where she cannot be read right after.
+      client.setQueryData(q.claims(claim.unit).queryKey, without(claim.id));
+      flushSync(() => keep(slip.current && kind === "dispute" ? true : null));
+      settle(next);
+      if (kind === "forget" && talk.about.get()?.id === claim.id) talk.about.set(null);
+      // What rests on it may not stay on another page either.
+      for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
+    } else keep(slip.current && (wrong || unheard.current.size) ? wrong : null);
+    await client.invalidateQueries({ queryKey: ["claims"] });
+  };
   return (
-    <li className="slip" data-disputed={disputed || undefined}>
-      <p className={disputed ? "belief gone" : "belief"}>{claim.text}</p>
-      <div className="whence small soft swap" key={claim.state}>
-        {disputed ? t("you.disputed") : (
-          <>
-            {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
-            <span>{claim.room ?? t("you.privately")}</span>
-            <span className="ago">{age(claim.asserted_at)}</span>
-          </>
-        )}
+    <li className="slip" ref={slip}>
+      <p className={wrong ? "belief gone" : "belief"}>{claim.text}</p>
+      <div role="status">
+        <div className="whence small soft swap" key={String(wrong)}>
+          {wrong ? t("you.disputed") : (
+            <>
+              {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
+              <span>{claim.room ? claim.room.name ?? t("room.unnamed") : t("you.privately")}</span>
+              <span className="ago">{age(claim.asserted_at)}</span>
+            </>
+          )}
+        </div>
       </div>
+      {!wrong && claim.state === "disputed" && <p className="small soft">{t("you.questioned")}</p>}
       <div className="why" data-open={open} inert={!open}>
         <div>
           <ul>
             {claim.sources.map((s, i) => (
-              <li key={i} className={s.said_by ? "src" : "src glimpse"}>
-                {s.said_by && <Avatar person={s.said_by} />}
+              <li key={i} className={s.sent_by ? "src" : "src glimpse"}>
+                {s.sent_by && <Avatar person={s.sent_by} />}
                 <div>
                   <p>{s.text}</p>
-                  <span className="small soft">{parts([s.said_by?.name, clock(s.said_at)])}</span>
+                  <span className="small soft">{parts([s.sent_by && nameOf(s.sent_by), clock(s.sent_at)])}</span>
                 </div>
               </li>
             ))}
@@ -122,14 +183,14 @@ function Belief({ claim }: { claim: Claim }) {
       <div className="r">
         <button className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}<ChevronDown className="i turn" aria-hidden="true" /></button>
         <span className="sp" />
-        {!disputed && !forgetting && <button className="b q sm" disabled={busy} onClick={() => void act(() => proposed.dispute(claim.id))}>{t("you.wrong")}</button>}
+        {!wrong && !forgetting && <button className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
         {forgetting ? (
           <>
-            <button className="b q sm" onClick={() => setForgetting(false)}>{t("you.keep")}</button>
-            <button className="b bad sm" disabled={busy} onClick={() => void act(() => proposed.forget(claim.id))}>{t("you.forgetConfirm")}</button>
+            <button className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
+            <button className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
           </>
         ) : (
-          <button className="b q sm" onClick={() => setForgetting(true)}>{t("you.forget")}</button>
+          <button ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
         )}
       </div>
     </li>
@@ -168,8 +229,7 @@ function Recognition() {
     else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
   }, [asked, busy]);
   const turn = async (to: "on" | "off") => {
-    const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
-    const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
+    const done = await act((person) => withProof(() => submit("/v1/management/operations", person, { kind: to === "on" ? "turn_on_recognition" : "turn_off_recognition" })));
     setAsked(false);
     // Nora said it is done, so that stands even when she cannot be read right after.
     if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
@@ -208,7 +268,7 @@ function Accounts() {
 }
 
 function Devices() {
-  const sessions = useQuery(q.sessions);
+  const sessions = useQuery(q.sessions), client = useQueryClient();
   const [ending, setEnding] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const { act, busy, failure } = useAct();
@@ -217,12 +277,18 @@ function Devices() {
   const end = async (id: string, here: boolean) => {
     if (here && written && !warned) return setWarned(true);
     setEnding(id);
-    const done = await act((person) => acted(api.POST("/v1/management/operations", {
-      params: { header: { "Nora-Person": person } }, body: { id: crypto.randomUUID(), kind: "end_session", subject: id },
-    })));
-    if (!done || !here) return;
-    if (own.who !== null) discard(own.who);
-    signedOut();
+    const done = await act(async (person) => {
+      const said = await submit("/v1/management/operations", person, { kind: "end_session", subject: id });
+      // It has ended already, which is what was asked for.
+      return said.reason === "no_such_session" ? { outcome: "complete" } : said;
+    });
+    if (done && here) {
+      if (own.who !== null) discard(own.who);
+      return signedOut();
+    }
+    // Nora said it is over, so it goes even when the list cannot be read right after.
+    if (done) client.setQueryData(q.sessions.queryKey, (said) => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((s) => s.id !== id) } } : said);
+    await client.invalidateQueries({ queryKey: q.sessions.queryKey });
   };
   return (
     <Pane title={t("you.devices")}>
@@ -291,10 +357,12 @@ function Passkeys() {
           )}
         </Row>
       ))}</Held>
-      <button className="b" disabled title={t("you.addPasskeyLater")}>
-        <KeyRound className="i" aria-hidden="true" />
-        {t("you.addPasskey")}
-      </button>
+      {sampled && (
+        <button className="b" disabled title={t("you.addPasskeyLater")}>
+          <KeyRound className="i" aria-hidden="true" />
+          {t("you.addPasskey")}
+        </button>
+      )}
     </Pane>
   );
 }

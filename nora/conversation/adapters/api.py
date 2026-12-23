@@ -75,9 +75,9 @@ class MessageItem(BaseModel):
 
     id: str
     text: str | None = None
-    said_at: datetime
-    said_by: Literal["nora", "person"]
-    person_id: str | None = None
+    sent_at: datetime
+    #: `person` is always the reader: the room is their own.
+    author: Literal["nora", "person"]
     platform: str
     attachments: list[MessageAttachment]
     #: On the person's own portal lines; null on every other line.
@@ -97,9 +97,8 @@ def _to_item(shown: ShownMessage) -> MessageItem:
     return MessageItem(
         id=shown.id,
         text=shown.text,
-        said_at=shown.said_at,
-        said_by=shown.said_by,
-        person_id=shown.person_id,
+        sent_at=shown.said_at,
+        author=shown.said_by,
         platform=shown.platform,
         attachments=[_to_attachment(a, shown.said_at) for a in shown.attachments],
         reply_to=None if shown.reply_to is None else MessageReplyTo(

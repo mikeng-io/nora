@@ -73,9 +73,11 @@ among others: it has no route of its own, and a screen puts together what it rea
   under the member or subject authority, inside one unit.
 - **Each read answers ok, nothing found or unavailable**, and a page shows which. Until it has
   answered, the page shows the shape of what is to come, so waiting is never taken for nothing.
-  What cannot be read can be asked for again.
+  What cannot be read can be asked for again. A part that Nora has no route for is no fault: the
+  page says in one quiet line that it cannot be shown yet, and offers nothing.
 - **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
-  it once, and it ends in one of the closed outcomes.
+  it once, and it ends in one of the closed outcomes. Tried again after no answer it is the same
+  operation, and once it has ended the page reads again what it changed.
 - **Live, without a second read path.** An open portal is sent
   [change notices](../api/conventions.md#live-changes): *that* something it may see has
   changed, never *what*. It then reads again, which checks access again.
@@ -109,11 +111,15 @@ in: the portal translates nobody.
 
 ## What stays on the device
 
-The device keeps the app itself, what the person has typed but not sent, what they
-ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+The device keeps the app itself, what the person has typed but not sent, with
+which record it is about and which words of hers it answers but never what either says, what they
+ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
+is open beside the page, which line of hers they last looked at, by its id alone, and who was
+signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. One she would not take stays with its
+shown nor sent while anyone else is signed in. One that never left the device can be
+taken back; one that got no answer cannot, because she may have it. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 

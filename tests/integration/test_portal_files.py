@@ -474,7 +474,7 @@ async def test_a_turn_taken_up_by_another_worker_reads_the_same_files_once(door:
     assert WORDS in model.shown[0]["prompt"] and "[image " in model.shown[0]["prompt"]
     assert len(door.custody.transcriber.calls) == 1
     assert door.custody.eyes.labels == ["image"]
-    assert [m["said_by"] for m in await door.lines()] == ["person", "nora"]
+    assert [m["author"] for m in await door.lines()] == ["person", "nora"]
 
 
 async def settled_reads(door: Door) -> None:

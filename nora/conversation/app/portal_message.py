@@ -71,8 +71,7 @@ def _with_files(
     message: NormalizedMessage, attachments: tuple[AttachedFile, ...],
     held: Mapping[UUID, SentFile],
 ) -> NormalizedMessage:
-    """The line with its files, as a platform's message that has been taken into custody. What
-    Nora may not have leaves a bare mark, as a file that never arrived does."""
+    """The line with its files, those Nora may not have as a bare mark."""
     kept, refs, reads, marks = [], [], [], []
     for f in attachments:
         sent = replace(held[f.key].kept, filename=f.name)

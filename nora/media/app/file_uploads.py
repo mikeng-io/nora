@@ -112,8 +112,7 @@ def _told(sha256: str, first: bytes, size: int) -> MediaBlob:
 async def _put_named(
     record: UploadRecord, blobs: BlobStore | IncomingBlobs, person_id: str, data: bytes,
 ) -> MediaBlob:
-    """Hold a file that no key of a client names: recorded first, so that the cleaning finds it
-    when nothing comes to name it."""
+    """Hold a file no client's key names, recorded first so that the cleaning finds it."""
     sha256 = await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
     await record.begin(person_id, uuid4(), sha256)
     await blobs.put(data=data)

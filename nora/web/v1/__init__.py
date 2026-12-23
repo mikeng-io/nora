@@ -1,5 +1,7 @@
 """Transport layer for Nora's v1 API."""
 
+from .api_shapes import PersonRef as PersonRef
+from .api_shapes import RoomRef as RoomRef
 from .blobs import BlobPayload as BlobPayload
 from .blobs import BlobRef as BlobRef
 from .blobs import BlobRoute as BlobRoute

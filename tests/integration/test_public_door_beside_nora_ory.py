@@ -98,7 +98,7 @@ async def test_a_person_signs_in_at_the_door_and_is_answered_there_by_nora(
             await told("messages")  # hers, written after the first notice came
 
         await world.answered(door, token)
-        said = [(m["said_by"], m["text"]) for m in await door.portal(token)]
+        said = [(m["author"], m["text"]) for m in await door.portal(token)]
         assert said == [("person", "Fixture?"), ("nora", "reply-to-Fixture?")]
         assert nora.model.invocations == 1
     await _answered_once(world, "Fixture?")
