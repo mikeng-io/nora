@@ -18,6 +18,7 @@ from nora.domain.media import (
     MediaObject,
 )
 from nora.domain.models import PersonRef
+from nora.domain.owed_readings import OwedReadings, Turn
 from nora.domain.ports import (
     BlobStore,
     MediaDescription,
@@ -34,6 +35,23 @@ COMPREHENSIBLE_TOPS = ("image", "video", "audio")
 # Limit concurrency to four because each job holds decrypted and base64 copies and video can require
 # multiple calls. Bursts can wait off the listener path.
 DEFAULT_MAX_CONCURRENT = 4
+
+# A turn at an owed reading lasts 600 s and a read is cut off at 540 s, because a turn that ran out
+# under a live reader would be read and paid for twice.
+TURN_SECONDS = 600
+READ_SECONDS = 540
+#: The wait after each failed try; the try after the last wait is the last one.
+AGAIN_AFTER_SECONDS = (60, 600, 3_600, 4 * 3_600, 12 * 3_600)
+MOST_TRIES = len(AGAIN_AFTER_SECONDS) + 1
+#: The longest time since it was last sent that an unread item may still be read.
+TOO_OLD_SECONDS = 3 * 86_400
+LOOK_SECONDS = 60.0
+DUE_PER_LOOK = 20
+#: Reasons that every later try would repeat under the same settings.
+FINAL_REASONS = frozenset({
+    "too_large", "unsupported_format", "unsupported_payload", "no_text_describer",
+    "no_image_describer", "no_video_describer", "no_audio_describer", "too_old", "disabled",
+})
 
 
 @dataclass(frozen=True)
@@ -53,6 +71,10 @@ class Subject:
     transcript: str = ""
 
 
+def _readable(blob: MediaBlob) -> bool:
+    return blob.media_type.partition("/")[0].lower() in COMPREHENSIBLE_TOPS
+
+
 class MediaComprehension:
     """Build one instance per process so separate compositions never share in-flight jobs. Use the
     ingest scheduler for shared background error logging."""
@@ -67,6 +89,8 @@ class MediaComprehension:
         spawn: Callable[[Coroutine[Any, Any, None]], None],
         stickers_enabled: bool = True,
         max_concurrent: int = DEFAULT_MAX_CONCURRENT,
+        owed: OwedReadings | None = None,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self._blobs = blobs
         self._store = store
@@ -81,8 +105,10 @@ class MediaComprehension:
         # See `_run`: the bound is on the COUNT of in-flight reads, because
         # each one holds a decrypted blob and its base64 copy.
         self._slots = asyncio.Semaphore(max(1, max_concurrent))
+        self._owed = owed
+        self._clock = clock
 
-    def schedule(
+    async def schedule(
         self,
         *,
         subjects: tuple[Subject, ...],
@@ -92,10 +118,11 @@ class MediaComprehension:
         timestamp: int,
     ) -> None:
         """Schedule reads after custody so every subject has retrievable bytes without blocking
-        ingest."""
+        ingest. Each is marked as owed first, because the spawned read dies with the process."""
         for subject in subjects:
             if subject.label == "sticker" and not self._stickers_enabled:
                 continue
+            await self._owe(subject, platform=platform, conversation_id=conversation_id)
             if subject.blob.sha256 in self._inflight:
                 continue
             self._inflight.add(subject.blob.sha256)
@@ -103,6 +130,48 @@ class MediaComprehension:
                 subject=subject, platform=platform,
                 conversation_id=conversation_id, person=person, timestamp=timestamp,
             ))
+
+    async def run(self) -> None:
+        """Read what a stopped process or an outage left unread, at start and every minute."""
+        while True:
+            try:
+                await self.read_due()
+            except Exception:
+                log.exception("looking for owed readings failed")
+                self._metrics.inc("nora_errors_total", stage="owed_readings")
+            await asyncio.sleep(LOOK_SECONDS)
+
+    async def read_due(self) -> None:
+        """Read the due items one after another, so arriving media keeps the other slots."""
+        if self._owed is None:
+            return
+        for item in await self._owed.due_readings(now_ms=self._now_ms(), limit=DUE_PER_LOOK):
+            if item.sha256 in self._inflight:
+                continue
+            self._inflight.add(item.sha256)
+            await self._run(
+                subject=Subject(
+                    blob=MediaBlob(item.sha256, item.media_type, item.size), label=item.label,
+                    transcript=item.content if item.label in CONTENT_LABELS else "",
+                ),
+                platform=item.platform, conversation_id=item.conversation_id, person=None,
+                timestamp=0,
+            )
+
+    async def _owe(self, subject: Subject, *, platform: str, conversation_id: str) -> None:
+        """Mark a readable subject as owed; a failure costs only the later tries."""
+        if self._owed is None or not _readable(subject.blob):
+            return
+        try:
+            await self._owed.owe(
+                sha256=subject.blob.sha256, label=subject.label, platform=platform,
+                conversation_id=conversation_id, now_ms=self._now_ms(), most_tries=MOST_TRIES,
+            )
+        except Exception:
+            log.exception("could not mark %s as owed a reading", subject.blob.handle)
+
+    def _now_ms(self) -> int:
+        return int(self._clock() * 1000)
 
     async def perceive(
         self, *, subject: Subject, platform: str, context: str = "",
@@ -136,7 +205,7 @@ class MediaComprehension:
                 await self._read(
                     subject=subject, platform=platform,
                     conversation_id=conversation_id, person=person,
-                    timestamp=timestamp,
+                    timestamp=timestamp, owed=self._owed,
                 )
         except Exception:
             log.exception("media comprehension failed for %s", subject.blob.handle)
@@ -147,6 +216,7 @@ class MediaComprehension:
     async def _read(
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
+        owed: OwedReadings | None = None,
     ) -> Perceived:
         """Run one bounded read under its own trace root."""
         try:
@@ -166,7 +236,7 @@ class MediaComprehension:
                 return await self._comprehend(
                     subject=subject, platform=platform,
                     conversation_id=conversation_id, person=person,
-                    timestamp=timestamp, context=context,
+                    timestamp=timestamp, context=context, owed=owed,
                 )
         except Exception:
             log.exception("media comprehension failed for %s", subject.blob.handle)
@@ -175,10 +245,10 @@ class MediaComprehension:
     async def _comprehend(
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
+        owed: OwedReadings | None = None,
     ) -> Perceived:
         blob, label = subject.blob, subject.label
-        top = blob.media_type.partition("/")[0].lower()
-        if top not in COMPREHENSIBLE_TOPS:
+        if not _readable(blob):
             # A REAL answer about these bytes, not a failure: nothing here will
             # ever read a PDF, and saying so is what stops the job retrying it
             # on every future sighting.
@@ -192,7 +262,57 @@ class MediaComprehension:
         if existing is not None and self._already_read(existing, label):
             # Avoid counting duplicate sightings as successful reads when no comprehension ran.
             return self._count(platform, label, "nothing_found", "already_read")
+        if owed is None:
+            return await self._look(subject, existing, platform=platform, context=context)
+        now_ms = self._now_ms()
+        turn = await owed.take_turn(
+            sha256=blob.sha256, now_ms=now_ms, until_ms=now_ms + TURN_SECONDS * 1000)
+        if turn is None:
+            return self._count(platform, label, "unavailable", "in_flight")
+        seen = await self._look_in_turn(subject, existing, turn, platform=platform)
+        if seen.status != "ok":
+            await self._put_back(owed, subject, turn, seen.reason)
+        return seen
 
+    async def _look_in_turn(
+        self, subject: Subject, existing: MediaObject | None, turn: Turn, *, platform: str,
+    ) -> Perceived:
+        """One try at an owed reading; every way it can fail comes back as a reason."""
+        label = subject.label
+        if self._now_ms() - turn.since_ms > TOO_OLD_SECONDS * 1000:
+            return self._count(platform, label, "unavailable", "too_old")
+        if label == "sticker" and not self._stickers_enabled:
+            return self._count(platform, label, "unavailable", "disabled")
+        try:
+            async with asyncio.timeout(READ_SECONDS):
+                return await self._look(subject, existing, platform=platform)
+        except TimeoutError:
+            return self._count(platform, label, "unavailable", "timeout")
+        except Exception:
+            log.exception("media comprehension failed for %s", subject.blob.handle)
+            return self._count(platform, label, "unavailable", "error")
+
+    async def _put_back(
+        self, owed: OwedReadings, subject: Subject, turn: Turn, reason: str,
+    ) -> None:
+        """Set the next try, or give up when no later one could end differently."""
+        wordless = subject.label in CONTENT_LABELS and not subject.transcript
+        final = reason in FINAL_REASONS or wordless or turn.tries >= MOST_TRIES
+        if final:
+            log.warning("gave up reading %s after %d tries: %s",
+                        subject.blob.handle, turn.tries, reason)
+        await owed.put_back(
+            sha256=subject.blob.sha256, tries=turn.tries, reason=reason,
+            due_ms=None if final
+            else self._now_ms() + AGAIN_AFTER_SECONDS[turn.tries - 1] * 1000,
+        )
+
+    async def _look(
+        self, subject: Subject, existing: MediaObject | None, *, platform: str,
+        context: str = "",
+    ) -> Perceived:
+        """Ask the model about one unread subject and store what it says."""
+        blob, label = subject.blob, subject.label
         started = time.perf_counter()
         if label in CONTENT_LABELS:
             result = await self._read_transcript(subject)

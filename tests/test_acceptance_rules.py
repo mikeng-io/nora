@@ -415,7 +415,7 @@ async def test_r51_a_media_description_is_never_invented():
             blobs=blobs, store=store, interpreter=interpreter,
             metrics=metrics, spawn=spawn,
         )
-        job.schedule(
+        await job.schedule(
             subjects=(subject,), platform="signal", conversation_id="g1",
             person=None, timestamp=1700,
         )
@@ -438,7 +438,7 @@ async def test_r51_a_media_description_is_never_invented():
         blobs=blobs, store=store, interpreter=FakeMediaInterpreter("a cartoon cat"),
         metrics=Metrics(), spawn=spawn,
     )
-    job.schedule(
+    await job.schedule(
         subjects=(subject,), platform="signal", conversation_id="g1",
         person=None, timestamp=1700,
     )
