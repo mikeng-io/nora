@@ -117,7 +117,8 @@ ENGINE_SQL_OWNERS = (
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom; no row goes to a model.
     | {("nora.memory.adapters.query_engine_days", name)
-       for name in ("_computed", "_place", "_episodes", "_trip")}
+       for name in ("_computed", "_place", "_episodes", "_trip", "SqlPastDays.episodes",
+                    "SqlPastDays.trip")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {

@@ -270,7 +270,7 @@ class PastDayReads:
         asker = people.get(viewer) or await self._asker(viewer)
         allowed: dict[str, Allowed] = {}
         for person_id, person in chosen.items():
-            allowed[person_id] = allowed_times(asker, person, spans).since(kept)
+            allowed[person_id] = allowed_times(asker, person, spans).kept_from(kept)
         targets = sorted({
             EpisodeTarget(p.person_id, p.subject_ids, g.circle_id, g.unit)
             for p in chosen.values() for g in allowed[p.person_id].grants

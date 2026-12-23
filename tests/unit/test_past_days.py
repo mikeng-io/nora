@@ -62,6 +62,6 @@ def test_a_trip_that_access_covers_only_in_part_is_not_shown_at_all() -> None:
 
 
 def test_what_was_allowed_before_positions_were_kept_becomes_unknown() -> None:
-    assert ALWAYS.since(60 * MINUTE) == Allowed(
+    assert ALWAYS.kept_from(60 * MINUTE) == Allowed(
         (Grant("c1", "family", 60 * MINUTE, END),), ((0, 60 * MINUTE),))
-    assert ALWAYS.since(-1) == ALWAYS
+    assert ALWAYS.kept_from(-1) == ALWAYS

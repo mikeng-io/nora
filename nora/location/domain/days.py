@@ -62,7 +62,7 @@ class Allowed:
     grants: tuple[Grant, ...]
     unknown: tuple[Interval, ...]
 
-    def since(self, kept_ms: int) -> Allowed:
+    def kept_from(self, kept_ms: int) -> Allowed:
         """The same where positions are still kept; what was allowed before that is unknown."""
         return Allowed(
             grants=tuple(replace(g, from_ms=max(g.from_ms, kept_ms))

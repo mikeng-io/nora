@@ -137,9 +137,9 @@ export function positions(now = clockNow()): S["positions.list"] {
     return { coordinate: { latitude, longitude, accuracy_m: 20 }, taken_at: new Date(taken).toISOString(), age_seconds: Math.round((now.getTime() - taken) / 1000), stale: lost !== null, driving };
   };
   return ok(page([
-    { person_id: you.id, name: you.name, sharing: "sharing", position: reading(you.id, null) },
-    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(theo.id, true, quiet()) },
-    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(mei.id, null) },
-    { person_id: ravi.id, name: ravi.name, sharing: "not_sharing", position: null },
+    { person_id: you.id, name: you.name, sharing: "sharing", position: reading(you.id, null), place: null, since: null },
+    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(theo.id, true, quiet()), place: null, since: null },
+    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(mei.id, null), place: null, since: null },
+    { person_id: ravi.id, name: ravi.name, sharing: "not_sharing", position: null, place: null, since: null },
   ]));
 }
