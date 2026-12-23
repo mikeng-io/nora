@@ -4,7 +4,7 @@ import { nothing, ok, page, people } from "./common";
 import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { holderList, resourceList, statementList } from "./manage";
+import { changeList, holderList, peopleList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
@@ -34,11 +34,13 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["POST", /^\/v1\/management\/queries$/, async (_m, r) => {
-    const { within, words, cursor, limit } = (await r.json()) as { within: string; words: string; cursor: string | null; limit: number };
-    return paged(holderList(within, { named: words, cursor, limit }));
+    const { collection, within, words, cursor, limit } = (await r.json()) as { collection: "subjects" | "people"; within: string; words: string; cursor: string | null; limit: number };
+    return paged((collection === "people" ? peopleList : holderList)(within, { named: words, cursor, limit }));
   }],
   // The sample's days are made on this device's own clock, so that is the one it names.
   ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400 }], "id")))],
+  ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],

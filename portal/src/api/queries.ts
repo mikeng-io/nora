@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
 import { sampled } from "./demo";
-import { holders, keepers, places, standing } from "./managed";
+import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
 import { pace } from "../now";
 import { proposed, type Me, type Read } from "./proposed";
@@ -121,7 +121,16 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   }),
-  /** What was given to somebody and taken back within a place, newest first. */
-  managedChanges: (within: string, person: string) => queryOptions({ queryKey: ["managed", "changes", within, person], queryFn: () => proposal(proposed.managedChanges(within, person)) }),
-  managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
+  managedPeople: (within: string, named = "") => infiniteQueryOptions({
+    queryKey: ["managed", "people", within, named],
+    queryFn: ({ pageParam }) => people(within, named, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
+  managedChanges: (within: string, person: string) => infiniteQueryOptions({
+    queryKey: ["managed", "changes", within, person],
+    queryFn: ({ pageParam }) => changes(within, person, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
 };

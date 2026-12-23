@@ -1,11 +1,11 @@
 import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { readable, type Action, type Place, type Statement } from "../api/managed";
-import type { Managed, ManageOp } from "../api/proposed";
+import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
+import type { ManageOp } from "../api/proposed";
 import { Brand } from "../gate/Brand";
 import { parts, t, type MessageKey } from "../i18n";
-import { platformName } from "../shell/people";
+import { nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
 import { above, ALLOWS, changeable, given, inTree, LOOKS_AFTER, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
@@ -39,13 +39,13 @@ function along(e: KeyboardEvent<HTMLElement>) {
 }
 
 /** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. */
-export function Opened({ who, member, unit, places, stands }: { who: Who; member: Managed | undefined; unit: Place; places: Place[]; stands: Stands }) {
+export function Opened({ who, member, unit, places, stands }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands }) {
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState<string | null>(null);
   const me = useMe()?.person.id === who, anyone = who === "anyone", suspended = !!member?.suspended;
-  const name = anyone ? t("manage.anyone") : member?.person.name ?? "";
+  const name = anyone ? t("manage.anyone") : member ? personOf(member) : "";
   const shut: MessageKey = me ? "manage.shutOwn" : "manage.shutHere";
   const does = (at: string, { ops, wanted }: Act) => { setAsked(null); setLast(at); void manage(ops, wanted); };
   const ask = (at: string, act: Act, text: string, go: string | null, ends = false) => setAsked({ ...act, ends, at, text, go, from: document.activeElement });
@@ -159,13 +159,14 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
           <h3>{t("manage.shown")}</h3>
           <p className="small soft">{t("manage.shownNote")}</p>
           {all.filter(({ place }) => readable(place)).map(({ place }) => kept("view", place, called(place), ""))}
+          <Changes who={who} unit={unit} places={places} />
         </div>
       ) : (
         <div>
           {member && member.accounts.length > 0 && (
             <section>
               <h3>{t("manage.accounts")}</h3>
-              <ul className="accounts">{member.accounts.map((a) => <li key={a.platform + a.label} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? platformName(a.platform)}</li>)}</ul>
+              <ul className="accounts">{member.accounts.map((a) => <li key={a.platform} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? (a.phone_ends ? t("manage.phoneEnds", { digits: a.phone_ends }) : platformName(a.platform))}</li>)}</ul>
             </section>
           )}
           {unit.primary && unit.actions.includes("manage_grants") && <section>{kept("direct", unit, t("manage.privately"), t(me ? "manage.privatelyOwn" : "manage.privatelyNote", { name }))}</section>}

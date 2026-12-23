@@ -57,8 +57,13 @@ statements.
   [access](../identity/access.md)'s to say: whoever may only add people sees who is there and
   that the rest is not theirs to read.
 - **Nobody is shown as having nothing before all that stands there is read.** A large unit is read some
-  people at a time, and somebody further on is found by asking Nora for the name. Who looks after the
-  unit is named from the start.
+  people at a time, and somebody further on is found by asking Nora for the name. Who is there and
+  what stands for them are two reads in one order, so a person is drawn once both have come to them.
+  Who looks after the unit is named from the start.
+- **What others changed meanwhile is seen when the page is looked at again.** Whoever no longer looks
+  after a place is told so.
+- **That it is not known whether somebody has a proof is never a no**, and who changed something is
+  named only where Nora knows it.
 
 ## What it shows
 
@@ -101,7 +106,6 @@ statements.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing
   or too old, and then goes on with the act.
 - An act of several steps that stops on the way says that part of it was done.
-
 - After every answer the page reads again what stands, whatever the answer was. While something is
   not in force yet it goes on asking, until it is.
 - Where Nora refuses, the page says why: somebody else was first, nobody else could choose who looks
@@ -121,7 +125,8 @@ she was not given.
 - That two accounts were linked, or a link that is waiting. That is between their holder and
   Nora ([linking](../identity/linking.md)).
 - A full phone number or handle of somebody else, or an account they are seen by only elsewhere:
-  an account is [shown where it is seen](../identity/access.md#reading-access), by its label.
+  an account is [shown where it is seen](../identity/access.md#reading-access), by its label, else
+  by the last four digits of its phone, else by its platform alone.
 - The record of an operation somebody else made: it is
   [read by whoever made it](../api/conventions.md#operations). What was given and taken back is
   read from the statements themselves, by whoever [may read them](../identity/access.md#reading-access).
