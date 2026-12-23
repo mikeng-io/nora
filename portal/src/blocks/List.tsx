@@ -1,13 +1,14 @@
 import { ArrowUpRight, Check, CircleDashed, Clock, Phone, X } from "lucide-react";
-import { use, useEffect, useMemo, useState } from "react";
-import { checklistKey, readTicks, writeTicks } from "../../../app/src/components/documents/checklist-state";
+import { use, useEffect, useMemo, useRef, useState } from "react";
+import { checklistKey } from "../../../app/src/components/documents/checklist-state";
 import { telHref } from "../../../app/src/components/documents/contact-phone";
 import { ownStorage } from "../conversation/unsent";
 import { parts as together, t, tn } from "../i18n";
 import { store } from "../shell/store";
 import { writtenDay } from "../time";
 import { ANSWERS, type Answer, type Props } from "./blocks";
-import { Inside, Out, Photo, Reading } from "./shared";
+import { Inside, Out, Past, Photo, Reading } from "./shared";
+import { lineKeys, lineText, readLines, takeOver, tickKey, writeLines, type Kept } from "./ticks";
 
 type Row = Extract<Props<"List">, { rows: unknown }>["rows"][number];
 
@@ -15,22 +16,43 @@ type Row = Extract<Props<"List">, { rows: unknown }>["rows"][number];
 const made = store(0);
 
 /** Ticks are the reader's own, kept in this browser under who they are and nowhere else. */
-function useTicks(title: string | undefined, all: Row[]) {
-  const { id } = use(Reading);
-  const said = JSON.stringify(all.filter((r) => r.tick).map((r) => r.title));
-  const [key, count] = useMemo(() => { const texts = JSON.parse(said) as string[]; return [checklistKey(id, title, texts), texts.length] as const; }, [id, title, said]);
-  const read = () => new Set(readTicks(ownStorage, key, count));
+function useTicks(title: string | undefined, kept: Kept | undefined, groups: { title: string; note?: string | undefined; rows: Row[] }[]) {
+  const { id, ticks } = use(Reading);
+  const past = use(Past);
+  const said = JSON.stringify(groups.flatMap((g) => g.rows.filter((r) => r.tick).map((r) => [lineText(r, g), r.title])));
+  const pairs = useMemo(() => JSON.parse(said) as [string, string][], [said]);
+  const lines = useMemo(() => lineKeys(pairs.map(([all]) => all)), [pairs]);
+  // A card's ticks are its message's. It gets no document id: that one also says when its charts are drawn.
+  const of = ticks ?? id;
+  const key = of && kept ? tickKey(of, kept.at) : null;
+  const read = () => {
+    // What a card kept by position had no message's name on it, so it is not known which card it was.
+    if (id && key) {
+      // Nor is a tick by position taken over to words that the list has twice: it is not known whose it was.
+      const words = pairs.map(([, w]) => w), one = lines.map((l, i) => (words.indexOf(words[i]!) === words.lastIndexOf(words[i]!) ? l : null));
+      takeOver(ownStorage, checklistKey(id, title, words), key, one, kept!.alone);
+    }
+    return readLines(ownStorage, key);
+  };
   const [ticked, setTicked] = useState(read);
   const turn = made.use();
-  useEffect(() => { setTicked(read()); }, [key, count, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (key) setTicked(read()); }, [key, lines, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lost = useRef(false);
   const flip = (i: number) => {
-    const next = new Set(ticked);
-    if (!next.delete(i)) next.add(i);
+    const line = lines[i]!, on = !ticked.has(line);
+    // From what the device holds, so that another tab's ticks stay. A device that keeps nothing still
+    // shows the tick while the page is open.
+    const held = lost.current ? ticked : readLines(ownStorage, key);
+    // A tick in the document as it is now forgets those of lines it no longer has.
+    const next = new Set(past ? held : lines.filter((l) => held.has(l)));
+    if (on) next.add(line);
+    else next.delete(line);
     setTicked(next);
-    // A device that keeps nothing still shows the tick while the page is open.
-    if (writeTicks(ownStorage, key, [...next]) && readTicks(ownStorage, key, count).length === next.size) made.set(turn + 1);
+    const wrote = writeLines(ownStorage, key, next) ? readLines(ownStorage, key) : null;
+    lost.current = !wrote || wrote.size !== next.size || ![...next].every((l) => wrote.has(l));
+    if (!lost.current) made.set(turn + 1);
   };
-  return { ticked, count, flip };
+  return { done: lines.filter((l) => ticked.has(l)).length, count: lines.length, ticked: (i: number) => ticked.has(lines[i]!), flip };
 }
 
 const ANSWER = { yes: Check, maybe: Clock, no: X, none: CircleDashed };
@@ -41,12 +63,14 @@ export function List({ props }: { props: Props<"List"> }) {
   const groups = "groups" in props ? props.groups : [{ title: "", note: undefined, rows: props.rows }];
   const seats = "groups" in props ? props.seats : undefined;
   const all = groups.flatMap((g) => g.rows);
-  const { ticked, count, flip } = useTicks(props.title, all);
+  const { done, count, ticked, flip } = useTicks(props.title, (props as { kept?: Kept }).kept, groups);
   const nth = new Map(all.filter((r) => r.tick).map((r, i) => [r, i]));
   const answered = (a: Answer) => all.filter((r) => r.answer === a).length;
+  // Who is not coming takes no seat.
+  const taken = (rows: Row[]) => rows.filter((r) => r.answer !== "no").length;
   const told = together([
-    count > 0 && t("block.ticked", { done: ticked.size, all: count }),
-    !!seats && groups.length > 1 && t("block.seats", { taken: all.length, seats: seats * groups.length }),
+    count > 0 && t("block.ticked", { done, all: count }),
+    !!seats && groups.length > 1 && t("block.seats", { taken: taken(all), seats: seats * groups.length }),
     ...("groups" in props ? ANSWERS : []).map((a) => answered(a) > 0 && tn(`block.answered.${a}`, answered(a))),
   ]);
   return (
@@ -54,17 +78,17 @@ export function List({ props }: { props: Props<"List"> }) {
       {(props.title || told) && (
         <p className="bk-top">
           {props.title && <b dir="auto">{props.title}</b>}
-          <span className="small soft" role={count ? "status" : undefined}>{count > 0 && <span className="short">{t("block.of", { value: ticked.size, max: count })}</span>}<span className={count > 0 ? "long" : undefined}>{told}</span></span>
-          {count > 0 && <svg className="ring" viewBox="0 0 24 24" data-all={ticked.size === count || undefined} aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="10" pathLength={1} style={{ strokeDashoffset: 1 - ticked.size / count }} /></svg>}
+          <span className="small soft" role={count ? "status" : undefined}>{count > 0 && <span className="short">{t("block.of", { value: done, max: count })}</span>}<span className={count > 0 ? "long" : undefined}>{told}</span></span>
+          {count > 0 && <svg className="ring" viewBox="0 0 24 24" data-all={done === count || undefined} aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="10" pathLength={1} style={{ strokeDashoffset: 1 - done / count }} /></svg>}
         </p>
       )}
       <div className={"groups" in props ? "bk-groups" : undefined}>
         {groups.map((g, i) => (
           <div key={i} className={"groups" in props && !inside ? "bk-panel" : undefined}>
-            {"groups" in props && <p className="bk-top"><b dir="auto">{g.title}</b>{seats && <span className="small soft">{t("block.seats", { taken: g.rows.length, seats })}</span>}</p>}
+            {"groups" in props && <p className="bk-top"><b dir="auto">{g.title}</b>{seats && <span className="small soft">{t("block.seats", { taken: taken(g.rows), seats })}</span>}</p>}
             {g.note && <p className="small soft" dir="auto">{g.note}</p>}
-            {seats && g.rows.length > seats ? <p className="small danger">{tn("block.over", g.rows.length - seats)}</p> : null}
-            <ul>{g.rows.map((r, j) => <li key={j}><Item row={r} ticked={ticked.has(nth.get(r)!)} flip={() => flip(nth.get(r)!)} /></li>)}</ul>
+            {seats && taken(g.rows) > seats ? <p className="small danger">{tn("block.over", taken(g.rows) - seats)}</p> : null}
+            <ul>{g.rows.map((r, j) => <li key={j}><Item row={r} ticked={ticked(nth.get(r)!)} flip={() => flip(nth.get(r)!)} /></li>)}</ul>
           </div>
         ))}
       </div>
