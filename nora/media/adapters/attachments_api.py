@@ -31,8 +31,10 @@ _ID_MAX_LENGTH = 128
 ATTACHMENTS_DESCRIPTION = (
     "The files people sent in the rooms of a unit that the caller may view now, and in the "
     "caller's own direct rooms there, newest first by when each was sent. Pictures and videos are "
-    "not among them. With `room`, only that room's; one the caller may not view answers like one "
-    "that does not exist."
+    "not among them, nor are the files of a message with a timer or that opens a single time, nor "
+    "one its sender took off again. A page may hold fewer than `limit` and still have a cursor. "
+    "With `room`, only that room's; one the caller may not view answers like one that does not "
+    "exist."
 )
 
 
@@ -74,7 +76,8 @@ class AttachmentBlob(BaseModel):
     key: str = Field(description="What its bytes are read under. It grants nothing.")
     hash: str
     media_type: str = Field(
-        description="What the sender's app called it, which may be wrong; empty when unknown.")
+        description="What the sender's app called it, which may be wrong; empty when unknown, or "
+                    "when it is no plain type.")
     size: int
 
 
@@ -102,7 +105,7 @@ def _to_item(shown: ShownFile) -> AttachmentItem:
         source=DirectSource(kind="direct") if room is None
         else RoomSource(kind="room", room=RoomRef(id=room.id, name=room.name)),
         blob=AttachmentBlob(key=file.key.blob(file.sha256), hash=file.sha256,
-                            media_type=file.media_type, size=file.size))
+                            media_type=shown.media_type, size=file.size))
 
 
 def _mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:

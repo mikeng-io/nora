@@ -746,6 +746,7 @@ class SqlRecordStore:
             if self._exchanges is not None:
                 await self._exchanges.lock_message(conn, message_id)
             await conn.execute(stmt)
+            await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id == message_id)
             if self._exchanges is not None:
                 await self._exchanges.refresh_message(conn, message_id)
             await relink_arriving_targets(

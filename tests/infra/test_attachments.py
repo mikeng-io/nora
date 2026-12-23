@@ -23,6 +23,7 @@ from nora.app.api import build_public_door
 from nora.app.documents_service import room_id, room_label
 from nora.domain.api import ContractName, decode_cursor, encode_cursor
 from nora.domain.authentication import PersonSession
+from nora.domain.blobs import PIECE_BYTES
 from nora.domain.changes import Change, ChangeKind, export_change, media_lost
 from nora.domain.computer_exports import ComputerExport
 from nora.domain.managed import PersonLifecycle, check_unavailable
@@ -124,6 +125,7 @@ class World:
         self, room: tuple[str, str], data: bytes = PDF, *, name: str | None = "plan.pdf",
         kind: str = "application/pdf", by: str | None = "p2", ago: float = 60,
         dm: bool = False, records: Any = None, nora: bool = False, more: tuple[Any, ...] = (),
+        raw: dict[str, Any] | None = None,
     ) -> int:
         """Record a message that carries a file, as ingest does; its id."""
         sha = await self.blobs.put(data=data)
@@ -131,10 +133,20 @@ class World:
         return await (records or self.records).append(
             message=NormalizedMessage(
                 room[0], room[1], "dm" if dm else "group", room[1] if dm else f"sender-{by}",
-                None, int(at.timestamp() * 1000), "[document]", {},
+                None, int(at.timestamp() * 1000), "[document]", raw or {},
                 admitted_unit="u1" if dm else None,  # Admission places a direct line.
                 media_blobs=(MediaBlob(sha, kind, len(data), name), *more)),
             person_id=by, is_nora=nora, delivery_status=DeliveryStatus.SENT)
+
+    async def edit(self, message: int, raw: dict[str, Any]) -> None:
+        await self.records.append_edit(message_id=message, message=NormalizedMessage(
+            *SIGNAL, "group", "sender-p2", None, int(self.now.timestamp() * 1000), "new words",
+            raw))
+
+    async def store(self, message: int, **columns: Any) -> None:
+        """What an older version, or a fault, may have left in a row."""
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == message).values(columns))
 
     async def get(self, path: str, viewer: str) -> Any:
         return await self.http.get(path, headers={"Authorization": f"Bearer token-{viewer}"})
@@ -166,7 +178,7 @@ class World:
 
     async def nowhere(self, keys: tuple[str, str], viewer: str = "p1") -> None:
         """The item and its bytes answer exactly as those of a file nobody ever sent."""
-        never = [encode_cursor({**decode_cursor(key), "a": 999_999_999}) for key in keys]
+        never = [encode_cursor({**decode_cursor(key), "a": "0" * 64}) for key in keys]
         found, none = await self.one(keys[0], viewer), await self.one(never[0], viewer)
         assert told(found) == told(none) and found["outcome"] == "nothing_found"
         (status, body, _), (missing, other, _) = [
@@ -435,6 +447,8 @@ async def test_what_nora_sent_is_not_a_file_somebody_sent(world: World) -> None:
 
 @pytest.mark.parametrize(("name", "shown"), [
     ("+852 0000 0009.vcf", None), ("unsayable.pdf", None), (None, None),
+    ("+852_0000_0009.vcf", None), ("+852/00000009.vcf", None), ("+852\\0000 0009.vcf", None),
+    ("+852 0000 0009/plan.pdf", None), ("2025.12.報告", "2025.12.報告"),
     ("../../etc/plan.pdf", "plan.pdf"), ("a\u202efdp.exe", "afdp.exe"), ("計劃.pdf", "計劃.pdf"),
 ])
 async def test_a_name_is_shown_as_plain_text_and_never_with_a_number(
@@ -448,6 +462,175 @@ async def test_a_name_is_shown_as_plain_text_and_never_with_a_number(
     # RFC 6266: the name in its own script, beside a plain one for who cannot read it.
     own = "; filename*=UTF-8''%E8%A8%88%E5%8A%83.pdf"
     assert (own in saved) is (shown == "計劃.pdf"), saved
+
+
+@pytest.mark.parametrize(("kind", "shown"), [
+    ("Text/Plain; charset=utf-8", "text/plain"), ("image/svg+xml", "image/svg+xml"),
+    ("text/+852 0000 0009 \u202e", ""), ("text/x+85200000009", ""), ("words", ""),
+    ("text/" + "x" * 200, ""), ("", ""),
+])
+async def test_the_declared_type_is_a_plain_type_or_nothing(
+    world: World, kind: str, shown: str,
+) -> None:
+    await world.send(SIGNAL, kind=kind)
+    assert [i["blob"]["media_type"] for i in await world.items()] == [shown]
+
+
+def _signal(kind: str = "dataMessage", **data: Any) -> dict[str, Any]:
+    """An envelope as signal-cli gives it over its socket."""
+    sent: dict[str, Any] = {"timestamp": 1, "expiresInSeconds": 0, **data}
+    return {"method": "receive", "params": {"envelope": {
+        "source": "generated",
+        kind: sent if kind == "dataMessage" else {"dataMessage": sent}}}}
+
+
+@pytest.mark.parametrize("raw", [
+    _signal(expiresInSeconds=3600), _signal(viewOnce=True), {"disappearing": True},
+    {"view_once": True}, {"media": {"kind": "one_time", "one_time": True}},
+])
+async def test_a_file_its_sender_meant_to_vanish_is_not_shown_and_nobody_is_told(
+    world: World, heard: _Heard, raw: dict[str, Any],
+) -> None:
+    message = await world.send(SIGNAL)
+    keys = await world.keys()
+    empty = told(await world.list("p1", room=world.rooms(*TELEGRAM)))
+    await world.store(message, raw_json=json.dumps(raw))
+    assert told(await world.list("p1", room=world.rooms(*SIGNAL))) == empty
+    await world.nowhere(keys)
+    await _published(world, heard)
+    await world.send(SIGNAL, PDF + b"2", raw=raw)
+    assert await world.items() == [] and await _published(world, heard) == []
+
+
+@pytest.mark.parametrize("raw", [
+    _signal(viewOnce=False), {"disappearing": False, "view_once": False},
+    {"type": "message", "media": []},  # The WhatsApp bridge's, from before it said.
+])
+async def test_a_file_of_a_message_that_stays_is_shown(world: World, raw: dict[str, Any]) -> None:
+    await world.send(SIGNAL, raw=raw)
+    await world.keys()
+
+
+def _ids(*ids: int) -> dict[str, Any]:
+    return {"attachment_ids": list(ids), "sticker_ids": []}
+
+
+def _sent(*ids: str) -> list[dict[str, str]]:
+    return [{"id": one} for one in ids]
+
+
+@pytest.mark.parametrize(("sent", "edited", "left", "complete"), [
+    (_ids(1, 2), _ids(1, 2), ["first", "second"], True),
+    (_ids(1, 2), _ids(2), ["second"], True),
+    (_ids(1, 2), _ids(2, 3), ["second"], True),
+    (_ids(1, 2), _ids(), [], True),
+    ({}, _ids(), [], True),
+    (_ids(1, 2, 3), _ids(1, 2), [], False),  # One was never held: nobody knows which.
+    ({}, _ids(1), [], False),
+    (_ids(1, 2), {}, [], False),
+    (_signal(attachments=_sent("a", "b")),
+     _signal("editMessage", attachments=_sent("a", "b")), ["first", "second"], True),
+    (_signal(attachments=_sent("a", "b")),
+     _signal("editMessage", attachments=_sent("b")), ["second"], True),
+    (_signal(attachments=_sent("a", "b")), _signal("editMessage"), [], False),
+])
+async def test_a_file_its_sender_took_off_by_an_edit_is_gone(
+    world: World, heard: _Heard, sent: dict[str, Any], edited: dict[str, Any], left: list[str],
+    complete: bool,
+) -> None:
+    second = MediaBlob(await world.blobs.put(data=b"second"), "text/plain", 6, "second")
+    message = await world.send(SIGNAL, name="first", more=(second,), raw=sent)
+    before = {i["name"]: (i["id"], i["blob"]["key"]) for i in await world.items()}
+    await _published(world, heard)
+    await world.edit(message, _ids())  # Only the newest edit counts.
+    await world.edit(message, edited)
+    page = (await world.list())["payload"]
+    assert ([i["name"] for i in page["items"]], page["complete"]) == (left, complete)
+    for name in set(before) - set(left):
+        await world.nowhere(before[name])
+    assert set(await _published(world, heard)) == {_change("u1", *SIGNAL, lost=True)}
+
+
+@pytest.mark.parametrize(("name", "kind"), [
+    ("a\x00b.pdf", "application/pdf"), ("a\ud800b.pdf", "application/pdf"), ("ab.pdf", "text/\x00"),
+])
+async def test_a_name_the_database_cannot_read_is_recorded_without_it(
+    world: World, name: str, kind: str,
+) -> None:
+    await world.send(SIGNAL, name=name, kind=kind)
+    assert [i["name"] for i in await world.items()] == ["ab.pdf"]
+
+
+@pytest.mark.parametrize("columns", [
+    {"media_json": '[{"sha256": "' + "0" * 64 + '", "size": 1, "filename": "a\\u0000"}]'},
+    {"media_json": "not json"}, {"media_json": '{"sha256": 1}'}, {"media_json": "[7]"},
+    {"media_json": '[{"sha256": "' + "0" * 64 + '", "size": "many"}]'},
+    {"raw_json": '{"name": "a\\u0000"}'}, {"raw_json": None}, {"ts": 2**60},
+])
+async def test_a_row_that_cannot_be_read_is_said_to_be_missing_and_takes_nothing_with_it(
+    world: World, columns: dict[str, Any],
+) -> None:
+    odd = await world.send(SIGNAL, name="odd.pdf", ago=60)
+    [item] = await world.items()
+    await world.store(odd, **columns)
+    await world.send(TELEGRAM, PDF + b"2", name="fine.pdf", ago=90)
+    pages, cursor = [], None
+    while not pages or cursor:
+        page = (await world.list(limit=1, **({"cursor": cursor} if cursor else {})))["payload"]
+        pages.append(([i["name"] for i in page["items"]], page["complete"]))
+        cursor = page["next_cursor"]
+    assert pages == [([], False), (["fine.pdf"], True)]
+    assert (await world.one(item["id"]))["outcome"] == "nothing_found"
+
+
+async def test_no_id_tells_the_number_of_a_row_and_a_made_up_one_finds_nothing(
+    world: World,
+) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "SELECT setval(pg_get_serial_sequence('messages', 'id'), 700000)"))
+    message = await world.send(SIGNAL, name="1", ago=10)
+    assert message > 700_000
+    await world.send(SIGNAL, PDF + b"2", name="2", ago=20)
+    page = (await world.list(limit=1))["payload"]
+    [item] = page["items"]
+    for key in (item["id"], item["blob"]["key"], page["next_cursor"]):
+        assert str(message) not in json.dumps(decode_cursor(key))
+    assert len(item["id"]) <= 128
+    for made_up in ({"a": 2**62}, {"a": 1}, {"a": "x"}, {"n": 2**31}, {"n": 2**80}, {"n": 0}):
+        for path in ("attachments", "blobs"):
+            key = item["id"] if path == "attachments" else item["blob"]["key"]
+            made = encode_cursor({**decode_cursor(key), **made_up})
+            answer = await (await world.get(f"/v1/files/{path}/{made}", "p1")).json()
+            assert answer["outcome"] == "nothing_found", (made_up, path)
+
+
+async def test_a_message_is_recorded_though_nobody_could_be_told(
+    world: World, heard: _Heard, monkeypatch: pytest.MonkeyPatch, caplog: Any,
+) -> None:
+    async def broken(conn: Any, _change: Any) -> None:
+        await conn.execute(sa.text("SELECT 'generated words' / 0"))
+
+    monkeypatch.setattr("nora.infra.sql.attachment_notices.publish", broken)
+    message = await world.send(SIGNAL)
+    assert [i["name"] for i in await world.items()] == ["plan.pdf"]
+    await world.edit(message, {})
+    await _removed(world, message)
+    assert await world.items() == []
+    assert "no word of a changed file" in caplog.text and "generated words" not in caplog.text
+
+
+@pytest.mark.parametrize(("tracks", "status"), [((b"soun",), 200), ((b"soun", b"vide"), 404)])
+async def test_a_film_called_sound_is_not_sent_and_a_recording_is(
+    world: World, tracks: tuple[bytes, ...], status: int,
+) -> None:
+    data = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 12 + b"".join(
+        b"\x00\x00\x00\x21hdlr" + b"\x00" * 8 + kind + b"\x00" * 13 for kind in tracks)
+    # The last track's mark lies across the end of the first piece that is read.
+    data = data[:24] + b"\x01" * (PIECE_BYTES - len(data) + 14) + data[24:]
+    await world.send(SIGNAL, data, name="voice.m4a", kind="audio/mp4")
+    [item] = await world.items()
+    assert (await world.bytes(item["blob"]["key"]))[0] == status
 
 
 async def test_a_sender_who_may_not_be_named_is_nobody(world: World) -> None:
@@ -472,7 +655,8 @@ async def test_a_walk_gives_every_file_once_newest_first(world: World) -> None:
         seen += [i["name"] for i in page["items"]]
         if (cursor := page["next_cursor"]) is None:
             break
-    assert seen == ["1", "2", "3", "4", "5"]
+    # One message's files stay together, whichever of the two messages comes first.
+    assert seen in (["1", "2", "3", "4", "5"], ["1", "4", "2", "3", "5"])
     first = (await world.list(limit=1))["payload"]["next_cursor"]
     refused = await world.get(f"/v1/files/attachments?unit=u2&cursor={first}", "p1")
     assert refused.status == 400

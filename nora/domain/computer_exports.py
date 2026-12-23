@@ -89,7 +89,8 @@ _UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 #: What no name holds, in any script; what is unprintable is dropped as well.
 _BREAKS_A_NAME = re.compile(r"[/\\\\\"']+")
 _NAME_CHARS = 120
-_SUFFIX_CHARS = 16
+#: A file's type at the end of its name; any other text after a dot belongs to the name.
+_ENDING = re.compile(r"\.[A-Za-z0-9]{1,16}\Z")
 
 
 def is_inline(media_type: str) -> bool:
@@ -284,16 +285,16 @@ def file_names(title: str, path: str) -> tuple[str, str]:
     plain ASCII one, and `title` in its own script. Neither is empty or only a suffix, and none
     holds a slash, a quote, a control character or one that changes the direction of text."""
     base = path.rsplit("/", 1)[-1]
-    suffix = "." + base.rsplit(".", 1)[-1] if "." in base.lstrip(".") else ""
+    ending = _ENDING.search(base.lstrip("."))
+    suffix = ending[0] if ending else ""
     if suffix and title.lower().endswith(suffix.lower()):
         title, suffix = title[:-len(suffix)], title[-len(suffix):]
-    ending = _UNSAFE_NAME.sub("_", suffix)[:_SUFFIX_CHARS]
     # Capped too: the portal repeats a name of at most 160 characters, and falls
     # back to "file" (losing the suffix) past that.
     plain = _UNSAFE_NAME.sub("_", title).strip("._-")[:_NAME_CHARS] or "file"
     shown = "".join(c for c in _BREAKS_A_NAME.sub("_", title) if c.isprintable())
     own = shown.strip(" ._")[:_NAME_CHARS] or plain
-    return plain + ending, own + ending
+    return plain + suffix, own + suffix
 
 
 def normalise_export(export: ComputerExport) -> ComputerExport:

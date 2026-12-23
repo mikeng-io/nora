@@ -573,16 +573,21 @@ def placeholder_suffix(
     )
 
 
+#: What a sender's text may hold and Postgres cannot read back as JSON.
+_NOT_STORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
 def media_json(blobs: tuple[MediaBlob, ...]) -> str | None:
-    """Encode held attachments consistently across stores. None means no bytes were retained."""
+    """Encode held attachments consistently across stores. None means no bytes were retained.
+    A sender's name and type lose what the database could not read as JSON."""
     if not blobs:
         return None
     return json.dumps([
         {
             "sha256": blob.sha256,
-            "media_type": blob.media_type,
+            "media_type": _NOT_STORABLE.sub("", blob.media_type),
             "size": blob.size,
-            "filename": blob.filename,
+            "filename": blob.filename and _NOT_STORABLE.sub("", blob.filename),
             **({"role": blob.role} if blob.role else {}),
         }
         for blob in blobs

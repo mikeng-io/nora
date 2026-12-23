@@ -98,13 +98,25 @@ downloaded in the portal, with its name, who sent it and when.
   nobody else. A room is always named with its platform: two platforms may use one id.
 - **It goes with its message.** A message that was removed, forgotten or expired, or a file
   revoked in the unit, has no file.
+- **What its sender meant to vanish is not among them**: the files of a message with a timer, or
+  of one that opens a single time, are neither listed nor sent, though the record holds them. The
+  message's own envelope says so. WhatsApp's from before its bridge passed this on do not, and
+  their files stay listed.
+- **One its sender took off by editing the message is gone.** The newest edit's files are compared
+  with the original's. Where the two cannot settle which were kept, none of them is shown and the
+  list says it is not complete.
+- **One odd row takes nothing else away.** What cannot be read is passed over, and the page that
+  passed it over says it is not complete.
 - **Who hears that something changed** follows who may see it: a group room's, whoever may view
-  the room; a direct room's, its holder. The notice never holds a direct room's address.
-- **Its name is shown as text, never trusted.** One that holds a phone number or a key is left out.
+  the room; a direct room's, its holder. The notice never holds a direct room's address. A message is
+  written whether or not anybody could be told.
+- **Its name is shown as text, never trusted.** One that holds a phone number or a key is left out,
+  wherever in it that stands. The type its sender's app gave is shown only when it is a plain type.
 - **It leaves only as a download**, typed by its own beginning and never by what its sender said. A
   page or a drawing that could run in a browser has no type at all.
 - **Pictures and videos are not among them**, and one sent under another type is not handed out:
-  the original may still say where it was taken.
+  the original may still say where it was taken. Its own bytes tell which it is: a file whose
+  tracks are all sound leaves, one that has a picture track does not.
 
 ## The evaluation harness reads, and nothing more
 

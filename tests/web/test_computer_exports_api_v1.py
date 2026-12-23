@@ -18,7 +18,7 @@ from nora.computer.app import export_reads
 from nora.computer.app.export_reads import encode_export_key
 from nora.domain.api import encode_cursor
 from nora.domain.blobs import PIECE_BYTES, CheckedBlob, HeldBlob
-from nora.domain.computer_exports import ComputerExport
+from nora.domain.computer_exports import ComputerExport, file_names
 from nora.testing import FakeBlobStore, FakeComputerExportStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore
@@ -186,6 +186,7 @@ async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_
     ("../../旅/etc", "etc.pdf", "旅_etc.pdf"),
     ("\u202e\r\n", "file.pdf", "file.pdf"),
     ("長" * 400, "file.pdf", "長" * 120 + ".pdf"),
+    ("會議.最終版", "file.pdf", "會議.最終版.pdf"),
 ])
 async def test_a_download_is_saved_under_its_title_in_any_script_and_never_breaks_the_header(
     aiohttp_client: Any, title: str, plain: str, own: str,
@@ -200,6 +201,15 @@ async def test_a_download_is_saved_under_its_title_in_any_script_and_never_break
     assert first == f'attachment; filename="{plain}"'
     assert (unquote(encoded) if encoded else plain) == own
     assert header.isascii() and header.count('"') == 2 and "Set-Cookie" not in response.headers
+
+
+@pytest.mark.parametrize(("name", "names"), [
+    ("會議.最終版", ("file", "會議.最終版")),
+    ("2025.12.報告", ("2025.12", "2025.12.報告")),
+    ("計劃.tar.gz", ("tar.gz", "計劃.tar.gz")),
+])
+def test_only_a_type_is_the_end_of_a_name(name: str, names: tuple[str, str]) -> None:
+    assert file_names(name, name) == names
 
 
 async def test_access_lost_while_the_bytes_load_releases_nothing(aiohttp_client: Any) -> None:

@@ -503,6 +503,8 @@ test('extracts a group text message with LID sender resolved to phone', () => {
     tags_everyone: false,
     quoted: null,
     media: [],
+    disappearing: false,
+    view_once: false,
     edit_of: null,
   });
 });
@@ -734,6 +736,25 @@ test('ephemeral wrappers are unwrapped before extraction', () => {
     message: { ephemeralMessage: { message: { conversation: 'disappearing' } } },
   }, {});
   assert.equal(event.text, 'disappearing');
+});
+
+test('a message says whether its sender meant it to vanish', () => {
+  const said = (message, more = {}) => {
+    const event = extractMessageEvent({
+      key: { id: 'V1', remoteJid: '152099@g.us', participant: '1@s.whatsapp.net' },
+      messageTimestamp: 1756963200, message, ...more,
+    }, {});
+    return [event.disappearing, event.view_once];
+  };
+  const documentMessage = { mimetype: 'application/pdf' };
+  assert.deepEqual(said({ documentMessage }), [false, false]);
+  assert.deepEqual(said({ documentMessage: { ...documentMessage, contextInfo: { expiration: 0 } } }), [false, false]);
+  assert.deepEqual(said({ documentMessage: { ...documentMessage, contextInfo: { expiration: 86400 } } }), [true, false]);
+  assert.deepEqual(said({ ephemeralMessage: { message: { documentMessage } } }), [true, false]);
+  assert.deepEqual(said({ documentMessage }, { ephemeralDuration: 86400 }), [true, false]);
+  assert.deepEqual(said({ viewOnceMessageV2Extension: { message: { audioMessage: {} } } }), [false, true]);
+  assert.deepEqual(said({ audioMessage: { viewOnce: true } }), [false, true]);
+  assert.deepEqual(said({ ephemeralMessage: { message: { viewOnceMessageV2: { message: { imageMessage: {} } } } } }), [true, true]);
 });
 
 // -- Outbound media payload ----------------------------------------------------------------

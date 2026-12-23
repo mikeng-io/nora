@@ -15,7 +15,7 @@ from uuid import uuid4
 from nora.app.api import private_routes, public_routes
 from nora.media import AttachmentReads, GalleryReads
 from nora.media.app.attachments import Authority
-from nora.media.domain.attachments import FileKey, SentFile
+from nora.media.domain.attachments import FileKey, FilePage, FilePlace, SentFile
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory.app.member_posts import PostPeople, SeenPosts
 from nora.music.app.reads import MusicReads
@@ -224,11 +224,12 @@ async def _media(_env: dict[str, Any]) -> list[Page]:
 class _HeldFiles:
     """Three files of one direct room."""
 
-    async def page(self, _scope: Any, *, after: Any, limit: int) -> tuple[Any, bool]:
-        rows = tuple(SentFile(FileKey(n, 1), UNIT, 9 - n, None, None, "0" * 64, "", 1, None)
-                     for n in (1, 2, 3))
-        left = rows if after is None else rows[after.key.message:]
-        return left[:limit], True
+    async def page(self, _scope: Any, *, after: Any, limit: int) -> FilePage:
+        start = 0 if after is None else after.key.position
+        rows = tuple(SentFile(FileKey("0" * 64, n), NOW, None, None, "0" * 64, "", 1, None)
+                     for n in range(start + 1, 4))
+        more = len(rows) > limit
+        return FilePage(rows[:limit], FilePlace(UNIT, 9, rows[limit - 1].key) if more else None)
 
 
 async def _attachments(_env: dict[str, Any]) -> list[Page]:

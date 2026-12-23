@@ -5,7 +5,9 @@ what does not exist. Nothing here logs a hash, a name or a room."""
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Awaitable, Callable, Collection, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, TypeVar
@@ -16,6 +18,7 @@ from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import file_names
 from nora.domain.managed import CheckResult
 from nora.media.domain.attachments import (
+    TRACK_BYTES,
     AttachmentStore,
     FilePlace,
     FileScope,
@@ -23,7 +26,9 @@ from nora.media.domain.attachments import (
     SentFile,
     decode_blob,
     decode_file,
+    holds_tracks,
     served_type,
+    tracks_in,
 )
 
 log = logging.getLogger("nora.media.attachments")
@@ -35,6 +40,9 @@ _BLOBS_SOURCE = "files.attachment_blobs"
 _ORDER = "sent_at desc,id"
 #: The most of a file's name that is shown.
 _NAME_CHARS = 200
+_AS_SPACES = str.maketrans("_/\\", "   ")
+#: RFC 6838, 4.2: a registered name, and no parameter.
+_MIME = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}")
 
 
 class Named(Protocol):
@@ -85,6 +93,7 @@ class ShownFile:
 
     file: SentFile
     name: str | None
+    media_type: str
     sender: Named | None
     room: ShownRoom | None
 
@@ -106,6 +115,17 @@ class _NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not
 
 class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
     """Access or the bytes could not be read, or access changed meanwhile."""
+
+
+async def _tracks(blob: CheckedBlob) -> set[bytes]:
+    """The kinds of track anywhere in a file, which may name them at its end."""
+    found: set[bytes] = set()
+    before = b""
+    async with aclosing(blob.pieces(0, blob.size)) as pieces:
+        async for piece in pieces:
+            found |= tracks_in(before + piece)
+            before = piece[-TRACK_BYTES:]
+    return found
 
 
 def _now_utc() -> datetime:
@@ -178,21 +198,32 @@ class AttachmentReads:
         senders = {file.sender for file in files if file.sender}
         people = await self._authority.people(sorted(senders)) if senders else {}
         return tuple(ShownFile(
-            file, self._name(file.name), people.get(file.sender or ""),
+            file, self._name(file.name), self._type(file.media_type), people.get(file.sender or ""),
             None if file.room is None else ShownRoom(
                 self._id_of(file.room),
                 self._authority.room_name(file.room.platform, file.room.conversation_id) or None),
         ) for file in files)
 
+    def _refused(self, text: str) -> bool:
+        """Whether `text` holds what is never shown, also when `_` or `/` stands for a space.
+        Whatever the content checks say, a number of somebody else's is never shown whole."""
+        return any(scan_identifiers(as_read) or self._screen(as_read)
+                   for as_read in (text, text.translate(_AS_SPACES)))
+
     def _name(self, raw: str | None) -> str | None:
-        """The sender's name for the file as plain text; None when it holds a number or a key."""
-        last = (raw or "").replace("\\", "/").rsplit("/", 1)[-1]
-        plain = "".join(c for c in last if c.isprintable()).strip()[:_NAME_CHARS]
-        masked = mask_coordinates(plain)
-        # Whatever the content checks say: a number of somebody else's is never shown whole.
-        if not masked or scan_identifiers(masked) or self._screen(masked):
+        """The sender's name for the file as plain text; None when it holds a number or a key,
+        in any part of what they wrote."""
+        whole = "".join(c for c in raw or "" if c.isprintable())
+        last = whole.replace("\\", "/").rsplit("/", 1)[-1].strip()[:_NAME_CHARS]
+        masked = mask_coordinates(last)
+        if not masked or self._refused(raw or "") or self._refused(whole) or self._refused(masked):
             return None
         return masked
+
+    def _type(self, declared: str) -> str:
+        """What the sender's app called the file when that is a plain type; else empty."""
+        essence = declared.split(";", 1)[0].strip().lower()
+        return essence if _MIME.fullmatch(essence) and not self._refused(essence) else ""
 
     async def list_files(
         self, viewer: str, *, unit: str, limit: int, room: str | None = None,
@@ -204,14 +235,12 @@ class AttachmentReads:
         async def _load(scope: FileScope, units: frozenset[str]) -> tuple[Page[ShownFile], bool]:
             if unit not in units:
                 raise _NotVisible
-            rows, complete = await self._store.page(
-                self._within(scope, unit, room), after=after, limit=limit + 1)
-            page = rows[:limit]
-            last = page[-1] if len(rows) > limit else None
+            page = await self._store.page(
+                self._within(scope, unit, room), after=after, limit=limit)
             return Page(
-                items=await self._shown(page), order=_ORDER, complete=complete,
-                next_cursor=FilePlace(unit, last.sent_ms, last.key).encode() if last else None,
-            ), complete
+                items=await self._shown(page.files), order=_ORDER, complete=page.complete,
+                next_cursor=page.after.encode() if page.after is not None else None,
+            ), page.complete
 
         return await self._answer(_FILES_SOURCE, lambda: self._twice(viewer, _load))
 
@@ -243,7 +272,8 @@ class AttachmentReads:
                 raise _NotVisible
             if blob.sha256 != found.sha256:
                 raise _Unsettled
-            media_type = served_type(blob.head, found.media_type)
+            media_type = served_type(
+                blob.head, await _tracks(blob) if holds_tracks(blob.head) else ())
             if media_type is None:
                 raise _NotVisible
             name = self._name(found.name) or ""
