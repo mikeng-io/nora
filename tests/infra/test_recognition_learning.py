@@ -22,7 +22,7 @@ from nora.media.adapters.learning_lock import LearningLock
 from nora.media.adapters.learning_process import LearnApart, LearningFailedError
 from nora.media.app.face_learning_run import RunLimits
 from nora.media.app.face_naming import Named
-from nora.media.app.recognition_loop import GIVE_UP_AFTER, RecognitionLoop
+from nora.media.app.recognition_loop import GIVE_UP_AFTER, SECOND_LOOKS, RecognitionLoop
 from nora.memory import wire
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, policy_of
 from tests.unit.face_fixtures import SETTINGS, Album
@@ -307,7 +307,7 @@ async def test_an_item_nobody_looked_at_says_nothing_of_the_service(world: World
     named = {"held-up": Named("unavailable", outage=True), "unseen": Named(None)}
     recorded: list[str] = []
 
-    async def _unlooked(**_: Any) -> tuple[Any, ...]:
+    async def _unlooked(*_: Any, **__: Any) -> tuple[Any, ...]:
         return tuple(replace(held, item_id=name) for name in named)
 
     async def _name(item: Any) -> Named:
@@ -317,13 +317,31 @@ async def test_an_item_nobody_looked_at_says_nothing_of_the_service(world: World
         recorded.append(item.item_id)
 
     loop._items = SimpleNamespace(  # type: ignore[assignment]
-        unlooked=_unlooked, record_look=_record)
-    loop._naming = SimpleNamespace(name=_name)  # type: ignore[assignment]
+        units=world.items.units, unlooked=_unlooked, record_look=_record)
+    loop._naming = SimpleNamespace(  # type: ignore[assignment]
+        name=_name, known=world.naming.known)
     await loop._look_again()
     assert (recorded, loop._failed.total()) == ([], 0)
     named["unseen"] = Named("found")
     await loop._look_again()
     assert (recorded, loop._failed["instagram:held-up"]) == (["unseen"], 1)
+
+
+async def test_posts_of_a_unit_where_nobody_is_known_crowd_out_no_second_look(
+    world: World,
+) -> None:
+    await world.learned("ada")
+    await world.post("older", "ada", world.picture("ada"), ago=timedelta(hours=9))
+    crowd = [f"crowd-{n}" for n in range(SECOND_LOOKS)]
+    for name in crowd:
+        await world.post(name, "dee", world.picture("dee"))
+    for name, person in (("older", "ada"), *((name, "dee") for name in crowd)):
+        await world.store.record_perception(
+            network="instagram", item_id=name, person=person, units=(), origin="poll",
+            outcome="nothing_found", calls=0, at=world.now, faces="unavailable")
+    await _loop(world, _NoLearning()).tick()
+    assert (await world.looks("older"))[-1] == "found"
+    assert (await world.looks(crowd[0]))[-1] == "unavailable"
 
 
 async def test_missed_items_are_found_after_a_service_that_failed_every_picture(

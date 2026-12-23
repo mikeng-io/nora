@@ -93,10 +93,10 @@ class HeldItems(Protocol):
         ...
 
     async def unlooked(
-        self, *, limit: int, without: Collection[str],
+        self, units: Collection[str], *, limit: int, without: Collection[str],
     ) -> tuple[HeldItem, ...]:
-        """The newest items whose last look was unavailable and whose bytes are still held,
-        except the occasions `without`."""
+        """The newest items one of `units` holds whose last look was unavailable and whose bytes
+        are still held, except the occasions `without`."""
         ...
 
     async def record_look(self, item: HeldItem, result: LookResult) -> None:
