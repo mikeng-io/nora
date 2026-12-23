@@ -2,14 +2,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
-import { acted, api, type Schemas } from "../api/client";
+import type { Schemas } from "../api/client";
 import { sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import { askAbout, talk } from "../conversation/state";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
@@ -20,7 +21,7 @@ import { Pane, Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
 import { Avatar, nameOf, platformName } from "../shell/people";
 import { signedOut } from "../shell/session";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -40,13 +41,12 @@ const BELIEFS = 9;
 
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units, again, answered, error } = useUnits();
   return (
     <div className="in wide">
       <Portrait />
-      <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      <ReadNotice error={error} what={t("read.beliefs")} />
+      {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
       <div className="panes">
         <Choices />
@@ -87,6 +87,9 @@ function settle(next: HTMLElement | null | undefined) {
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   const [kept, setKept] = useState<Kept>(new Map());
   const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
+  // Once Nora's list was let go of, what the page kept of it goes too.
+  const gone = claims.data === undefined;
+  useEffect(() => { if (gone) setKept(new Map()); }, [gone]);
   const keep = (claim: Claim, wrong: boolean | null) => setKept((was) => new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
@@ -115,31 +118,30 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
   const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useAct();
   const client = useQueryClient(), slip = useRef<HTMLLIElement>(null), last = useRef<HTMLButtonElement>(null);
-  /** A try that got no answer may have been carried out, so the next one is the same operation. */
-  const unheard = useRef<{ dispute?: string; forget?: string }>({});
+  /** What got no answer may have been carried out. */
+  const unheard = useRef(new Set<string>());
   const tell = async (kind: "dispute" | "forget") => {
-    const id = unheard.current[kind] ?? crypto.randomUUID();
     let answer = "unavailable";
     // Nora may hide it before her answer is here.
     keep(wrong);
     const done = await act(async (person) => {
-      const told = await withProof(() => acted(api.POST("/v1/intake/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind, unit: claim.unit, subject: claim.id } })));
+      const told = await withProof(() => submit("/v1/intake/operations", person, { kind, unit: claim.unit, subject: claim.id }));
       answer = told.outcome;
       return told;
     });
-    if (answer === "unavailable") unheard.current[kind] = id;
-    else if (answer === "complete" || answer === "rejected") delete unheard.current[kind];
+    if (answer === "unavailable") unheard.current.add(kind);
+    else if (answer === "complete" || answer === "rejected") unheard.current.delete(kind);
     if (done) {
       const slips = [...document.querySelectorAll(".slip")], at = slips.indexOf(slip.current!);
       const next = kind === "dispute" ? last.current : (slips[at + 1] ?? slips[at - 1])?.querySelector<HTMLElement>("[aria-expanded]") ?? document.querySelector<HTMLElement>("main button");
       // Nora said that she hides it, so it is not shown again either where she cannot be read right after.
       client.setQueryData(q.claims(claim.unit).queryKey, without(claim.id));
-      flushSync(() => keep(kind === "dispute" ? true : null));
+      flushSync(() => keep(slip.current && kind === "dispute" ? true : null));
       settle(next);
       if (kind === "forget" && talk.about.get()?.id === claim.id) talk.about.set(null);
       // What rests on it may not stay on another page either.
       for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
-    } else keep(wrong || Object.keys(unheard.current).length ? wrong : null);
+    } else keep(slip.current && (wrong || unheard.current.size) ? wrong : null);
     await client.invalidateQueries({ queryKey: ["claims"] });
   };
   return (
@@ -227,8 +229,7 @@ function Recognition() {
     else if (owed.current && !busy) { owed.current = false; lever.current?.focus(); }
   }, [asked, busy]);
   const turn = async (to: "on" | "off") => {
-    const id = crypto.randomUUID(), kind = to === "on" ? "turn_on_recognition" : "turn_off_recognition";
-    const done = await act((person) => withProof(() => acted(api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind } }))));
+    const done = await act((person) => withProof(() => submit("/v1/management/operations", person, { kind: to === "on" ? "turn_on_recognition" : "turn_off_recognition" })));
     setAsked(false);
     // Nora said it is done, so that stands even when she cannot be read right after.
     if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: null } });
@@ -267,7 +268,7 @@ function Accounts() {
 }
 
 function Devices() {
-  const sessions = useQuery(q.sessions);
+  const sessions = useQuery(q.sessions), client = useQueryClient();
   const [ending, setEnding] = useState<string | null>(null);
   const [warned, setWarned] = useState(false);
   const { act, busy, failure } = useAct();
@@ -276,12 +277,18 @@ function Devices() {
   const end = async (id: string, here: boolean) => {
     if (here && written && !warned) return setWarned(true);
     setEnding(id);
-    const done = await act((person) => acted(api.POST("/v1/management/operations", {
-      params: { header: { "Nora-Person": person } }, body: { id: crypto.randomUUID(), kind: "end_session", subject: id },
-    })));
-    if (!done || !here) return;
-    if (own.who !== null) discard(own.who);
-    signedOut();
+    const done = await act(async (person) => {
+      const said = await submit("/v1/management/operations", person, { kind: "end_session", subject: id });
+      // It has ended already, which is what was asked for.
+      return said.reason === "no_such_session" ? { outcome: "complete" } : said;
+    });
+    if (done && here) {
+      if (own.who !== null) discard(own.who);
+      return signedOut();
+    }
+    // Nora said it is over, so it goes even when the list cannot be read right after.
+    if (done) client.setQueryData(q.sessions.queryKey, (said) => said?.payload ? { ...said, payload: { ...said.payload, items: said.payload.items.filter((s) => s.id !== id) } } : said);
+    await client.invalidateQueries({ queryKey: q.sessions.queryKey });
   };
   return (
     <Pane title={t("you.devices")}>

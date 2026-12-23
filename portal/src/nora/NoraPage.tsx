@@ -6,36 +6,33 @@ import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t, tn } from "../i18n";
 import { useMe } from "../shell/session";
+import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
-import { Held, ReadNotice } from "../threads/ReadNotice";
+import { Held } from "../threads/ReadNotice";
 import { Waiting } from "../shell/states";
-import { age, clock } from "../time";
+import { age } from "../time";
 import { Knots } from "./Knots";
 
 /** Nora as a reader may know her: what she is doing, her tools, skills and lessons. */
 export function NoraPage() {
-  const state = useQuery(q.nora);
+  const { state } = useHer();
   const tools = useQuery(q.tools);
   const skills = useQuery(q.skills);
   const lessons = useQuery(q.lessons);
   const me = useMe();
-  const s = state.data?.payload;
   return (
     <div className="in wide about-her">
       <div className="hail">
         <Rosette size={260} />
         <div>
           <h1>Nora</h1>
-          <p className="swap" key={s?.state ?? "none"}>{s ? t(`nora.state.${s.state}`) : !state.isPending && t("nora.state.unknown")}</p>
-          {s?.next_step && s.next_step_at && <p className="soft"><span className="will-t">{clock(s.next_step_at)}</span> {s.next_step}</p>}
-          {state.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
+          {state ? <p className="swap" key={state}>{t(`nora.state.${state}`)}</p> : <Waiting what={t("read.nora")} like="words" many={1} />}
           <button className="b pri" onClick={() => askAbout(null)}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("nora.talk")}
           </button>
         </div>
       </div>
-      <ReadNotice error={state.error} what={t("read.nora")} />
 
       <section className="blk rise">
         <h2>{t("nora.tools")}</h2>
