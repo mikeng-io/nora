@@ -57,6 +57,7 @@ ended takes the work up.
 
 Computer, sub-agents, music, voice, presence and social reading are off. So is
 the upkeep the loops of `nora run` do: link notices, approved drafts, unread
-media, search embeddings, clean-up and identity reconciliation. A bridge hands
-its events over through [`intake`](exposure.md#entry-points-and-who-can-reach-them),
-on the private door this command opens as `nora run` does.
+media, small copies of pictures, search embeddings, clean-up and identity
+reconciliation. A bridge hands its events over through
+[`intake`](exposure.md#entry-points-and-who-can-reach-them), on the private door
+this command opens as `nora run` does.

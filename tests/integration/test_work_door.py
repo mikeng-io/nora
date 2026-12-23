@@ -81,6 +81,7 @@ RUNS_AT_HOME = Counter({
     "ComputeJobPoller.run": 1, "DigitalActivity._run": 1, "DigitalActivity.run": 1,
     "FetchingLoop.run": 1, "GraphObserve.run": 1, "MediaComprehension.run": 1,
     "OtpService.send_forever": 1, "ProactivePoller.run": 1, "ReloadFiles.run": 1,
+    "SmallCopies.run": 1,
     "SocialPerception.run": 1, "SocialPoller.run": 1, "StoryMediaExpiry.run": 1,
     "StreamReader.run": 3, "SummonsConsumer.run": 1, "WakePoller.run": 1,
     "WorkRunner._claim_loop": 5, "WorkRunner.run": 1, "_persist_discovered_rooms": 1,
