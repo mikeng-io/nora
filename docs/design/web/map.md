@@ -35,7 +35,7 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
 | **events** | open threads whose [event](../agenda/README.md#an-event) is coming | a flag at the place, which opens who asked for it, when, and what each person answered; a place not settled yet has a flag at each candidate. One with no place the viewer may see on the map is in the list alone |
-| **places** | homes and other [saved places](../location/README.md#place-resolution), and public places that a visible event or stay names | a mark for what it is, which opens who saved it, who may see it and what happens there |
+| **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is, which opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
 **It opens near.** It opens on the area the installation chose, framed on the people in it
@@ -109,14 +109,15 @@ The map is where some things are easiest to say. It adds no way of recording the
 - **Adding an event is asking Nora.** The person moves the city under a pin, says what
   and when and whom to ask, and that goes to her as their message. She reads words and no
   pin, so a spot without a known place is told by what the person calls it and how far it is
-  from a place she knows: a public one, or one that the circle of the room asked in keeps. Her answer comes in the conversation, and the page promises nothing
+  from a place she knows: one that the unit saved, or one that the circle of the room asked in keeps. Her answer comes in the conversation, and the page promises nothing
   beyond it. She holds the event as an intention and puts the invitation to the people named,
   so it is a thread like any other and she follows it up.
 - **Saving a place is the person's own act.** Code records it as a
   [saved place](../location/README.md#place-resolution) with its name, its unit and who
   saved it. The page says that everybody in the unit sees it before they save it. Only they
-  can rename it, and only they can remove it, for everyone, while they belong to the unit; one
-  that no person saved is told by the room that keeps it.
+  can rename it, and only they can remove it, for everyone, while they belong to the unit. Once
+  they have left, anybody in the unit can remove it and nobody can rename it. One that no person
+  saved is told by the room that keeps it.
 
 ## Live movement
 

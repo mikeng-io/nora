@@ -2,8 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, FileText, MapPin, Paperclip } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Unserved } from "../api/client";
-import type { Person, Read } from "../api/proposed";
+import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
@@ -36,10 +35,9 @@ export function RoomPage({ id }: { id: string }) {
   const names = useNames();
   const peopleHead = useRef<HTMLHeadingElement>(null);
   const r = room.data?.payload;
-  const members = people.data?.payload ?? [];
+  const members = people.data?.payload?.items ?? [];
   const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
   const roomFiles = (r && files.data?.payload?.items.filter((f) => f.room?.id === r.id)) ?? [];
-  const noPeople = people.error instanceof Unserved;
   return (
     <div className="in wide">
       <Link to="/circle" className="back" viewTransition>
@@ -62,8 +60,8 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <NotYet parts={[[people.error, "room.people"], [inRoom.error, "nav.threads"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
-          <div className={noPeople ? "cols one" : "cols of-room"}>
+          <NotYet parts={[[inRoom.error, "nav.threads"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
+          <div className="cols of-room">
             <div>
               {!(inRoom.error instanceof Unserved) && <section className="blk">
                 <h2>{t("nav.threads")}</h2>
@@ -111,7 +109,7 @@ export function RoomPage({ id }: { id: string }) {
                 </ul>
               </section>
             </div>
-            {!noPeople && <div className="side"><Where key={id} people={people} head={peopleHead} /></div>}
+            <div className="side"><Where key={id} people={people} head={peopleHead} /></div>
           </div>
         </>
       )}
@@ -123,7 +121,7 @@ export function RoomPage({ id }: { id: string }) {
 const FIRST = 8;
 
 /** The room's people, and the map of those who share where they are. */
-function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head: RefObject<HTMLHeadingElement | null> }) {
+function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.list"]>; head: RefObject<HTMLHeadingElement | null> }) {
   const week = useWeek();
   const now = useInstant();
   const names = useNames();
@@ -133,7 +131,7 @@ function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head:
   // The button goes with its press, so the keyboard is put on the first of those it opened.
   useEffect(() => { if (whole) rows.current?.querySelectorAll("a")[FIRST]?.focus(); }, [whole]);
   signal.use();
-  const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.some((p) => p.id === tr.person.id)) ?? [];
+  const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.items.some((p) => p.id === tr.person.id)) ?? [];
   const marks = tracks.flatMap((tr) => {
     const l = whereNow(tr, now);
     return l ? [{ key: tr.person.id, at: l.at, person: tr.person }] : [];
@@ -148,8 +146,8 @@ function Where({ people, head }: { people: UseQueryResult<Read<Person[]>>; head:
       )}
       <section className="blk">
         <h2 ref={head} tabIndex={-1}>{t("room.people")}</h2>
-        <Held read={people} what={t("read.people")}>
-          {(all) => (
+        <Held read={people} what={t("read.people")} short={t("read.notEverybody")} none={people.data?.outcome === "nothing_found" ? t("room.peopleHidden") : undefined}>
+          {({ items: all }) => (
             <>
               <ul className="list" ref={rows}>
                 {(whole ? all : all.slice(0, FIRST)).map((p) => (

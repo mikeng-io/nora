@@ -1,7 +1,6 @@
 import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
 import { Button, Glass, SegmentedControl } from "glisse";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { sampled } from "../api/demo";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
@@ -13,7 +12,7 @@ import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
-import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
+import { ADDS, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
 import { EventIcon, PlaceIcon } from "./parts";
 import { signal, usePeople } from "./signal";
 import { dayWords } from "./words";
@@ -36,7 +35,7 @@ export function CityMap() {
   const together = bunches.use();
   const offline = useOffline();
   const waits = !!failed && offline;
-  const adding = sampled ? v.adding : null;
+  const adding = v.adding && ADDS.includes(v.adding) ? v.adding : null;
   const named = t(adding ? "circle.mapPin" : "circle.mapName");
 
   // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.
@@ -96,8 +95,8 @@ export function CityMap() {
         <When down={down} />
         <div className="tools">
           <Grounds />
-          {sampled && !adding && (
-            <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
+          {!adding && !failed && week.places !== "unserved" && (
+            <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding(ADDS[0])}><span className="word">{t("add.open")}</span></Button>
           )}
           <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} title={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.turn())} />
         </div>

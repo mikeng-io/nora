@@ -26,7 +26,7 @@ const way: Schemas["Trip"] = {
   id: "t", person: person("p"), from_place: named("home"), to_place: named("away"), since: iso(600), until: iso(1800), kind: "unknown",
   line: [600, 900, 1200, 1500, 1800].map((s) => ({ ...coordinate([(0.01 * (s - 600)) / 1200, 0]), taken_at: iso(s) })),
 };
-const kept = (id: string, point: LngLat): MapPlace => ({ id, name: `The ${id}`, kind: "saved", use: null, by: [], note: null, circle: "Room", at: point, radius_m: 60, revision: null });
+const kept = (id: string, point: LngLat): MapPlace => ({ id, name: `The ${id}`, kind: "saved", people: [], unit: null, room: { id: "r", name: "Room" }, note: null, saved_by: null, saved_at: null, coordinate: { latitude: point[1], longitude: point[0] }, at: point, radius_m: 60, revision: null });
 const NONE = { places: [] as MapPlace[], events: [] as MapEvent[], days: [] };
 const local = (s: number) => { const d = new Date(at(s)); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const today = (part: Part) => weekOf({ ...NONE, days: [{ date: local(0), part, stays: [], trips: [], together: [] }] }, null);

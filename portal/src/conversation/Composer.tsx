@@ -124,7 +124,7 @@ function deal<T extends { kind: string }>(all: T[], most = 7): T[] {
 
 /** Typing @ names what the message is about, out of what this person may see. */
 function Pointing({ idle }: { /** Closes the list while there is nothing in it to choose, for it would keep the keys that send a message or leave the box. */ idle: RefObject<(() => void) | null> }) {
-  const [{ known, waits, error, partly }, setNamed] = useState<ReturnType<typeof useNamed>>({ known: [], waits: true, error: null, partly: false });
+  const [{ known, waits, error, partly }, setNamed] = useState<ReturnType<typeof useNamed>>({ known: [], waits: true, error: null, partly: null });
   // They are many reads, so nothing is read before somebody types an @.
   const typed = unsent.use().draft.includes("@");
   const adapter = useMemo((): TriggerAdapter => ({
@@ -155,7 +155,7 @@ function Pointing({ idle }: { /** Closes the list while there is nothing in it t
           {/* What is found already does not stand as if it were all. */}
           {error ? <ReadNotice error={error} what={t("read.names")} />
             : waits ? (items.length ? <p className="small soft">{t("read.coming", { what: t("read.names") })}</p> : <Waiting what={t("read.names")} many={1} />)
-            : partly ? <p className="small soft">{t("read.partly")}</p>
+            : partly ? <p className="small soft">{partly}</p>
             : !items.length && <p className="small soft">{t("talk.pointNone")}</p>}
         </>}
       </ComposerPrimitive.TriggerPopoverItems>

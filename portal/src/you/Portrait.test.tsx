@@ -2,7 +2,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Look } from "../api/proposed";
+import type { Look } from "../shell/looks";
 
 let root: Root, box: HTMLElement, client: QueryClient;
 beforeEach(() => {
@@ -19,30 +19,32 @@ afterEach(async () => {
   vi.resetModules();
 });
 
-type Answer = { outcome: "ok" | "unavailable"; when: string; payload: { person: string; look: Look }[] | null };
+type Answer = { outcome: "ok" | "unavailable"; when: string; payload: object | null };
 const had: Look = { hue: 204.5, shape: "soft_square", eyes: "look_up", mouth: "big_smile" };
-const answer = (look: Look | null): Answer => ({ outcome: "ok", when: new Date().toISOString(), payload: look ? [{ person: "person-you", look }] : [] });
+const answer = (look: Look | null): Answer => ({ outcome: "ok", when: new Date().toISOString(), payload: { items: [{ id: "person-you", name: "Ines", self: true, look }, { id: "person-theo", name: "Theo", self: false, look: null }], complete: true, next_cursor: null, order: "" } });
 
 /** One's own picture, with the read of looks answered as told and no notice of anything. */
-async function open(looks?: () => Promise<Answer>, real = false, reply: () => Promise<"complete" | "rejected"> = async () => "complete") {
-  if (real) vi.stubEnv("VITE_NORA_DATA", "api");
+async function open(looks?: () => Promise<Answer>, reply: () => Promise<"complete" | "rejected" | "lost"> = async () => "complete") {
+  vi.stubEnv("VITE_NORA_DATA", "api");
   const { Portrait } = await import("./Portrait");
   const { Avatar, useLooks } = await import("../shell/people");
   const { newCache } = await import("../api/cache");
   const { session } = await import("../shell/session");
-  const { proposed } = await import("../api/proposed");
   const { q } = await import("../api/queries");
-  const sent: Look[] = [], asked = { looks: 0 };
+  const sent: Look[] = [], ids: string[] = [], asked = { looks: 0 };
   let stored: Look | null = had;
-  if (!real) {
-    vi.spyOn(proposed, "looks").mockImplementation(() => (asked.looks++, looks ? looks() : Promise.resolve(answer(stored))));
-    vi.spyOn(proposed, "setLook").mockImplementation(async (look: Look) => {
-      sent.push(look);
-      const outcome = await reply();
-      if (outcome === "complete") stored = look;
-      return { outcome };
-    });
-  }
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const say = (body: { outcome: string }) => new Response(JSON.stringify(body), { status: body.outcome === "unavailable" ? 503 : 200 });
+    if (request.method === "GET") return say(await (asked.looks++, looks ? looks() : answer(stored)));
+    const { id, kind, look } = await request.json() as { id: string; kind: string; look: Look };
+    expect([kind, new URL(request.url).pathname, request.headers.get("Nora-Person")]).toEqual(["profile", "/v1/management/operations", "person-you"]);
+    sent.push(look);
+    ids.push(id);
+    const outcome = await reply();
+    if (outcome === "lost") throw new TypeError("no way to Nora");
+    if (outcome === "complete") stored = look;
+    return say({ outcome });
+  });
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   client = newCache();
   client.setDefaultOptions({ queries: { retry: false } });
@@ -52,7 +54,7 @@ async function open(looks?: () => Promise<Answer>, real = false, reply: () => Pr
   }
   root = createRoot(box);
   await act(async () => root.render(<QueryClientProvider client={client}><Frame /></QueryClientProvider>));
-  return { sent, q, asked };
+  return { sent, ids, q, asked };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
 const button = (name: string) => box.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
@@ -70,7 +72,7 @@ test("a choice keeps the other parts, and everyone's picture of them changes wit
 test("a choice shows before Nora has answered, goes back if she does not take it, and the keyboard keeps its place", async () => {
   let say!: (outcome: "complete" | "rejected") => void;
   let slow = false;
-  const { sent, asked } = await open(() => (slow ? new Promise<Answer>(() => {}) : Promise.resolve(answer(had))), false, () => new Promise((c) => { say = c; }));
+  const { sent, asked } = await open(() => (slow ? new Promise<Answer>(() => {}) : Promise.resolve(answer(had))), () => new Promise((c) => { say = c; }));
   await sees(() => expect(button("Winking").disabled).toBe(false));
   button("Winking").focus();
   await act(async () => button("Winking").click());
@@ -107,11 +109,19 @@ test("another person's new look is read again in time, without a reload", async 
   const { q, asked } = await open();
   await sees(() => expect(button("Winking").disabled).toBe(false));
   vi.setSystemTime(Date.now() + 60_000);
-  await act(async () => void (await client.fetchQuery(q.looks)));
+  await act(async () => void (await client.fetchQuery(q.people)));
   expect(asked.looks).toBe(2);
 });
 
-test("where Nora cannot be asked to change it, no change is offered", async () => {
-  await open(undefined, true);
-  expect([box.querySelector("h1")!.textContent, [...box.querySelectorAll("button")].length, box.querySelector(".faces")]).toEqual(["Ines", 0, null]);
+test("a choice that was not answered says so, and pressed again it is the same one", async () => {
+  const replies = ["lost", "complete"] as const;
+  let n = 0;
+  const { sent, ids } = await open(undefined, async () => replies[n++]!);
+  await sees(() => expect(button("Winking").disabled).toBe(false));
+  await act(async () => button("Winking").click());
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBe("Nora did not answer. Try again."));
+  await sees(() => expect(button("Looking up").getAttribute("aria-pressed")).toBe("true"));
+  await act(async () => button("Winking").click());
+  await sees(() => expect(button("Winking").getAttribute("aria-pressed")).toBe("true"));
+  expect([sent.length, ids[0] === ids[1], box.querySelector("[role=alert]")]).toEqual([2, true, null]);
 });

@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Look, MapEvent, MapPlace,
+  Act, Answer, Choices, ClientGrant, Draft, MapEvent,
   Offer, Passkey, Read, ThreadExtra, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -9,7 +9,7 @@ import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
-import { peakMoment, sampleEvents, samplePlace, samplePlaces } from "./days";
+import { peakMoment, sampleEvents, samplePlace } from "./days";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -150,15 +150,6 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
 
 /* threads */
 
-/** Why a place is not changed: it is gone, not the viewer's, or changed since they saw it. */
-function notAsSeen(id: string, revision: number): Act | null {
-  const place = samplePlaces().find((p) => p.id === id);
-  const reason = !place ? "no_such_place" : place.revision === null ? "not_yours" : place.revision !== revision ? "stale_revision" : null;
-  return reason && { outcome: "rejected", reason };
-}
-
-const roomName = (id: string | null) => Object.values(rooms).find((r) => r.id === id)?.name ?? null;
-
 function offer(): Offer {
   const by = (option: string) => [mei, ravi, theo, you].filter((p) => sampleState.picks.get(p.id) === option);
   return {
@@ -224,39 +215,12 @@ export const sampleProposed = {
   },
 
   /* What lies on the map. */
-  async mapPlaces(): Promise<Read<Whole<MapPlace>>> {
-    return read({ items: samplePlaces(), complete: true });
-  },
   async mapEvents(): Promise<Read<Whole<MapEvent>>> {
     return read({ items: sampleEvents(), complete: true });
   },
   async answerEvent(thread: string, answer: Answer): Promise<Act> {
     await pause(150);
     sampleState.answers.set(`${thread}/${you.id}`, answer);
-    announce("map");
-    return complete;
-  },
-  async addPlace({ name, note, at, room }: { name: string; note: string; at: LngLat; room: string }): Promise<Act & { id: string }> {
-    await pause(250);
-    const id = `place-added-${seq++}`;
-    sampleState.places.push({ id, name, kind: "saved", use: null, by: [you], note: note || null, circle: roomName(room), at, radius_m: 60, revision: 1 });
-    announce("map");
-    return { ...complete, id };
-  },
-  /** Renames a place the viewer saved, or removes it; `revision` is the one they saw. */
-  async renamePlace(id: string, name: string, revision: number): Promise<Act> {
-    await pause(250);
-    const refused = notAsSeen(id, revision);
-    if (refused) return refused;
-    sampleState.renamed.set(id, { name, revision: revision + 1 });
-    announce("map");
-    return complete;
-  },
-  async removePlace(id: string, revision: number): Promise<Act> {
-    await pause(250);
-    const refused = notAsSeen(id, revision);
-    if (refused) return refused;
-    sampleState.removedPlaces.add(id);
     announce("map");
     return complete;
   },
@@ -274,25 +238,6 @@ export const sampleProposed = {
       announce("conversation");
     });
     return complete;
-  },
-  async people(): Promise<Read<Person[]>> {
-    return read([you, theo, mei, ravi]);
-  },
-  async person(id: string): Promise<Read<Person>> {
-    return read([you, theo, mei, ravi].find((p) => p.id === id) ?? null);
-  },
-  async looks(): Promise<Read<{ person: string; look: Look }[]>> {
-    return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
-  },
-  async setLook(look: Look): Promise<Act> {
-    sampleState.looks.set(you.id, look);
-    announce("people");
-    return complete;
-  },
-  async roomPeople(room: string): Promise<Read<Person[]>> {
-    if (room === rooms.hikers.id) return read([you, theo, mei, ravi]);
-    if (room === rooms.flat.id) return read([you, theo]);
-    return read<Person[]>(null);
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));

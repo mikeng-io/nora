@@ -16,9 +16,9 @@ import { Avatar, platformName, useNames } from "./people";
 export type Known = { kind: "thread" | "person" | "place" | "room" | "document"; id: string; name: string; note: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search">; /** Whether Nora can be asked about it. */ asks: boolean };
 
 /** Everything the person may see, by name, for whoever looks for one: what the jump box goes to and `@` points at. Of the kinds asked for: whether some are still to come, and why others cannot be read. */
-export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", "place", "room", "document"]): { known: Known[]; waits: boolean; error: unknown; /** Nora gave some of them and said that there are more. */ partly: boolean } {
-  const { known, reads } = useAll(), all = kinds.map((kind) => reads[kind]), errors = all.map((r) => r.error).filter(Boolean);
-  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)) ?? errors[0], partly: all.some((r) => r.partly) };
+export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", "place", "room", "document"]): { known: Known[]; waits: boolean; error: unknown; /** That there are more than Nora gave, in words. */ partly: string | null } {
+  const { known, reads } = useAll(), all = kinds.map((kind) => reads[kind]), errors = all.map((r) => r.error).filter(Boolean), short = kinds.filter((kind) => reads[kind].partly);
+  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)) ?? errors[0], partly: short.length ? t(short.every((kind) => kind === "person") ? "read.notEverybody" : "read.partly") : null };
 }
 
 /** The short form of a document's id, by which Nora's links and cards name it. */
@@ -35,7 +35,7 @@ function useAll() {
   const spoken = useQuery(q.rooms);
   const rooms = spoken.data?.payload?.items;
   const people = useQuery(q.people);
-  const persons = people.data?.payload;
+  const persons = people.data?.payload?.items;
   const written = useQuery(q.documents);
   const documents = written.data?.payload?.items;
   const map = useQuery(q.mapPlaces);

@@ -51,12 +51,21 @@ test("a notice that a part of her is in another state has all of them read again
 });
 
 test("a notice that somebody changed how they are drawn, or who may be seen, has the people read again", () => {
-  const all = [["looks"], ["people", "a"], ["room-people", "r"], ["documents"]];
+  const all = [["people"], ["people", "a"], ["room-people", "r"], ["documents"]];
   for (const key of all) client.setQueryData(key, "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
   expect(all.map(stale)).toEqual([true, true, true, false]);
   Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"access_changed"}' });
   expect(all.map((key) => client.getQueryData(key))).toEqual([undefined, undefined, undefined, "held"]);
+});
+
+test("a notice about the rooms has them and who is in them read again, and one about places those alone", () => {
+  const all = [["rooms"], ["rooms", "with", "a"], ["room-people", "r"], ["map", "places"], ["people"]];
+  for (const key of all) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"rooms","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, false, false]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"presence","collection":"places","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, true, false]);
 });
 
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {

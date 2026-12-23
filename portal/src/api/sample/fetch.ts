@@ -1,5 +1,6 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { answered, demo } from "../demo";
+import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
 import { fileItem, files } from "./files";
@@ -39,9 +40,11 @@ type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<R
 
 /** What the sample answers, by the paths of the contract. */
 export const routes: [string, RegExp, Handler][] = [
-  ["GET", /^\/v1\/management\/rooms$/, () => json(merged.roomList())],
+  ["GET", /^\/v1\/management\/rooms$/, (_m, _r, url) => json(circle.roomList(url.searchParams.get("person")))],
+  ["GET", /^\/v1\/management\/rooms\/([^/]+)\/members$/, (m) => json(circle.roomMembers(decodeURIComponent(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/management\/rooms\/([^/]+)$/, (m) => json(merged.roomItem(m[1]!) ?? nothing())],
-  ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
+  ["GET", /^\/v1\/management\/identities$/, (_m, _r, url) => json(circle.identities(Number(url.searchParams.get("limit") ?? 25)))],
+  ["GET", /^\/v1\/management\/identities\/([^/]+)$/, (m) => json(circle.identityItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
   ["GET", /^\/v1\/management\/resources$/, () => json(resourceList())],
@@ -70,6 +73,7 @@ export const routes: [string, RegExp, Handler][] = [
     const found = (await told()).holding(decodeURIComponent(m[1]!));
     return json(found ? ok(found) : nothing());
   }],
+  ["GET", /^\/v1\/presence\/places$/, () => json(circle.places())],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
   ["GET", /^\/v1\/presence\/(stays|trips|times-together)$/, (m, _r, url) => {
     const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
@@ -87,7 +91,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/exports$/, () => json(files())],
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
+    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" } | Parameters<typeof circle.wear>[0];
+    if (op.kind === "profile") return json(circle.wear(op));
     if (op.kind !== "end_session") {
       const on = op.kind === "turn_on_recognition";
       if (on && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
@@ -103,6 +108,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
     const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    if (/_place$/.test(kind)) return json(circle.onPlace({ kind, ...said } as unknown as Parameters<typeof circle.onPlace>[0]));
     if ("subject" in said) {
       if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
       const { id, unit, subject } = said;
@@ -152,7 +158,7 @@ export async function sampleFetch(input: Request): Promise<Response> {
     const match = pattern.exec(url.pathname);
     if (!match || method !== input.method) continue;
     // Who is here and in which rooms is known in any case, or there would be no page to look at.
-    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities|rooms)$/.test(url.pathname)) return handle(match, input, url);
+    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities\?limit=1|rooms)$/.test(url.pathname + url.search)) return handle(match, input, url);
     const answer = await answered(() => handle(match, input, url));
     const how = demo.answers.get();
     if (!answer.ok || how === "now" || how === "late") return answer;

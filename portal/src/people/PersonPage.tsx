@@ -1,8 +1,7 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
-import { Unserved } from "../api/client";
 import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
@@ -21,29 +20,24 @@ import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
-import { failing, noMap, NotYet } from "./parts";
+import { noMap, NotYet } from "./parts";
 
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
   const read = useQuery(q.person(id));
-  const rooms = useQuery(q.rooms);
   const me = useMe()?.person;
   const mine = id === me?.id;
-  const coming = useQuery(q.mapEvents), kept = useQuery(q.mapPlaces);
+  const rooms = useQuery(mine ? q.rooms : q.roomsWith(id));
+  const coming = useQuery(q.mapEvents);
   const week = useWeek([0]);
   const track = week?.tracks(0).find((tr) => tr.person.id === id);
   const threads = useThreads();
-  // Where no route gives a person, their name may still be known: one's own, or from a thread they are in.
-  const unserved = read.error instanceof Unserved;
-  const person = read.data?.payload ?? (unserved ? (mine ? me : threads.items.flatMap((th) => th.people).find((p) => p.id === id)) : undefined);
+  const person = read.data?.payload;
   const theirs = threads.items.filter((th) => th.people.some((p) => p.id === id));
   // On another's page a row says what they answered, so it asks the viewer nothing.
   const events = week?.events.filter((c) => c.event.people.some((p) => p.person.id === id && (mine || p.answer !== "no"))) ?? [];
-  const places = week?.read.places.filter((p) => p.by.some((b) => b.id === id)) ?? [];
-  const allRooms = rooms.data?.payload?.items ?? [];
-  const members = useQueries({ queries: allRooms.map((r) => q.roomPeople(r.id)) });
-  const shared = allRooms.filter((_, i) => members[i]?.data?.payload?.some((p) => p.id === id));
-  const membersError = members.find((m) => m.error)?.error;
+  const places = week?.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id)) ?? [];
+  const shared = rooms.data?.payload?.items ?? [];
   const about = (
     <section className="blk">
       <h2>{t("nav.threads")}</h2>
@@ -60,31 +54,23 @@ export function PersonPage({ id }: { id: string }) {
         <ChevronLeft className="i" aria-hidden="true" />
         {t("nav.circle")}
       </Link>
-      <ReadNotice error={failing(read.error)} what={t("read.people")} />
+      <ReadNotice error={read.error} what={t("read.people")} />
       {read.isPending && <Waiting what={t("read.people")} like="page" many={4} />}
       {read.data?.outcome === "nothing_found" && <NotThere>{t("person.notThere")}</NotThere>}
-      {unserved && !person && (!threads.all && !threads.error ? <Waiting what={t("read.people")} like="page" many={4} /> : <>
-        <ReadNotice error={threads.error} what={t("read.threads")} />
-        <p className="soft">{t("person.unserved")}</p>
-      </>)}
       {person && (
         <>
           <div className="top" style={{ alignItems: "center" }}>
             <Avatar person={person} large />
             <div>
               <h1>{nameOf(person)}</h1>
-              {!unserved && (week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />)}
+              {week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
             {refers("person") && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}
           </div>
-          {unserved ? <>
-            {about}
-            {(threads.all || !!threads.error) && <p className="soft blk">{t("person.unserved")}</p>}
-          </> : <>
-            <NotYet parts={[[coming.error, "circle.coming"], [kept.error, "circle.places"], [membersError, mine ? "circle.rooms" : "person.rooms"]]} />
+            <NotYet parts={[[coming.error, "circle.coming"]]} />
             <div className="cols of-person">
               <div>
                 <Unread week={week} days={[0]} />
@@ -104,11 +90,11 @@ export function PersonPage({ id }: { id: string }) {
                     <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={[]} linked />)}</ul>
                   </section>
                 )}
-                {!(membersError instanceof Unserved) && <section className="blk">
+                <section className="blk">
                   <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>
-                  <ReadNotice error={rooms.error ?? membersError} what={t("read.rooms")} />
-                  {!shared.length && !rooms.error && (rooms.isPending || members.some((m) => m.isPending)) && <Waiting what={t("read.rooms")} many={1} />}
-                  {!shared.length && rooms.data && members.every((m) => m.data) && <p className="soft">{t("read.nothing")}</p>}
+                  <ReadNotice error={rooms.error} what={t("read.rooms")} />
+                  {rooms.isPending && <Waiting what={t("read.rooms")} many={1} />}
+                  {!shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
                   <ul className="list">
                     {shared.map((r) => (
                       <li key={r.id}>
@@ -121,10 +107,9 @@ export function PersonPage({ id }: { id: string }) {
                       </li>
                     ))}
                   </ul>
-                </section>}
+                </section>
               </div>
             </div>
-          </>}
         </>
       )}
     </div>
