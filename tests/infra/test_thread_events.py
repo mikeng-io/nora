@@ -3,7 +3,9 @@ authority, with location's own rule of who may be told which saved place it is."
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +20,7 @@ from nora.domain.managed import room_scope_id
 from nora.domain.models import PersonRef
 from nora.domain.presence import SavedPlace
 from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -28,13 +31,16 @@ from nora.infra.sql.presence import PresenceStore
 from nora.location import saved_place_ids
 from nora.location.domain.places import place_handle
 from nora.memory.adapters.threads_api import _to_item
+from nora.memory.app import threads
+from nora.memory.domain.acts import Outcome
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.threads import thread_address
-from nora.memory.wire import admission
+from nora.memory.wire import admission, condition_matcher
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.room_slots import FakeRoomSlots
-from tests.infra.test_graph_threads import DM_A, A, B, _Bindings, _Graph, _reads, _World
+from tests.infra.test_condition_matcher import _platform_act
+from tests.infra.test_graph_threads import CANARY, DM_A, A, B, _Bindings, _Graph, _reads, _World
 from tests.infra.test_graph_threads import record_lines as record_lines
 from tests.infra.test_pass_leftovers import opening, wiring
 from tests.infra.test_retrieval_scope import ROOM, UNIT, Scenario
@@ -48,12 +54,14 @@ class _Events(_World):
     """The threads' world, whose passes may say when and where."""
 
     async def intention(self, room: str, **op: Any) -> str:
-        shown = (*op.get("citations", ()), *((op["base"],) if "base" in op else ()))
+        shown = (*op.get("citations", ()), *op.get("serves", ()),
+                 *((op["base"],) if "base" in op else ()))
         proposal = parse_intention_operation(opening(**op), self.context(room), events=True)
         return await self.admit(proposal, room, shown)
 
     async def refused(self, room: str, **op: Any) -> Any:
-        shown = (*op.get("citations", ()), *((op["base"],) if "base" in op else ()))
+        shown = (*op.get("citations", ()), *op.get("serves", ()),
+                 *((op["base"],) if "base" in op else ()))
         proposal = parse_intention_operation(opening(**op), self.context(room), events=True)
         result = await self.services.admission.admit([proposal], self.context(room), shown)
         return result.outcomes[0].reason, result.outcomes[0].field
@@ -79,7 +87,8 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
             engine, registration=registration, aggregate_graph=found.graph,
         ).replace_places(circle_id=CIRCLE, observed_persons=(A, B), places=[
             SavedPlace(CIRCLE, key, name, 1.0, 1.0, 1, radius_m=50.0)
-            for key, name in (("p1", "Harbour Lane"), ("p2", "Twin"), ("p3", "twin"))])
+            for key, name in (("p1", "Harbour Lane"), ("p2", "Twin"), ("p3", "twin"),
+                              ("p4", "Home"), ("p5", "Theo's home"))])
         yield found
     finally:
         await engine.dispose()
@@ -165,8 +174,56 @@ async def test_a_saved_place_is_told_only_to_who_shares_its_circle_now(world, sc
     assert [(p.id, p.name) for p in (await _event(unread, A, key)).places] == unknown
 
 
+async def test_a_bare_home_is_linked_to_nobodys_home(world, scenario):
+    said = await world.message("msg-home", "At home, or at Theo's?")
+    key = await world.intention(ROOM, citations=[said], event={
+        "since": SOON.isoformat(), "places": ["home", "Theo's home"]})
+    places = (await _event(_threads(scenario, A), A, key)).places
+    assert [(p.id, p.name) for p in places] == [
+        (None, "home"), (place_handle(CIRCLE, "p5"), "Theo's home")]
+
+
+async def test_the_name_of_a_place_is_screened_as_every_word_of_a_thread_is(world, scenario):
+    said = await world.message("msg-where", "The usual place")
+    key = await world.intention(ROOM, citations=[said], event={
+        "since": SOON.isoformat(), "places": [f"Pier {CANARY}", "The pier"]})
+    reads = _threads(scenario, A)
+    assert [p.name for p in (await _event(reads, A, key)).places] == [None, "The pier"]
+    [listed] = (await reads.list_threads(A, unit=UNIT, since=NOW)).payload.items
+    assert [p.name for p in listed.event.places] == [None, "The pier"]
+
+
+async def test_places_are_looked_up_before_access_is_asked_again(world, scenario):
+    said = await world.message("msg-where", "Harbour Lane")
+    key = await world.intention(ROOM, citations=[said], event={
+        "since": SOON.isoformat(), "places": ["Harbour Lane"]})
+    graph = _Graph(scenario)
+    held = graph.scopes[A]
+
+    async def _leaves(_viewer: str, _places: Any) -> dict[Any, str]:
+        graph.scopes[A] = replace(held, rooms=frozenset())
+        return {}
+
+    async def _never(_viewer: str, _places: Any) -> dict[Any, str]:
+        await asyncio.Event().wait()
+        return {}
+
+    reads = _reads(graph, bindings=_Bindings(), place_ids=_leaves)
+    # The viewer leaves the room while the places are looked up, so neither read is released.
+    for read in (lambda: reads.get_thread(A, thread_id=thread_address(UNIT, key)),
+                 lambda: reads.list_threads(A, unit=UNIT)):
+        graph.scopes[A] = held
+        assert (await read()).outcome is ReadOutcome.UNAVAILABLE
+    # An answer that never comes withholds which place it is, and no thread.
+    graph.scopes[A] = held
+    slow = _reads(graph, bindings=_Bindings(), place_ids=_never, read_timeout=4.0)
+    assert [(p.id, p.name) for p in (await _event(slow, A, key)).places] == [
+        (None, "Harbour Lane")]
+
+
 async def test_moving_an_event_is_a_cited_revision_that_keeps_the_older_one(world, scenario):
     said = await world.message("msg-ask", "Dinner?", person=B)
+    other = await world.intention(ROOM, content="Another matter")
     first = await world.intention(ROOM, citations=[said], event={
         "since": SOON.isoformat(), "places": ["The pier"], "created_by": B})
     later = (SOON + timedelta(days=1)).isoformat()
@@ -178,14 +235,25 @@ async def test_moving_an_event_is_a_cited_revision_that_keeps_the_older_one(worl
     reads = _threads(scenario)
     event = await _event(reads, A, second)
     assert (event.since.isoformat(), event.created_by.id) == (later, B)
+    # Who asked for it is said again or left out, and never becomes somebody else.
+    again = {"op": "revise", "base": second, "citations": [news]}
+    assert await world.refused(ROOM, **again, event={**moved, "created_by": A}) == (
+        "illegal_transition", "event.created_by")
+    assert await world.refused(ROOM, **again, event={**moved, "created_by": "nobody"}) == (
+        "unresolved_identity", "event.created_by")
+    second = await world.intention(ROOM, **again, event={**moved, "created_by": B})
     # A revision that says nothing of it keeps it, also while events are off.
     world.services.admission = _admission(scenario, events=False)
     third = await world.admit(parse_intention_operation(
         opening(op="revise", base=second, content="Plan it"), world.context(ROOM)), ROOM, (second,))
     assert await _event(reads, A, third) == event
+    # Nor is a step refused for one it holds, since nothing here could take it off.
+    step = await world.admit(parse_intention_operation(
+        opening(op="revise", base=third, serves=[other]), world.context(ROOM)), ROOM,
+        (third, other))
     async with scenario.engine.connect() as conn:
         held = dict((await conn.execute(sa.select(INTENTION.c.id, INTENTION.c.event))).all())
-    assert held[first]["since"] == SOON.isoformat() and held[third] == held[second]
+    assert held[first]["since"] == SOON.isoformat() and held[step] == held[third] == held[second]
 
 
 async def test_only_who_wrote_a_cited_message_asked_for_it(world):
@@ -225,6 +293,89 @@ async def test_what_is_coming_is_in_the_order_it_begins_and_leaves_with_its_end(
     removed = await world.intention(
         ROOM, op="revise", base=keys["Later"], content="Later", citations=[said], event=None)
     assert await _event(reads, A, removed) is None and await _coming(reads) == ["Under way"]
+
+
+async def test_a_reminder_that_was_sent_takes_nothing_out_of_what_is_coming(world, scenario):
+    said = await world.message("msg-ask", "Dinner on Saturday, remind us on Friday")
+    saturday = {"since": SOON.isoformat()}
+    dinner = await world.intention(
+        ROOM, content="Dinner", citations=[said], event=saturday,
+        condition={"form": "untyped", "value": "The dinner is over"},
+        deadline=(SOON + timedelta(days=1)).isoformat())
+    step: dict[str, Any] = {
+        "content": "Remind them of the dinner", "serves": [dinner], "delivery": "choose_moment",
+        "trigger": {"kind": "time", "at": (SOON - timedelta(days=1)).isoformat(), "zone": "UTC"}}
+    # The event is the dinner's: a step may not carry one, nor take one along when it becomes one.
+    assert await world.refused(ROOM, **step, citations=[said], event=saturday) == (
+        "illegal_endpoints", "event")
+    alone = await world.intention(ROOM, content="Alone", citations=[said], event=saturday)
+    assert await world.refused(ROOM, op="revise", base=alone, serves=[dinner]) == (
+        "illegal_endpoints", "event")
+    await world.intention(
+        ROOM, op="revise", base=alone, content="Alone", serves=[dinner], citations=[said],
+        event=None)
+    reminder = await world.intention(ROOM, **step)
+    reads = _threads(scenario)
+    assert await _coming(reads) == ["Dinner"]
+    act = _platform_act(destination=f"signal:{ROOM}")
+    act = replace(act, authority=replace(act.authority, unit=UNIT, intention=reminder))
+    assert await world.acts.reserve(act)
+    await world.acts.observe(act, Outcome("done"))
+    await condition_matcher(scenario.engine).run_once()
+    async with scenario.engine.connect() as conn:
+        states = dict((await conn.execute(sa.select(INTENTION.c.id, INTENTION.c.state))).all())
+    assert (states[reminder], states[dinner]) == ("ended", "open")
+    assert await _coming(reads) == ["Dinner"]
+
+
+async def test_what_is_coming_is_asked_for_before_the_reads_bound(world, scenario, monkeypatch):
+    monkeypatch.setattr(threads, "THREAD_BUDGET", replace(threads.THREAD_BUDGET, candidates=2))
+    said = await world.message("msg-ask", "Plans")
+    for n in range(4):
+        await world.intention(ROOM, content=f"Plan {n}")
+    await world.situation("Something is going on", ROOM, (said,))
+    await world.intention(
+        ROOM, content="Dinner", citations=[said], event={"since": SOON.isoformat()})
+    reads = _threads(scenario)
+    page = (await reads.list_threads(A, unit=UNIT, since=NOW)).payload
+    assert ([thread.text for thread in page.items], page.complete) == (["Dinner"], True)
+    assert not (await reads.list_threads(A, unit=UNIT)).payload.complete
+
+
+@pytest.mark.parametrize("held", [
+    {"date": "9999-12-31", "zone": "UTC"}, {"since": "some day"},
+], ids=["no place in time", "unreadable"])
+async def test_one_event_without_a_place_in_time_takes_no_list_away(world, scenario, held):
+    said = await world.message("msg-ask", "Plans")
+    event = {"since": SOON.isoformat()}
+    await world.intention(ROOM, content="Dinner", citations=[said], event=event)
+    broken = await world.intention(ROOM, content="Broken", citations=[said], event=event)
+    reads = _threads(scenario)
+    assert (await reads.list_threads(A, unit=UNIT, since=NOW)).payload.complete
+    async with scenario.engine.begin() as conn:
+        await conn.execute(
+            sa.update(INTENTION).where(INTENTION.c.id == broken).values(event=held))
+    page = (await reads.list_threads(A, unit=UNIT, since=NOW)).payload
+    assert ([thread.text for thread in page.items], page.complete) == (["Dinner"], False)
+    # The ordinary list needs no time, so the thread itself stays in it.
+    ordinary = (await reads.list_threads(A, unit=UNIT)).payload
+    assert {thread.text for thread in ordinary.items} == {"Dinner", "Broken"}
+    assert ordinary.complete is ("since" not in held)
+
+
+async def test_forgetting_an_intention_clears_its_event(world, scenario):
+    said = await world.message("msg-ask", "Dinner?", person=B)
+    key = await world.intention(ROOM, citations=[said], event={
+        "since": SOON.isoformat(), "places": ["The pier"], "created_by": B})
+    row = sa.select(INTENTION).where(INTENTION.c.id == key)
+    async with scenario.engine.connect() as conn:
+        held = (await conn.execute(row)).mappings().one()
+    assert held["event"]
+    digest = content_digest("intention", held)
+    assert digest != content_digest("intention", {**held, "event": None})
+    await scenario.graph.tombstone(INTENTION, row_id=key, unit=UNIT, content_hash=digest)
+    async with scenario.engine.connect() as conn:
+        assert (await conn.execute(row)).mappings().one()["event"] is None
 
 
 async def test_a_direct_rooms_event_is_its_holders_alone(world, scenario):

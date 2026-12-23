@@ -121,7 +121,7 @@ class ThreadPlace(BaseModel):
 
     id: str | None = Field(None, description=(
         "The saved place it is, as `presence` `places` names it; null when it is none, or "
-        "none this person may be told of."))
+        "none this person may be told of, or when that could not be read just now."))
     name: str | None = Field(None, description="Null when it cannot be told.")
 
 

@@ -120,6 +120,7 @@ async def test_a_member_read_shows_only_what_the_member_rule_admits(kind, scenar
         )
         anchors = await read.anchor_candidates()
         assert [row.graph_id for row in anchors.values] == ["plan"]
+        assert (await read.anchor_candidates(with_event=True)).values == ()
 
 
 @pytest.mark.parametrize("kind", ["sql", "fake"])

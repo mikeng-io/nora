@@ -259,11 +259,9 @@ class ThreadReads:
             EventKey if coming else ThreadKey).from_cursor(cursor).sort()
 
         async def _work(read: MemberRead, walk: _Walk) -> tuple[list[_Draft], bool, bool]:
-            candidates = tuple(row for row in walk.take(await read.anchor_candidates())
-                               if is_open(row))
-            if coming:
-                candidates = tuple(row for row in candidates
-                                   if (event := event_of(row)) and event.lies_in(since, until))
+            held = walk.take(await read.anchor_candidates(with_event=coming))
+            candidates = tuple(row for row in held if is_open(row) and (
+                not coming or _lies_in(row, walk, since, until)))
             parents, resting = await _shape(read, walk, candidates)
             anchors = tuple(
                 row for row in candidates
@@ -276,10 +274,8 @@ class ThreadReads:
             return drafts[:limit], len(drafts) > limit, walk.complete
 
         async def _answer() -> Page[ShownThread]:
-            (drafts, more, complete), people = await self._read(
-                viewer, unit, _work, lambda found: (n for d in found[0] for n in d.names),
-            )
-            places = await self._told_places(viewer, drafts)
+            (drafts, more, complete), people, places = await self._read(
+                viewer, unit, _work, lambda found: found[0])
             page = tuple(self._render(draft, people, places) for draft in drafts)
             return Page(items=page, order=_EVENT_ORDER if coming else _ORDER, complete=complete,
                         next_cursor=place(drafts[-1]).cursor() if more else None)
@@ -310,31 +306,39 @@ class ThreadReads:
         shown: list[_Draft] = []
 
         async def _answer() -> ShownThread:
-            draft, people = await self._read(viewer, unit, _work, lambda found: found.names)
+            draft, people, places = await self._read(
+                viewer, unit, _work, lambda found: (found,))
             shown.append(draft)
-            return self._render(draft, people, await self._told_places(viewer, (draft,)),
-                                detail=True)
+            return self._render(draft, people, places, detail=True)
 
         return await self._guard.answer(_answer, complete=lambda: all(d.complete for d in shown))
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead, _Walk], Awaitable[T]],
-        names: Callable[[T], Iterable[str]],
-    ) -> tuple[T, Mapping[str, ActivePerson]]:
-        return await read_twice(
+        drafts: Callable[[T], Collection[_Draft]],
+    ) -> tuple[T, Mapping[str, ActivePerson], Mapping[PlaceKey, str]]:
+        places: dict[PlaceKey, str] = {}
+
+        async def _places(found: T) -> None:
+            places.update(await self._told_places(viewer, drafts(found)))
+
+        found, people = await read_twice(
             self._graph, self._guard, self._viewer_access, self._timeout, THREAD_BUDGET,
-            viewer, unit, lambda read: work(read, _Walk()), names,
+            viewer, unit, lambda read: work(read, _Walk()),
+            lambda found: (name for draft in drafts(found) for name in draft.names), _places,
         )
+        return found, people, places
 
     async def _told_places(
         self, viewer: str, drafts: Collection[_Draft],
     ) -> Mapping[PlaceKey, str]:
-        """The ids of the saved places `viewer` may be told, asked last; none when unreadable."""
+        """The ids of the saved places `viewer` may be told; none when they cannot be read."""
+        # Half of the read's time, so that a slow answer withholds a place and no thread.
         named = tuple({key for draft in drafts for key in draft.saved_places})
         if self._place_ids is None or not named:
             return {}
         try:
-            async with asyncio.timeout(self._timeout):
+            async with asyncio.timeout(self._timeout / 2):
                 return await self._place_ids(viewer, named)
         except Exception as exc:  # noqa: BLE001 — a place is withheld; names nobody and no place
             log.warning("%s: places withheld, error=%s", _SOURCE, type(exc).__name__)
@@ -473,7 +477,7 @@ async def _assemble(
         changed = max((at for at in times if at is not None), default=now)
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
-        address, event = thread_address(read.scope.unit, key), event_of(anchor)
+        address, event = thread_address(read.scope.unit, key), _event_of(anchor, walk)
         named = (anchor, *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*shown_rests[key], *own_closers.values())
@@ -491,9 +495,29 @@ async def _assemble(
     return drafts
 
 
-def event_of(row: GraphRow) -> Event | None:
+def _event_of(row: GraphRow, walk: _Walk) -> Event | None:
     """When and where what this row is about takes place; only an intention holds that."""
-    return Event.from_json((row.image or {}).get("event")) if row.kind == "intention" else None
+    if row.kind != "intention":
+        return None
+    try:
+        return Event.from_json((row.image or {}).get("event"))
+    except ValueError:
+        log.warning("%s: the event of %s cannot be read", _SOURCE, row.graph_id)
+        walk.complete = False
+        return None
+
+
+def _lies_in(
+    row: GraphRow, walk: _Walk, since: datetime | None, until: datetime | None,
+) -> bool:
+    """Whether its event lies in the span; one without a place in time is left out."""
+    event = _event_of(row, walk)
+    try:
+        return event is not None and event.lies_in(since, until)
+    except ValueError:
+        log.warning("%s: the event of %s has no place in time", _SOURCE, row.graph_id)
+        walk.complete = False
+        return False
 
 
 async def _nothing() -> ShownThread:

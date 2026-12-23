@@ -46,8 +46,12 @@ class IntentionEvents:
         if not isinstance(data, CreateIntention):
             return choice
         held = choice.base.event if choice.base is not None else None
+        serves = any(link.type == "serves" for link in data.links)
         if data.event is None:
-            return choice if held is None else _carrying(choice, held)
+            if held is None:
+                return choice
+            return (Refusal("illegal_endpoints", "event") if serves and self.writable
+                    else _carrying(choice, held))
         if self._places is None:
             return Refusal("invalid_field", "event")
         said = data.event.event
@@ -55,13 +59,18 @@ class IntentionEvents:
             return Refusal("missing_evidence", "event")
         if said is None:
             return choice
+        if serves:
+            return Refusal("illegal_endpoints", "event")
         asked_by = held.created_by if held is not None else None
-        if asked_by is None and said.created_by is not None:
-            asked_by = identities.get(said.created_by)
-            if asked_by is None:
+        if said.created_by is not None:
+            named = identities.get(said.created_by)
+            if named is None:
                 return Refusal("unresolved_identity", "event.created_by")
-            if not await self._wrote_one(asked_by, data.citations, rows):
+            if asked_by not in (None, named):
+                return Refusal("illegal_transition", "event.created_by")
+            if asked_by is None and not await self._wrote_one(named, data.citations, rows):
                 return Refusal("invalid_field", "event.created_by")
+            asked_by = named
         event = replace(said, created_by=asked_by,
                         zone=self._timezone if said.day is not None else None)
         settled = _carrying(choice, await self._placed(event, choice.row, self._places))
@@ -82,10 +91,10 @@ class IntentionEvents:
 
     @staticmethod
     async def _placed(event: Event, row: RowFacts, places: SavedPlaceNames) -> Event:
-        names = tuple(place.name for place in event.places)
+        names = tuple(place.name for place in event.places if not place.is_nobodys_home)
         found = await places.named(row.unit, row.origin_room, names) if names else {}
         return replace(event, places=tuple(
-            EventPlace(name, *found.get(name, (None, None))) for name in names))
+            EventPlace(place.name, *found.get(place.name, (None, None))) for place in event.places))
 
 
 def _carrying(choice: Admitted, event: Event) -> Admitted:

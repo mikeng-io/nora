@@ -257,7 +257,9 @@ class MemberGraphRead(Protocol):
         self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]: ...
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]: ...
+    async def anchor_candidates(
+        self, *, with_event: bool = False,
+    ) -> GraphReadResult[GraphRow]: ...
 
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",

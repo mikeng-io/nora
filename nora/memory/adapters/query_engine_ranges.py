@@ -203,16 +203,21 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
 
 
 async def open_anchor_ids(
-    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...],
+    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
+    with_event: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """A unit's open intentions and its situations not closed at `at` that a member could be
-    shown: roomless or from `rooms`, never internal. By id, each kind capped on its own."""
+    shown: roomless or from `rooms`, never internal. By id, each kind capped on its own.
+    `with_event` leaves only the intentions that hold one, before the cap."""
     i, c = INTENTION.c, CLAIM.c
     shown = ("external", "location")
     intentions = sa.select(i.id).where(
         i.unit == unit, i.state == "open", i.exposure.in_(shown),
         i.origin_room.is_(None) | i.origin_room.in_(rooms),
     ).order_by(i.id)
+    if with_event:
+        holding = intentions.where(i.event.is_not(None)).limit(cap)
+        return tuple(await conn.scalars(holding)), ()
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
         c.valid_to.is_(None) | (c.valid_to > at),

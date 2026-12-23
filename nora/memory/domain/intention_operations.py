@@ -256,13 +256,15 @@ class _Event(TypedDict):
 
 
 class OpenAchieveEvent(_Achieve, _Open, _Event, closed=True):
-    """In event cite who said when or where. places names each place still open, and created_by
-    is the person whose cited message asked for it."""
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
 
 
 class OpenMaintainEvent(_Maintain, _Open, _Event, closed=True):
-    """In event cite who said when or where. places names each place still open, and created_by
-    is the person whose cited message asked for it."""
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
 
 
 class ReviseAchieveEvent(_Achieve, _Revise, _Event, closed=True):
@@ -276,13 +278,15 @@ class ReviseMaintainEvent(_Maintain, _Revise, _Event, closed=True):
 
 
 class WakeOpenAchieveEvent(_Achieve, _Open, _About, _Event, closed=True):
-    """In event cite who said when or where. places names each place still open, and created_by
-    is the person whose cited message asked for it."""
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
 
 
 class WakeOpenMaintainEvent(_Maintain, _Open, _About, _Event, closed=True):
-    """In event cite who said when or where. places names each place still open, and created_by
-    is the person whose cited message asked for it."""
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
 
 
 class WakeReviseAchieveEvent(_Achieve, _Revise, _About, _Event, closed=True):

@@ -212,13 +212,15 @@ class _MemberSession(SqlGraphRead):
             removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
         )
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
-        """The unit's open intentions and open situations the member may see, with content."""
+    async def anchor_candidates(self, *, with_event: bool = False) -> GraphReadResult[GraphRow]:
+        """The unit's open intentions and open situations the member may see, with content; or
+        only those that hold an event."""
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):
                 kinds = await open_anchor_ids(
                     self._conn, self._unit, self._time.clock, cap + 1, stored_room_refs(self.scope),
+                    with_event=with_event,
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
@@ -369,8 +371,8 @@ class SqlMemberRead:
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
         return await self._session.edge_batch(endpoints, types)
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
-        return await self._session.anchor_candidates()
+    async def anchor_candidates(self, *, with_event: bool = False) -> GraphReadResult[GraphRow]:
+        return await self._session.anchor_candidates(with_event=with_event)
 
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",

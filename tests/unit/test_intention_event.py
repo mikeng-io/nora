@@ -11,8 +11,10 @@ from typing import Any
 import pytest
 
 from nora.agent.ports import adapt
+from nora.agent.room import Room
 from nora.agent.toolkit.spec import _spec
 from nora.config import CognitionConfig
+from nora.memory import ActAuthority, PassScope, ReadingRoom, act_pass
 from nora.memory.adapters.graph_row_render import _intention
 from nora.memory.adapters.tools.intentions import (
     _REFUSALS,
@@ -20,6 +22,7 @@ from nora.memory.adapters.tools.intentions import (
     _repair,
     resolve_operation_handles,
 )
+from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES, WakeToolSurface
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.events import IntentionEvents
 from nora.memory.domain.admission import Refusal
@@ -44,13 +47,60 @@ AT = "2027-03-27T19:00:00+00:00"
     ({"places": ["Harbour", " "]}, "event.places"),
     ({"places": [f"Place {n}" for n in range(9)]}, "event.places"),
     ({"places": ["Harbour"], "created_by": ""}, "event.created_by"),
+    # Nobody can count past the last day there is, in any zone.
+    ({"date": "9999-12-31"}, "event.date"), ({"date": "0001-01-01"}, "event.date"),
+    ({"since": "9999-12-31T23:00:00-05:00"}, "event.since"),
+    ({"since": AT, "until": "9999-12-31T23:00:00-05:00"}, "event.until"),
+    # A name is one line that shows all it holds.
+    *[({"places": [f"Har{hidden}bour"]}, "event.places") for hidden in (
+        "\n", "\r", "\t", "\x00", "\x1b", "\u2028", "\u2029", "\u202e", "\u2066", "\u200f",
+        "\u200b", "\U000e0041")],
+    ({"places": ["Harbour\n"]}, "event.places"),
 ])
 def test_what_cannot_stand_is_refused_by_the_field_to_repair(raw: Any, field: str) -> None:
     with pytest.raises(InvalidFieldError, match=f"^{field}$"):
         parse_event(raw)
-    refusal = Refusal("invalid_field", field)
-    told = _repair(refusal, {"op": "open", "event": {"places": ["Pier"]}}, claim=False)
-    assert told not in (_REFUSALS["invalid_field"], _repair(refusal, {"op": "open"}, claim=False))
+    told = _repair(Refusal("invalid_field", field), {"op": "open"}, claim=False, events=True)
+    assert told != _REFUSALS["invalid_field"]
+
+
+def test_a_name_in_any_script_is_taken_as_it_was_said() -> None:
+    names = ["Harbour Lane 12", "海旁\u3000茶餐廳", "کتاب\u200cخانه", "👩\u200d🍳 Ada's", "Café Ü"]
+    event = parse_event({"places": names}).event
+    assert event is not None and [place.name for place in event.places] == names
+
+
+@pytest.mark.parametrize("name", [
+    "Home", "home 🏠", "HOME 2", "My home", "屋企", "我家", "家", "うち", "집", "Casa", "la maison",
+    "Zuhause", "дома", "σπίτι", "البيت", "בית", "घर", "বাড়ি", "บ้าน", "Nhà", "rumah", "ev",
+])
+def test_a_bare_word_for_home_says_nobodys(name: str) -> None:
+    assert EventPlace(name).is_nobodys_home
+
+
+@pytest.mark.parametrize("name", ["Theo's home", "Theo 屋企", "Casa Lola", "Harbour Lane", "2"])
+def test_a_home_with_whose_it_is_and_any_other_name_say_which(name: str) -> None:
+    assert not EventPlace(name).is_nobodys_home
+
+
+@pytest.mark.parametrize("held", [
+    {"date": "9999-12-31", "zone": "UTC"}, {"date": DAY, "zone": "Nowhere/Known"},
+    {"since": "9999-12-31T23:00:00-05:00"},
+])
+def test_a_stored_event_without_a_place_in_time_says_so(held: dict) -> None:
+    event = Event.from_json(held)
+    assert event is not None
+    with pytest.raises(ValueError, match="placed in time"):
+        event.span()
+
+
+@pytest.mark.parametrize("held", [
+    "Saturday", {"date": 7}, {"date": "Saturday"}, {"since": "2027-03-27T19:00:00"},
+    {"places": [{"circle": "circle-1"}]}, {"places": ["Harbour"]},
+])
+def test_a_stored_event_nobody_can_read_raises_one_error(held: object) -> None:
+    with pytest.raises(ValueError):
+        Event.from_json(held)
 
 
 def test_a_day_with_no_hour_gets_none_from_the_tool_or_the_store() -> None:
@@ -104,14 +154,74 @@ def test_an_event_is_taken_only_where_events_are() -> None:
     assert (kept.event, dropped.event) == (None, SetEvent(None))  # type: ignore[union-attr]
 
 
-def _tool(*, on: bool) -> dict:
+def _admission(*, on: bool) -> AdmissionService:
     identity: Any = SimpleNamespace()
     events = IntentionEvents(identity, SimpleNamespace() if on else None, timezone="UTC")  # type: ignore[arg-type]
-    admission = AdmissionService(
+    return AdmissionService(
         SimpleNamespace(), identity, SimpleNamespace(), content_checks=True,  # type: ignore[arg-type]
         room_slots=SimpleNamespace(), events=events)  # type: ignore[arg-type]
-    return adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
-        intention_admission=admission, metrics=Metrics())))).tool_spec
+
+
+def _engagement(*, on: bool) -> Any:
+    return _make_graph_commit(SimpleNamespace(
+        intention_admission=_admission(on=on), metrics=Metrics()))
+
+
+def _wake(*, on: bool) -> Any:
+    surface = WakeToolSurface(
+        _admission(on=on), None, lambda platform, id_: Room(  # type: ignore[arg-type]
+            platform=platform, conversation_id=id_, roster_source=None),
+        Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=())
+    [tool] = [tool for tool in surface.bind(
+        PassScope(ReadingRoom("signal", "fixture"), "unit"), datetime(2027, 3, 1, tzinfo=UTC),
+        lambda: None) if tool.tool_name == "graph_commit"]
+    return tool._tool_func
+
+
+def _tool(*, on: bool) -> dict:
+    return adapt(_spec("graph_commit", _engagement(on=on))).tool_spec
+
+
+@pytest.mark.parametrize(("make", "occasion"), [(_engagement, "called"), (_wake, "wake")])
+@pytest.mark.parametrize("event", [
+    {"date": DAY}, {"since": "Saturday"}, {"places": ["Pier"], "created_by": "ana"}, {}, None, "x"])
+async def test_an_event_nobody_offered_is_refused_as_any_unknown_field(
+    make: Any, occasion: Any, event: Any,
+) -> None:
+    context = replace(PASS, occasion=occasion)
+    with act_pass(ActAuthority(PASS.unit, pass_context=context), shown=frozenset()):
+        off = await make(on=False)([opening(event=event)])
+        assert off == {
+            "status": "refused",
+            "operations": [{
+                "status": "refused", "reason": "invalid_field", "field": "event",
+                "note": "Fix the named field and submit that operation again.",
+            }],
+            "note": "Use the operation results to repair individual refusals.",
+        }
+        # The control: where events are offered, a bad one gets a note of its own.
+        on = await make(on=True)([opening(event={"since": "Saturday"})])
+    [refused] = on["operations"]
+    assert (refused["field"], refused["note"]) == (
+        "event.since", "Write since as a time with its hour. When no hour was said, give date.")
+
+
+@pytest.mark.parametrize(("reason", "field", "says"), [
+    ("illegal_endpoints", "event", "Put the event on the intention this one serves"),
+    ("illegal_transition", "event.created_by", "Who asked for the event stays who it was"),
+    ("unresolved_identity", "event.created_by", "For created_by use the identity ID or a shown"),
+    ("missing_evidence", "event", "Cite the message that says when or where"),
+])
+def test_each_refusal_of_an_event_has_a_note_of_its_own(reason: Any, field: str, says: str) -> None:
+    refusal, raw = Refusal(reason, field), opening(event={"date": DAY})
+    assert _repair(refusal, raw, claim=False, events=True).startswith(says)
+    assert _repair(refusal, raw, claim=False) == _REFUSALS[reason]
+
+
+def test_the_tool_says_where_an_event_goes_and_which_ids_it_takes() -> None:
+    told = json.dumps(_tool(on=True)["inputSchema"])
+    assert "A reminder of the event is a step that serves this one and carries no event." in told
+    assert "created_by, an identity ID or a shown person's entity handle or full ID," in told
 
 
 def test_the_tool_speaks_of_events_only_while_they_are_on() -> None:

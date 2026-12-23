@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal, NotRequired, cast, get_args
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,8 @@ PartOfDay = Literal["morning", "afternoon", "evening", "night"]
 #: How many places may still be open, and how long the name of one is.
 MAX_PLACES = 8
 PLACE_NAME_MAX = 120
+#: What joins letters or pictures inside one word, and is never a sign of hidden text.
+_JOINERS = frozenset("\u200c\u200d")
 
 
 class _Said(TypedDict):
@@ -52,6 +55,28 @@ EventInput = EventAtInput | EventOnInput | EventWhereInput
 _KEYS = frozenset(EventAtInput.__annotations__) | frozenset(EventOnInput.__annotations__)
 
 
+def _letters(text: str) -> str:
+    """Its words alone, folded: «Home 🏠» and «HOME 2» are both «home»."""
+    return " ".join("".join(
+        char if unicodedata.category(char)[0] in "LM" else " "
+        for char in unicodedata.normalize("NFKC", text).casefold()).split())
+
+
+#: Somebody's home without whose, as people say it and as phones name the place by themselves.
+_BARE_HOMES = frozenset(_letters(word) for said in (
+    "home, at home, my home, our home, house, the house, my house, our house, my place, our place",
+    "家, 屋企, 我家, 我屋企, 我哋屋企, 我們家, 我们家, 家裡, 家裏, 家里, 家中, 住所, 住家, 住宅",
+    "自宅, うち, おうち, 我が家, 집, 우리집, 우리 집, 자택, บ้าน, nhà, nhà tôi, nhà mình",
+    "rumah, rumahku, rumah saya, rumah kami, bahay, bahay namin, tahanan, nyumbani, tuis",
+    "casa, mi casa, minha casa, casa mia, hogar, lar, maison, la maison, à la maison, chez moi",
+    "chez nous, domicile, zuhause, zu hause, daheim, haus, thuis, huis, hem, hemma, hemmet",
+    "hjem, hjemme, heima, koti, kotona, dom, w domu, domov, doma, kuća, acasă, acasa, otthon",
+    "itthon, ev, evim, σπίτι, το σπίτι, дом, дома, дім, вдома, вкъщи, у дома, кућа",  # noqa: RUF001
+    "بيت, البيت, بيتي, منزل, المنزل, خانه, گھر, בית, הבית, בבית, घर, मेरा घर",
+    "বাড়ি, বাসা, வீடு, ఇల్లు, വീട്",
+) for word in said.split(", "))
+
+
 @dataclass(frozen=True, slots=True)
 class EventPlace:
     """A place by the name it was given, and the saved place that is, when it is one."""
@@ -59,6 +84,11 @@ class EventPlace:
     name: str
     circle_id: str | None = None
     place_id: str | None = None
+
+    @property
+    def is_nobodys_home(self) -> bool:
+        """Whether it is only a word for home, which does not say whose."""
+        return _letters(self.name) in _BARE_HOMES
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,14 +105,21 @@ class Event:
 
     def span(self) -> tuple[datetime, datetime] | None:
         """When it begins and ends, alike without a known end; a day is the whole of it, an
-        hour shorter or longer where the clocks change. None when no time was said."""
-        if self.since is not None:
-            return self.since, self.until or self.since
-        if self.day is None or self.zone is None:
-            return None
-        zone = ZoneInfo(self.zone)
-        begins, ends = (datetime.combine(day, time.min, zone)
-                        for day in (self.day, self.day + timedelta(days=1)))
+        hour shorter or longer where the clocks change. None when no time was said; raises
+        ValueError when it cannot be placed in time."""
+        try:
+            if self.since is not None:
+                begins, ends = self.since, self.until or self.since
+            elif self.day is not None and self.zone is not None:
+                zone = ZoneInfo(self.zone)
+                begins, ends = (datetime.combine(day, time.min, zone)
+                                for day in (self.day, self.day + timedelta(days=1)))
+            else:
+                return None
+            for at in (begins, ends):
+                at.astimezone(UTC)
+        except (KeyError, OverflowError) as exc:
+            raise ValueError("a stored event cannot be placed in time") from exc
         return begins, ends
 
     def lies_in(self, since: datetime | None, until: datetime | None) -> bool:
@@ -114,19 +151,23 @@ class Event:
 
     @classmethod
     def from_json(cls, held: object) -> Event | None:
-        """The event a stored intention carries; a row that holds none has none."""
+        """The event a stored intention carries; a row that holds none has none. Raises
+        ValueError for one that cannot be read."""
         if held is None:
             return None
         if not isinstance(held, Mapping):
             raise ValueError("a stored event is an object")
         day = held.get("date")
-        return cls(
-            since=_stored_instant(held.get("since")), until=_stored_instant(held.get("until")),
-            day=None if day is None else date.fromisoformat(day), zone=held.get("zone"),
-            part_of_day=held.get("part_of_day"), created_by=held.get("created_by"),
-            places=tuple(EventPlace(place["name"], place.get("circle"), place.get("place"))
-                         for place in held.get("places", ())),
-        )
+        try:
+            return cls(
+                since=_stored_instant(held.get("since")), until=_stored_instant(held.get("until")),
+                day=None if day is None else date.fromisoformat(day), zone=held.get("zone"),
+                part_of_day=held.get("part_of_day"), created_by=held.get("created_by"),
+                places=tuple(EventPlace(place["name"], place.get("circle"), place.get("place"))
+                             for place in held.get("places", ())),
+            )
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise ValueError("a stored event cannot be read") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +212,7 @@ def parse_event(raw: object) -> SetEvent:
     if until is not None and (since is None or until <= since):
         raise InvalidFieldError("event.until")
     day = _said_day(raw["date"]) if "date" in raw else None
-    if "date" in raw and (day is None or since is not None):
+    if "date" in raw and (day is None or since is not None or not _countable(day)):
         raise InvalidFieldError("event.date")
     part = raw.get("part_of_day")
     if "part_of_day" in raw and (day is None or part not in get_args(PartOfDay)):
@@ -188,9 +229,17 @@ def _said_instant(raw: Mapping[str, object], field: str) -> datetime | None:
         return None
     # A day alone has no hour, and none is made up for it: `date` holds it.
     at = None if _said_day(raw[field]) is not None else read_time(raw[field])
-    if at is None:
+    if at is None or not _countable(at):
         raise InvalidFieldError(f"event.{field}")
     return at
+
+
+def _countable(at: date) -> bool:
+    """Whether the days around it can be counted, whatever the zone it is read in."""
+    try:
+        return at - timedelta(days=2) < at + timedelta(days=2)
+    except OverflowError:
+        return False
 
 
 def _said_day(raw: object) -> date | None:
@@ -209,7 +258,11 @@ def _said_places(raw: Mapping[str, object]) -> tuple[EventPlace, ...]:
 
 
 def _said_name(raw: object, field: str) -> str:
-    if not isinstance(raw, str) or not raw.strip() or len(raw) > PLACE_NAME_MAX:
+    """One line that shows all it holds: no control, line break or change of direction."""
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > PLACE_NAME_MAX or not all(
+        char.isprintable() or char in _JOINERS or unicodedata.category(char) == "Zs"
+        for char in raw
+    ):
         raise InvalidFieldError(f"event.{field}")
     return raw.strip()
 

@@ -98,11 +98,12 @@ class FakeMemberRead:
         shown = {key: row for key in ends if (row := self._admitted(key)) is not None}
         return edges, shown
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
+    async def anchor_candidates(self, *, with_event: bool = False) -> GraphReadResult[GraphRow]:
         # The engine's candidates: open intentions and live situations, judged as read.
         open_rows = tuple(key for key, row in sorted(self._rows.items()) if (
             row.kind == "intention" and row.state == "open") or (
-            row.part == "situation" and row.state == "live"))
+            row.part == "situation" and row.state == "live")
+            if not with_event or (row.image or {}).get("event") is not None)
         return await self.open_rows(open_rows)
 
     async def deed_accounts(
