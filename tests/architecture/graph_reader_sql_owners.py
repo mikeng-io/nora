@@ -114,6 +114,12 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.query_engine_holdings", name)
        for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
                     "message_facts")}
+    # Past days on the portal's map: only the people, circles and units its targets name, which
+    # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
+    # whose it is and when, and shows nothing by itself. No row goes to a model.
+    | {("nora.memory.adapters.query_engine_days", name)
+       for name in ("_computed", "_place", "_episodes", "_trip", "SqlPastDays.episodes",
+                    "SqlPastDays.trip")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {
@@ -139,6 +145,14 @@ ENGINE_SQL_OWNERS = (
     }
 )
 
+
+# The history of one operational table, named in the query itself: no graph row can be in the
+# answer. `test_operational_history_reads_name_their_table` proves it for each of them.
+OPERATIONAL_HISTORY_OWNERS = {
+    # What was given and taken back, for whoever may read the statements that stand there.
+    ("nora.infra.sql.statement_changes", "_held"): "access_statement",
+    ("nora.infra.sql.statement_changes", "changes_of"): "access_statement",
+}
 
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
@@ -235,6 +249,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.skill_reads", "loaded_answers"),
     ("nora.memory.adapters.lesson_tally", "rebuild_skill_tallies"),
     ("nora.memory.adapters.lesson_tally", "skills_to_recount"),
+    # The same counts for a member's read, on its snapshot: every verdict and deed passes that
+    # member's row rule before it counts, and only the two counts leave.
+    ("nora.memory.adapters.lesson_tally", "skill_tally_within"),
 } | {
     # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
     ("nora.memory.adapters.support_revocation", name)
@@ -292,7 +309,7 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.sightings", "SightingErasure._hide"),
     ("nora.memory.adapters.sightings", "SqlSightings.of"),
     ("nora.memory.adapters.sightings", "SqlSightings.people"),
-}
+} | OPERATIONAL_HISTORY_OWNERS.keys()
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.
 UNCHANGED_SIBLING_SITES = frozenset({

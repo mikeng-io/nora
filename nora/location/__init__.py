@@ -1,4 +1,4 @@
-"""Location reads, wayfinding and the `presence` `positions` map read."""
+"""Location reads, wayfinding and the map read: positions and past days."""
 
 from typing import TYPE_CHECKING, Any
 
@@ -16,8 +16,11 @@ if TYPE_CHECKING:
     from nora.location.adapters.api import (
         positions_route as positions_route,
     )
+    from nora.location.adapters.days_api import DaySources as DaySources
+    from nora.location.adapters.days_api import map_routes as map_routes
 
 _API_EXPORTS = frozenset({"Coordinate", "PositionItem", "PositionReading", "positions_route"})
+_DAY_EXPORTS = frozenset({"DaySources", "map_routes"})
 
 
 def __getattr__(name: str) -> Any:
@@ -30,4 +33,8 @@ def __getattr__(name: str) -> Any:
 
         api = importlib.import_module(f"{__name__}.adapters.api")
         return getattr(api, name)
+    if name in _DAY_EXPORTS:
+        import importlib
+
+        return getattr(importlib.import_module(f"{__name__}.adapters.days_api"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,12 +1,14 @@
 // Nora's change notices. A notice says that something changed and never what, so the page reads again.
 import type { QueryClient } from "@tanstack/react-query";
 import { attempt, store } from "../shell/store";
+import { readNewest } from "./newest";
 
-const ROOMS = ["rooms"], CLAIMS = ["claims"];
+const ROOMS = ["rooms"], CLAIMS = ["claims"], LINES = ["portal-lines"];
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
-  "graph/messages": [["portal-lines"]],
-  "graph/holdings": [["graph"], CLAIMS],
+  "graph/messages": [LINES],
+  // A skill she learned goes with what it was learned from.
+  "graph/holdings": [["graph"], CLAIMS, ["skills", "learned"]],
   "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
   "presence/positions": [["positions"]],
@@ -35,8 +37,8 @@ function rereading(client: QueryClient) {
     if (busy) return;
     do {
       // A read that is going on already may have been answered before the change. One that nobody watches is not waited for, so counting it would go round without end.
-      going.set(key, client.isFetching({ queryKey, type: "active" }) > 0);
-      await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      going.set(key, queryKey !== LINES && client.isFetching({ queryKey, type: "active" }) > 0);
+      await (queryKey === LINES ? readNewest(client) : client.invalidateQueries({ queryKey }, { cancelRefetch: false }));
     } while (going.get(key));
     going.delete(key);
   };
@@ -71,6 +73,8 @@ function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>,
   else {
     // No notice names the rooms, though they go with whatever else was lost.
     for (const queryKey of [...named, ROOMS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // The words it rested on may be gone from the conversation too, which no notice says.
+    if (!named.includes(LINES)) void client.invalidateQueries({ queryKey: LINES });
     doubted(client);
   }
 }

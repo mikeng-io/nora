@@ -8,6 +8,7 @@ named with why it cannot page, so a new route fails this test until someone plac
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -21,12 +22,14 @@ from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 from tests.unit.test_direct_transcript_reads import hit
+from tests.web.past_days_world import HEADERS as PAST_HEADERS
+from tests.web.past_days_world import build_world, hour
 from tests.web.test_computer_exports_api_v1 import PDF, _Files
 from tests.web.test_documents_api_v1 import SHA_1, SHA_2, _rev
 from tests.web.test_documents_blobs_api_v1 import HEADERS_A, ROOM_A, _setup_world
 from tests.web.test_graph_messages_api_v1 import HEADERS as MESSAGES_HEADERS
 from tests.web.test_graph_messages_api_v1 import _door as messages_door
-from tests.web.test_management_reach_api import HALL, _getter, _h, _seeded, ids_of
+from tests.web.test_management_reach_api import HALL, SPACE, _getter, _h, _seeded, ids_of
 from tests.web.test_portal_contract import _every_route
 
 Key = tuple[str, ...]
@@ -41,7 +44,10 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "rooms"): "answers the whole list in one page",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
+    ("system", "installations"): "there is one, and it is the whole list",
     ("system", "queues"): "answers the whole list in one page",
+    ("system", "tools"): "answers the whole list in one page",
+    ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
     ("music", "lists"): "a unit has one list",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
@@ -129,6 +135,16 @@ async def _subjects(env: dict[str, Any]) -> list[Page]:
         env, lambda ids: f"/v1/management/subjects?within={ids[HALL]}&limit=1")
 
 
+async def _people(env: dict[str, Any]) -> list[Page]:
+    return await _management(
+        env, lambda ids: f"/v1/management/people?within={ids[SPACE]}&limit=1")
+
+
+async def _access_changes(env: dict[str, Any]) -> list[Page]:
+    return await _management(
+        env, lambda ids: f"/v1/management/changes?resource={ids[HALL]}&limit=1")
+
+
 async def _threads(env: dict[str, Any]) -> list[Page]:
     for n in range(3):
         await env["world"].intention(env["room"], content=f"Thread {n}")
@@ -182,6 +198,20 @@ async def _songs(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+async def _past_day(env: dict[str, Any], collection: str) -> list[Page]:
+    past = env.get("past")
+    if past is None:
+        past = env["past"] = await build_world(env["scenario"].engine)
+        await past.record_audience()
+        for n in range(3):
+            for who in ("alice", "bob"):
+                await past.stay(who, hour(3 * n + 1), hour(3 * n + 2))
+                await past.trip(who, hour(3 * n + 2.1), hour(3 * n + 2.4))
+    client = await env["aiohttp_client"](past.app())
+    path = f"/v1/presence/{collection}?date=2026-12-18&limit=1"
+    return await _follow(_over_http(client, path, PAST_HEADERS))
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -190,9 +220,14 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("music", "songs"): _songs,
+    ("presence", "stays"): partial(_past_day, collection="stays"),
+    ("presence", "trips"): partial(_past_day, collection="trips"),
+    ("presence", "times-together"): partial(_past_day, collection="times-together"),
     ("management", "resources"): _resources,
     ("management", "statements"): _statements,
     ("management", "subjects"): _subjects,
+    ("management", "people"): _people,
+    ("management", "changes"): _access_changes,
 }
 
 

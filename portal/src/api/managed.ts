@@ -11,8 +11,10 @@ export type Action = Statement["action"];
 /** Somebody, or anyone, with every statement of theirs within a place that the one who asks may read. */
 export type Holder = Schemas["HoldingsItem"];
 
-/** One statement given to somebody or taken back, through one of its sources; another may still hold it. Who did it is not always recorded. */
-export type Change = Pick<Statement, "resource" | "subject" | "action" | "effect"> & { kind: "given" | "taken_back"; source: Statement["sources"][number]; changed_at: string; changed_by: { id: string; name: string | null } | null };
+/** Somebody within a place, with their accounts there. Of one that is known by a statement alone it is not known whether they are suspended. `ready`, whether they have what a management action needs, is null where that is not known, which is never a no. */
+export type Somebody = Omit<Schemas["PersonItem"], "suspended"> & { suspended: boolean | null };
+/** One statement given to somebody or taken back, through one of its sources; another may still hold it. */
+export type Change = Schemas["ChangeItem"];
 
 export const stated = ({ subject, statements }: Holder): Statement[] => statements.map((s) => ({ ...s, subject }));
 
@@ -28,10 +30,18 @@ export async function standing(resource: string): Promise<Statement[]> {
   return (payload?.items ?? []).map((s) => ({ ...s, resource }));
 }
 
+const listHolders = (within: string, cursor: string | null) => read(api.GET("/v1/management/subjects", { params: { query: { within, ...after(cursor) } } }));
+const listPeople = (within: string, cursor: string | null) => read(api.GET("/v1/management/people", { params: { query: { within, ...after(cursor) } } }));
+/** A name is never written into an address, for those are logged. */
+const search = (collection: "subjects" | "people", within: string, words: string, cursor: string | null) => read(api.POST("/v1/management/queries", { body: { collection, within, words, cursor, ...most } as Schemas["people.query"] | Schemas["subjects.query"] }));
+
 /** Those who hold something within a place, some at a time, anyone first and then by name; or only those with some letters in their name. */
-export const holders = (within: string, named: string, cursor: string | null) =>
-  // A name is never written into an address, for those are logged.
-  read(named ? api.POST("/v1/management/queries", { body: { collection: "subjects", within, words: named, cursor, person: null, ...most } }) : api.GET("/v1/management/subjects", { params: { query: { within, ...after(cursor) } } }));
+export const holders = (within: string, named: string, cursor: string | null) => (named ? (search("subjects", within, named, cursor) as ReturnType<typeof listHolders>) : listHolders(within, cursor));
+/** Everybody Nora knows within a place, some at a time, in the same order as those who hold something there. */
+export const people = (within: string, named: string, cursor: string | null) => (named ? (search("people", within, named, cursor) as ReturnType<typeof listPeople>) : listPeople(within, cursor));
+
+/** What was given to somebody, or to anyone, and taken back within a place, newest first. */
+export const changes = (within: string, person: string, cursor: string | null) => read(api.GET("/v1/management/changes", { params: { query: { within, person, ...after(cursor) } } }));
 
 /** Everybody who was given a management action within a place, with those statements alone. */
 export const keepers = (within: string) =>

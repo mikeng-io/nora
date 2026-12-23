@@ -5,7 +5,7 @@ import { Glaze } from "../shell/Glaze";
 import { hue } from "../shell/people";
 import { hourMinute, weekdayOf } from "../time";
 import { known, useWeek, type Week } from "./data";
-import { advance, instant, MINUTE, pause, play, seek, showDay, span, startOf, useInstant, view } from "./moment";
+import { advance, atTime, dateOf, instant, MINUTE, pause, play, seek, showDay, span, startOf, useInstant, view } from "./moment";
 import { legAt } from "./movement";
 import { knownUntil, signal } from "./signal";
 import { dayWords } from "./words";
@@ -36,7 +36,7 @@ export function TimeBar() {
   );
 }
 
-const firstMove = (week: Week, day: number) => Math.min(...week.tracks(day).flatMap((tr) => tr.legs.filter((l) => l.kind === "trip").map((l) => l.from)), startOf(day) + 12 * 60 * MINUTE);
+const firstMove = (week: Week, day: number) => Math.min(...week.tracks(day).flatMap((tr) => tr.legs.filter((l) => l.kind === "trip").map((l) => l.from)), atTime(day, 12 * 60));
 
 /** Runs the replay, whether or not there is a map to show it on. */
 function Player({ week }: { week: Week }) {
@@ -77,7 +77,7 @@ function Days({ week, past, ahead }: { week: Week; past: boolean; ahead: boolean
         {days.map((d) => (
           <button key={d} className={`day${d > 0 ? " ahead" : ""}${week.events.some((c) => c.day === d) ? " has" : ""}`} data-part={d < 0 && week.day(d).part === "unread" ? "unread" : undefined} aria-pressed={chosen === d} aria-label={d ? dayWords(startOf(d)) : t("circle.today")} onClick={() => showDay(d)}>
             <span className={back ? "wd" : undefined}>{d ? weekdayOf(startOf(d)) : t("circle.today")}</span>
-            {back > 0 && ` ${new Date(startOf(d)).getDate()}`}
+            {back > 0 && ` ${Number(dateOf(d).slice(-2))}`}
           </button>
         ))}
       </div>

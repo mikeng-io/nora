@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable, Unserved, type Schemas } from "./client";
 import { sampled } from "./demo";
-import { holders, keepers, places, standing } from "./managed";
+import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
 import { pace } from "../now";
 import { proposed, type Me, type Read } from "./proposed";
@@ -80,30 +80,35 @@ export const q = {
   guess: queryOptions({ queryKey: ["map", "guess"], queryFn: () => proposal(proposed.guess()), ...WATCHED }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
-  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */
+  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen; only a notice begins with the newest page (./newest.ts). */
   portalLines: infiniteQueryOptions({
     queryKey: ["portal-lines"],
     queryFn: ({ pageParam }) => portalLines(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.payload?.before ?? null,
   }),
-  progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
   draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => proposal(proposed.draft(id)) }),
   offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
-  doctrine: queryOptions({ queryKey: ["doctrine"], queryFn: () => proposal(proposed.doctrine()) }),
-  tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
-  skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
-  lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
+  /** What she can do. This list and the next come whole in one page, and their routes take no cursor. */
+  tools: queryOptions({ queryKey: ["tools"], queryFn: () => read(api.GET("/v1/system/tools")) }),
+  /** What was written for her, and with a unit also what she learned there. No notice tells that she learned something, so it is read again now and then. */
+  skills: (unit?: string) => queryOptions({
+    queryKey: unit ? ["skills", "learned", unit] : ["skills", "authored"],
+    queryFn: () => read(api.GET("/v1/system/skills", { params: { query: unit ? { unit } : {} } })),
+    ...(unit && { refetchInterval: 5 * 60_000 }),
+  }),
   /** What Nora made and sent, newest first. */
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  /** What this installation offers and allows, the same for everyone. It is read once for as long as the portal is open. */
+  installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),
@@ -116,7 +121,16 @@ export const q = {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   }),
-  /** What was given to somebody and taken back within a place, newest first. */
-  managedChanges: (within: string, person: string) => queryOptions({ queryKey: ["managed", "changes", within, person], queryFn: () => proposal(proposed.managedChanges(within, person)) }),
-  managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
+  managedPeople: (within: string, named = "") => infiniteQueryOptions({
+    queryKey: ["managed", "people", within, named],
+    queryFn: ({ pageParam }) => people(within, named, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
+  managedChanges: (within: string, person: string) => infiniteQueryOptions({
+    queryKey: ["managed", "changes", within, person],
+    queryFn: ({ pageParam }) => changes(within, person, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
 };

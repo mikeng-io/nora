@@ -27,3 +27,6 @@ export function setTheme(next: Theme) {
   apply(next);
   theme.set(next);
 }
+
+// Every open page of the device follows the choice made on one.
+addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) { apply(saved()); theme.set(saved()); } });

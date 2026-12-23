@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PortalLine } from "../api/messages";
 import { addresses, answered, answering, partOf, shown } from "./lines";
 
-const lines = ["l1", "l2", "l3"].map((id): PortalLine => ({ id, from: "person", text: "", at: "2026-12-22T10:00:00Z", files: 0, about: null, answers: null, answer: null, card: null }));
+const lines = ["l1", "l2", "l3"].map((id): PortalLine => ({ id, from: "person", text: "", at: "2026-12-22T10:00:00Z", files: 0, about: null, answers: null, answer: null, step: null, card: null }));
 
 describe("a message that was sent", () => {
   const sent = [{ id: "l3", sent: 1000 }, { id: "x", sent: 1000 }, { id: "y" }];

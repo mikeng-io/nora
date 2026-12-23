@@ -25,7 +25,6 @@ export type Draft = {
 };
 
 /** Which step a running pass is at, in plain words; never its content. */
-export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } | null;
 
 /* What lies on the map besides people's positions, each a read of its own (docs/design/web/map.md). */
 
@@ -94,27 +93,13 @@ export type Look = { hue: number | null; shape: string | null; eyes: string | nu
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
 
-export type Doctrine = { sections: { title: string; text: string }[] };
-export type Tool = { name: string; description: string };
-export type Skill = {
-  name: string;
-  when: string;
-  kind: "authored" | "learned";
-  learned_at: string | null;
-  rests_on: number;
-  standing: "holding" | "new" | "weakened" | null;
-};
-export type Lesson = { text: string; learned_at: string; from: string; times_borne_out: number };
-
 /** An app that acts for its person. Its name is its own claim; `kinds` are the operations it may submit, null every one its person may; `current` is the one that asks. */
 export type ClientGrant = { id: string; claimed_name: string; kinds: string[] | null; approved_at: string; current: boolean };
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 
-/* What nobody can ask of Nora yet in Manage: who is in reach and holds nothing, their accounts, and changing any of it. */
+/* What nobody can ask of Nora yet in Manage: changing any of it. */
 
-/** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
-export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
 /** The same; `still` is what is allowed after a statement was taken back, or null where that could not be told. */
 export type Done = Act & { still?: Action[] | null };

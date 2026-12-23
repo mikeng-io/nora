@@ -11,7 +11,7 @@ import { bunches, bunchesAt } from "./bunch";
 import type { Week } from "./data";
 import { ground } from "./ground";
 import { knownUntil, lived, lostSince, whereAt, whereNow } from "./signal";
-import { instant, spot, startOf, view, type View } from "./moment";
+import { atTime, instant, spot, view, type View } from "./moment";
 import { legAt, metres, runAt, type Live, type Track } from "./movement";
 
 const TRAIN = 180;
@@ -133,7 +133,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     city.repaint(isDark());
     city.setGround(ground.get());
     root.toggleAttribute("data-outside", city.outside);
-    city.setSun(v.day > 0 ? startOf(v.day) + 10 * 3_600_000 : at);
+    city.setSun(v.day > 0 ? atTime(v.day, 10 * 60) : at);
 
     const tracks = week().tracks(v.day);
     const where = new Map<string, Live | null>();

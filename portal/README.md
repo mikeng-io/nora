@@ -58,7 +58,8 @@ device and in the page's colours. A person's id decides it until they choose ano
 `poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp, `her.ts` tells how
 she is from Status and `mood.ts` how that looks; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
 two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
-is on its way. `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
+is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.tsx`, and the ribbon begins at the `.tie` in it.
+`pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.
 
 ## Glass
@@ -101,7 +102,10 @@ The sample plays invented tunes on a list that follows the same rules as hers (`
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
-kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
+kept once one has been seen. The worker never keeps an answer from `/v1`, and answers with the kept page where
+the server, or what stands before it, says that it is away. `theme.js` sets light or dark before anything is drawn, and
+`src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
+where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
 `src/shell/session.ts` holds who that is, and `Frame.tsx` opens no page before Nora has said it. Whatever
 signs someone in or out calls its `signedOut` first, a page that another service sends them back to included,

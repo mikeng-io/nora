@@ -1,5 +1,6 @@
 // How the ribbon lies on each page. A page says it in parts of the space it leaves free, so it
 // lies the same way on any window.
+import { store } from "../shell/store";
 import type { Pose } from "./strands";
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -50,10 +51,26 @@ export function poseUnder(y: number, width: number, height: number): Pose {
   };
 }
 
+/** Counts up whenever what the ribbon is tied to on an empty page came, moved or went. */
+export const tied = store(0);
+
+/** From the last stitch of what is drawn on an empty page, to where the page has room: on from a thread that hangs at its left, or from the right back below the words, which end at `under`. */
+export function poseFromTie([x, y]: [number, number], under: number, { left, width, height }: Box): Pose {
+  const narrow = width < 640, hangs = x < left + width * 0.3;
+  return {
+    line: hangs ? [[x, y], [x, y + height * 0.3], [left + width * 0.6, y + height * 0.42], [left + width * 1.4, y - height * 0.12]]
+      : narrow ? [[x, y], [left + width * 1.35, y], [left + width * 1.2, under + height * 0.42], [left - width * 0.4, under + 90]]
+      : [[x, y], [x + width * 0.3, y - height * 0.04], [left + width * 0.95, y + height * 0.52], [left - width * 0.3, y + height * 0.42]],
+    wide: narrow ? [0.6, 24, 70] : [0.6, Math.min(56, height * 0.08), height * 0.2], turns: narrow ? 1.6 : 2.1, shown: 0.9, gilt: 0.34, tied: 1,
+  };
+}
+
 /** From a stamen of her clasp: what she holds, going out across the top of her page. */
-export function poseFromClasp([x, y]: [number, number], { left, width, height }: Box): Pose {
-  // On a phone there is little way to go before the edge, so it goes there almost straight.
-  const narrow = width < 640;
+export function poseFromClasp([x, y]: [number, number], { left, width, height: whole }: Box): Pose {
+  // On a tall window it would sink into the words under her name.
+  const height = Math.min(whole, 960);
+  // Where her name stands under the clasp there is little way to go before the edge, so it goes there almost straight; beside it the way leads under the words.
+  const narrow = width < 604;
   return {
     line: narrow
       ? [[x, y], [x + width * 0.2, y + 64], [left + width * 0.8, y + 40], [left + width * 1.2, y - 60]]

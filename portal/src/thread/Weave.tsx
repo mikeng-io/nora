@@ -3,8 +3,8 @@ import { useEffect, useRef } from "react";
 import { hex } from "../map/gl";
 import { isDark, useDark } from "../shell/dark";
 import { DRIFT, onStill, still, watch, type Ease } from "./pace";
-import { poseFor, poseFromClasp, poseFromCord, poseUnder } from "./poses";
-import { between, far, weaver, type Inks, type Pose } from "./strands";
+import { poseFor, poseFromClasp, poseFromCord, poseFromTie, poseUnder, tied } from "./poses";
+import { far, onward, weaver, type Inks, type Pose } from "./strands";
 
 const INKS: Record<"day" | "night", Inks> = {
   day: { thread: hex("#BFB6A5"), deep: hex("#9DB8E6"), copper: hex("#AF5321") },
@@ -19,9 +19,11 @@ function wanted(path: string): Pose {
   if (said) return poseUnder(said.bottom + scrollY, innerWidth, innerHeight);
   const main = document.querySelector(".main")?.getBoundingClientRect();
   const box = { left: main?.left ?? 0, top: 0, width: main?.width ?? innerWidth, height: innerHeight };
-  const clasp = path === "/nora" && document.querySelector(".hail .rosette img")?.getBoundingClientRect();
+  const flower = path === "/nora" ? document.querySelector(".hail .rosette img") : null, clasp = flower?.getBoundingClientRect();
   // The tip of the emblem's right stamen, where the drawing has it.
-  if (clasp && clasp.width) return poseFromClasp([clasp.left + clasp.width * 0.72, clasp.top + scrollY + clasp.height * 0.43], box);
+  if (flower && clasp?.width) return { ...poseFromClasp([clasp.left + clasp.width * 0.72, clasp.top + scrollY + clasp.height * 0.43], box), on: flower };
+  const stitch = document.querySelector(".begins .tie"), tie = stitch?.getBoundingClientRect(), words = document.querySelector(".begins .firstwords")?.getBoundingClientRect();
+  if (stitch && tie?.width) return { ...poseFromTie([tie.left + tie.width / 2, tie.top + scrollY + tie.height / 2], words!.bottom + scrollY, box), on: stitch };
   return poseFor(path, box);
 }
 
@@ -65,7 +67,7 @@ export function Weave() {
       else {
         time += dt;
         drawn = Math.min(1, drawn + dt / 1.6);
-        now = between(now, to, 1 - Math.exp(-dt * 3.4));
+        now = onward(now, to, 1 - Math.exp(-dt * 3.4));
         hand.held += ((hand.over ? 1 : 0) - hand.held) * (1 - Math.exp(-dt * 5));
         hand.x += (hand.tx - hand.x) * (1 - Math.exp(-dt * 9));
         hand.y += (hand.ty - hand.y) * (1 - Math.exp(-dt * 9));
@@ -99,7 +101,7 @@ export function Weave() {
     addEventListener("pointermove", move, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     document.addEventListener("visibilitychange", ask);
-    const off = onStill(ask);
+    const off = onStill(ask), offTie = tied.subscribe(() => { to = null; ask(); });
     const scrolled = () => { if (still()) ask(); };
     addEventListener("scroll", scrolled, { passive: true });
     return () => {
@@ -113,6 +115,7 @@ export function Weave() {
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("visibilitychange", ask);
       off();
+      offTie();
       wake.current = () => {};
     };
   }, []);

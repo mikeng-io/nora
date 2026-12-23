@@ -1,10 +1,10 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, Guess, Lesson, Look, MapEvent, MapPlace,
-  Offer, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
+  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
+  Offer, Passkey, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
-import type { Extras, SaidLine } from "../messages";
+import type { AnswerStep, Extras, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
@@ -27,13 +27,13 @@ const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
+type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered" } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -65,7 +65,8 @@ let lines: SaidLine[] = [
 ];
 /** How many lines are read at once. */
 const PAGE = 6;
-let progress: Progress = null;
+/** She takes one message after the other, each in a turn of its own. */
+let turns: Promise<void> = Promise.resolve();
 let seq = 5;
 const drafts = new Map<string, Draft>();
 
@@ -84,7 +85,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
     drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
-  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
+  if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
   }
   if (/morning/.test(asked)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong." };
@@ -106,30 +107,26 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state } } : l)); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"], step: AnswerStep | null = null) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step } } : l)); announce("conversation"); };
 
 async function answer(said: Said, own: string) {
-  const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+  // That something is for another room is known only once it is written.
+  const steps: AnswerStep[] = /late/i.test(inEnglish(said.text)) ? ["reading", "looking", "writing", "drafting", "writing"] : ["reading", "looking", "writing"];
   await pause(900);
   stands(own, "working");
   // She may let a thank-you stand.
   if (/^(thanks|thank you|ok|多謝|谢谢)\W*$/i.test(said.text.trim())) {
-    announce("conversation");
     await pause(1500);
     stands(own, "ended");
-    announce("conversation");
     return;
   }
   for (const step of steps) {
-    progress = { step };
-    announce("conversation");
+    stands(own, "working", step);
     await pause(1500);
   }
-  progress = null;
-  stands(own, "answered");
   const { text, ...more } = reply(said);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
-  announce("conversation");
+  stands(own, "answered");
 }
 
 /** A page of the room, newest first, back from a line. */
@@ -145,9 +142,9 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
   announce("conversation");
-  void answer({ text, about, reply_to }, own);
+  turns = turns.then(() => answer({ text, about, reply_to }, own));
   return { line: own, at };
 }
 
@@ -180,9 +177,6 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  async progress(): Promise<Read<Progress>> {
-    return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
-  },
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);
   },
@@ -318,38 +312,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async doctrine(): Promise<Read<Doctrine>> {
-    return read({
-      sections: [
-        { title: "Who she is", text: "Nora is an assistant for groups and for one person at a time. She keeps track of what is going on and follows up when she said she would." },
-        { title: "How she speaks", text: "Briefly and plainly. She says when something is a guess, and she does not repeat what someone said in one room in another." },
-        { title: "When she acts", text: "When someone asks her, when something she promised is due, or when something she holds changes in a way that matters to the people it concerns." },
-      ],
-    });
-  },
-  async tools(): Promise<Read<Tool[]>> {
-    return read([
-      { name: "Search the web", description: "Finds pages and reads them, through Nora's own fetcher." },
-      { name: "Places and routes", description: "Looks up a place and how long it takes to get there." },
-      { name: "Documents", description: "Writes and revises the documents shown in the portal." },
-      { name: "Reminders", description: "Schedules a message for later, and withdraws it when it is no longer needed." },
-      { name: "Send a message", description: "The one way she speaks, in the room she was asked in." },
-    ]);
-  },
-  async skills(): Promise<Read<Skill[]>> {
-    return read([
-      { name: "Plan a group meal", when: "Someone asks for a place for several people", kind: "authored", learned_at: null, rests_on: 0, standing: null },
-      { name: "Follow up a repair", when: "A repair is booked at home", kind: "authored", learned_at: null, rests_on: 0, standing: null },
-      { name: "Check the trail before a hike", when: "The hikers plan a walk", kind: "learned", learned_at: ago(24 * 12), rests_on: 4, standing: "holding" },
-      { name: "Ferry times to the islands", when: "Someone asks how to get to an island", kind: "learned", learned_at: ago(24 * 3), rests_on: 2, standing: "new" },
-    ]);
-  },
-  async lessons(): Promise<Read<Lesson[]>> {
-    return read([
-      { text: "In Sunday hikers, ask the evening before, not the morning of: plans settle the night before.", learned_at: ago(24 * 8), from: "three plans that settled after nine at night", times_borne_out: 3 },
-      { text: "Theo answers faster on WhatsApp than in the Signal group.", learned_at: ago(24 * 15), from: "answers to five reminders", times_borne_out: 5 },
-    ]);
   },
 
   async clients(): Promise<Read<ClientGrant[]>> {

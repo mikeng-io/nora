@@ -42,7 +42,7 @@ what a person does in it is that person's own recorded act. Its look is
 | place | shows |
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
-| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her tools and her skills |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
 | **You** | your page in two views. The first is what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay). The second is yours to control: where she knows you, which is your accounts; how you get in, which is your signed-in devices, your passkeys and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
@@ -61,12 +61,39 @@ download, a PDF among it, because one may hold a script. One that expired, was t
 The privacy and terms pages are fixed text that anyone
 can read without signing in.
 
+**Nora's own page is about somebody, and is no catalogue.** It shows, in this order, how she is and
+what she does next for the one who looks; what she can do, in the few groups that people think in;
+what she learned with the people here, under the rooms of the group she learned it in; what was written for her;
+and the ways on to You and Status. One thread runs through all of it, from her rosette to those ways.
+What she learned is told large, by when she does it, with a knot on the thread for each time it rests on.
+A group and a skill that comes with Nora have the portal's own words. What a group is made of, and a
+plugin's skill, are told in the words Nora serves, never by the name the code has for them. Nobody
+reads her [doctrine](../agent/doctrine.md) here.
+
+What she can do and what she learned are read apart, and each says for itself that it cannot be read or
+that there is more than could be shown. What she learned is let go of with the rest of the graph when
+less of it may be seen. No [notice](../api/conventions.md#live-changes) tells that she learned something
+new, so a page that stays open reads it again now and then.
+
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
 and knows which one it was opened from. [Documents](../documents/README.md) are
 found from a thread, a room, a search or her message.
 
 The [world](world.md), with its [venue](venue.md), is a further place drawn from
 the same presentations.
+
+## Getting around
+
+- **The menu** names every place the person may go to, and which of their groups is shown. A group
+  chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
+  are here. Manage is left out only once Nora has answered that they look after nothing.
+- **Go to** finds a page, a person, a thread, a place, a room or a document by its name. It sends
+  nothing: words that match nothing can be put into the message to Nora, which its writer sends.
+- **A page that opens takes the focus to its heading**, so a screen reader says where one is, and the
+  first stop of the keyboard is a way past the menu. A page that only puts its own address right leaves
+  the focus alone.
+- **An old address leads on.** One of the portal that stood here before goes to where the thing is
+  now, with a language in front or without. One that never was says so inside the frame.
 
 ## How a request reaches Nora
 
@@ -90,6 +117,18 @@ among others: it has no route of its own, and a screen puts together what it rea
 - **Live, without a second read path.** An open portal is sent
   [change notices](../api/conventions.md#live-changes): *that* something it may see has
   changed, never *what*. It then reads again, which checks access again.
+
+## An empty page
+
+A page that was read whole and holds nothing says what will stand on it and what brings it
+there: a heading, a sentence and [a drawing of its own](../appearance/components.md#data-and-states).
+On the first day that is all there is of her, so it is as finished as a full page. It is no
+tour: nothing opens over the page, and nothing has to be put away. Threads, as the home, also
+leads to the [conversation](chat.md#before-anything-was-said).
+
+- It promises only what can be shown there: what Nora has no route for is not said to come.
+- What a search leaves empty says that nothing matches.
+- A list of which only a part was read is never called empty.
 
 ## Nothing reloads
 
@@ -118,13 +157,27 @@ Simplified Chinese. The device's own language decides until somebody chooses ano
 choice belongs to the device. What people and Nora wrote is shown in the language it was written
 in: the portal translates nobody.
 
+## Whose clock it tells
+
+Every hour, date and day in the portal is the group's own: it is told in the zone that
+[the installation](../api/contracts.md) names, wherever the device is, so that a thread, a document
+and a chat never give two times for one dinner. A list is parted, a day of the map or of Status
+begins and an age in days is counted by that same calendar. An hour or a day that somebody
+picks is meant there too.
+
+- **Where the device's own clock shows another time**, one quiet line at the head of every page
+  says whose times these are. Otherwise nothing is said. It is the installation's and no setting.
+- **Until the zone is known**, or when it cannot be read, times are the device's and nothing is
+  claimed. Once it is known the page is corrected where it stands, and the device keeps it, so
+  that the next visit starts right. It says nothing of anybody, and stays when they sign out.
+
 ## What stays on the device
 
 The device keeps the app itself, what the person has typed but not sent, with
 which record it is about and which words of hers it answers but never what either says, what they
 ticked on a [list](../documents/catalog.md) of hers, whether the [conversation](chat.md#where-it-is-open)
-is open beside the page, which line of hers they last looked at, by its id alone, and who was
-signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
+is open beside the page, which line of hers they last looked at, by its id alone, which sign-in code a tab waits for, never
+the number it went to, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
 shown nor sent while anyone else is signed in. One that never left the device can be
@@ -134,12 +187,13 @@ when something was not sent.
 
 **The browser's own history holds no name and no words either.** A tab is called after the place
 that is open, never after a person, a room or a thread. A document alone is called by its title,
-because a saved print takes its name from there. What a chat shows of a link says that it leads to the
+because a saved print takes its name from there. How far down a page they were is there as a number, for
+a phone that throws the page away. What a chat shows of a link says that it leads to the
 portal, and nothing of what is behind it.
 
 **Settings** hold what belongs to the device alone. How the portal looks on it is the device's and nobody's: its language, light or dark,
 the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
-stays when they sign out.
+stays when they sign out. Another language, or light or dark, is taken up by every page that is open.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.
