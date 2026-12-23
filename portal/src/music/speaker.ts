@@ -79,7 +79,7 @@ function speak() {
   if (!unit || Date.now() - spoke < EVERY - 100) return;
   spoke = Date.now();
   if (owed.length) void owe();
-  else void tell(unit, { id: crypto.randomUUID(), kind: "report", playing: begun, number: ++number, entry: playing?.id ?? null, at: position() }).catch(lost);
+  else void tell(unit, { id: crypto.randomUUID(), kind: "report", subject: begun, number: ++number, entry: playing?.id ?? null, played_seconds: position() }).catch(lost);
 }
 
 function make(): HTMLAudioElement {
@@ -133,7 +133,7 @@ function drop(one: Whole | null) {
 }
 
 function load(entry: Entry, at: number) {
-  const { song, title, by } = entry;
+  const { song, title, artist } = entry;
   playing = entry;
   after = null;
   const from = heard.get(song)?.from ?? 0;
@@ -154,7 +154,7 @@ function load(entry: Entry, at: number) {
   }
   drop(was);
   sound(!!sounding);
-  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title, artist: by ?? "" });
+  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title, artist: artist ?? "" });
 }
 
 /** `changed` when the other element has just taken over. A phone that refuses that one may let the first go on. */
@@ -177,7 +177,7 @@ function onward() {
   const { id } = playing;
   if (after) load(after, 0);
   else { playing = null; audio!.pause(); }
-  void owe({ id: crypto.randomUUID(), kind: "go_past", entry: id });
+  void owe({ id: crypto.randomUUID(), kind: "go_past", subject: id });
 }
 
 /** Only a song Nora says is not there is passed over. Anything else is tried again from where it was. */
@@ -200,7 +200,7 @@ export function follow(m: Music) {
     if (playing) { playing = null; audio.pause(); }
     return;
   }
-  const { song, at, paused } = m.now;
+  const { song, played_seconds: at, paused } = m.now;
   if (song.id !== playing?.id) load(song, at);
   after = m.next[0] ?? null;
   if (after) void fetchAhead(after.song);
@@ -236,10 +236,10 @@ export async function playHere(unit: string, m: Music | null): Promise<boolean> 
   whose = session.get().person;
   // While it plays already, the second element holds the next song.
   if (!here.get()) { spare!.src = NOTHING; void spare!.play().catch(() => {}); }
-  if (m?.now) load(m.now.song, m.now.at);
+  if (m?.now) load(m.now.song, m.now.played_seconds);
   else { audio.src = NOTHING; void audio.play().catch(() => {}); }
   const id = crypto.randomUUID();
-  const list = (await change(unit, { id, kind: "play_on", device }).catch(lost))?.list;
+  const list = (await change(unit, { id, kind: "play_on", subject: device }).catch(lost))?.list;
   // Who pressed may have signed out before the answer came.
   if (!list || session.get().person !== whose) return quiet(), false;
   here.set(unit);
@@ -259,7 +259,7 @@ export function stopHere() {
   const unit = here.get();
   if (!unit) return;
   quiet();
-  void tell(unit, { id: crypto.randomUUID(), kind: "stop_on", device }).catch(lost);
+  void tell(unit, { id: crypto.randomUUID(), kind: "stop_on", subject: device }).catch(lost);
 }
 
 // Nobody else's music goes on in the hands of whoever signs in next.

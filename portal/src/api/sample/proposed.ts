@@ -32,8 +32,8 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
-const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
+const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered" } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -143,7 +143,7 @@ export function sampleLines(cursor: string | null) {
 export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
   const own = `said-${id}`;
   const had = lines.find((l) => l.id === own);
-  if (had) return { line: own, at: had.said_at };
+  if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
   announce("conversation");
@@ -258,6 +258,9 @@ export const sampleProposed = {
   },
   async people(): Promise<Read<Person[]>> {
     return read([you, theo, mei, ravi]);
+  },
+  async person(id: string): Promise<Read<Person>> {
+    return read([you, theo, mei, ravi].find((p) => p.id === id) ?? null);
   },
   async looks(): Promise<Read<{ person: string; look: Look }[]>> {
     return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
