@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
-import { api, every, read, Unavailable, type Schemas, type ThreadItem } from "./client";
+import { api, every, read, some, Unavailable, type Schemas, type ThreadItem } from "./client";
 import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
@@ -100,10 +100,12 @@ export const q = {
   documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
   /** Those that were put away, which no other list holds. */
   archived: queryOptions({ queryKey: ["documents", "list", "archived"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { state: "archived", ...(cursor && { cursor }) } } }))) }),
-  documentSearch: (words: string, state: "active" | "archived") =>
+  /** Those of one room. */
+  documentsOf: (room: string, state: "active" | "archived" = "active") => queryOptions({ queryKey: ["documents", "list", state, room], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { room, state, ...(cursor && { cursor }) } } }))) }),
+  documentSearch: (words: string, state: "active" | "archived", room: string | null = null) =>
     infiniteQueryOptions({
-      queryKey: ["documents", "search", state, words],
-      queryFn: ({ pageParam: cursor }) => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, room: null, cursor, limit: 25, state } })),
+      queryKey: ["documents", "search", state, room, words],
+      queryFn: ({ pageParam: cursor }) => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, room, cursor, limit: 25, state } })),
       initialPageParam: null as string | null,
       getNextPageParam: (last) => last.payload?.next_cursor ?? null,
     }),
@@ -158,6 +160,15 @@ export const q = {
   }),
   /** What Nora made and sent, newest first. */
   files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
+  filesOf: (room: string) => queryOptions({ queryKey: ["files", "room", room], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: { room, ...(cursor && { cursor }) } } }))) }),
+  /** What people sent in a room as files, newest first, some at a time. */
+  attachments: (unit: string, room: string) => infiniteQueryOptions({
+    queryKey: ["attachments", unit, room],
+    queryFn: ({ pageParam, signal }) => some(pageParam, 10, (cursor) => read(api.GET("/v1/files/attachments", { params: { query: { unit, room, limit: 50, ...(cursor && { cursor }) } }, signal }))),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last, _all, _at, been) => { const next = last.payload?.next_cursor ?? null; return been.includes(next) ? null : next; },
+  }),
+  attachment: (id: string) => queryOptions({ queryKey: ["attachments", "one", id], queryFn: () => read(api.GET("/v1/files/attachments/{id}", { params: { path: { id } } })) }),
   file: (id: string) => queryOptions({ queryKey: ["files", id], queryFn: () => read(api.GET("/v1/files/exports/{id}", { params: { path: { id } } })) }),
   /** The apps that act for the one who asks. No notice tells of a new one, so they are read again whenever the page is looked at. */
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => read(api.GET("/v1/management/client-sign-ins")), refetchOnWindowFocus: "always" }),

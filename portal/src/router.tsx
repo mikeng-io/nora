@@ -138,9 +138,10 @@ const documents = createRoute({
   path: "/documents",
   staticData: { called: "nav.documents" },
   loader: () => DocumentsPage.preload?.(),
-  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived" } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined, room: typeof s.room === "string" && s.room ? s.room : undefined }),
   component: function Documents() {
-    return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
+    const { tab = "documents", room } = documents.useSearch();
+    return <DocumentsPage tab={tab} room={room} />;
   },
 });
 /** The address that Nora gives for a file in a chat. */
@@ -152,6 +153,17 @@ const file = createRoute({
   component: function File() {
     const { id } = file.useParams();
     return <FilePage key={id} id={id} />;
+  },
+});
+/** A file that somebody sent in a room. */
+const sent = createRoute({
+  getParentRoute: () => frame,
+  path: "/files/$id",
+  staticData: { called: "files.tab" },
+  loader: () => FilePage.preload?.(),
+  component: function Sent() {
+    const { id } = sent.useParams();
+    return <FilePage key={id} id={id} sent />;
   },
 });
 const document_ = createRoute({
@@ -204,7 +216,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, you, settings, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({
@@ -218,8 +230,8 @@ export const router = createRouter({
 // Each page reopens where it was left. The router's own way of doing this also moves the
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
-/** An older version of a document is another page to read, with a place of its own, and so are the pictures of one person. */
-const pageOf = ({ pathname, search }: { pathname: string; search: { version?: number; person?: string } }) => `${pathname} ${search.version ?? ""} ${pathname === "/pictures" ? search.person ?? "" : ""}`;
+/** An older version of a document is another page to read, with a place of its own, and so are the pictures of one person and the papers of one room. */
+const pageOf = ({ pathname, search }: { pathname: string; search: { version?: number; person?: string; room?: string } }) => `${pathname} ${search.version ?? ""} ${pathname === "/pictures" ? search.person ?? "" : ""} ${pathname === "/documents" ? search.room ?? "" : ""}`;
 history.scrollRestoration = "manual";
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;

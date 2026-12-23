@@ -5,7 +5,7 @@ import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
 import { approve, draftItem, draftList } from "./drafts";
-import { fileItem, files, takeFile } from "./files";
+import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
 import { access, changeList, holderList, peopleList, resourceList, statementList } from "./manage";
@@ -167,7 +167,7 @@ export const routes: [string, RegExp, Handler][] = [
     const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
     return day ? json(ok({ ...page(day.items, "since desc,id"), complete: day.complete })) : json({ ...nothing(), outcome: "unavailable" }, 503);
   }],
-  ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active"))],
+  ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active", undefined, url.searchParams.get("room")))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
@@ -178,11 +178,13 @@ export const routes: [string, RegExp, Handler][] = [
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
     const body = (await r.json()) as Schemas["documents.query"] | Schemas["media.query"];
     if (body.collection === "media" && (body.words.length > 200 || !/^\s*\S+(\s+\S+){0,11}\s*$/.test(body.words))) return json({ error: "invalid_request" }, 400);
-    return json(body.collection === "media" ? mediaList(body) : merged.documentSearch(body.words, body.state ?? "active"));
+    return json(body.collection === "media" ? mediaList(body) : merged.documentSearch(body.words, body.state ?? "active", body.room));
   }],
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
-  ["GET", /^\/v1\/files\/exports$/, () => json(files())],
+  ["GET", /^\/v1\/files\/exports$/, (_m, _r, url) => json(files(url.searchParams.get("room")))],
   ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
+  ["GET", /^\/v1\/files\/attachments$/, (_m, _r, url) => paged(attachmentList({ unit: url.searchParams.get("unit")!, room: url.searchParams.get("room"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit") ?? 25) }))],
+  ["GET", /^\/v1\/files\/attachments\/([^/]+)$/, (m) => json(attachmentItem(decodeURIComponent(m[1]!)))],
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];

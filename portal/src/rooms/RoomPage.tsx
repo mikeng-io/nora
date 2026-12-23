@@ -1,8 +1,8 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, FileText, MapPin, Paperclip } from "lucide-react";
+import { ChevronLeft, FileText, MapPin } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Unserved, type Schemas } from "../api/client";
+import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
@@ -10,23 +10,26 @@ import { EventRow } from "../circle/Events";
 import { Unread } from "../circle/Panel";
 import { signal, whereNow } from "../circle/signal";
 import { useWhereNow } from "../circle/words";
+import { RoomFiles } from "../documents/RoomFiles";
 import { t } from "../i18n";
 import { useNow } from "../now";
-import { failing, noMap, NotYet } from "../people/parts";
+import { noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
 import { NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
 
-/** A room as Nora works in it: what is going on, what is planned, what she wrote, and who is where. */
+/** How many of a room's papers stand here, with a way to all of them. */
+const FEW = 5;
+
+/** A room as Nora works in it: what is going on, what is planned, what she wrote, what was sent there as a file, and who is where. */
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
   const people = useQuery(q.roomPeople(id));
   const coming = useQuery(q.mapEvents);
   const week = useWeek();
-  const documents = useQuery(q.documents);
-  const files = useQuery(q.files);
+  const documents = useQuery(q.documentsOf(id));
   const names = useNames();
   const peopleHead = useRef<HTMLHeadingElement>(null);
   const r = room.data?.payload;
@@ -35,8 +38,7 @@ export function RoomPage({ id }: { id: string }) {
   const inRoom = useQuery({ ...q.roomThreads(unit ?? "", id), enabled: !!unit }), threads = inRoom.data?.payload?.items ?? [];
   const events = week.events.filter((c) => threads.some((th) => th.id === c.event.thread));
   const members = people.data?.payload?.items ?? [];
-  const docs = (r && documents.data?.payload?.items.filter((d) => d.room?.id === r.id)) ?? [];
-  const roomFiles = (r && files.data?.payload?.items.filter((f) => f.room?.id === r.id)) ?? [];
+  const docs = documents.data?.payload?.items ?? [], docsPartly = documents.data?.payload?.complete === false;
   return (
     <div className="in wide">
       <Link to="/circle" className="back" viewTransition>
@@ -80,11 +82,10 @@ export function RoomPage({ id }: { id: string }) {
               <section className="blk papers">
                 <h2>{t("nav.documents")}</h2>
                 <ReadNotice error={documents.error} what={t("read.documents")} />
-                <ReadNotice error={failing(files.error)} what={t("read.files")} />
-                {(documents.isPending || files.isPending) && <Waiting what={t("read.documents")} many={2} />}
-                {documents.data && (files.data || files.error instanceof Unserved) && docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
+                {documents.isPending && <Waiting what={t("read.documents")} />}
+                {documents.data && !docsPartly && docs.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
                 <ul className="list">
-                  {docs.map((d) => (
+                  {docs.slice(0, FEW).map((d) => (
                     <li key={d.id}>
                       <Link className="li" to="/documents/$id" params={{ id: d.id }} viewTransition>
                         <FileText className="i" aria-hidden="true" />
@@ -95,23 +96,18 @@ export function RoomPage({ id }: { id: string }) {
                       </Link>
                     </li>
                   ))}
-                  {roomFiles.map((f) => (
-                    <li key={f.id}>
-                      <Link className="li" to="/artifacts/$id" params={{ id: f.id }} viewTransition>
-                        <Paperclip className="i" aria-hidden="true" />
-                        <div>
-                          <b>{f.title}</b>
-                          <div className="small soft">{clock(f.created_at)}</div>
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
                 </ul>
+                {docsPartly && <p className="small soft">{t("read.partly")}</p>}
+                {docs.length > FEW && <Link className="b sm show-all" to="/documents" search={{ room: id }} viewTransition>{t("documents.all")}</Link>}
+              </section>
+              <section className="blk papers">
+                <h2>{t("files.tab")}</h2>
+                <RoomFiles unit={r.unit} room={id} few={FEW} />
               </section>
             </div>
             <div className="side"><Where key={id} people={people} head={peopleHead} /></div>
           </div>
-          <NotYet parts={[[coming.error, "circle.coming"], [files.error, "read.files"]]} />
+          <NotYet parts={[[coming.error, "circle.coming"]]} />
         </>
       )}
     </div>
