@@ -28,12 +28,11 @@ _SOURCE = "people.links"
 
 
 class LinkSideItem(BaseModel):
-    """One account of a link request: no identifier, whoever's it is."""
+    """One account of a link request, whoever's it is: no identifier."""
 
     platform: str
-    label: str | None = None
-    ending: Annotated[str | None, Field(
-        description="The last four digits of a phone account's number.")] = None
+    label: Annotated[str | None, Field(description=(
+        "The account's label; for a phone without one, its last four digits."))] = None
     yours: bool
     approved: bool
 
@@ -72,7 +71,7 @@ class LinkItem(BaseModel):
 
 def _side(side: OwnLinkSide) -> LinkSideItem:
     return LinkSideItem(
-        platform=side.account.platform, label=side.account.label, ending=side.account.ending,
+        platform=side.account.platform, label=side.account.label,
         yours=side.yours, approved=side.approved)
 
 

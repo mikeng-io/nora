@@ -18,6 +18,7 @@ from nora.domain.account_linking import (
     LinkState,
     LinkStateError,
     PendingLink,
+    challenge_now,
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -168,7 +169,8 @@ class FakeLinkRequests(LinkRequestStore):
         return self.requests.get(request_id)
 
     async def challenge(self, request_id: str, *, side: LinkSide) -> str | None:
-        return self.challenges.get((request_id, side))
+        link, sent = self.requests.get(request_id), self.challenges.get((request_id, side))
+        return None if link is None or sent is None else challenge_now(sent, link.choices)
 
     async def decide(
         self, operation: Operation, proof: ConsentProof, *, now: datetime
@@ -192,17 +194,44 @@ class FakeLinkRequests(LinkRequestStore):
         self.requests[payload.request_id] = changed
         return changed
 
+    async def choose_survivor(
+        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
+    ) -> PendingLink:
+        link = self.requests.get(request_id)
+        if link is None or link.effect_id != effect_id:
+            raise LinkStateError("the request moved on")
+        changed = link.choose_survivor(
+            person_id, sent={side: self.challenges[(request_id, side)] for side in LinkSide},
+            now=now)
+        self.requests[request_id] = changed
+        return changed
+
+    def _oldest_first(self) -> list[PendingLink]:
+        return sorted(self.requests.values(), key=lambda link: (link.created_at, link.request_id))
+
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        return tuple(
+            link for link in self._oldest_first() if person_id in link.owners.values()
+            and link.expire(now).state in {LinkState.PENDING, LinkState.COMMITTING})
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        return tuple(link for link in self._oldest_first() if link.created_at >= moment)
+
+    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
+        return tuple(link for link in self._oldest_first()
+                     if link.state is LinkState.COMMITTED and account_id in link.brought)
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         link = self.requests.get(request_id)
         if link is None:
             raise LinkStateError("unknown private link request")
         changed = link.begin_commit(
             now=now, owners=owners, active_people=active_people,
-            revisions=revisions)
+            revisions=revisions, kept=kept, brought=brought)
         self.requests[request_id] = changed
         return changed
 

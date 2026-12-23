@@ -16,6 +16,8 @@ from nora.domain.authentication import (
     SessionBinding,
 )
 from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
     ManagedPerson,
     OperationJournalState,
     OperationRecord,
@@ -30,6 +32,8 @@ from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.people.domain.sessions import SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
+
+_SESSION_RECORD = "authentication-session"
 
 
 class PersonAuthenticationError(RuntimeError):
@@ -147,6 +151,28 @@ async def list_own_sessions(
     return complete(), live
 
 
+def _session_record_id(issuer: str, session_id: str) -> str:
+    identity = json.dumps([issuer, session_id])
+    return "authentication:" + hashlib.sha256(identity.encode()).hexdigest()
+
+
+async def session_account(
+    bindings: BindingStore, *, issuer: str, session_id: str, person_id: str,
+) -> ManagedAccount | None:
+    """The account a session was opened with, while it is still bound as it was then; None for
+    a session opened another way or an account that changed since. A failed read raises."""
+    recorded = await bindings.operation(_session_record_id(issuer, session_id))
+    if recorded is None or recorded.kind != _SESSION_RECORD:
+        return None
+    opened_with = recorded.snapshot["binding"]
+    account = await bindings.account_record(opened_with["account_id"])
+    if (account is None or account.state is not AccountState.BOUND
+            or account.person_id != person_id or opened_with["person_id"] != person_id
+            or str(account.revision) != opened_with["account_revision"]):
+        return None
+    return account
+
+
 class AccountSessions:
     def __init__(self, bindings: BindingStore, registry: IdentityRegistry) -> None:
         self._bindings = bindings
@@ -196,8 +222,7 @@ class AccountSessions:
     async def _capture(
         self, authentication: AccountAuthentication, binding: SessionBinding,
     ) -> Verdict:
-        identity = json.dumps([authentication.issuer, authentication.session_id])
-        operation_id = "authentication:" + hashlib.sha256(identity.encode()).hexdigest()
+        operation_id = _session_record_id(authentication.issuer, authentication.session_id)
         evidence = {"issuer": authentication.issuer, "session_id": authentication.session_id,
                     "account": asdict(authentication.account), "method": authentication.method,
                     "proof_issuer": authentication.proof_issuer,
@@ -205,12 +230,12 @@ class AccountSessions:
         snapshot = {"authentication": evidence, "binding": asdict(binding)}
         recorded = await self._bindings.operation(operation_id)
         if recorded is not None:
-            valid = (recorded.kind == "authentication-session"
+            valid = (recorded.kind == _SESSION_RECORD
                      and recorded.state is OperationJournalState.COMPLETE
                      and recorded.snapshot == snapshot)
             return Verdict.ALLOWED if valid else Verdict.DENIED
         outcome = await self._bindings.record_operation(OperationRecord(
-            operation_id, "authentication-session", OperationJournalState.COMPLETE,
+            operation_id, _SESSION_RECORD, OperationJournalState.COMPLETE,
             MappingProxyType({}), snapshot=MappingProxyType(snapshot),
         ))
         return Verdict.ALLOWED if outcome.status is OutcomeStatus.COMPLETE else Verdict.UNAVAILABLE

@@ -62,6 +62,7 @@ from nora.people import (
     CodeSignIn,
     KratosSessionAuthority,
     KratosSessionOpener,
+    PortalLinks,
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
@@ -132,6 +133,7 @@ class DoorParts:
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
     recognition: RecognitionOperations
+    links: PortalLinks
     recorded_health: RecordedHealth
     database_url: str
     portal_origin: str
@@ -303,9 +305,10 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
     return DoorParts(
         shared=shared, policy=policy,
-        sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
+        sessions=sessions,
         kratos_public=kratos_public,
         sign_in=_sign_in(cfg, engine, shared,
                          KratosSessionOpener(public=kratos_public, admin=kratos_admin),
@@ -336,6 +339,7 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
+        links=wires["people"].portal_links(shared.managed, sessions),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
@@ -374,7 +378,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
-        recorded_health=parts.recorded_health,
+        recorded_health=parts.recorded_health, links=parts.links,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -386,7 +390,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition,
+        recognition=parts.recognition, links=parts.links,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

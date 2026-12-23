@@ -62,7 +62,7 @@ of several owners; a collection is never shared by two.
 | `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects, links | register, profile, asking for and bringing a [link code](../identity/linking.md#carrying-a-code), approving or refusing a link, choosing its survivor, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
+| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects, links | register, profile, [link code](../identity/linking.md#carrying-a-code), link, approve link, refuse link, choose survivor, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |

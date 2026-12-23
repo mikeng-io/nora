@@ -426,10 +426,24 @@ class FileLinkRequests(LinkRequestStore):
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 
+    async def choose_survivor(
+        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
+    ) -> PendingLink:
+        raise LinkStateError(_OPERATOR_MAINTAINED)
+
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        return ()
+
+    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
+        return ()
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         raise LinkStateError(_OPERATOR_MAINTAINED)
 

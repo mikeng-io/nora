@@ -81,8 +81,8 @@ same link service that a private chat uses.
   account of theirs instead.
 - **A side is given for what was shown.** Choosing another survivor voids both approvals and
   every private message sent for the old choice.
-- An account is shown by its platform, its label and, for a phone, its last four digits: enough
-  to recognise one's own, and nothing to reach somebody else by.
+- An account is shown by its platform and its label, or by the last four digits of a phone
+  without one: enough to recognise one's own, and nothing to reach somebody else by.
 - A code is shown once, to whoever asked for it. Nora keeps only what recognises it, and
   somebody who lost it asks for another.
 - A code that lapsed, was used or was never made is refused in the same words, and so is one

@@ -26,6 +26,7 @@ def _person_from(r: Row[Any]) -> ManagedPerson:
         kratos_identity_id=r.kratos_identity_id,
         display_name=r.display_name,
         revision=r.revision,
+        registered_at=r.created_at,
     )
 
 

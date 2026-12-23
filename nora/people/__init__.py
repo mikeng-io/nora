@@ -75,6 +75,7 @@ from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
+from nora.people.app.link_notices import LinkNotices as LinkNotices
 from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
@@ -113,4 +114,5 @@ from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
+from nora.people.wire import link_notices as link_notices
 from nora.people.wire import managed_services as managed_services

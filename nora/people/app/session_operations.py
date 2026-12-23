@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Literal, get_args
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from nora.domain.api import (
     Caller,
@@ -39,6 +39,7 @@ from nora.people.domain.sessions import SessionAuthority
 log = logging.getLogger("nora.people.session_operations")
 
 END_SESSION = "end_session"
+LINK = "link"
 _SOURCE = "people.operations"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _STEP = "kratos"
@@ -46,13 +47,13 @@ _STEP = "kratos"
 ManagementRejection = Literal[
     "no_such_session", "operation_conflict", "no_such_account", "account_not_linkable",
     "account_not_proved", "second_factor_needed", "no_such_code", "own_code", "no_such_link",
-    "link_changed", "survivor_not_allowed",
+    "stale_revision", "survivor_not_allowed",
 ]
 _REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
     ManagementRejection)}
 
-LinkProgress = Literal["waiting", "linked"]
-_PROGRESS: dict[str, LinkProgress] = {"waiting": "waiting", "linked": "linked"}
+LinkStanding = Literal["waiting", "linked"]
+_STANDING: dict[str, LinkStanding] = {"waiting": "waiting", "linked": "linked"}
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,7 @@ class ManagementOperation:
     reason: ManagementRejection | None = None
     #: The link request a brought code opened.
     link: str | None = None
-    progress: LinkProgress | None = None
+    state: LinkStanding | None = None
     #: A link code and when it lapses, in the answer that made it and never in the record.
     code: str | None = field(default=None, repr=False)
     until: datetime | None = None
@@ -86,6 +87,11 @@ def _snapshot(actor: str, operation_id: UUID, session_id: str) -> dict[str, str]
     return {"actor": actor, "id": str(operation_id), "subject": session_id}
 
 
+def link_id(record_id: str) -> str:
+    """The id of the link request that a `link` operation opens, so its record can name it."""
+    return str(uuid5(NAMESPACE_URL, f"nora:link-request:{record_id}"))
+
+
 def from_record(record: OperationRecord) -> ManagementOperation:
     """One journal record as its actor reads it back: a record still open is uncertain."""
     pending = record.state is not OperationJournalState.COMPLETE
@@ -95,7 +101,10 @@ def from_record(record: OperationRecord) -> ManagementOperation:
         subject=record.snapshot.get("subject"),
         outcome=OperationOutcome.UNCERTAIN if pending else OperationOutcome(record.outcome),
         reason=_REASONS.get(record.detail),
-        progress=_PROGRESS.get(record.detail),
+        link=(link_id(record.operation_id)
+              if record.kind == LINK and record.outcome == OperationOutcome.COMPLETE.value
+              else None),
+        state=_STANDING.get(record.detail),
     )
 
 

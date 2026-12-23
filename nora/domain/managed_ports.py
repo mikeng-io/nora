@@ -419,10 +419,30 @@ class LinkRequestStore(Protocol):
         does not authenticate it, and idempotent on a true retry."""
         ...
 
+    async def choose_survivor(
+        self, request_id: str, *, effect_id: str, person_id: str, now: datetime,
+    ) -> PendingLink:
+        """Name another survivor on the request still showing `effect_id`; both approvals and
+        both earlier challenges are void with it. `LinkStateError` when it moved on."""
+        ...
+
+    async def open_for(self, person_id: str, *, now: datetime) -> tuple[PendingLink, ...]:
+        """The requests naming `person_id` as a holder that are undecided at `now` or being
+        carried out, oldest first."""
+        ...
+
+    async def opened_since(self, moment: datetime) -> tuple[PendingLink, ...]:
+        """Every request opened at or after `moment`, whatever became of it, oldest first."""
+        ...
+
+    async def that_brought(self, account_id: str) -> tuple[PendingLink, ...]:
+        """The completed links that brought `account_id` to its identity."""
+        ...
+
     async def begin_commit(
         self, request_id: str, *, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
-        now: datetime,
+        now: datetime, kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         """Atomically move a fully-approved request to `COMMITTING`,
         revalidating the recorded owners/lifecycle/revisions against these

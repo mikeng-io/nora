@@ -37,13 +37,32 @@ class ConsentSurface(Enum):
     SIGNAL_PRIVATE = "signal-private"
     DISCORD_REAUTH = "discord-reauth"
     TELEGRAM_REAUTH = "telegram-reauth"
+    #: A portal session opened with the exact account, and fresh proof in it.
+    PORTAL_SIGN_IN = "portal-sign-in"
+    #: An administrator's passkey or second factor, for any account of theirs.
+    PORTAL_SECOND_FACTOR = "portal-second-factor"
 
 
+#: Platforms with a provider login or private delivery to the exact account.
+LINKABLE_PLATFORMS = frozenset({"signal", "whatsapp", "discord", "telegram"})
+_PORTAL_SURFACES = frozenset({ConsentSurface.PORTAL_SIGN_IN, ConsentSurface.PORTAL_SECOND_FACTOR})
 _SURFACE_PLATFORM = {
     ConsentSurface.SIGNAL_PRIVATE: "signal",
     ConsentSurface.DISCORD_REAUTH: "discord",
     ConsentSurface.TELEGRAM_REAUTH: "telegram",
 }
+
+
+def _authenticates(surface: ConsentSurface, platform: str) -> bool:
+    if surface in _PORTAL_SURFACES:
+        return platform in LINKABLE_PLATFORMS
+    return _SURFACE_PLATFORM.get(surface) == platform
+
+
+def _in_time(surface: ConsentSurface, authenticated_at: datetime, created_at: datetime) -> bool:
+    # The portal's fresh proof may come just before the request it opens; the approval itself
+    # names the effect that was shown.
+    return surface in _PORTAL_SURFACES or created_at <= authenticated_at
 
 
 def _aware(value: datetime) -> None:
@@ -57,10 +76,16 @@ def _digest(nonce: str) -> str:
     return hashlib.sha256(nonce.encode()).hexdigest()
 
 
+def challenge_now(sent: str, choices: int) -> str:
+    """The challenge that holds after `choices` new choices of the survivor, from the one first
+    stored: a message sent for an earlier choice approves nothing."""
+    return sent if choices == 0 else hashlib.sha256(f"{sent}:{choices}".encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class ConsentProof:
-    """Only a provider adapter can attest to private account consent. Neither OTP redemption nor
-    a portal session proves it, so never accept these fields from browser or model JSON.
+    """Only code that checked the account's control attests to consent: a provider adapter, the
+    trusted transport, or people's reading of a portal session. Never browser or model JSON.
     """
 
     account: Identifier
@@ -72,7 +97,7 @@ class ConsentProof:
 
     def __post_init__(self) -> None:
         _aware(self.authenticated_at)
-        if _SURFACE_PLATFORM.get(self.surface) != self.account.platform:
+        if not _authenticates(self.surface, self.account.platform):
             raise LinkStateError("consent surface does not authenticate this platform")
         if not self.issuer.strip() or not self.request_id.strip():
             raise LinkStateError("consent requires issuer and request provenance")
@@ -135,6 +160,12 @@ class PendingLink:
     expires_at: datetime
     approvals: Mapping[LinkSide, ConsentReceipt] = field(default_factory=dict)
     state: LinkState = LinkState.PENDING
+    #: Set when the link is carried out: the account ids the survivor held before it, and those
+    #: it brought in. An account kept may later unlink one brought.
+    kept: frozenset[str] = frozenset()
+    brought: frozenset[str] = frozenset()
+    #: How often the survivor was chosen anew; each choice has challenges of its own.
+    choices: int = 0
 
     def __post_init__(self) -> None:
         _aware(self.created_at)
@@ -164,9 +195,10 @@ class PendingLink:
             _aware(receipt.approved_at)
             if (receipt.effect_id != self.effect_id or receipt.account != self.pair.account(side)
                     or not receipt.operation_id.strip() or not receipt.issuer.strip()
-                    or _SURFACE_PLATFORM.get(receipt.surface) != receipt.account.platform
-                    or not self.created_at <= receipt.authenticated_at
-                    <= receipt.approved_at < self.expires_at):
+                    or not _authenticates(receipt.surface, receipt.account.platform)
+                    or not _in_time(receipt.surface, receipt.authenticated_at, self.created_at)
+                    or not receipt.authenticated_at <= receipt.approved_at
+                    or not self.created_at <= receipt.approved_at < self.expires_at):
                 raise LinkStateError("persisted approval does not prove this request's effect")
 
     @property
@@ -239,7 +271,8 @@ class PendingLink:
                 or operation.actor.account != account
                 or operation.actor.person_id != self.owners[payload.side]
                 or operation.actor.proof_issuer != proof.issuer
-                or not self.created_at <= proof.authenticated_at <= now
+                or not _in_time(proof.surface, proof.authenticated_at, self.created_at)
+                or proof.authenticated_at > now
                 or not hmac.compare_digest(_digest(proof.nonce), self.nonce_hashes[payload.side])):
             raise LinkStateError("the private proof does not authenticate this holder's decision")
         if any(operation.observed_revisions.get(key) != self.revisions[key]
@@ -258,9 +291,22 @@ class PendingLink:
         state = LinkState.REFUSED if operation.kind == "refuse_link" else LinkState.CANCELLED
         return replace(self, state=state)
 
+    def choose_survivor(
+        self, person_id: str, *, sent: Mapping[LinkSide, str], now: datetime,
+    ) -> PendingLink:
+        """The request with another surviving identity: both approvals are void, and so is
+        every challenge of the earlier choice. `sent` holds the challenges first stored."""
+        if self.expire(now).state is not LinkState.PENDING:
+            raise LinkStateError("this request cannot accept a decision")
+        choices = self.choices + 1
+        return replace(
+            self, surviving_person=person_id, approvals={}, choices=choices,
+            nonce_hashes={side: _digest(challenge_now(sent[side], choices)) for side in LinkSide})
+
     def begin_commit(
         self, *, now: datetime, owners: Mapping[Identifier, str],
         active_people: frozenset[str], revisions: Mapping[str, str],
+        kept: frozenset[str] = frozenset(), brought: frozenset[str] = frozenset(),
     ) -> PendingLink:
         """Revalidate live reads under the service's ownership transaction lock.
 
@@ -274,7 +320,7 @@ class PendingLink:
             raise LinkStateError("a holder's current ownership or lifecycle changed")
         if any(revisions.get(key) != value for key, value in self.revisions.items()):
             raise LinkStateError("current authority no longer matches the approved state")
-        return replace(self, state=LinkState.COMMITTING)
+        return replace(self, state=LinkState.COMMITTING, kept=kept, brought=brought)
 
     def mark_committed(self) -> PendingLink:
         """Terminal marker — reconciliation publishes and reads back before

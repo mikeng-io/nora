@@ -1672,24 +1672,11 @@
     "type": "object"
    },
    "LinkSideItem": {
-    "description": "One account of a link request: no identifier, whoever's it is.",
+    "description": "One account of a link request, whoever's it is: no identifier.",
     "properties": {
      "approved": {
       "title": "Approved",
       "type": "boolean"
-     },
-     "ending": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "The last four digits of a phone account's number.",
-      "title": "Ending"
      },
      "label": {
       "anyOf": [
@@ -1701,6 +1688,7 @@
        }
       ],
       "default": null,
+      "description": "The account's label; for a phone without one, its last four digits.",
       "title": "Label"
      },
      "platform": {
@@ -1733,7 +1721,7 @@
        }
       ],
       "default": null,
-      "description": "`create_link_code`: the code, in the first answer only. An operation sent again or read back has none; ask for another.",
+      "description": "`link_code`: the code, in the first answer only. An operation sent again or read back has none; ask for another.",
       "title": "Code"
      },
      "id": {
@@ -1745,12 +1733,12 @@
        "end_session",
        "turn_off_recognition",
        "turn_on_recognition",
-       "create_link_code",
-       "bring_link_code",
+       "link_code",
+       "link",
        "approve_link",
        "refuse_link",
-       "choose_link_survivor",
-       "unlink_account"
+       "choose_survivor",
+       "unlink"
       ],
       "title": "Kind",
       "type": "string"
@@ -1765,7 +1753,7 @@
        }
       ],
       "default": null,
-      "description": "`bring_link_code`: the request it opened, by its id in `links`.",
+      "description": "`link`: the request it opened, by its id in `links`.",
       "title": "Link"
      },
      "outcome": {
@@ -1778,23 +1766,6 @@
       ],
       "title": "Outcome",
       "type": "string"
-     },
-     "progress": {
-      "anyOf": [
-       {
-        "enum": [
-         "waiting",
-         "linked"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "`approve_link`: `waiting` for the other side, or `linked`.",
-      "title": "Progress"
      },
      "reason": {
       "anyOf": [
@@ -1809,7 +1780,7 @@
          "no_such_code",
          "own_code",
          "no_such_link",
-         "link_changed",
+         "stale_revision",
          "survivor_not_allowed"
         ],
         "type": "string"
@@ -1820,6 +1791,23 @@
       ],
       "default": null,
       "title": "Reason"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "waiting",
+         "linked"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`approve_link`: `waiting` for the other side, or `linked`.",
+      "title": "State"
      },
      "subject": {
       "anyOf": [
@@ -6307,45 +6295,9 @@
     "title": "ApproveLinkOperation",
     "type": "object"
    },
-   "management_operations.bring_link_code": {
+   "management_operations.choose_survivor": {
     "additionalProperties": false,
-    "description": "Typed request body for `bring_link_code`: opens a link request between `subject` and\nthe account the code was made for. It approves nothing.",
-    "properties": {
-     "code": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Code",
-      "type": "string"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "kind": {
-      "const": "bring_link_code",
-      "title": "Kind",
-      "type": "string"
-     },
-     "subject": {
-      "maxLength": 128,
-      "minLength": 1,
-      "title": "Subject",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "subject",
-     "kind",
-     "code"
-    ],
-    "title": "BringLinkCodeOperation",
-    "type": "object"
-   },
-   "management_operations.choose_link_survivor": {
-    "additionalProperties": false,
-    "description": "Typed request body for `choose_link_survivor`: the side whose identity stays. A change\nvoids both approvals.",
+    "description": "Typed request body for `choose_survivor`: the side whose identity stays. A change\nvoids both approvals.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -6353,7 +6305,7 @@
       "type": "string"
      },
      "kind": {
-      "const": "choose_link_survivor",
+      "const": "choose_survivor",
       "title": "Kind",
       "type": "string"
      },
@@ -6385,36 +6337,7 @@
      "kind",
      "survivor"
     ],
-    "title": "ChooseLinkSurvivorOperation",
-    "type": "object"
-   },
-   "management_operations.create_link_code": {
-    "additionalProperties": false,
-    "description": "Typed request body for `create_link_code`: a code for `subject`, to bring from the\nother account. The code is in this operation's first answer and nowhere else.",
-    "properties": {
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "kind": {
-      "const": "create_link_code",
-      "title": "Kind",
-      "type": "string"
-     },
-     "subject": {
-      "maxLength": 128,
-      "minLength": 1,
-      "title": "Subject",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "subject",
-     "kind"
-    ],
-    "title": "CreateLinkCodeOperation",
+    "title": "ChooseSurvivorOperation",
     "type": "object"
    },
    "management_operations.end_session": {
@@ -6443,6 +6366,71 @@
      "subject"
     ],
     "title": "EndSessionOperation",
+    "type": "object"
+   },
+   "management_operations.link": {
+    "additionalProperties": false,
+    "description": "Typed request body for `link`: opens a link request between `subject` and\nthe account the code was made for. It approves nothing.",
+    "properties": {
+     "code": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "link",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "code"
+    ],
+    "title": "LinkOperation",
+    "type": "object"
+   },
+   "management_operations.link_code": {
+    "additionalProperties": false,
+    "description": "Typed request body for `link_code`: a code for `subject`, to bring from the\nother account. The code is in this operation's first answer and nowhere else.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "link_code",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "LinkCodeOperation",
     "type": "object"
    },
    "management_operations.record": {
@@ -6637,9 +6625,9 @@
     "title": "TurnOnRecognitionOperation",
     "type": "object"
    },
-   "management_operations.unlink_account": {
+   "management_operations.unlink": {
     "additionalProperties": false,
-    "description": "Typed request body for `unlink_account`. Every session of the person ends with it.",
+    "description": "Typed request body for `unlink`. Every session of the person ends with it.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -6647,7 +6635,7 @@
       "type": "string"
      },
      "kind": {
-      "const": "unlink_account",
+      "const": "unlink",
       "title": "Kind",
       "type": "string"
      },
@@ -6663,7 +6651,7 @@
      "subject",
      "kind"
     ],
-    "title": "UnlinkAccountOperation",
+    "title": "UnlinkOperation",
     "type": "object"
    },
    "message_operations.message": {
@@ -11605,14 +11593,14 @@
         "discriminator": {
          "mapping": {
           "approve_link": "#/components/schemas/management_operations.approve_link",
-          "bring_link_code": "#/components/schemas/management_operations.bring_link_code",
-          "choose_link_survivor": "#/components/schemas/management_operations.choose_link_survivor",
-          "create_link_code": "#/components/schemas/management_operations.create_link_code",
+          "choose_survivor": "#/components/schemas/management_operations.choose_survivor",
           "end_session": "#/components/schemas/management_operations.end_session",
+          "link": "#/components/schemas/management_operations.link",
+          "link_code": "#/components/schemas/management_operations.link_code",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
-          "unlink_account": "#/components/schemas/management_operations.unlink_account"
+          "unlink": "#/components/schemas/management_operations.unlink"
          },
          "propertyName": "kind"
         },
@@ -11627,10 +11615,10 @@
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
          },
          {
-          "$ref": "#/components/schemas/management_operations.create_link_code"
+          "$ref": "#/components/schemas/management_operations.link_code"
          },
          {
-          "$ref": "#/components/schemas/management_operations.bring_link_code"
+          "$ref": "#/components/schemas/management_operations.link"
          },
          {
           "$ref": "#/components/schemas/management_operations.approve_link"
@@ -11639,10 +11627,10 @@
           "$ref": "#/components/schemas/management_operations.refuse_link"
          },
          {
-          "$ref": "#/components/schemas/management_operations.choose_link_survivor"
+          "$ref": "#/components/schemas/management_operations.choose_survivor"
          },
          {
-          "$ref": "#/components/schemas/management_operations.unlink_account"
+          "$ref": "#/components/schemas/management_operations.unlink"
          }
         ]
        }
@@ -11777,12 +11765,12 @@
     "x-nora-contract": "management",
     "x-nora-fresh-proof": [
      "turn_on_recognition",
-     "create_link_code",
-     "bring_link_code",
+     "link_code",
+     "link",
      "approve_link",
      "refuse_link",
-     "choose_link_survivor",
-     "unlink_account"
+     "choose_survivor",
+     "unlink"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -11790,12 +11778,12 @@
      "end_session",
      "turn_off_recognition",
      "turn_on_recognition",
-     "create_link_code",
-     "bring_link_code",
+     "link_code",
+     "link",
      "approve_link",
      "refuse_link",
-     "choose_link_survivor",
-     "unlink_account"
+     "choose_survivor",
+     "unlink"
     ],
     "x-nora-outcomes": [
      "complete",

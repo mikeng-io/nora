@@ -13,8 +13,11 @@ if TYPE_CHECKING:
     from nora.domain.managed import ObservationFreshness
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
+    from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.portal_links import PortalLinks
     from nora.people.domain.recognition import LearnedErasure
+    from nora.people.domain.sessions import SessionAuthority
     from nora.policy import Policy
 
 from nora.agent.lineage import LineagePolicy
@@ -189,6 +192,23 @@ def managed_services(
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
     )
+
+
+def portal_links(services: ManagedServices, sessions: SessionAuthority) -> PortalLinks:
+    """A signed-in person's links, over the same link service that the private chat uses."""
+    from nora.people.app.portal_links import PortalLinks
+
+    return PortalLinks(
+        bindings=services.bindings, sessions=sessions, links=services.links,
+        publication=services.publication, service=holder_links(services))
+
+
+def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> LinkNotices:
+    """What Nora owes the holders of a link in private, for the process that holds their
+    accounts' platforms."""
+    from nora.people.app.link_notices import LinkNotices
+
+    return LinkNotices(services.bindings, services.links, delivery)
 
 
 def holder_links(

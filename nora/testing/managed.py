@@ -295,7 +295,7 @@ class FakeBindingStore(BindingStore):
                 person_id=person.person_id, lifecycle=person.lifecycle,
                 kratos_identity_id=kratos_identity_id,
                 display_name=person.display_name,
-                revision=person.revision + 1,
+                revision=person.revision + 1, registered_at=person.registered_at,
             )
             return complete()
         if person.kratos_identity_id == kratos_identity_id:
@@ -313,7 +313,7 @@ class FakeBindingStore(BindingStore):
             person_id=person.person_id, lifecycle=lifecycle,
             kratos_identity_id=person.kratos_identity_id,
             display_name=person.display_name,
-            revision=person.revision + 1,
+            revision=person.revision + 1, registered_at=person.registered_at,
         )
         return complete()
 
@@ -328,7 +328,7 @@ class FakeBindingStore(BindingStore):
             person_id=person.person_id, lifecycle=person.lifecycle,
             kratos_identity_id=person.kratos_identity_id,
             display_name=display_name,
-            revision=person.revision,
+            revision=person.revision, registered_at=person.registered_at,
         )
         return complete()
 

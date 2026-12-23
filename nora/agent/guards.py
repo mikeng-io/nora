@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
-from ..domain.audience import ONE_TIME_CODE
+from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -454,11 +454,13 @@ class Deliverer(PollActs):
                 result = await send()
             else:
                 otp = self._audience == ONE_TIME_CODE
+                notice = self._audience in NOTICE_AUDIENCES  # no model turn stands behind it
                 result = (await self._delivery_acts.run(
                     "platform.otp" if otp else "platform.reply",
                     self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
-                    author=self._target.conversation_id if otp else None,
+                    self._attempts - 1, send, from_pass=not notice,
+                    fulfils=fulfils and not notice,
+                    author=self._target.conversation_id if notice else None,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:

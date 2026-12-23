@@ -22,6 +22,7 @@ from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
+from .app.link_notices import notice_sender
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
@@ -47,6 +48,8 @@ DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
 # How long a recorded code request waits for this process to make and send its code.
 OTP_SEND_INTERVAL_SECONDS = 1.0
+# How long what is owed to a link's holders waits for this process to send it.
+LINK_NOTICE_INTERVAL_SECONDS = 5.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -351,6 +354,9 @@ class App:
         if deps.otp is not None and not self.driven:
             deps.background.spawn(deps.otp.send_forever(
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
+        if self.cfg.identity.backend == "managed" and not self.driven:
+            deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
+                interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
 
     def _start_bridge(self) -> None:
         """Work on messages, its inspection and the record of whether it goes on: a task each."""

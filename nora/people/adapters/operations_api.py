@@ -27,12 +27,11 @@ from nora.domain.managed_ports import BindingStore
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.portal_links import (
     APPROVE_LINK,
-    BRING_LINK_CODE,
-    CHOOSE_LINK_SURVIVOR,
-    CREATE_LINK_CODE,
+    CHOOSE_SURVIVOR,
+    LINK_CODE,
     LINK_KINDS,
     REFUSE_LINK,
-    UNLINK_ACCOUNT,
+    UNLINK,
     LinkCommand,
     PortalLinks,
 )
@@ -44,7 +43,8 @@ from nora.people.app.recognition import (
 )
 from nora.people.app.session_operations import (
     END_SESSION,
-    LinkProgress,
+    LINK,
+    LinkStanding,
     ManagementOperation,
     ManagementRejection,
     SessionOperations,
@@ -98,30 +98,30 @@ class _OwnAccount(BaseModel):
     subject: Annotated[str, Field(min_length=1, max_length=128)]
 
 
-class CreateLinkCodeOperation(_OwnAccount):
-    """Typed request body for `create_link_code`: a code for `subject`, to bring from the
+class LinkCodeOperation(_OwnAccount):
+    """Typed request body for `link_code`: a code for `subject`, to bring from the
     other account. The code is in this operation's first answer and nowhere else."""
 
-    kind: Literal["create_link_code"]
+    kind: Literal["link_code"]
 
 
-class BringLinkCodeOperation(_OwnAccount):
-    """Typed request body for `bring_link_code`: opens a link request between `subject` and
+class LinkOperation(_OwnAccount):
+    """Typed request body for `link`: opens a link request between `subject` and
     the account the code was made for. It approves nothing."""
 
-    kind: Literal["bring_link_code"]
+    kind: Literal["link"]
     code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
 
 
-class UnlinkAccountOperation(_OwnAccount):
-    """Typed request body for `unlink_account`. Every session of the person ends with it."""
+class UnlinkOperation(_OwnAccount):
+    """Typed request body for `unlink`. Every session of the person ends with it."""
 
-    kind: Literal["unlink_account"]
+    kind: Literal["unlink"]
 
 
 class _SeenLink(BaseModel):
     """An operation on one open request, naming the `revision` the person was shown: what
-    changed since is rejected as `link_changed`."""
+    changed since is rejected as `stale_revision`."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -142,17 +142,17 @@ class RefuseLinkOperation(_SeenLink):
     kind: Literal["refuse_link"]
 
 
-class ChooseLinkSurvivorOperation(_SeenLink):
-    """Typed request body for `choose_link_survivor`: the side whose identity stays. A change
+class ChooseSurvivorOperation(_SeenLink):
+    """Typed request body for `choose_survivor`: the side whose identity stays. A change
     voids both approvals."""
 
-    kind: Literal["choose_link_survivor"]
+    kind: Literal["choose_survivor"]
     survivor: LinkRole
 
 
 ManagementKind = Literal[
-    "end_session", "turn_off_recognition", "turn_on_recognition", "create_link_code",
-    "bring_link_code", "approve_link", "refuse_link", "choose_link_survivor", "unlink_account",
+    "end_session", "turn_off_recognition", "turn_on_recognition", "link_code", "link",
+    "approve_link", "refuse_link", "choose_survivor", "unlink",
 ]
 
 
@@ -166,11 +166,11 @@ class ManagementOperationItem(BaseModel):
     outcome: ManagementOperationOutcome
     reason: ManagementRejection | None = None
     link: Annotated[str | None, Field(
-        description="`bring_link_code`: the request it opened, by its id in `links`.")] = None
-    progress: Annotated[LinkProgress | None, Field(
+        description="`link`: the request it opened, by its id in `links`.")] = None
+    state: Annotated[LinkStanding | None, Field(
         description="`approve_link`: `waiting` for the other side, or `linked`.")] = None
     code: Annotated[str | None, Field(repr=False, description=(
-        "`create_link_code`: the code, in the first answer only. An operation sent again or "
+        "`link_code`: the code, in the first answer only. An operation sent again or "
         "read back has none; ask for another."))] = None
     until: Annotated[datetime | None, Field(
         description="When `code` lapses; with the code only.")] = None
@@ -184,7 +184,7 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "outcome": record.outcome.value,
         "reason": record.reason,
         "link": record.link,
-        "progress": record.progress,
+        "state": record.state,
         "code": record.code,
         "until": record.until,
     })
@@ -207,12 +207,12 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
-    (CREATE_LINK_CODE, CreateLinkCodeOperation),
-    (BRING_LINK_CODE, BringLinkCodeOperation),
+    (LINK_CODE, LinkCodeOperation),
+    (LINK, LinkOperation),
     (APPROVE_LINK, ApproveLinkOperation),
     (REFUSE_LINK, RefuseLinkOperation),
-    (CHOOSE_LINK_SURVIVOR, ChooseLinkSurvivorOperation),
-    (UNLINK_ACCOUNT, UnlinkAccountOperation),
+    (CHOOSE_SURVIVOR, ChooseSurvivorOperation),
+    (UNLINK, UnlinkOperation),
 )
 _ALL_KINDS = frozenset({END_SESSION}) | RECOGNITION_KINDS | LINK_KINDS
 

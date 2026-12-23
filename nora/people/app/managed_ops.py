@@ -20,7 +20,9 @@ from nora.domain.access_contract import (
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
+    AccountState,
     CheckResult,
+    ManagedAccount,
     OperationJournalState,
     OperationRecord,
     Outcome,
@@ -53,6 +55,18 @@ from nora.people.domain.statement_record import StatementRecord
 #: un-awaited.
 StepEffect = Callable[[], Awaitable[Outcome]]
 StepEffects = Callable[[], Iterable[Awaitable[Outcome]]]
+
+
+async def bound_records(store: BindingStore, person_id: str) -> dict[str, ManagedAccount]:
+    """The accounts bound to `person_id` now, by account id."""
+    records: dict[str, ManagedAccount] = {}
+    for bound in await store.accounts_for(person_id):
+        ident = min(bound.identifiers, key=lambda item: (item.platform, item.kind, item.value))
+        record = await store.record_for(account=ident)
+        if (record is not None and record.state is AccountState.BOUND
+                and record.person_id == person_id):
+            records[record.account_id] = record
+    return records
 
 
 async def _publication_refusal(
@@ -143,6 +157,8 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
         snap["actions"] = sorted(a.value for a in payload.actions)
     elif isinstance(payload, Unlink):
         snap["expected_person"] = payload.expected_person
+        if payload.brought_by is not None:
+            snap["brought_by"] = payload.brought_by
     elif isinstance(payload, ProfileEdit):
         if payload.display_name is not None:
             snap["display_name"] = payload.display_name

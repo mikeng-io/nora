@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Literal
 
 from nora.domain.identity import Identifier
+from nora.domain.managed import ManagedAccount
 from nora.domain.management import LinkSide
 
 #: The side a code was made for, and the side that brought it.
@@ -39,24 +40,30 @@ def code_digest(code: str) -> str:
     return hashlib.sha256(code.upper().translate(_MISREAD).encode()).hexdigest()
 
 
+def exact_identifier(account: ManagedAccount) -> Identifier:
+    """The one identifier a link names `account` by: its permanent one before a phone number,
+    which its platform may give to somebody else later."""
+    return min(account.identifiers, key=lambda i: (i.kind == "phone", i.kind, i.value))
+
+
 @dataclass(frozen=True)
 class ShownAccount:
-    """An account as either holder is shown it: its label and, for a phone, its last four
-    digits. Never an identifier."""
+    """An account as either holder is shown it: its label or, for a phone without one, its
+    last four digits. Never an identifier."""
 
     platform: str
     label: str | None
-    ending: str | None
 
 
 def shown_account(
     platform: str, label: str | None, identifiers: Iterable[Identifier],
 ) -> ShownAccount:
-    """`label` is left out when it holds an identifier."""
+    """A label that holds an identifier is not shown."""
     held = tuple(identifiers)
-    safe = label if label and not any(i.value in label for i in held) else None
-    phone = next((i.value for i in held if i.kind == "phone"), None)
-    return ShownAccount(platform, safe, phone[-4:] if phone and len(phone) > 6 else None)
+    if label and not any(i.value in label for i in held):
+        return ShownAccount(platform, label)
+    phone = next((i.value for i in held if i.kind == "phone" and len(i.value) > 6), None)
+    return ShownAccount(platform, None if phone is None else f"…{phone[-4:]}")
 
 
 @dataclass(frozen=True)
