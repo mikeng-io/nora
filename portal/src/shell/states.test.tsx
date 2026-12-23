@@ -138,7 +138,7 @@ async function rounds() {
   return all;
 }
 test.each(PAGES)("$page: what is still to come, what is nothing and what cannot be read each look like it", async ({ draw, whole, main, parts }) => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   jump.set(true);
   const start = async (how: (typeof ANSWERS)[number]) => { demo.answers.set(how); await show(draw); await pass(100); }, end = () => act(async () => root.unmount());
   await start("late");

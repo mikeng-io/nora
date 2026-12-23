@@ -73,9 +73,9 @@ export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {
 /** What Nora does next in a thread, soonest first: the steps that serve it, and with `own` the thread itself, which may be due too.
     Nora gives a time that has passed where none follows; what was due then is still to be done, but no longer at that time. */
 export function stepsOf({ id, next, next_delivery_at }: Pick<ThreadItem, "id" | "next" | "next_delivery_at">, now: number) {
-  const ahead = (at: string | null) => (at && Date.parse(at) > now ? at : null), own = ahead(next_delivery_at);
+  const ahead = (at: string | null) => (at && Date.parse(at) > now ? at : null);
   return inTime([
-    ...(own ? [{ id, text: null, at: own, own: true }] : []),
+    ...(next_delivery_at ? [{ id, text: null, at: ahead(next_delivery_at), own: true }] : []),
     ...next.map((s) => ({ id: s.id, text: s.text, at: ahead(s.next_delivery_at), own: false })),
   ], (s) => s.at);
 }

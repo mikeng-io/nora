@@ -195,7 +195,6 @@ export const sampleProposed = {
       thread: id,
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
-      stopped: sampleState.stopped.has(id),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {

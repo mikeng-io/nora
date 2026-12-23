@@ -139,7 +139,7 @@ function Stop({ id, done }: { id: string; done: () => void }) {
     <div className="leave swap">
       <p className="small" id="stop-note">{t("thread.stopNote")}</p>
       <div>
-        <button className="b sm" autoFocus aria-describedby="stop-note" onClick={() => setAsked(false)}>{t("thread.keep")}</button>
+        <button className="b sm" autoFocus aria-describedby="stop-note" aria-disabled={busy} onClick={() => { if (!busy) setAsked(false); }}>{t("thread.keep")}</button>
         <button className="b bad sm" aria-disabled={busy} onClick={() => void stop()}>{t(busy ? "thread.stopping" : "thread.stop")}</button>
       </div>
       {failure}

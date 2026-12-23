@@ -81,7 +81,7 @@ export type Offer = {
 
 /** What a thread needs beyond the thread read: an open offer, and whether the viewer may stop it. */
 export type ThreadExtra = {
-  thread: string; offer: string | null; stoppable: boolean; stopped: boolean;
+  thread: string; offer: string | null; stoppable: boolean;
 };
 
 /** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */

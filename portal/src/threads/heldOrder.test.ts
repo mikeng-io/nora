@@ -29,7 +29,17 @@ describe("holdOrder", () => {
     expect(holdOrder(held(), [["a"]])).toEqual({ shown: ["a"], waiting: false });
   });
 
-  it("keeps no thread from sight that may have come back under a new id", () => {
-    expect(holdOrder(held("a", "b"), [["a", "b2"]])).toEqual({ shown: ["a", "b2"], waiting: false });
+  it("leaves a thread that was revised where it was", () => {
+    expect(holdOrder(held("a", "b", "c"), [["a", "b2", "c"]])).toEqual({ shown: ["a", "b2", "c"], waiting: false });
+    expect(holdOrder(held("a", "b", "c"), [["b2", "a", "c"]])).toEqual({ shown: ["a", "b2", "c"], waiting: true });
+  });
+
+  it("moves no other row when one thread settles as another arrives", () => {
+    expect(holdOrder(held("a", "b", "c"), [["n", "a", "c"]])).toEqual({ shown: ["a", "n", "c"], waiting: true });
+    expect(holdOrder(held("a", "b", "c"), [["n", "m", "a", "c"]])).toEqual({ shown: ["a", "n", "c"], waiting: true });
+  });
+
+  it("moves no other row when a newcomer pushes the last one off a full page", () => {
+    expect(holdOrder(held("a", "b", "c"), [["n", "a", "b"]])).toEqual({ shown: ["a", "b", "n"], waiting: true });
   });
 });

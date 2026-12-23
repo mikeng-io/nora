@@ -131,6 +131,20 @@ test("stopping says what it does and is pressed once more; the end is said once,
   await sees(() => expect(headings()).toEqual(["What it rests on"]));
 });
 
+test("while a thread is being stopped it can no longer be kept", async () => {
+  let answer = (_: Awaited<ReturnType<typeof proposed.stop>>) => {};
+  vi.spyOn(proposed, "stop").mockReturnValue(new Promise((done) => { answer = done; }));
+  await show(() => <ThreadPage id="thread-passport" />);
+  await sees(() => expect(button("Stop this")).toBeTruthy());
+  await press("Stop this");
+  await press("Stop this");
+  await sees(() => expect(button("Stopping…")).toBeTruthy());
+  await press("Keep it");
+  expect([button("Keep it")?.getAttribute("aria-disabled"), !!button("Stopping…")]).toEqual(["true", true]);
+  await act(async () => answer({ outcome: "complete" }));
+  await sees(() => expect(box.querySelector(".meta [role=status]")!.textContent).toMatch(/^Stopped/));
+});
+
 test("a settled thread with nothing left to do has no part for what comes next", async () => {
   one({ ...sample("thread-taipei"), state: "settled", ending: "ceased", ended_at: "2026-12-20T09:00:00Z" });
   await show(() => <ThreadPage id="thread-taipei" />);

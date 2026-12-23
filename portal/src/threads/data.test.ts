@@ -26,7 +26,8 @@ test("a thread that is due by itself, a reminder with no steps, is told among wh
 
 test("a thread's steps come in the order of time, and one whose time has passed is still to be done", () => {
   const dinner = { ...thread("dinner", [step("late", "2026-12-20T20:00:00Z"), step("overdue", "2026-12-20T09:00:00Z"), step("soon", "2026-12-20T12:00:00+00:00")]), next_delivery_at: "2026-12-20T09:30:00Z" };
-  expect(stepsOf(dinner, NOW).map((s) => [s.id, s.at])).toEqual([["soon", "2026-12-20T12:00:00+00:00"], ["late", "2026-12-20T20:00:00Z"], ["overdue", null]]);
+  expect(stepsOf(dinner, NOW).map((s) => [s.id, s.at])).toEqual([["soon", "2026-12-20T12:00:00+00:00"], ["late", "2026-12-20T20:00:00Z"], ["dinner", null], ["overdue", null]]);
+  expect(stepsOf({ ...thread("passport", []), next_delivery_at: "2026-12-20T09:30:00Z" }, NOW)).toEqual([{ id: "passport", text: null, at: null, own: true }]);
 });
 
 test("rows are put in the order of time whatever way it is written, and those without one last", () => {
