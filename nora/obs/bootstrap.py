@@ -15,9 +15,14 @@ from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SpanExporter
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from .errors import otel_span_processor
+from .library_spans import (
+    OwnServicesPropagator,
+    ValueFreeExporter,
+    note_destination,
+    route_of,
+)
 from .tracing import TraceIdentityProcessor, build_sampler, resolve_otlp_headers
 
 
@@ -51,11 +56,14 @@ def start_tracing(
     # An error report then carries the ids of the trace it happened in.
     if (sentry := otel_span_processor()) is not None:
         provider.add_span_processor(sentry)
-    provider.add_span_processor(BatchSpanProcessor(exporter))
+    provider.add_span_processor(BatchSpanProcessor(ValueFreeExporter(exporter)))
     trace.set_tracer_provider(provider)
     # Baggage holds the private evaluation mark, so only the trace context crosses a process.
-    propagate.set_global_textmap(TraceContextTextMapPropagator())
+    propagate.set_global_textmap(OwnServicesPropagator())
     # SQLAlchemy's own instrumentor refuses SQLAlchemy 2.1, so Postgres is traced at its driver.
     # A library version an instrumentor refuses raises, because it would else be left untraced.
-    for instrumentor in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor()):
-        instrumentor.instrument(tracer_provider=provider, raise_exception_on_conflict=True)
+    AsyncPGInstrumentor().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
+    RedisInstrumentor().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
+    AioHttpClientInstrumentor().instrument(
+        tracer_provider=provider, raise_exception_on_conflict=True,
+        url_filter=route_of, request_hook=note_destination)

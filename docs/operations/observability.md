@@ -405,6 +405,12 @@ so no area writes a span by hand around one query or one call:
 Calls made with `httpx`, `urllib` or `boto3`, and the synchronous `psycopg` engine
 of the migrations, have no span of their own.
 
+What these spans may hold is in `nora/obs/library_spans.py`: a path segment that is
+not a known route word leaves as `*`, literals in a statement as `?`, and an error as
+its type. A new route word is added there; until then it reads `*`. To see a host's
+stable attribute names (`url.full`, `db.query.text`) instead of the older ones, add
+`http,database` to `OTEL_SEMCONV_STABILITY_OPT_IN`.
+
 **② The backend's collector** decides retention from that hint and the trace's
 content. It is configured in `nora-observability`, not here; read its installed
 configuration before concluding a span was dropped.
