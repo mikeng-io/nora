@@ -62,7 +62,7 @@ of several owners; a collection is never shared by two.
 | `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
+| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects, links | register, profile, asking for and bringing a [link code](../identity/linking.md#carrying-a-code), approving or refusing a link, choosing its survivor, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
@@ -113,7 +113,9 @@ one's exact name and shape.
   by holders of manage grants or delegate there. *Subjects* are their holders within
   one resource and what *resources* shows beneath it, parent by parent, each with every
   statement of theirs there that the same rule shows: a page counts holders and never
-  cuts one.
+  cuts one. *Links* are the link requests still open between an account of the caller's and
+  another: each holder sees both accounts as they are [shown](../identity/linking.md#in-the-portal),
+  what the link would do, who has approved and until when. Nobody else is told there is one.
 
 ## Telling Nora something
 

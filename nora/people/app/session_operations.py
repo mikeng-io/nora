@@ -10,10 +10,10 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from nora.domain.api import (
@@ -43,10 +43,16 @@ _SOURCE = "people.operations"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _STEP = "kratos"
 
-ManagementRejection = Literal["no_such_session", "operation_conflict"]
-_REASONS: dict[str, ManagementRejection] = {
-    "no_such_session": "no_such_session", "operation_conflict": "operation_conflict",
-}
+ManagementRejection = Literal[
+    "no_such_session", "operation_conflict", "no_such_account", "account_not_linkable",
+    "account_not_proved", "second_factor_needed", "no_such_code", "own_code", "no_such_link",
+    "link_changed", "survivor_not_allowed",
+]
+_REASONS: dict[str, ManagementRejection] = {reason: reason for reason in get_args(
+    ManagementRejection)}
+
+LinkProgress = Literal["waiting", "linked"]
+_PROGRESS: dict[str, LinkProgress] = {"waiting": "waiting", "linked": "linked"}
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,12 @@ class ManagementOperation:
     subject: str | None
     outcome: OperationOutcome
     reason: ManagementRejection | None = None
+    #: The link request a brought code opened.
+    link: str | None = None
+    progress: LinkProgress | None = None
+    #: A link code and when it lapses, in the answer that made it and never in the record.
+    code: str | None = field(default=None, repr=False)
+    until: datetime | None = None
 
 
 def _now_utc() -> datetime:
@@ -83,6 +95,7 @@ def from_record(record: OperationRecord) -> ManagementOperation:
         subject=record.snapshot.get("subject"),
         outcome=OperationOutcome.UNCERTAIN if pending else OperationOutcome(record.outcome),
         reason=_REASONS.get(record.detail),
+        progress=_PROGRESS.get(record.detail),
     )
 
 

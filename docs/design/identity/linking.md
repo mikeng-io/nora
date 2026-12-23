@@ -71,6 +71,26 @@ chat of an account they hold:
 - Code reads every step. No model sees one, and none enters a transcript.
 - Nora never suggests a link and never asks whether two accounts are one person.
 
+## In the portal
+
+The portal shows a link code, takes one, and shows both holders the open request. It is the
+same link service that a private chat uses.
+
+- **A side is given for the account the session was opened with**, with fresh proof. An
+  [administrator](../web/sign-in.md#fresh-proof)'s passkey or second factor stands for any
+  account of theirs instead.
+- **A side is given for what was shown.** Choosing another survivor voids both approvals and
+  every private message sent for the old choice.
+- An account is shown by its platform, its label and, for a phone, its last four digits: enough
+  to recognise one's own, and nothing to reach somebody else by.
+- A code is shown once, to whoever asked for it. Nora keeps only what recognises it, and
+  somebody who lost it asks for another.
+- A code that lapsed, was used or was never made is refused in the same words, and so is one
+  whose account changed hands. Only its own identity is told that it is their own.
+- **What is owed in a private chat is recorded**: that a code was brought, to both accounts,
+  and that the link is done. The portal's [door](../api/callers.md#two-doors-one-api) records it,
+  and the Nora that holds the account sends it. It says nothing that approves.
+
 ## Proof differs by platform, the contract does not
 
 Each platform proves control its own way: a private exchange with the exact account

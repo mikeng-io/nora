@@ -10,6 +10,8 @@ from nora.people.adapters.kratos_sessions import (
 from nora.people.adapters.kratos_sessions import (
     KratosSessionOpener as KratosSessionOpener,
 )
+from nora.people.adapters.links_api import LinkItem as LinkItem
+from nora.people.adapters.links_api import links_route as links_route
 from nora.people.adapters.management_api import AccountItem as AccountItem
 from nora.people.adapters.management_api import IdentityItem as IdentityItem
 from nora.people.adapters.management_api import RecognitionItem as RecognitionItem
@@ -84,6 +86,7 @@ from nora.people.app.portal_access import PortalScopes as PortalScopes
 from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
 from nora.people.app.portal_access import viewer_scopes as viewer_scopes
+from nora.people.app.portal_links import PortalLinks as PortalLinks
 from nora.people.app.presence_identity import ManagedPresenceAccounts as ManagedPresenceAccounts
 from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations

@@ -68,6 +68,7 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    PortalLinks,
     RecognitionOperations,
     SessionAuthority,
     SqlRecognitionChoice,
@@ -77,6 +78,7 @@ from nora.people import (
     identify_operator,
     identify_person_token,
     identities_route,
+    links_route,
     management_operations_route,
     named_viewable_rooms,
     read_by_management,
@@ -334,13 +336,16 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
     music: DoorMusic | None = None,
+    links: PortalLinks | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
         identities_route(bindings=bindings, recognition=recognition),
-        accounts_route(bindings=bindings),
+        accounts_route(bindings=bindings, links=links),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
+    if links is not None:
+        routes.append(links_route(links=links))
     if documents is not None:
         if topology is None or authority is None:
             raise ValueError("documents, topology and authority must be provided together")
@@ -488,6 +493,7 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    links: PortalLinks | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's routes
     and memory's forget take `fresh_proof_seconds` from `[identity.managed]`; a portal message
@@ -499,6 +505,7 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
+            links=links,
         ))
     intake = (memory_operations, claims)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from nora.domain.api import (
+    Caller,
     CallerKind,
     ContractName,
     Page,
@@ -28,6 +29,7 @@ from nora.people.app.management_reads import (
     list_own_rooms,
     read_own_identity,
 )
+from nora.people.app.portal_links import AccountAct, PortalLinks
 from nora.people.app.recognition import OwnRecognition, RecognitionOperations
 from nora.web.v1 import CollectionRoute
 
@@ -37,6 +39,7 @@ _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _IDENTITIES_SOURCE = "people.identities"
 _RECOGNITION_SOURCE = "people.recognition"
 _ACCOUNTS_SOURCE = "people.accounts"
+_LINKS_SOURCE = "people.links"
 _ROOMS_SOURCE = "people.rooms"
 
 
@@ -65,11 +68,22 @@ class IdentityItem(BaseModel):
 
 
 class AccountItem(BaseModel):
-    """One platform account bound to the asking person: carries no identifier."""
+    """One platform account bound to the asking person: carries no identifier. `can` is null
+    when it could not be read, and absent where linking is not served."""
 
     id: str
     platform: str
     label: str | None = None
+    can: Annotated[tuple[AccountAct, ...] | None, Field(description=(
+        "What this session may do with the account, once fresh proof is given. Without a "
+        "management action, only the account the session was opened with proves itself."))] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unserved(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if "can" not in self.model_fields_set:
+            data.pop("can", None)
+        return data
 
 
 class RoomItem(BaseModel):
@@ -120,12 +134,17 @@ def _project_identity(person: ManagedPerson, own: OwnRecognition | None) -> Iden
     return IdentityItem(id=person.person_id, display_name=person.display_name, recognition=shown)
 
 
-def _project_account(account: ManagedAccount) -> AccountItem:
-    return AccountItem(
+def _project_account(
+    account: ManagedAccount, served: bool, acts: dict[str, tuple[AccountAct, ...]] | None,
+) -> AccountItem:
+    item = AccountItem(
         id=account.account_id,
         platform=account.platform,
         label=account.label or None,
     )
+    if served:
+        item.can = None if acts is None else acts.get(account.account_id, ())
+    return item
 
 
 def _project_room(room: ViewableRoom) -> RoomItem:
@@ -199,26 +218,38 @@ def identities_route(
 def accounts_route(
     *,
     bindings: BindingStore,
+    links: PortalLinks | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[AccountItem]:
-    """Declare the `management` `accounts` collection and one-item read route for a person."""
+    """Declare the `management` `accounts` collection and one-item read route for a person.
+    What the session may do with each that cannot be read leaves the read partial."""
+
+    async def _acts(
+        caller: Caller,
+    ) -> tuple[dict[str, tuple[AccountAct, ...]] | None, tuple[str, ...]]:
+        acts = None if links is None else await links.account_acts(caller)
+        return acts, (_LINKS_SOURCE,) if links is not None and acts is None else ()
 
     async def _list_accounts(request: ReadRequest) -> Read[Page[AccountItem]]:
         observed_at = clock()
+        acts, failed = await _acts(request.caller)
         outcome, found = await list_own_accounts(request.caller, bindings=bindings)
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ACCOUNTS_SOURCE, observed_at)
-        items = tuple(_project_account(entry) for entry in found)
+        items = tuple(_project_account(entry, links is not None, acts) for entry in found)
         return Read(
             outcome=ReadOutcome.OK,
             payload=Page(items=items, order="platform,id", next_cursor=None, complete=True),
             observed_at=observed_at,
             source=_ACCOUNTS_SOURCE,
             scope=_SELF_SCOPE,
+            failed_sources=failed,
+            complete=not failed,
         )
 
     async def _get_account(request: ReadRequest) -> Read[AccountItem]:
         observed_at = clock()
+        acts, failed = await _acts(request.caller)
         outcome, found = await list_own_accounts(request.caller, bindings=bindings)
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ACCOUNTS_SOURCE, observed_at)
@@ -227,10 +258,12 @@ def accounts_route(
             return _nothing_found_read(_ACCOUNTS_SOURCE, observed_at)
         return Read(
             outcome=ReadOutcome.OK,
-            payload=_project_account(matched),
+            payload=_project_account(matched, links is not None, acts),
             observed_at=observed_at,
             source=_ACCOUNTS_SOURCE,
             scope=_SELF_SCOPE,
+            failed_sources=failed,
+            complete=not failed,
         )
 
     return CollectionRoute(
