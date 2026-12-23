@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from types import MappingProxyType
 from typing import Any
 
 from sqlalchemy.engine import Row
 
+from nora.domain.identity import Identifier
 from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
     ManagedMembership,
     ManagedPerson,
     MembershipState,
@@ -57,3 +61,19 @@ def _operation_from(r: Row[Any]) -> OperationRecord:
         detail=r.detail,
         snapshot=MappingProxyType(dict(r.snapshot or {})),
     )
+
+
+def _accounts_from(rows: Iterable[Row[Any]]) -> tuple[ManagedAccount, ...]:
+    """The accounts of rows that repeat each account once for every identifier of it."""
+    named: dict[str, set[Identifier]] = {}
+    found: dict[str, Row[Any]] = {}
+    for row in rows:
+        found[str(row.account_id)] = row
+        held = named.setdefault(str(row.account_id), set())
+        if row.on is not None:
+            held.add(Identifier(row.on, row.kind, row.value))
+    return tuple(
+        ManagedAccount(
+            account_id, row.person_id, row.platform, frozenset(named[account_id]),
+            AccountState(row.state), label=row.label, revision=row.revision)
+        for account_id, row in found.items())

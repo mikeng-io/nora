@@ -55,6 +55,7 @@ from nora.infra.sql.managed_registration import (
     bind_identifiers,
 )
 from nora.infra.sql.managed_rows import (
+    _accounts_from,
     _membership_from,
     _operation_from,
     _person_from,
@@ -273,18 +274,7 @@ class SqlBindingStore:
             .where(account.person_id.in_(sorted(person_ids)),
                    account.state == AccountState.BOUND.value))
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(query)).all()
-        named: dict[str, set[Identifier]] = {}
-        for row in rows:
-            held = named.setdefault(str(row.account_id), set())
-            if row.on is not None:
-                held.add(Identifier(row.on, row.kind, row.value))
-        found = {str(row.account_id): row for row in rows}
-        return tuple(
-            ManagedAccount(
-                account_id, row.person_id, row.platform, frozenset(named[account_id]),
-                AccountState(row.state), label=row.label, revision=row.revision)
-            for account_id, row in found.items())
+            return _accounts_from((await conn.execute(query)).all())
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         async with self._engine.connect() as conn:

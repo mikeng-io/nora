@@ -151,8 +151,8 @@ class LinkNotices:
         log.warning("a link notice was not sent; it is tried again")
 
     async def _begin(self, key: str) -> bool:
-        """Whether this process sends it now. One that dies before the platform answers leaves
-        it as it is, since nobody can tell whether it went out."""
+        """Whether this process sends it now."""
+        # One that dies before the platform answers leaves it claimed: it may have gone out.
         async with self._bindings.mutation():
             held = await self._bindings.operation(key)
             if held is None:

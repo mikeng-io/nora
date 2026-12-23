@@ -67,8 +67,7 @@ def _digits(text: str) -> str:
 
 
 def _names_an_account(label: str, held: Iterable[Identifier]) -> bool:
-    """Whether somebody could reach the account by its label: it holds an identifier, however a
-    number is spelled, or enough digits to be a number of any kind."""
+    """Whether the label holds an identifier, however a number is spelled, or any long number."""
     spelled = _digits(label)
     return len(spelled) >= _NUMBER_DIGITS or any(
         i.value.casefold() in label.casefold()

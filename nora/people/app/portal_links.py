@@ -262,8 +262,7 @@ class PortalLinks:
         self, caller: Caller, person_id: str, held: Collection[ManagedAccount],
         people: Collection[str] = (),
     ) -> _Standing | None:
-        """None when the session cannot be read; `held` are the accounts bound to the person and
-        to the other `people` asked about. A client sign-in proves nothing."""
+        """What the session proves, a client sign-in nothing; None when it cannot be read."""
         session_id = caller.session_id
         own = {a.account_id: a for a in held if a.person_id == person_id}
         managers = await self._publication.managers(frozenset({person_id, *people}))
@@ -313,8 +312,7 @@ class PortalLinks:
     async def _unlinks(
         self, standing: _Standing, asked: Collection[str],
     ) -> dict[str, str | None]:
-        """Which of the `asked` accounts the session's own account may unlink: itself, and those
-        a link joined to it, each by that link."""
+        """Which `asked` accounts the session's own may unlink: itself and what a link brought."""
         if standing.account is None:  # a passkey proves no account
             return {}
         proved = standing.account.account_id

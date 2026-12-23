@@ -106,8 +106,7 @@ async def identify_person_token(
 
 
 async def _account_unlinked(bindings: BindingStore, session: PersonSession) -> bool:
-    """Whether the account this session was opened with is no longer the person's: it has ended,
-    even where the sign-in service could not be told so. One opened another way has none."""
+    """Whether the account that opened this session is no longer the person's, which ends it."""
     recorded = await _opened_with(bindings, SESSION_ISSUER, session.session_id)
     if recorded is None:
         return False

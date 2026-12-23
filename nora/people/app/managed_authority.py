@@ -139,8 +139,7 @@ class AuthorityService:
     async def _publish(self) -> Outcome:
         """Must run inside `bindings.mutation()` from reading the record through read-back."""
         # A rebuild from half the rooms would withdraw everybody's access to the other half.
-        unknown = await self._rooms_unknown()
-        if unknown is not None:
+        if (unknown := await self._rooms_unknown()) is not None:
             return unknown
         registry = await self._topology.registry()
         held = await self._statements.all_statements()
@@ -282,9 +281,8 @@ class AuthorityService:
 
     async def _no_such_scope(self, scope: Scope | None) -> Outcome:
         """A room that is not listed is absent only where every room is known."""
-        unknown = (await self._rooms_unknown()
-                   if scope is not None and scope.kind is ScopeKind.ROOM else None)
-        return unknown or denied("unknown-scope")
+        room = scope is not None and scope.kind is ScopeKind.ROOM
+        return (await self._rooms_unknown() if room else None) or denied("unknown-scope")
 
     async def _finish_earlier(self, op: Operation) -> Outcome | None:
         """Finish every unrecorded earlier change first: replayed after `op`, it would undo it."""
@@ -602,8 +600,8 @@ class AuthorityService:
             return await self._bindings.set_membership(
                 person_id=payload.subject.id, scope=effect.scope, member=True,
                 source=MEMBER_BY_HAND)
-        unknown = await self._rooms_unknown()
-        if unknown is not None:  # whoever still holds a room not listed here has not left its unit
+        # Whoever still holds a room that is not listed here has not left its unit.
+        if (unknown := await self._rooms_unknown()) is not None:
             return unknown
         address = await self._topology.address_of(effect.scope)
         for held in await self._bindings.memberships_for(payload.subject.id):
@@ -687,8 +685,7 @@ class AuthorityService:
                     and m.person_id not in joined
                 ):
                     retracted.add(m.person_id)
-        unknown = await self._rooms_unknown() if retracted else None
-        if unknown is not None:
+        if retracted and (unknown := await self._rooms_unknown()) is not None:
             return unknown
         outcome = await self._run_batch(
             record,

@@ -40,16 +40,16 @@ export function useSignalRead() {
       if (p.sharing !== "sharing" || !p.position) return [];
       const { latitude, longitude } = p.position.coordinate;
       const newest = { at: Date.parse(p.position.taken_at), place: [longitude, latitude] as LngLat };
-      const last = before.current.get(p.person_id);
+      const last = before.current.get(p.person.id);
       // The picture sets out from the position before, unless a stretch between them went unseen.
       const way = last?.at === newest.at ? { from: last.from, since: last.since } : { from: last && newest.at - last.at <= 2 * FIX ? { at: last.at, place: last.place } : newest, since: nowMs() };
-      return [[p.person_id, { ...newest, stale: p.position.stale, ...way }] as const];
+      return [[p.person.id, { ...newest, stale: p.position.stale, ...way }] as const];
     }));
     before.current = heard;
     signal.set({
       down: failed || late ? (data ? Date.parse(data.when) : nowMs()) : null,
       heard,
-      sharing: data ? new Map(items.map((p) => [p.person_id, p.sharing])) : null,
+      sharing: data ? new Map(items.map((p) => [p.person.id, p.sharing])) : null,
     });
   }, [data, failed, late]);
   useEffect(() => () => signal.set(QUIET), []);
