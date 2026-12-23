@@ -22,7 +22,6 @@ from nora.domain.audience import ONE_TIME_CODE
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.domain.otp import PURPOSES, OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
-from nora.engagement.stages import deliver
 from nora.infra.sql.otp import SqlOtpStore
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
 
@@ -197,6 +196,9 @@ class OtpService:
         left = request.expires_at - self._clock()
         if left < self._floor:
             return None
+        # Here, because the public door records and checks codes and never sends one.
+        from nora.engagement.stages import deliver
+
         code = f"{secrets.randbelow(10**6):06d}"
         # The claim spends the request: a send that fails or dies after it is never retried.
         if not await self._store.claim(challenge_id=request.challenge_id,

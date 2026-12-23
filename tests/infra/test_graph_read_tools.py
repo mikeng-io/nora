@@ -13,7 +13,6 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.agent.dreamer import MAX_MEMORY_RESULT_CHARS
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
@@ -23,6 +22,7 @@ from nora.domain.lineage import RoomFacts
 from nora.memory import ActAuthority, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.tools.search import MAX_MEMORY_RESULT_CHARS
 from nora.memory.app.act_scope import act_event, pass_shown, resolve_graph_handle
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored

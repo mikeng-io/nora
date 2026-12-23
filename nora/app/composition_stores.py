@@ -8,8 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from nora.access import IdentityAccess
-from nora.agent.registry import ToolRegistry
-from nora.app.composition_helpers import _otp_secrets
+from nora.agent.catalog.groups import tool_names
 from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.otp import OtpService
@@ -235,7 +234,7 @@ def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring
             display_name=cfg.doctrine.display_name,
             trigger=cfg.engagement.trigger.text,
             language_hint=cfg.doctrine.language_hint,
-            tool_names=ToolRegistry(content_checks=content_checks).tool_names(),
+            tool_names=tool_names(),
             metrics=metrics,
         )
         doctrine = doctrine_store.get(applies_to="tag")
@@ -266,6 +265,20 @@ def instructions(cfg: Any, metrics: Any)-> InstructionsWiring:
         raise StartupError(f"Dreamer instruction error: {exc}") from exc
 
     return InstructionsWiring(dreamer_instructions=dreamer_instructions)
+
+
+def _otp_secrets(cfg: Any)-> tuple[bytes, str]:
+    """The HMAC key and the API bearer token, checked at BOOT when `[otp]"""
+    values = []
+    for name in (cfg.otp.secret_env, cfg.otp.api_token_env):
+        value = cfg.credentials.get(name, "").strip()
+        if not value:
+            raise StartupError(
+                f"[otp] enabled = true but {name} is unset or empty (the value "
+                "lives in .env, DEC-8); refusing to start"
+            )
+        values.append(value)
+    return values[0].encode(), values[1]
 
 
 @dataclass(frozen=True)

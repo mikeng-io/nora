@@ -5,16 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from nora.agent.egress import scan_identifiers
-from nora.agent.telemetry import RawSpanRecorder
 from nora.agent.video_desk import VideoDesk
-from nora.app.composition_media import (
-    _build_media_custody,
-    _describe_max_bytes,
-    _describe_models,
-    _describe_providers,
-    _direct_describer_clients,
-    _image_gen_wiring,
-)
 from nora.app.composition_readers import fetch_provider, search_provider
 from nora.domain.media_join import MediaJoin
 from nora.domain.video import VIDEO_KIND
@@ -91,6 +82,9 @@ class SourcesWiring:
 
 
 async def sources(cfg) -> SourcesWiring:
+    # What reads or makes media brings the platforms' and models' clients with it, so it is loaded
+    # where it is used: the public door takes files in through this module and needs none of it.
+    from nora.app.composition_media import _build_media_custody
 
     media_sources, blobs = await _build_media_custody(cfg)
     return SourcesWiring(blobs=blobs, media_sources=media_sources)
@@ -118,6 +112,14 @@ def describers(
     route_model,
     tier,
 ) -> DescribersWiring:
+    from nora.agent.telemetry import RawSpanRecorder
+    from nora.app.composition_media import (
+        _describe_max_bytes,
+        _describe_models,
+        _describe_providers,
+        _direct_describer_clients,
+    )
+
     # Pair the blob store with vision over shared OmniRoute. A disabled or unkeyed store is None.
     media_descriptions = SqlMediaDescriptionStore(engine, metrics=metrics)
     # A describer with a direct provider uses its own client; OmniRoute drops video_url blocks.
@@ -225,6 +227,8 @@ class ImagesWiring:
 
 
 def images(cfg, metrics, *, cloud_credentials: Any = None) -> ImagesWiring:
+    from nora.app.composition_media import _image_gen_wiring
+
     # Require enablement and a refresh token. Missing either makes image creation unavailable.
     image_refs_allowed = cfg.image_gen.enabled and cfg.image_gen.allow_reference_images
     # Image custody: generated images are stored in Nora's

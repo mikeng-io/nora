@@ -37,7 +37,7 @@ from nora.domain.source_health import (
     PartState,
     RecordedPart,
 )
-from nora.platform.registry import bridge_platforms
+from nora.platform.bridged import bridge_platforms
 from nora.web.v1 import CollectionRoute, SubCollectionRoute
 
 if TYPE_CHECKING:

@@ -199,7 +199,8 @@ API door on its own from the same image. It is off unless `enabled = true`. The
 command refuses to start, and opens no port, unless `[identity] backend =
 "managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
 variable `[store] database_url_env` names resolves and the doctrine loads. The
-refusal names the setting. The portal's pages reach the door through
+refusal names the setting. `python -m nora.app.public_door_process` is the same
+command without loading the rest of Nora, so it listens sooner. The portal's pages reach the door through
 [the server of their files](../../deploy/portal/README.md).
 
 | key | default | meaning |
@@ -211,6 +212,7 @@ refusal names the setting. The portal's pages reach the door through
 | `issuer_url` | the same as `url` | her issuer's URL, exactly as the issuer's own metadata states it |
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
+| `live_changes` | `true` | `false`: the door serves no change stream, `GET /v1/changes` is not found, and it holds no listening connection. For a door that is paid for by the second, where every open page would hold one |
 
 It holds at most `pool_size + 10` database connections: the requests' pool, four
 for recording that a sign-in code was asked for, three for the locks of people whose

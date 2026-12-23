@@ -13,8 +13,8 @@ from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.bridge.inspection import prime as prime_queue_metrics
+from nora.platform.bridged import bridge_platforms
 from nora.platform.portal import PortalSurface
-from nora.platform.registry import bridge_platforms
 
 """Bridge runtime wiring step."""
 

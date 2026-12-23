@@ -19,6 +19,7 @@ from ..infra.social.policy import LiveReadBudget
 from ..obs.metrics import Metrics
 from . import factory
 from .dream_guard import DreamGuard
+from .home_room import HomeRoom as HomeRoom
 from .ports import ToolSpec, adapt
 from .reasoning_strip import ReasoningStripWatch
 from .registry import ToolRegistry
@@ -28,7 +29,6 @@ from .turn_recording import TurnRecording
 log = logging.getLogger("nora.dreamer")
 
 MAX_TOOL_RESULT_CHARS = 8000
-MAX_MEMORY_RESULT_CHARS = 4000
 _TOOL_RESULT_CAPS: Mapping[str, int] = {
     "web_fetch": MAX_TOOL_RESULT_CHARS,
     "web_search": MAX_TOOL_RESULT_CHARS,
@@ -56,17 +56,6 @@ class AgentRunResult:
     total_tokens: int | None = None
     messages: tuple[dict[str, Any], ...] = ()
     requirements: Mapping[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class HomeRoom:
-    """The policy room that provides the context for scoped tools."""
-
-    unit: str
-    platform: str
-    conversation_id: str
-    conversation_type: str = "group"
-    location_trusted: bool = False
 
 
 @dataclass(frozen=True)

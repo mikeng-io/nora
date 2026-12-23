@@ -59,6 +59,8 @@ class PublicDoorConfig(BaseModel):
     issuer_url: str = ""
     pool_size: int = Field(default=4, ge=1, le=32)
     statement_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    # False serves no change stream, for a door where each open stream is paid for by the second.
+    live_changes: bool = Field(default=True, strict=True)
 
     @field_validator("url", "issuer_url")
     @classmethod

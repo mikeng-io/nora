@@ -1,10 +1,13 @@
 """Command: python -m nora.memory.adapters.register_stored --config PATH."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -21,11 +24,16 @@ from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.stored_row_registration import Progress, SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows, TableRegistration
 from nora.persons import Persons, load_persons
-from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy, load_policy
+
+if TYPE_CHECKING:
+    from nora.platform.discord.channels import StaticChannelDirectory
 
 
 def _directory(path: Path | None) -> StaticChannelDirectory:
+    # Only this command reads a snapshot, and the module brings the Discord client with it.
+    from nora.platform.discord.channels import StaticChannelDirectory
+
     if path is None:
         return StaticChannelDirectory()
     try:

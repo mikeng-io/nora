@@ -67,21 +67,6 @@ def _reasoning_effort(value: str, *, source: str)-> ReasoningEffort:
 
 
 
-def _otp_secrets(cfg: Config)-> tuple[bytes, str]:
-
-    """The HMAC key and the API bearer token, checked at BOOT when `[otp]"""
-    values = []
-    for name in (cfg.otp.secret_env, cfg.otp.api_token_env):
-        value = cfg.credentials.get(name, "").strip()
-        if not value:
-            raise StartupError(
-                f"[otp] enabled = true but {name} is unset or empty (the value "
-                "lives in .env, DEC-8); refusing to start"
-            )
-        values.append(value)
-    return values[0].encode(), values[1]
-
-
 def _now_ms() -> int:
     """Wall-clock epoch milliseconds, the Lessons book's and evidence's clock."""
     return int(datetime.now(UTC).timestamp() * 1000)
