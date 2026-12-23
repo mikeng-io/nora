@@ -47,11 +47,13 @@ class SqlOwedReadings:
 
     async def owe(
         self, *, sha256: str, label: str, platform: str, conversation_id: str, now_ms: int,
+        most_looks: int,
     ) -> None:
         mark = sa.cast({
             "state": "owed", "label": label, "platform": platform,
             "conversation_id": conversation_id, "since_ms": now_ms, "due_ms": now_ms,
-        }, pg.JSONB)
+        }, pg.JSONB).op("||")(sa.func.jsonb_build_object(
+            "looks", sa.func.least(_LOOKS, most_looks)))
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(MEDIA_OBJECTS).where(
                 _M.sha256 == sha256, _unread(sa.literal(label)),

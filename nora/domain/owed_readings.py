@@ -35,9 +35,10 @@ class OwedReadings(Protocol):
 
     async def owe(
         self, *, sha256: str, label: str, platform: str, conversation_id: str, now_ms: int,
+        most_looks: int,
     ) -> None:
         """Mark an unread item as due now, unless a process is reading it. The looks it has had
-        still count."""
+        still count, up to `most_looks`."""
         ...
 
     async def take_turn(

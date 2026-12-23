@@ -172,7 +172,7 @@ class MediaComprehension:
         try:
             await self._owed.owe(
                 sha256=subject.blob.sha256, label=subject.label, platform=platform,
-                conversation_id=conversation_id, now_ms=self._now_ms(),
+                conversation_id=conversation_id, now_ms=self._now_ms(), most_looks=MOST_LOOKS,
             )
         except Exception:
             log.exception("could not mark %s as owed a reading", subject.blob.handle)
@@ -282,8 +282,9 @@ class MediaComprehension:
             sha256=blob.sha256, now_ms=now_ms, until_ms=now_ms + TURN_SECONDS * 1000, look=look)
         if turn is None:
             return self._count(platform, label, "unavailable", "in_flight")
-        if look and turn.looks > MOST_LOOKS:
-            # Every look puts its turn back unless its process died, so the last one died.
+        if look and turn.looks > MOST_LOOKS + 1:
+            # A look after the last one belongs to an item sent again whose own read was lost. Past
+            # that, every reader died in its turn.
             seen = self._count(platform, label, "unavailable", "never_finished")
         else:
             seen = await self._look_in_turn(subject, existing, turn, platform=platform)

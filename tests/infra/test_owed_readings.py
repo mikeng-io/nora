@@ -421,13 +421,42 @@ async def test_a_picture_whose_reader_always_dies_is_given_up_without_another_ca
         await dying.look_and_die()
         calls += len(dying.model.calls)
         world.now += 601
-    assert calls == MOST_LOOKS
+    assert calls == MOST_LOOKS + 1
     assert (await world.mark())["reason"] == "never_finished"
 
+    stopped = world.process()
+    await stopped.receive()
+    stopped.stop()
     nora = world.process()
-    await nora.receive()
-    await nora.work()
-    assert len(nora.model.calls) == 1, "sending it again earns one try"
+    await nora.reader.read_due()
+    assert len(nora.model.calls) == 1, "sending it again earns one try, also after a stop"
+    assert (await world.held()).comprehended
+
+
+@pytest.mark.parametrize("lost", ["before", "during"])
+async def test_a_given_up_picture_sent_again_is_read_after_a_stop(world, lost):
+    away = world.process(FakeMediaInterpreter(available=False, reason="timeout"))
+    await away.receive()
+    await away.work()
+    for _ in range(MOST_LOOKS + 1):
+        world.now += 13 * HOUR // 2
+        await away.reader.read_due()
+    assert (await world.held()).reading_given_up
+
+    stopped = world.process(_Slow())
+    await stopped.receive()
+    if lost == "before":
+        stopped.stop()
+    else:
+        arriving = asyncio.create_task(stopped.work())
+        await stopped.model.asked.wait()
+        arriving.cancel()
+        await asyncio.gather(arriving, return_exceptions=True)
+    world.now += 601
+
+    nora = world.process()
+    await nora.reader.read_due()
+    assert len(nora.model.calls) == 1
     assert (await world.held()).comprehended
 
 
