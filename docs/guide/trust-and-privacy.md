@@ -41,7 +41,9 @@ code can enforce.
 
 Your private conversation with Nora belongs to her home circle, and is yours.
 
-- Nobody else can read the messages, and nobody else manages that room.
+- Through Nora, nobody else is shown the messages or manages that room. **Whoever runs
+  the installation holds its database and can read them**, and the AI model is given
+  what she reads.
 - What she comes to believe from it can inform her in the home circle's other
   rooms, marked as not to be shared. **That last part is a rule she follows, not
   something code can guarantee**: code limits what the model is shown, never how
@@ -50,9 +52,12 @@ Your private conversation with Nora belongs to her home circle, and is yours.
 
 ## What she believes about you
 
-- **You can see it**, with one exception: something another person told her in
-  private is never shown, hinted at or counted.
-- **You can dispute it or ask her to forget it.** Either hides it at once.
+- **You can see much of it, not all.** Not shown: what someone else told her in
+  private, what came from a room that can no longer be shown to be shared with you,
+  what she keeps to herself, such as some beliefs drawn from location, and whom she
+  recognised in a picture.
+- **You can dispute what you can see, or ask her to forget it.** Either hides it at
+  once.
 - **She is held to evidence.** Being in a photo, at a gathering or part of a group
   decision is never taken as proof of what you personally like.
 - **She can recognise people in pictures** where the operator turns that on. She

@@ -105,8 +105,8 @@ flowchart LR
 
 - **Sessionless.** No chat session is resumed. Each turn starts fresh from the
   graph, decides whether to reply, act or stay silent, and ends.
-- **Every belief cites its evidence.** The person it is about can dispute it,
-  and it is hidden at once.
+- **Every belief cites its evidence.** You can dispute what you can see of her
+  beliefs about you, and it is hidden at once.
 - **Every promise names what would close it.** If time runs out it counts as
   missed; if a source was down it counts as unknown.
 - **She learns from outcomes, not applause**, and from people correcting her.

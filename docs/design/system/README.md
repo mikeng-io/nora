@@ -41,6 +41,7 @@ flowchart TB
     Door <--> DB
     Nora <--> Objects[("Object store<br>media and files")]
     Door --> Objects
+    Door -.->|"current circles"| Collector
     Door <--> Ory["Identity services"]
     Nora <--> Ory
 
@@ -84,9 +85,10 @@ outside the system. Which of them an installation uses is
 | **a bridge's journal** | events captured and not yet handed over, and the platform session | that bridge alone |
 | **the computer's workspaces** | files a scope's work leaves for its next turn | the computer alone |
 
-PostgreSQL is the only store whose loss loses Nora. The queue and the journals hold what is
-on its way to it, and search indexes and counts are rebuilt from it. The bytes in the object
-store cannot be rebuilt, so the two are backed up together.
+PostgreSQL and the object store cannot be rebuilt, so they are backed up together. The queue
+and the journals hold what is on its way to PostgreSQL, and search indexes and counts are
+rebuilt from it. The identity services keep sessions, credentials and permissions in
+databases of their own on the same server.
 
 ## How a message becomes an answer
 
@@ -110,9 +112,12 @@ with the turn it is owed, and the main process answers it.
 - **Stored, not called.** What passes between the main process and the public door, the
   collector or analytics is in the database, so each can stop without the others. The
   public door and the main process never call each other. The main process may ask the
-  collector to read now; the position still arrives through the database.
-- **A credential has one home.** A platform session stays in its bridge, the position
-  provider's in the collector. No model or database credential enters the computer.
+  collector to read now; the position still arrives through the database. The one thing
+  read from the collector directly, by both, is who shares a location circle at this moment,
+  which is never stored as current and is unavailable while the collector is down.
+- **A session has one holder.** A chat account's session is held by its bridge, a voice
+  connection by the audio controller, and only the collector reads the position provider.
+  No credential of Nora's enters the computer.
 - **Untrusted work runs apart.** Commands, scripts and browsed pages run in the computer,
   and a page Nora is asked to read is fetched by the web reader. Neither can reach her
   stores. An address the main process opens itself, for a picture or a link preview, may
@@ -124,7 +129,9 @@ with the turn it is owed, and the main process answers it.
 ## Required and optional
 
 The main process, PostgreSQL and one way for people to talk to her are what makes a Nora.
-Everything else is an **optional part**.
+A way in brings what it depends on: a bridge needs the projection publisher and, unless it
+hands over by `intake`, the queue; the public door needs the identity services, as does
+everything once access is kept in them. The rest are **optional parts**.
 
 | left out | what follows |
 |---|---|

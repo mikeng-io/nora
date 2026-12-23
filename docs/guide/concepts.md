@@ -9,6 +9,7 @@ links:
   - {to: docs/design/identity/README.md, rel: derives}
 plain:
   intention: promise
+  unit: circle
 ---
 
 # Concepts
@@ -28,7 +29,7 @@ ideas; the table at the end maps one to the other.
   speak unasked.
 - **Circle.** A set of rooms whose people may share what Nora knows, such as
   family or work. A circle is a hard wall: what she learns in one is never read
-  in another. Each Nora has a **home circle**, and your private conversations
+  in another. It is not a circle in a location-sharing app. Each Nora has a **home circle**, and your private conversations
   with her belong to it.
 
 ## What she knows
@@ -47,7 +48,8 @@ ideas; the table at the end maps one to the other.
     could prove it wrong.
 - **Profile.** What she believes about one person, room or circle, read together.
   Her own profile is how she has come across.
-- **Dispute.** Anyone can challenge a belief they can see. A dispute from the
+- **Dispute.** Anyone can challenge a belief they can see, which is not every belief
+  ([trust and privacy](trust-and-privacy.md#what-she-believes-about-you)). A dispute from the
   person it is about hides it at once.
 
 ## What she does
