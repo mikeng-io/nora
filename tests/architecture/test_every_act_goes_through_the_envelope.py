@@ -362,6 +362,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
  # So are a link request's, on the write of each step.
  'infra/sql/account_links.py': {'_tell_both publish': 1},
+ # Hands on the one send the deliverer makes of a link notice, and keeps its answer.
+ 'app/link_notices.py': {'_Heard.send self._adapter.send': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,

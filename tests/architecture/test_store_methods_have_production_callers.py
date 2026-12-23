@@ -239,7 +239,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # cannot attribute them to one implementation and reports them unchecked.
         "account_for", "account_record", "accounts_for",
         "add_alias", "all_statements", "begin_commit",
-        "bind_identifiers", "blocked_subjects", "canonical_person",
+        "bind_identifiers", "blocked_subjects", "bound_accounts", "canonical_person",
         "challenge", "change", "clear_blocks", "consolidate",
         "correlate_kratos", "decide", "drop_membership_support",
         "expire", "former_persons", "hold_identity",
