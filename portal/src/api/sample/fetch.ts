@@ -1,4 +1,5 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
+import type { Schemas } from "../client";
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
@@ -8,6 +9,7 @@ import { skillList, toolList } from "./herself";
 import { changeList, holderList, peopleList, resourceList, sampleManage, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
+import { mediaItem, mediaList } from "./photos";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
@@ -147,9 +149,11 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
+  ["GET", /^\/v1\/files\/media$/, (_m, _r, url) => { const asked = Object.fromEntries(url.searchParams) as { unit: string }; return json(mediaList({ ...asked, limit: Number(url.searchParams.get("limit") ?? 25) })); }],
+  ["GET", /^\/v1\/files\/media\/([^/]+)$/, (m) => json(mediaItem(decodeURIComponent(m[1]!)))],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { words: string; state: string };
-    return json(merged.documentSearch(body.words, body.state));
+    const body = (await r.json()) as Schemas["documents.query"] | Schemas["media.query"];
+    return json(body.collection === "media" ? mediaList(body) : merged.documentSearch(body.words, body.state ?? "active"));
   }],
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
   ["GET", /^\/v1\/files\/exports$/, () => json(files())],

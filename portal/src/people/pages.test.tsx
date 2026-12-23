@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, params, className }: { children: ReactNode; to: string; params?: { id: string }; className?: string }) => <a className={className} href={to.replace("$id", params?.id ?? "")}>{children}</a>,
   useNavigate: () => () => {},
+  useRouter: () => ({ history: { location: { state: {} } } }),
 }));
 
 let root: Root, box: HTMLElement, client: QueryClient;
@@ -127,27 +128,27 @@ test("where no route gives a person, their page says where they are and how thei
   const stay = (name: string, from: number, to: number) => ({ id: name, person: { id: "person-theo", name: "Theo" }, place: { id: name, name }, point: { longitude: 0, latitude: 0, accuracy_m: 20 }, since: since(from), until: since(to) });
   const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Today"], true, []]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Pictures", "Today"], true, []]));
   expect([all(".top button"), all(".note")]).toEqual([[], []]);
   await act(async () => root.unmount());
   vi.resetModules();
   // Where they are now was said under the name already.
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0)] }), "/v1/presence/trips": () => ({ items: [] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads"], true, []]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Pictures"], true, []]));
 });
 
 test("somebody's page says no more of where they are than the map: that they do not share, or nothing where it leaves them out", async () => {
   await open("person", "person-ravi", { real: true });
-  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Threads"], false, []]));
+  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Threads", "Pictures"], false, []]));
   await act(async () => root.unmount());
   vi.resetModules();
   await open("person", "person-ravi", { real: true, before: instead({ [POSITIONS]: (p) => ({ items: p.items.filter((i) => i.person.id !== "person-ravi") }) }) });
-  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Threads"], false, [quiet]]));
+  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Threads", "Pictures"], false, [quiet]]));
 });
 
 test("somebody who is known from the map alone has their name", async () => {
   await open("person", "person-ravi", { real: true, before: instead({ "/v1/graph/threads": () => ({ items: [] }) }) });
-  await sees(() => expect([page(), all(".blk p")]).toEqual([[["Ravi"], ["Not sharing where they are"], ["Threads"], false, []], ["What is still open and has to do with them shows here."]]));
+  await sees(() => expect([page(), all(".blk p")]).toEqual([[["Ravi"], ["Not sharing where they are"], ["Threads", "Pictures"], false, []], ["What is still open and has to do with them shows here."]]));
 });
 
 /** The threads' own answer, changed or held back before the page has it. */

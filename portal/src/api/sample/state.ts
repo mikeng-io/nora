@@ -5,7 +5,7 @@ import { nowMs } from "../../now";
 import { demo } from "../demo";
 import type { Answer, Look, MapPlace } from "../proposed";
 
-export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
+export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music" | "pictures";
 /** An event Nora was asked for from the map while the page was open: a thread, and nothing on the map yet. */
 export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; invited: string[] };
 
@@ -45,6 +45,7 @@ let quietSince: number | null = null;
 demo.signalLost.subscribe(() => { quietSince = demo.signalLost.get() ? nowMs() : null; announce("positions"); });
 demo.locationDown.subscribe(() => announce("positions"));
 demo.manages.subscribe(() => announce("manage"));
+demo.copies.subscribe(() => announce("pictures"));
 /** Since when the sample's one lost phone has been quiet. */
 export const quiet = () => quietSince;
 
