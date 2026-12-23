@@ -223,6 +223,15 @@ class BridgeRuntime:
             for reader in self.readers
         ])
 
+    async def set_aside(self) -> dict[str, tuple[int, float | None]]:
+        """Per platform read from the queue, how many entries are set aside and the oldest's age
+        in seconds; empty when the store cannot say."""
+        try:
+            kept = await self.store.set_aside_report()
+        except (sa.exc.SQLAlchemyError, OSError):
+            return {}
+        return {r._platform: kept.get(r._platform, (0, None)) for r in self.readers}
+
     async def queue_snapshot(self) -> dict[str, Any]:
         """One bounded inspection per reader stream as a JSON-safe dict;
         `unavailable` when unwired, never a fabricated empty readout."""

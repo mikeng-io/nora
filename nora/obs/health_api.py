@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -31,7 +32,8 @@ class HealthPart(BaseModel):
     id: str
     state: PartState
     last_event_age_seconds: float | None = None
-    #: How many events Nora refused a platform's bridge keeps as evidence, and the oldest's age.
+    #: How many of a platform's events were set aside, by its bridge or from the queue, and the
+    #: oldest's age.
     set_aside: int | None = None
     set_aside_oldest_seconds: float | None = None
 
@@ -61,8 +63,10 @@ def health_route(
     doctrine_store: Any,
     registry: Any = None,
     clock: Callable[[], float] = time.time,
+    queue_set_aside: Callable[[], Awaitable[Mapping[str, tuple[int, float | None]]]] | None = None,
 ) -> CollectionRoute[HealthPart]:
-    """Declare the `system` `health` collection and one-item read route."""
+    """Declare the `system` `health` collection and one-item read route. `queue_set_aside` says
+    what Nora keeps of the queue, for a platform whose bridge keeps nothing itself."""
 
     async def _measure() -> tuple[HealthMeasurement, tuple[HealthPart, ...]]:
         measurement = await measure_health(
@@ -73,6 +77,12 @@ def health_route(
             clock=clock,
             include_accounts=False,
         )
+        kept = await queue_set_aside() if queue_set_aside is not None else {}
+        measurement = replace(measurement, platforms=tuple(
+            replace(plat, set_aside=kept[plat.platform][0],
+                    set_aside_oldest_seconds=kept[plat.platform][1])
+            if plat.set_aside is None and plat.platform in kept else plat
+            for plat in measurement.platforms))
         return measurement, _parts_from_measurement(measurement)
 
     async def _list_health(_request: ReadRequest) -> Read[Page[HealthPart]]:

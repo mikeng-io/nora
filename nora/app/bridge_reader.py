@@ -11,13 +11,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import redis.asyncio as aioredis
+from opentelemetry.trace import Link
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import _link, _now_ms
-from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore
+from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore, refused_data
 from nora.platform.bridge import telemetry as bt
-from nora.platform.bridge.envelope import Envelope, canonical_digest
+from nora.platform.bridge.envelope import KINDS, Envelope, canonical_digest
 from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
 
 log = logging.getLogger("nora.app.bridge_queue")
@@ -82,6 +84,17 @@ async def record_intake_event(store: SqlBridgeStore, envelope: Envelope) -> Reco
     """Record an event handed over through `intake`, in a transaction of its own."""
     async with store._engine.begin() as conn:
         return await record_event(store, conn, envelope, entry=None)
+
+
+def _why_broken(raw: Any) -> str:
+    """Why an entry is no envelope Nora knows, in the words `intake` refuses one with."""
+    try:
+        fields = json.loads(raw)
+        if fields.get("v") not in (1, 2):
+            return "unknown_version"
+        return "broken" if fields["kind"] in KINDS else "unknown_kind"
+    except (AttributeError, LookupError, RecursionError, TypeError, ValueError):
+        return "broken"
 
 
 class StreamReader:
@@ -159,11 +172,39 @@ class StreamReader:
                         *, reclaimed: bool = False) -> None:
         sid = stream_id.decode() if isinstance(stream_id, bytes) else stream_id
         raw: Any = fields.get(b"e") or fields.get("e")
-        envelope = Envelope.from_fields(json.loads(raw))
-        producer_ctx = bt.remote_context(
-            envelope.trace.get("traceparent"),
-            envelope.trace.get("tracestate"))
-        links = _link(producer_ctx)
+        try:
+            envelope = Envelope.from_fields(json.loads(raw))
+            producer_ctx = bt.remote_context(
+                envelope.trace.get("traceparent"),
+                envelope.trace.get("tracestate"))
+        except (ArithmeticError, AttributeError, LookupError, RecursionError, TypeError,
+                ValueError) as exc:
+            await self._set_aside(sid, fields, _why_broken(raw), type(exc).__name__)
+            return
+        try:
+            await self._record(sid, envelope, _link(producer_ctx), reclaimed=reclaimed)
+        except UnicodeEncodeError as exc:
+            await self._set_aside(sid, fields, "broken", type(exc).__name__)
+        except DBAPIError as exc:
+            if (refused := refused_data(exc)) is None:
+                raise
+            await self._set_aside(sid, fields, "broken", refused)
+
+    async def _set_aside(
+        self, sid: str, fields: dict[Any, Any], reason: str, error: str,
+    ) -> None:
+        """Keep an entry that can never be registered, and only then acknowledge it."""
+        await self._store.set_aside_entry(
+            platform=self._platform, account_key=self._account_key, stream=self.stream,
+            stream_id=sid, reason=reason, error=error,
+            fields={k if isinstance(k, bytes) else k.encode():
+                    v if isinstance(v, bytes) else v.encode() for k, v in fields.items()})
+        await self._redis.xack(self.stream, CONSUMER_GROUP, sid)
+        bt.lifecycle(self._metrics, "set_aside", platform=self._platform, stream_id=sid,
+                     stream=self.stream, reason=reason, outcome=error)
+
+    async def _record(self, sid: str, envelope: Envelope, links: list[Link],
+                      *, reclaimed: bool) -> None:
         with bt.operation_span(
                 "claim", platform=self._platform, links=links,
                 event_id=envelope.event_id, stream_id=sid,
