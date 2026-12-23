@@ -295,10 +295,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `PresenceStore.latest_fix` and `.window` share their names with
         # `SelectedPresenceStore` (nora/location/adapters/selected_presence.py).
         "latest_fix", "window",
-        # `SqlObservationStore.resolve_targets`, the standalone re-link of a retained
-        # observation, has no production caller (`relink_arriving_targets` commits it inside
-        # the arriving message's transaction) and shares its name with
-        # `PositionReads.resolve_targets` (nora/location/app/positions.py).
+        # `SqlObservationStore.resolve_targets` has no production caller (ingest re-links with
+        # `relink_arriving_targets`) and shares its name with `PositionReads.resolve_targets`
+        # (nora/location/app/positions.py).
         "resolve_targets",
         # `SqlRollupStore.rows` shares the name with `JourneyDriver.rows`
         # (nora/subject/journey.py); `self.rows(...)` calls cannot be
