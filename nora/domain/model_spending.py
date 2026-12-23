@@ -21,6 +21,8 @@ log = logging.getLogger("nora.model_spending")
 
 #: How long a call may wait for the count, in seconds. A room's slot is held meanwhile.
 COUNT_TIMEOUT_SECONDS = 5.0
+#: A refusal is logged again only after this share of the limit was counted since.
+_TOLD_STEP = Decimal("0.01")
 
 _BACKGROUND: ContextVar[bool] = ContextVar("nora_background_work", default=False)
 
@@ -37,6 +39,12 @@ def background_work(background: bool = True) -> Generator[None]:
 
 def in_background() -> bool:
     return _BACKGROUND.get()
+
+
+def no_model_ran(status: int) -> bool:
+    """Whether a provider's answer refused the request itself. A 408 or 424 tells of a model that
+    was already running, so it may be billed like any failed answer."""
+    return 400 <= status < 500 and status not in (408, 424)
 
 
 class SpendingRefusedError(RunBudgetError):
@@ -136,8 +144,9 @@ class ModelSpending:
         if not added:
             detail = (f"${held.usd:.4f} more would pass ${within:.2f} for {month:%Y-%m}, with "
                       f"${total:.4f} counted")
-            # Told again only once more is counted: a retry says nothing new, a fuller month does.
-            if total > self._told.get((month, reason), Decimal(-1)):
+            # A retry says nothing new, a fuller month does.
+            told = self._told.get((month, reason))
+            if told is None or total >= told + self._limit * _TOLD_STEP:
                 self._told[month, reason] = total
                 log.log(logging.WARNING if background else logging.ERROR,
                         "model spending: a %s call was refused: its largest cost of %s",

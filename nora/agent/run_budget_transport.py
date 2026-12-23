@@ -13,7 +13,7 @@ from typing import Any, Self
 import httpx
 import httpx2
 
-from nora.domain.model_spending import Held, ModelSpending, SpendingRefusedError
+from nora.domain.model_spending import Held, ModelSpending, SpendingRefusedError, no_model_ran
 from nora.domain.run_budget import (
     RunBudget,
     RunBudgetError,
@@ -336,7 +336,7 @@ async def _send(inner: Any, request: Any, spending: ModelSpending | None) -> Any
     except _NEVER_CONNECTED:
         await spending.give_back(held)
         raise
-    if 400 <= response.status_code < 500:
+    if no_model_ran(response.status_code):
         await spending.give_back(held)
     elif hasattr(response, "_content"):
         if (tokens := _spent_tokens(response.content)) is not None:

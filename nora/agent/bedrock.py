@@ -29,7 +29,7 @@ from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from strands.models.bedrock import BedrockModel
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
-from nora.domain.model_spending import Held, ModelSpending, SpendingRefusedError
+from nora.domain.model_spending import Held, ModelSpending, SpendingRefusedError, no_model_ran
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 
 from .bedrock_models import ModelChoiceError, ModelFacts, facts_for
@@ -307,7 +307,7 @@ class ConverseModel(BedrockModel):
         except Exception as exc:  # noqa: BLE001 — whatever it is, its text may hold the sign-in
             failure = _safe_error(exc, started=started)
             if not started and (isinstance(exc, EndpointConnectionError | ConnectTimeoutError)
-                                or 400 <= (getattr(failure, "status_code", None) or 0) < 500):
+                                or no_model_ran(getattr(failure, "status_code", None) or 0)):
                 await call.turned_away()
         finally:
             call.finish()

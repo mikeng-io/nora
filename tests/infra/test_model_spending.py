@@ -231,6 +231,16 @@ async def test_a_call_too_large_to_fit_does_not_hide_that_the_month_fills_up(eng
         "$2.0000 more would pass $100.00 for 2026-12, with $99.0000 counted"]
 
 
+async def test_refusals_in_a_month_that_hardly_grows_are_told_once(engine, caplog):
+    gate = spending(engine, limit=1000, share="1")
+    await gate.admit(model="m", input_bytes=990, output_ceiling=0)
+    for _ in range(5):
+        with pytest.raises(SpendingRefusedError):
+            await gate.admit(model="m", input_bytes=50, output_ceiling=0)
+        await gate.admit(model="m", input_bytes=1, output_ceiling=0)
+    assert len(told(caplog)) == 1
+
+
 async def test_the_operator_hears_once_that_the_real_costs_passed_the_share(engine, caplog):
     gate = spending(engine, limit=100)
     large = await gate.admit(model="m", input_bytes=95, output_ceiling=0)
@@ -327,7 +337,8 @@ async def test_a_compressed_answer_is_read_too(engine):
     assert await spent(engine) == REAL_COST
 
 
-@pytest.mark.parametrize("ending", ["killed", "timeout", "broken", "no usage", "server error"])
+@pytest.mark.parametrize("ending", ["killed", "timeout", "broken", "no usage", "server error",
+                                    "model timeout", "model error"])
 async def test_a_call_that_never_reports_stays_at_its_largest_cost(engine, ending):
     reply = {
         "killed": lambda: streamed(_piece("hi"), hang=True),
@@ -335,6 +346,8 @@ async def test_a_call_that_never_reports_stays_at_its_largest_cost(engine, endin
         "broken": lambda: streamed(_piece("hi"), end=httpx.ReadError("generated")),
         "no usage": lambda: streamed(_piece("hi"), b"[DONE]"),
         "server error": lambda: httpx.Response(500, json={"error": "generated"}),
+        "model timeout": lambda: httpx.Response(408, json={"error": "generated"}),
+        "model error": lambda: httpx.Response(424, json={"error": "generated"}),
     }[ending]()
     wire = Wire(reply)
     client = wire.client(spending(engine)).with_options(max_retries=0)
@@ -541,7 +554,13 @@ async def test_bedrock_asks_the_count(engine, monkeypatch, tmp_path):
         await call(wire)
     assert await spent(engine) == REAL_COST
     await call(wire)
-    assert await spent(engine) == REAL_COST + wire.sizes[-1] + 200
+    unreported = REAL_COST + wire.sizes[-1] + 200
+    assert await spent(engine) == unreported
+
+    wire = BedrockWire((408, "ModelTimeoutException"), spending=spending(engine))
+    with pytest.raises(Exception, match="408"):
+        await call(wire)
+    assert await spent(engine) == unreported + wire.sizes[-1] + 200
 
 
 async def test_embeddings_ask_the_count(engine):

@@ -293,7 +293,8 @@ refused.
   request as one input token, and its whole output ceiling. The usage in the
   answer then replaces it. A killed call, a timeout, a broken stream or an answer
   without usage stays at the largest cost. A call the provider itself refused
-  (HTTP 4xx), or that could not connect, costs nothing. A picture or a video holds
+  (HTTP 4xx), or that could not connect, costs nothing; a 408 or a 424, given while a
+  model was already running, stays at the largest cost. A picture or a video holds
   far more than it will cost until its answer arrives. Some providers bill a
   picture at a flat rate, which can be above what its bytes hold: a small one may
   then pass the limit by that difference.
