@@ -28,6 +28,8 @@ _ALLOWED_HOSTS = frozenset(
 )
 # Where the source serves a track's bytes from; the only hosts its stream addresses may name.
 _STREAM_HOST_SUFFIX = ".googlevideo.com"
+# Where it keeps a small picture of each track, 320 by 180.
+_PICTURE_URL = "https://i.ytimg.com/vi/{}/mqdefault.jpg"
 # Its results for words, videos of 4 to 20 minutes only.
 _SHORT_SEARCH = "https://www.youtube.com/results?sp=EgQQARgD&"
 
@@ -218,6 +220,11 @@ class YtDlpSource:
         return parsed.scheme == "https" and (
             host in _ALLOWED_HOSTS or host.endswith(_STREAM_HOST_SUFFIX)
         )
+
+    def picture_at(self, locator: str) -> str | None:
+        """Where the track's small picture is, always on this source's one picture host."""
+        video_id = _video_id_from_locator(locator)
+        return _PICTURE_URL.format(video_id) if video_id and _ID.match(video_id) else None
 
     async def refresh_session(self) -> None:
         """Rotate both owned extractors together so later locators use fresh visitor sessions.

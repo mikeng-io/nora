@@ -1,10 +1,12 @@
 """Reads of a group's music for a person: the list, the songs played, finding one, one song with
-its loudness, and the sound of a song on their list. Each asks once whether the person is in the
-unit; to anyone else there is no such list, song or sound. No read fetches anything.
+its loudness, the sound of a song on their list, and a song's picture. Each asks whether the
+person is in the unit; to anyone else there is no such list, song, sound or picture. No read
+fetches a sound.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -21,7 +23,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.blobs import CheckedBlob, CheckedBlobs
+from nora.domain.blobs import CheckedBlob, CheckedBlobs, HeldBlob
 from nora.music.domain.model import FOUND_MAX, LONGEST_SECONDS, Held, Sound, StoredSong
 from nora.music.domain.ports import MemberUnits, MusicStore, PersonNames, SongSource
 from nora.music.domain.rules import GroupMusic
@@ -165,6 +167,24 @@ class MusicReads:
             return self._read(Page(items=items, order=_FOUND_ORDER, complete=bool(items)))
 
         return await self._guarded("queries", _work)
+
+    async def picture(self, viewer: str, song_id: str) -> Read[CheckedBlob]:
+        """The source's picture of a song found for the viewer's unit, which Nora asks for so the
+        viewer's device does not."""
+
+        async def _work() -> Read[CheckedBlob]:
+            song = await self._store.song(song_id)
+            if song is None or song.unit not in await self._member_units(viewer):
+                return self._read(None)
+            data = await self._source.picture(song.locator) if self._source else None
+            # Asked again before the bytes go: the source took its time.
+            if song.unit not in await self._member_units(viewer):
+                return self._read(None)
+            if data is None:
+                return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
+            return self._read(HeldBlob(data, hashlib.sha256(data).hexdigest()))
+
+        return await self._guarded("pictures", _work)
 
     async def sound(self, viewer: str, key: str) -> Read[CheckedBlob]:
         """The sound of a song on the viewer's list: unavailable while it is on its way."""

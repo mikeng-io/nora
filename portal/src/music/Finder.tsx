@@ -6,7 +6,7 @@ import { Glaze } from "../shell/Glaze";
 import { ReadNotice } from "../threads/ReadNotice";
 import { music, type Song } from "./data";
 import { carry } from "./motion";
-import { Cover, length, noted } from "./Song";
+import { Cover, length, noted, Picture } from "./Song";
 
 export const SEARCH = "music-search";
 export const NEXT = "music-next";
@@ -116,7 +116,7 @@ function Row({ song, at, words, busy, done, mark, add }: { song: Song; at: numbe
   };
   return (
     <li ref={row} className={done ? "song done" : "song"} style={{ "--i": Math.min(at, 10) } as React.CSSProperties}>
-      <Cover song={song} free />
+      <Cover song={song} free><Picture of={song} /></Cover>
       <div><b><Found text={song.title} words={words} /></b><span className="small soft">{noted(length(song.seconds), song.by)}</span></div>
       {busy && <button className="ib" aria-disabled={done} onClick={() => void take(true)} aria-label={t("music.sooner", { title: song.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
       <button className="ib take" aria-disabled={done} onClick={() => void take(false)} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: song.title })} title={t(done ? "music.added" : "music.addShort")}>

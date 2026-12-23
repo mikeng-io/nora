@@ -1,5 +1,5 @@
 """Route declarations for the `music` contract on Nora's v1 API: a unit's list, its songs, finding
-one, the sound of a song on the caller's list, and the operations that change the list."""
+one, a song's sound and picture, and the operations that change the list."""
 
 from __future__ import annotations
 
@@ -40,7 +40,10 @@ from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, OperationKindSp
 T = TypeVar("T")
 U = TypeVar("U")
 
-_MEDIA_TYPE = "audio/mp4"
+_SOUND_TYPE = "audio/mp4"
+_PICTURE_TYPE = "image/jpeg"
+#: Before a song's id, the key of its picture; the id alone is the key of its sound.
+_PICTURE_KEY = "picture-"
 _MOST_NUMBER = 2**53 - 1
 Unit = Annotated[str, StringConstraints(min_length=1, max_length=200,
                                         pattern=r"^[^\s\x00](?:[^\x00]*[^\s\x00])?$")]
@@ -112,12 +115,14 @@ class MusicListItem(BaseModel):
 
 
 class MusicSongItem(BaseModel):
-    """A song Nora found or the unit played, with who last added it."""
+    """A song Nora found or the unit played, with who last added it. `picture` is the key its
+    picture is read by, which may not be there."""
 
     id: str
     title: str
     by: str | None = None
     seconds: int
+    picture: str
     played_at: datetime | None = None
     added_by: MusicPerson | None = None
 
@@ -263,7 +268,8 @@ def to_list_item(view: ListView) -> MusicListItem:
 def _song_fields(view: SongView) -> dict[str, Any]:
     s = view.song
     return {"id": s.id, "title": s.title, "by": s.by, "seconds": s.seconds,
-            "played_at": s.played_at, "added_by": _person(s.last_added_by, view.names)}
+            "picture": f"{_PICTURE_KEY}{s.id}", "played_at": s.played_at,
+            "added_by": _person(s.last_added_by, view.names)}
 
 
 def _song_detail(view: SongView) -> MusicSongDetail:
@@ -394,12 +400,19 @@ def music_operations_route(operations: MusicOperations, names: PersonNames) -> O
 
 
 def music_blob_route(reads: MusicReads) -> BlobRoute:
-    """Declare `GET /v1/music/blobs/{key}`: the sound of a song on the caller's own list."""
+    """Declare `GET /v1/music/blobs/{key}`: the sound of a song on the caller's own list, or the
+    picture of a song found for their unit."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        read = await reads.sound(_person_id(caller), key)
-        return _map(read, lambda blob: BlobPayload(media_type=_MEDIA_TYPE, content=blob))
+        person = _person_id(caller)
+        if key.startswith(_PICTURE_KEY):
+            media_type = _PICTURE_TYPE
+            read = await reads.picture(person, key.removeprefix(_PICTURE_KEY))
+        else:
+            media_type = _SOUND_TYPE
+            read = await reads.sound(person, key)
+        return _map(read, lambda blob: BlobPayload(media_type=media_type, content=blob))
 
     return BlobRoute(contract=ContractName.MUSIC, stable_name="music_sounds",
-                     callers=frozenset({CallerKind.PERSON}), media_types=(_MEDIA_TYPE,),
-                     handler=_get)
+                     callers=frozenset({CallerKind.PERSON}),
+                     media_types=(_SOUND_TYPE, _PICTURE_TYPE), handler=_get)

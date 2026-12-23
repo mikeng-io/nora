@@ -161,11 +161,16 @@ class SoundMaker(Protocol):
 
 
 class SongSource(Protocol):
-    """The track source as music asks it: songs for words or a link, and songs like one."""
+    """The track source as music asks it: songs for words or a link, songs like one, and
+    a song's picture."""
 
     async def find(self, words: str, limit: int) -> Sequence[FoundTrack]: ...
 
     async def like(self, locator: str) -> Sequence[FoundTrack]: ...
+
+    async def picture(self, locator: str) -> bytes | None:
+        """The source's small JPEG of a song; None when it gives none now."""
+        ...
 
 
 class SoundBlobs(Protocol):
