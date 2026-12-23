@@ -573,6 +573,21 @@ async def test_incomplete_operations_surface_for_reconciliation(store: _Store):
     assert [r.operation_id for r in incomplete] == ["op-1"]
 
 
+async def test_who_asked_and_when_are_kept_as_first_recorded(store: _Store):
+    record = OperationRecord(
+        "op-asked", "grant_access", OperationJournalState.PENDING,
+        MappingProxyType({"record": "pending"}), actor="person_asking")
+    await store.record_operation(record)
+    first = await store.operation("op-asked")
+    assert first is not None and first.actor == "person_asking"
+    assert first.recorded_at is not None
+    await store.update_operation(replace(
+        record, state=OperationJournalState.COMPLETE, outcome="complete", actor=None))
+    done = await store.operation("op-asked")
+    assert done is not None and done.state is OperationJournalState.COMPLETE
+    assert (done.actor, done.recorded_at) == ("person_asking", first.recorded_at)
+
+
 async def test_mutation_gate_serializes_journal_read_modify_write(store: _Store):
     record = OperationRecord("generated-counter", "grant_access", OperationJournalState.PENDING,
                             MappingProxyType({"counter": "0"}))

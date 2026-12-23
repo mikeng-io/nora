@@ -114,6 +114,10 @@ one's exact name and shape.
   one resource and what *resources* shows beneath it, parent by parent, each with every
   statement of theirs there that the same rule shows: a page counts holders and never
   cuts one.
+- *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
+  *retract* takes back what somebody wrote of it, a management action included. After an
+  allow was taken back, the answer names each asked action that something still allows, and
+  not what or where.
 
 ## Telling Nora something
 

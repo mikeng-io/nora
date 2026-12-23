@@ -56,7 +56,6 @@ from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
 
-
 #: When every operation here was recorded.
 RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
