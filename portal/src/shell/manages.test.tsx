@@ -4,9 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { Unavailable, Unserved } from "../api/client";
 import { q } from "../api/queries";
-import { useManages } from "./session";
+import { useManageNamed, useManages } from "./session";
 
-const Said = () => <>{String(useManages())}</>;
+const Said = () => <>{[useManages(), useManageNamed()].join()}</>;
 
 test("Manage is offered only to somebody of whom Nora says that they look after something", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -16,7 +16,7 @@ test("Manage is offered only to somebody of whom Nora says that they look after 
     await act(async () => createRoot(box).render(<QueryClientProvider client={client}><Said /></QueryClientProvider>));
     return box.textContent;
   };
-  expect([await says([{ id: "place" }]), await says([]), await says(null)]).toEqual(["true", "false", "false"]);
+  expect([await says([{ id: "place" }]), await says([]), await says(null)]).toEqual(["true,true", "false,false", "false,false"]);
 });
 
 test("while Nora cannot say it stays in the menu, but not where she has no such thing or was not heard yet", async () => {
@@ -28,5 +28,5 @@ test("while Nora cannot say it stays in the menu, but not where she has no such 
     await act(async () => createRoot(box).render(<QueryClientProvider client={client}><Said /></QueryClientProvider>));
     return box.textContent;
   };
-  expect([await after(new Unavailable()), await after(new Unserved()), await after(null)]).toEqual(["unsure", "false", "false"]);
+  expect([await after(new Unavailable()), await after(new Unserved()), await after(null)]).toEqual(["false,true", "false,false", "false,false"]);
 });

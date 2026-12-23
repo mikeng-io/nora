@@ -12,7 +12,7 @@ import { Arches, Reaching, Spool } from "./icons";
 import { composing } from "./keys";
 import { matching, useNamed, type Known } from "./records";
 import { ReadNotice } from "../threads/ReadNotice";
-import { useManages } from "./session";
+import { useManageNamed } from "./session";
 import { Nothing, Waiting } from "./states";
 import { store } from "./store";
 import { setTheme } from "./theme";
@@ -103,7 +103,7 @@ function Box() {
 
 function useItems(known: Known[]): { pages: Item[]; records: Item[] } {
   const navigate = useNavigate();
-  const manages = useManages();
+  const manages = useManageNamed();
   return useMemo(() => {
     const viewTransition = true;
     const records = known.map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) }));

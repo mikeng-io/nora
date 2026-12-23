@@ -22,7 +22,7 @@ import { useUnits } from "../threads/data";
 import { group, pick } from "../threads/group";
 import { Jump, jump } from "./Jump";
 import { Again, Broken } from "./Lost";
-import { doubt, endedItself, onOthers, present, recall, session, useManages, useMe } from "./session";
+import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
 import { useOffline } from "./online";
@@ -208,7 +208,7 @@ function Rail({ inert }: { inert: boolean }) {
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
   const wide = useMedia(WIDE);
-  const mayManage = !!useManages();
+  const mayManage = useManageNamed();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>

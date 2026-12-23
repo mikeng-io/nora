@@ -22,11 +22,12 @@ type Session = {
 };
 export const session = store<Session>({ person: null, me: null, sure: false, asking: 0 });
 export const useMe = (): Me | null => session.use().me;
-/** Whether they look after anything. Manage is open to them then, and not named to anybody else. A fault is no word of hers that it is nothing: while she
-    cannot say it is "unsure", and Manage stays, with what is wrong told on it. */
-export function useManages(): boolean | "unsure" {
-  const { data, error } = useQuery(q.places);
-  return data ? !!data.payload?.items.length : !!error && !(error instanceof Unserved) && "unsure";
+/** Whether they look after anything. Manage is open to them then, and not named to anybody else. */
+export const useManages = () => !!useQuery(q.places).data?.payload?.items.length;
+/** Whether the menu names it. A fault is no word of hers that there is nothing, so while she cannot say it stays, and the page tells what is wrong. */
+export function useManageNamed(): boolean {
+  const manages = useManages(), { data, error } = useQuery(q.places);
+  return manages || (!data && !!error && !(error instanceof Unserved));
 }
 
 /** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
