@@ -210,9 +210,11 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     id_list = await (await client.get("/v1/management/identities", headers=HEADERS_A)).json()
     assert id_list["outcome"] == "ok"
     assert id_list["scope"] == {"kind": "self"}
-    assert id_list["payload"]["complete"] is True
+    # Who else is seen is not wired: the caller alone, and the list says it is partial.
+    assert id_list["payload"]["complete"] is False
     assert id_list["payload"]["next_cursor"] is None
-    alice = {"id": "alice", "name": "Alice", "recognition": None}  # not wired: null
+    alice = {"id": "alice", "name": "Alice", "self": True, "look": None,
+             "recognition": None}  # not wired: null
     assert id_list["payload"]["items"] == [alice]
 
     id_item = await (await client.get("/v1/management/identities/alice", headers=HEADERS_A)).json()
@@ -262,8 +264,6 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     }
 
     for hdrs, not_yours, unknown in (
-        (HEADERS_A, "/v1/management/identities/bob", "/v1/management/identities/no-such-person"),
-        (HEADERS_B, "/v1/management/identities/alice", "/v1/management/identities/no-such-person"),
         (HEADERS_A, f"/v1/management/accounts/{acct_b1}", f"/v1/management/accounts/{uuid4()}"),
         (HEADERS_B, f"/v1/management/accounts/{acct_a1}", f"/v1/management/accounts/{uuid4()}"),
         (HEADERS_A, f"/v1/management/rooms/{handle_b}", f"/v1/management/rooms/{invented_room}"),
@@ -679,7 +679,6 @@ async def test_planted_identifiers_never_appear_in_answers_logs_metrics_or_trace
             for path in (
                 "/v1/management/identities",
                 "/v1/management/identities/alice",
-                "/v1/management/identities/other",
                 "/v1/management/accounts",
                 f"/v1/management/accounts/{acct_id}",
                 f"/v1/management/accounts/{uuid4()}",

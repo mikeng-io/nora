@@ -1434,15 +1434,32 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record. `recognition` is the holder's alone: on\ntheir own record it is present, null when it could not be read; elsewhere it is absent.",
+    "description": "One person the caller may see; `self` marks the caller, and `look` is null until that\nperson chose one. `recognition` is the holder's alone: on their own record it is present,\nnull when it could not be read; elsewhere it is absent.",
     "properties": {
      "id": {
       "title": "Id",
       "type": "string"
      },
+     "look": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LookItem"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "name": {
-      "title": "Name",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
      },
      "recognition": {
       "anyOf": [
@@ -1454,11 +1471,17 @@
        }
       ],
       "default": null
+     },
+     "self": {
+      "title": "Self",
+      "type": "boolean"
      }
     },
     "required": [
      "id",
-     "name"
+     "name",
+     "self",
+     "look"
     ],
     "title": "IdentityItem",
     "type": "object"
@@ -1621,8 +1644,103 @@
     "title": "InterruptionItem",
     "type": "object"
    },
+   "LookItem": {
+    "additionalProperties": false,
+    "description": "How a person chose to be drawn, `hue` in degrees. What is null they left open.",
+    "properties": {
+     "eyes": {
+      "anyOf": [
+       {
+        "enum": [
+         "pupils",
+         "small",
+         "big_pupils",
+         "sparkle",
+         "happy",
+         "calm",
+         "sleepy",
+         "wink",
+         "look_up",
+         "tall_pupils"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Eyes"
+     },
+     "hue": {
+      "anyOf": [
+       {
+        "exclusiveMaximum": 360,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hue"
+     },
+     "mouth": {
+      "anyOf": [
+       {
+        "enum": [
+         "smile",
+         "smile_open",
+         "grin",
+         "line",
+         "smirk",
+         "cat",
+         "open",
+         "tongue",
+         "teeth",
+         "big_smile"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mouth"
+     },
+     "shape": {
+      "anyOf": [
+       {
+        "enum": [
+         "circle",
+         "squircle",
+         "soft_square",
+         "blob",
+         "pebble",
+         "bean",
+         "hexagon",
+         "wide",
+         "tall"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shape"
+     }
+    },
+    "required": [
+     "hue",
+     "shape",
+     "eyes",
+     "mouth"
+    ],
+    "title": "LookItem",
+    "type": "object"
+   },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice has no subject.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A\nrecognition choice and a profile have no subject.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1632,7 +1750,8 @@
       "enum": [
        "end_session",
        "turn_off_recognition",
-       "turn_on_recognition"
+       "turn_on_recognition",
+       "profile"
       ],
       "title": "Kind",
       "type": "string"
@@ -2937,6 +3056,45 @@
      "complete"
     ],
     "title": "PagePayload[PersonItem]",
+    "type": "object"
+   },
+   "PagePayload_PersonRef_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PersonRef]",
     "type": "object"
    },
    "PagePayload_PositionItem_": {
@@ -5524,6 +5682,45 @@
     ],
     "type": "object"
    },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "accounts",
+       "client-sign-ins",
+       "identities",
+       "links",
+       "notified-devices",
+       "people",
+       "proofs",
+       "resources",
+       "rooms",
+       "statements",
+       "subjects"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
    "changes.music_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `music` changed.",
@@ -7011,6 +7208,32 @@
     "title": "EndSessionOperation",
     "type": "object"
    },
+   "management_operations.profile": {
+    "additionalProperties": false,
+    "description": "Typed request body for `profile`: how the asking person is drawn, always their own. The\nlook given is the whole of it, so what is null is left open again.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "profile",
+      "title": "Kind",
+      "type": "string"
+     },
+     "look": {
+      "$ref": "#/components/schemas/LookItem"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "look"
+    ],
+    "title": "ProfileOperation",
+    "type": "object"
+   },
    "management_operations.record": {
     "properties": {
      "from": {
@@ -8398,6 +8621,62 @@
     "title": "ReadEnvelope[PagePayload[ResourceItem]]",
     "type": "object"
    },
+   "room_members.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PersonRef_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PersonRef]]",
+    "type": "object"
+   },
    "rooms.item": {
     "properties": {
      "from": {
@@ -9446,6 +9725,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }
@@ -12525,7 +12807,48 @@
   },
   "/v1/management/identities": {
    "get": {
+    "description": "The caller first, then by name the active people on the member list of a room the caller may view now. In a room that anyone may view, only for a caller who is on its list. Not `complete` while who is seen cannot be told: the caller is then given alone. The first page of one is the caller and asks nothing else; the page after it may be empty. With `room`, the people of that one room as its `members` are, the caller first if on its list. Somebody renamed between two pages may be shown twice or missed: begin again for a list that holds everybody.",
     "operationId": "list_identities",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -12734,6 +13057,7 @@
         "discriminator": {
          "mapping": {
           "end_session": "#/components/schemas/management_operations.end_session",
+          "profile": "#/components/schemas/management_operations.profile",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition"
          },
@@ -12748,6 +13072,9 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.profile"
          }
         ]
        }
@@ -12888,7 +13215,8 @@
     "x-nora-operation-kinds": [
      "end_session",
      "turn_off_recognition",
-     "turn_on_recognition"
+     "turn_on_recognition",
+     "profile"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -13480,7 +13808,29 @@
   },
   "/v1/management/rooms": {
    "get": {
+    "description": "A room's `members` are the active people on its member list, by name. Their answer's `when` is the time that list was last seen whole; where no such time is known the page is not `complete`.",
     "operationId": "list_rooms",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -13666,6 +14016,126 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/management/rooms/{id}/members": {
+   "get": {
+    "operationId": "list_room_members",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/room_members.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/room_members.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "members",
+    "x-nora-contract": "management",
+    "x-nora-kind": "sub_list",
+    "x-nora-name": "room_members",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "x-nora-parent": "rooms"
    }
   },
   "/v1/management/sessions": {

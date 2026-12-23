@@ -14,6 +14,7 @@ import inspect
 import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
@@ -130,12 +131,15 @@ class ChangeStream:
         self._done.set()
 
     async def settle(self) -> bool:
-        """Ask the first answer, the baseline the fixed checks compare; False if it is not given."""
+        """Ask the first answer, the baseline the fixed checks compare; False if no part of it is
+        given. The collections of a part that is not are told of as access changed."""
         deadline = self.hub.clock.time() + self.hub.timings.check_timeout
-        views = await self._within(deadline, _detached(self._views(self.hub.audiences)))
+        views = await self._keep(_detached(self._views(self.hub.audiences, deadline)))
         if views is None or self._done.is_set():
             return False
         self._baseline = views
+        for feed in self.hub.audiences.keys() - views.keys():
+            self._tell(feed, ChangeKind.ACCESS_CHANGED)
         return True
 
     async def stop(self) -> None:
@@ -204,8 +208,11 @@ class ChangeStream:
             due = start + turn * timings.check
             await self.hub.clock.sleep_until(due)
             turn += 1
-            views = await self._within(due + timings.check_timeout, self._session_and_views())
-            if views is None:
+            by = due + timings.check_timeout
+            if not await self._within(by, self._session_holds()):
+                return
+            views = await self._views(self.hub.audiences, by)
+            if views is None or self._done.is_set():
                 return
             held, self._held = self._held, set()
             self._compare(views)
@@ -213,18 +220,19 @@ class ChangeStream:
 
     def _compare(self, views: Views) -> None:
         """Replace the baseline: anything gone is access changed, else anything new is content."""
+        # A part that cannot be answered is gone until it can be, and is told of once each way.
         earlier, self._baseline = self._baseline, views
-        for feed, view in views.items():
-            shape = CHANGE_SHAPES.get(feed)
-            before = earlier.get(feed)
-            if shape is None:
-                continue
-            if before is None or view.lost_since(before):
-                kind = ChangeKind.ACCESS_CHANGED
+        for feed in {**earlier, **views}:
+            view, before = views.get(feed), earlier.get(feed)
+            if view is None or before is None or view.lost_since(before):
+                self._tell(feed, ChangeKind.ACCESS_CHANGED)
             elif view.gained_since(before):
-                kind = ChangeKind.CONTENT_CHANGED
-            else:
-                continue
+                self._tell(feed, ChangeKind.CONTENT_CHANGED)
+
+    def _tell(self, feed: ChangeFeed, kind: ChangeKind) -> None:
+        """Queue a notice of `kind` for every collection of `feed`."""
+        shape = CHANGE_SHAPES.get(feed)
+        if shape is not None:
             self._queue([(shape.contract, name) for name in sorted(shape.collections)], kind, 1)
 
     async def _decide(self, start: float) -> None:
@@ -251,7 +259,7 @@ class ChangeStream:
     async def _decide_part(self, feed: ChangeFeed, part: set[Change], by: float) -> None:
         """Release what `part` may show, or hold it for the next fixed check if unanswered."""
         try:
-            views = await self._within(by, self._views((feed,)))
+            views = await self._views((feed,), by)
             if views is not None:
                 await self._release(views, part)
                 return
@@ -321,23 +329,23 @@ class ChangeStream:
         return (isinstance(caller, Caller) and caller.kind is CallerKind.PERSON
                 and caller.person_id == self.person_id and caller.session_id == self.session_id)
 
-    async def _views(self, feeds: Iterable[ChangeFeed]) -> Views | None:
-        """Each feed's view, None if any is unanswered; a feed with no rule shows none."""
-        views: dict[ChangeFeed, ChangeView] = {}
-        for feed in set(feeds):
-            audience = self.hub.audiences.get(feed)
-            if audience is None:
-                continue
-            view = await audience.reach(self.person_id)
-            if view is None:
-                return None
-            views[feed] = view
-        return views
+    async def _views(self, feeds: Iterable[ChangeFeed], by: float) -> Views | None:
+        """Each feed's view that is answered until `by`; None if there are rules and none is."""
+        # All are asked at once. A person's own lines ask one thing about access, on their own, so
+        # chat never waits for the answer about everything else, which the others share.
+        asked = set(feeds) & self.hub.audiences.keys()
+        lines = asked & {ChangeFeed.LINES}
+        asking = {feed: self._ask(feed, by) for feed in lines}
+        with self.hub.one_question() if len(asked - lines) > 1 else nullcontext():
+            asking |= {feed: self._ask(feed, by) for feed in asked - lines}
+        await asyncio.gather(*asking.values())
+        views = {feed: view for feed, ask in asking.items() if (view := ask.result()) is not None}
+        return views if views or not asked else None
 
-    async def _session_and_views(self) -> Views | None:
-        if not await self._session_holds():
-            return None
-        return await self._views(self.hub.audiences)
+    def _ask(self, feed: ChangeFeed, by: float) -> asyncio.Future[ChangeView | None]:
+        """One part's view until `by`; its task takes the block it is made in with it."""
+        reach = self.hub.audiences[feed].reach(self.person_id)
+        return self._keep(asyncio.ensure_future(self._within(by, reach)))
 
 
 def _count(changes: list[Change]) -> int:
@@ -369,8 +377,11 @@ class ChangeHub:
         audiences: Mapping[ChangeFeed, ChangeAudience],
         timings: ChangeTimings,
         clock: Clock | None = None,
+        one_question: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         self.audiences = dict(audiences)
+        #: Whatever the audiences ask within it is put to access together.
+        self.one_question = one_question
         self.timings = timings
         self.clock: Clock = clock if clock is not None else LoopClock()
         self._streams: set[ChangeStream] = set()

@@ -28,7 +28,7 @@ name has no route to it, whatever network it is on.
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections and for [naming](../media/recognition.md#where-references-come-from) |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `files` | documents, their revisions, exports and media | the app | people, MCP |
-| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
+| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/registration.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
 | `system` | a process's health, tools and skills; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
@@ -62,7 +62,8 @@ of several owners; a collection is never shared by two.
 | `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
 | | `exports`, what the computer made | none | computer |
 | | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | `identities`, `accounts`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, `link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, and [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries) | people |
+| `management` | `identities`, `accounts`, `links`, `proofs`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, `link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, and [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries) | people |
+| | `notified-devices`, each read by its person alone | none | conversation |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
@@ -120,7 +121,12 @@ document](conventions.md#versions) holds each one's shape.
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
   to the error service her own errors go to only where the operator switched that on, without who
   sent them or from where.
-- In `management`, *rooms* are the group rooms the caller may view. *Resources* are
+- In `management`, *identities* are the caller and [whom they
+  see](../identity/access.md#who-sees-whom), each with how that person chose to be drawn, which
+  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, all of them
+  or those where they see one person, and a room's *members* the people on its member list, told with the time that list was last seen
+  whole. Where no such time is known the page is not complete, so nobody is taken to have left.
+  *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,

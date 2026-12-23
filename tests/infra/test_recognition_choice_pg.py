@@ -30,14 +30,19 @@ from nora.media import FaceReferenceErasure, SqlFaceReferences
 from nora.media.domain.face_references import LearnedFace
 from nora.memory.wire import SightingErasure
 from nora.people import (
+    AuthorityService,
     IdentityItem,
+    PeopleInReach,
     RecognitionOperations,
+    SqlPeopleInReach,
     SqlRecognitionChoice,
     identities_route,
     management_operations_route,
 )
-from nora.testing.managed import FakeBindingStore
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.statement_record import FakeStatementRecord
 
 PERSON = "person-recog-a"
 OTHER = "person-recog-b"
@@ -247,7 +252,7 @@ async def test_on_needs_fresh_proof_and_off_does_not() -> None:
     proof = {spec.kind: spec.fresh_proof for spec in route.kinds}
 
     assert proof == {"end_session": False, "turn_off_recognition": False,
-                     "turn_on_recognition": True}
+                     "turn_on_recognition": True, "profile": False}
 
 
 async def test_a_former_id_that_is_off_keeps_the_person_off_until_they_turn_on(
@@ -287,9 +292,18 @@ async def test_another_persons_operation_reads_as_nothing(engine: AsyncEngine) -
     assert await _choice_rows(engine) == {(PERSON, "off")}
 
 
+def _nobody_else(engine: AsyncEngine) -> PeopleInReach:
+    """Access that answers, over an installation with no room."""
+    bindings, topology = SqlBindingStore(engine), FakeTopologySource()
+    return PeopleInReach(
+        topology=topology, reads=SqlPeopleInReach(engine), room_label=lambda _p, _c: "",
+        authority=AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology))
+
+
 async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
                     item: str | None = PERSON) -> Any:
-    route = identities_route(bindings=SqlBindingStore(engine), recognition=recognition)
+    route = identities_route(bindings=SqlBindingStore(engine), recognition=recognition,
+                             people=_nobody_else(engine))
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))
 
 
@@ -351,7 +365,8 @@ async def test_a_state_that_cannot_be_read_is_null_and_the_read_partial(
 
 async def test_nobody_else_reads_the_field_or_that_it_is_missing(engine: AsyncEngine) -> None:
     other = await _identity(engine, _ops(engine), person=OTHER, item=PERSON)
-    elsewhere = IdentityItem(id=PERSON, name="Generated A")
+    elsewhere = IdentityItem.model_validate(
+        {"id": PERSON, "name": "Generated A", "self": False, "look": None})
 
     assert other.outcome is ReadOutcome.NOTHING_FOUND and other.payload is None
     assert "recognition" not in elsewhere.model_dump(mode="json")

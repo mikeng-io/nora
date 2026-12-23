@@ -333,6 +333,7 @@ NOT_RESTORED: dict[str, str] = {
     # every removal and every choice to be off made since. So none of these has a history
     # trigger or is copied as of T: a restore keeps the live rows, a deleted face stays deleted.
     "person_consent": "live consent; a restore keeps the current choice, never one as of T",
+    "person_look": "the live choice of how to be drawn; a restore keeps the current one",
     "face_reference": "references keep no history; a deleted face is never copied anywhere",
     "face_refusal": "live refusals; a restore keeps the current ones, never those as of T",
 

@@ -8,10 +8,9 @@ owns:
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate"
   - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
+  - who sees whom: "whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves"
   - scoped authority
   - management operation
-  - roster synchronisation
-  - live policy change
 area: identity
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -128,6 +127,22 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - Which tools a room may use and whether it may hear where its people are are
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.
+
+### Who sees whom
+
+A person sees themselves, and the active people on the member list of a room they may view
+now. Two people who share no such room do not exist for each other, in a list, by id or among
+a room's members.
+
+- **Only the room's own member list counts.** A server's or a unit's says nothing of one room.
+- **A room open to *anyone*** shows its people only to somebody on its own list: that anyone may
+  look opens what is shared there, not who is there.
+- **Losing the room is losing its people**, at the next read, and open pages are told that
+  access changed.
+- **A new name or look** is told to whoever sees the person, and a room's new name to whoever may
+  view the room.
+- **Whoever is suspended is seen by nobody**, and one that was linked is seen as the identity it
+  became. One whose change is unfinished is missing, and the list says that it is not complete.
 
 ### Reading access
 
@@ -246,45 +261,3 @@ Because the identity store, the binding store and the grant store do not share a
 transaction, the management service journals each change and resumes it at startup
 and periodically. Dependent access stays blocked until the stores agree, and
 success is claimed only on read-back.
-
-## Roster synchronisation
-
-An operator approves which platform collections may be onboarded. Registering a group
-room from a chat approves that room for registering its people and, where its member list
-is used, derives view on that room from it. A bridge reports
-accounts and membership with the provenance to interpret them; it cannot grant
-beyond that scope. Join, leave and role events keep membership current and
-reconciliation repairs missed events.
-
-- A roster states its own completeness. Only a complete, fresh observation of a
-  collection establishes absence from it; a partial, stale or failed one is
-  unavailable and removes no one.
-- The newest accepted observation per source and collection wins. An older one
-  never supersedes it, and a replay returns its recorded result.
-- A server roster is not a channel audience: a room's membership and disclosure use
-  the channel's own visibility. Leaving a collection retracts only the grants
-  derived from that collection.
-- Registering an observed account grants no access and claims no other identity's
-  account.
-
-Which people are registered, and when, is in [registration](registration.md).
-
-## Live policy change
-
-Room registrations, admission, account bindings, tools and trust flags change
-without recreating any process. Each resident process keeps its last validated
-snapshot. Platform names refresh through the
-[display name cache](identity.md#display-name-cache).
-
-- A candidate runs the same loaders and cross-file checks as startup and replaces
-  the snapshot whole, so no reader sees a half-applied file. A broken edit leaves a
-  working process unchanged and reports why.
-- Content, not a timestamp, defines a change. A refused file is reconsidered only
-  when its content changes again.
-- A turn in flight keeps the context it captured; later admissions read the new
-  snapshot.
-- Workspace structure, a unit's workspace and which unit is primary change only at
-  a restart. A candidate that touches them is refused in full, because applying it
-  partly could send one person's speech or understanding to the wrong tenant.
-- Missing, malformed or allow-nothing policy refuses startup. Health reads stale
-  while the visible file differs from the applied snapshot.

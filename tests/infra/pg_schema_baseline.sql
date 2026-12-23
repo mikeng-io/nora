@@ -413,6 +413,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -709,6 +710,7 @@ ADD CONSTRAINT otp_attempt_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_challenge_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT otp_claim_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT pending_pass_stimulus_pkey PRIMARY KEY (unit, pass_id);
+ADD CONSTRAINT person_look_pkey PRIMARY KEY (person_id);
 ADD CONSTRAINT pk_claim PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
@@ -1163,6 +1165,7 @@ ALTER TABLE ONLY public.otp_challenge
 ALTER TABLE ONLY public.otp_claim
 ALTER TABLE ONLY public.pending_pass_stimulus
 ALTER TABLE ONLY public.person_consent
+ALTER TABLE ONLY public.person_look
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
@@ -2846,6 +2849,7 @@ CREATE TABLE public.otp_challenge (
 CREATE TABLE public.otp_claim (
 CREATE TABLE public.pending_pass_stimulus (
 CREATE TABLE public.person_consent (
+CREATE TABLE public.person_look (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
 CREATE TABLE public.presence_corridor_speed (
@@ -4590,6 +4594,7 @@ channel_id text NOT NULL,
 check_model text,
 checkpoint jsonb,
 checkpoint_at timestamp with time zone,
+chosen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 chunk_max integer NOT NULL,
 chunk_seconds integer NOT NULL,
 circle_id text NOT NULL,
@@ -5068,6 +5073,7 @@ extraction_id bigint NOT NULL,
 extraction_id bigint,
 extractor_confidence double precision NOT NULL,
 extractor_confidence double precision NOT NULL,
+eyes text,
 faces text,
 fact_id uuid NOT NULL,
 fact_id uuid NOT NULL,
@@ -5198,6 +5204,7 @@ hostname text DEFAULT ''::text NOT NULL,
 hostname text DEFAULT ''::text NOT NULL,
 hour_of_week integer NOT NULL,
 hour_of_week integer NOT NULL,
+hue double precision,
 i.identities, i.lineage)
 i.identities, i.lineage))::text))
 i.identities, i.lineage))::text))
@@ -5762,6 +5769,7 @@ model text,
 model_calls integer NOT NULL,
 model_id text,
 model_route text,
+mouth text,
 name text CONSTRAINT entity_name_not_null NOT NULL,
 name text NOT NULL,
 name text,
@@ -6158,6 +6166,7 @@ person text NOT NULL,
 person text NOT NULL,
 person_a text NOT NULL,
 person_b text NOT NULL,
+person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
@@ -6951,6 +6960,7 @@ sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text,
+shape text,
 shortcode text NOT NULL,
 side text NOT NULL,
 silence_reason text,

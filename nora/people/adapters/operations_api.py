@@ -1,8 +1,8 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session» and
-turning recognition off or on.
+"""Route declaration for the `management` operations on Nora's API: «end a session», turning
+recognition off or on, and one's own «profile».
 
 Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition off: those only take away, so a borrowed device gains nothing."""
+turning their own recognition off, which only take away, and their own look, which gives nothing."""
 
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.adapters.management_api import LookItem
 from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.recognition import (
     RECOGNITION_KINDS,
     TURN_OFF_RECOGNITION,
@@ -38,6 +40,7 @@ from nora.people.app.session_operations import (
     SessionOperations,
 )
 from nora.people.app.session_operations import answer as unwired
+from nora.people.domain.people_in_reach import Look
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
@@ -75,12 +78,23 @@ class TurnOnRecognitionOperation(_OwnRecognition):
     kind: Literal["turn_on_recognition"]
 
 
-ManagementKind = Literal["end_session", "turn_off_recognition", "turn_on_recognition"]
+class ProfileOperation(BaseModel):
+    """Typed request body for `profile`: how the asking person is drawn, always their own. The
+    look given is the whole of it, so what is null is left open again."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["profile"]
+    look: LookItem
+
+
+ManagementKind = Literal["end_session", "turn_off_recognition", "turn_on_recognition", "profile"]
 
 
 class ManagementOperationItem(BaseModel):
     """One recorded `management` operation: echoed ids, kind, outcome and reason only. A
-    recognition choice has no subject."""
+    recognition choice and a profile have no subject."""
 
     id: str
     kind: ManagementKind
@@ -104,13 +118,14 @@ def _now_utc() -> datetime:
 
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
-_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION})
+_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION, PROFILE})
 _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
+    (PROFILE, ProfileOperation),
 )
-_ALL_KINDS = frozenset({END_SESSION}) | RECOGNITION_KINDS
+_ALL_KINDS = frozenset({END_SESSION, PROFILE}) | RECOGNITION_KINDS
 
 
 def management_operations_route(
@@ -119,10 +134,11 @@ def management_operations_route(
     sessions: SessionAuthority,
     fresh_proof_window: timedelta,
     recognition: RecognitionOperations | None = None,
+    looks: LookOperations | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition` its two kinds answer unavailable."""
+    Without `recognition` its two kinds answer unavailable, and `profile` without `looks`."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
@@ -138,6 +154,12 @@ def management_operations_route(
             else:
                 answer = await recognition.submit(
                     request.caller, kind=body.kind, operation_id=body.id)
+        elif isinstance(body, ProfileOperation):
+            if looks is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await looks.submit(
+                    request.caller, operation_id=body.id, look=Look(**body.look.model_dump()))
         else:
             raise TypeError("unexpected management operation payload")
         payload = _to_item(answer.payload) if answer.payload is not None else None
