@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -271,6 +271,23 @@ class OtpWiring:
     otp_api_token: Any
 
 
+def code_service(
+    cfg: Any, engine: Any, *, secret: bytes, persons: Any, doctrine_store: Any, metrics: Any,
+    adapters: Mapping[str, Any], records: Any, bindings: Any = None, registry: Any = None,
+) -> OtpService:
+    """The code service under the installation's key and caps, the same in every process that
+    records a request or sends its code. `bindings` and `registry` are managed identity's."""
+    return OtpService(
+        store=SqlOtpStore(engine),
+        bindings=bindings, registry=registry,
+        persons=persons, adapters=adapters, records=records,
+        doctrine_store=doctrine_store, canary=cfg.doctrine.canary, metrics=metrics,
+        secret=secret, ttl=timedelta(seconds=cfg.otp.ttl_seconds),
+        max_attempts=cfg.otp.max_attempts, max_per_hour=cfg.otp.max_per_hour,
+        max_per_day=cfg.otp.max_per_day, clock=lambda: datetime.now(UTC),
+    )
+
+
 def build_otp(
     audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
     metrics: Any, persons: Any, registry: Any, identity_services: Any = None,
@@ -281,22 +298,12 @@ def build_otp(
     otp_api_token = ""
     if cfg.otp.enabled:
         otp_secret, otp_api_token = _otp_secrets(cfg)
-        otp = OtpService(
-            store=SqlOtpStore(engine),
-            bindings=(identity_services.bindings if cfg.identity.backend == "managed" else None),
-            registry=(identity_services.registry if cfg.identity.backend == "managed" else None),
-            persons=persons,
-            adapters=dict(registry.adapters),
-            records=audit,
-            doctrine_store=doctrine_store,
-            canary=cfg.doctrine.canary,
-            metrics=metrics,
-            secret=otp_secret,
-            ttl=timedelta(seconds=cfg.otp.ttl_seconds),
-            max_attempts=cfg.otp.max_attempts,
-            max_per_hour=cfg.otp.max_per_hour,
-            max_per_day=cfg.otp.max_per_day,
-            clock=lambda: datetime.now(UTC),
+        managed = identity_services if cfg.identity.backend == "managed" else None
+        otp = code_service(
+            cfg, engine, secret=otp_secret, persons=persons, doctrine_store=doctrine_store,
+            metrics=metrics, adapters=dict(registry.adapters), records=audit,
+            bindings=None if managed is None else managed.bindings,
+            registry=None if managed is None else managed.registry,
         )
     return OtpWiring(otp=otp, otp_api_token=otp_api_token)
 
