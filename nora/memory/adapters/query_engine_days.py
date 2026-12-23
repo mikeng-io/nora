@@ -124,8 +124,7 @@ def _asked(name: str, targets: Sequence[EpisodeTarget]) -> Any:
 async def _folds(
     conn: AsyncConnection, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int,
 ) -> Sequence[Any]:
-    """Per target: the current build, how far it computed them, the stay in progress and
-    whether the circle was read in the window."""
+    """Per target: its build, how far it is computed, any stay in progress, and if polled."""
     asked, fold, health = _asked("asked", targets), ROLLUP_FOLD_STATE.c, SOURCE_HEALTH.c
     polled = sa.exists().where(
         health.source == "presence", health.scope == asked.c.circle_id, health.event == "poll",
@@ -202,8 +201,7 @@ def _episodes(
 
 
 def _seen(found: Any, family: Any) -> Any:
-    """The first and last position of the circle's own inside an episode, whichever of the
-    person's ids it was received under."""
+    """The circle's own first and last position in an episode, under any of the person's ids."""
     fix, row = PRESENCE_FIXES.c, found.c
 
     def end(order: Any) -> Any:
@@ -223,8 +221,7 @@ def _seen(found: Any, family: Any) -> Any:
 
 
 def _place(found: Any, build: int) -> Any:
-    """The place a stay is linked to; one in progress is linked to none yet, so it is the
-    person's nearest known place that reaches it."""
+    """The place a stay is linked to, or for one in progress the nearest that reaches it."""
     place, row = PRESENCE_DERIVED_PLACES.c, found.c
     # Flat over the few hundred metres in question.
     away = 111_320.0 * sa.func.sqrt(
