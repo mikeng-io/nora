@@ -196,8 +196,7 @@ async def _own_shared(
 def _sign_in(
     cfg: Config, engine: AsyncEngine, shared: SharedParts, opener: KratosSessionOpener,
 ) -> CodeSignIn | None:
-    """The sign-in steps while `[otp]` is on, under the key and caps Nora uses. The door holds no
-    platform: a code is made and sent by the Nora that does."""
+    """The sign-in steps while `[otp]` is on; the Nora that holds the platform makes the code."""
     if not cfg.otp.enabled:
         return None
     secret = cfg.credentials.get(cfg.otp.secret_env, "").strip()

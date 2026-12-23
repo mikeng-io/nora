@@ -67,8 +67,7 @@ async def beside(
 
 
 async def _answered_once(world: Beside, text: str) -> None:
-    """The person's line, her one line answering it and the one turn it was owed, ended; the
-    door's line is held and placed in the graph as hers is."""
+    """The line and her one answer, placed alike in the graph, and the one turn, ended."""
     lines, turns = await world.portal_rows()
     assert [line["body"] for line in lines] == [text, f"reply-to-{text}"]
     assert [turn["state"] for turn in turns] == ["done"]
