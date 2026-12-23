@@ -21,6 +21,13 @@
   --p9: light-dark(#908572, #6A758A);
   --canvas: var(--p3); --surface: var(--p2); --raised: var(--p1); --soft: var(--p11);
 }
+/* The other night, in the navy of her vest, for a device that chose it. No stronger than the rule above, so more contrast still wins. */
+:root:where([data-night=navy]), :where([data-night=navy]) [data-theme] {
+  --p1: light-dark(#FEFDFA, #1C2234); --p2: light-dark(#FAF9F4, #141929);
+  --p3: light-dark(#F4F1EA, #0E1220); --p4: light-dark(#EDE9E1, #232A3E);
+  --p5: light-dark(#E6E2D8, #2A3249); --p6: light-dark(#DED9CD, #333C56);
+  --p7: light-dark(#D3CCBE, #414B68);
+}
 :root {
   --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12;
   --shadow: 0 8px 24px rgb(26 33 52 / .08);
@@ -79,9 +86,11 @@ p.danger { color: var(--bad); }
 :root {
   --lg-fill: var(--copper); --lg-on: var(--indigo); --lg-off: var(--p9); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
-  --lg-segment-label: var(--ink);
+  --lg-segment-label: var(--ink); --lg-segment-thumb: light-dark(var(--p1), var(--p6)); --lg-segment-track: light-dark(var(--p4), var(--p2));
 }
 .lg-button.lg-button[data-variant=filled] { color: var(--on-copper); }
+/* Within another glass glisse would lighten the groove instead, and the chosen part would not stand out in the dark. */
+.lg-segmented > .lg-tab-bar-glass.lg-glass[data-within] { --lg-glass: var(--lg-segment-track); }
 /* Solid on a device that cannot keep up with it (src/thread/pace.ts); glisse does the same for reduced transparency. */
 [data-solid] { --lg-glass: var(--surface); --lg-field-glass: var(--raised); }
 [data-solid] .lg-glass { backdrop-filter: none; }
@@ -342,7 +351,7 @@ p.danger { color: var(--bad); }
 kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; background: var(--raised); color: var(--soft); }
 .jump { margin: 14vh auto auto; width: min(560px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 22px; background: none; color: var(--ink); box-shadow: var(--shadow); overflow: hidden; isolation: isolate; }
 .jump[open] { animation: swap .16s var(--in); }
-.jump::backdrop { background: rgb(26 33 52 / .28); }
+.jump::backdrop { background: color-mix(in oklab, var(--canvas) 74%, transparent); }
 .jumpin { display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--p6); }
 .jumpin input { flex: 1; min-width: 0; height: 56px; border: 0; outline: 0; background: none; font-size: 17px; }
 .jumpin kbd { background: var(--p4); }
@@ -450,6 +459,10 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .av { --h: 200; --face-bg: oklch(var(--hue-bg) var(--h)); --face: oklch(var(--hue-face) var(--h)); --face-ink: #1A2134; width: 28px; height: 28px; border-radius: 99px; display: inline-block; overflow: clip; background: var(--face-bg); flex: none; box-shadow: 0 0 0 2px var(--canvas); }
 .av svg { display: block; width: 100%; height: 100%; }
 .av.lg { width: 56px; height: 56px; }
+.top.of-person { align-items: center; }
+.top.of-person p { text-wrap: balance; }
+.of-person .av.lg { width: clamp(72px, 12cqi, 96px); height: clamp(72px, 12cqi, 96px); }
+.of-person h1 { font-size: clamp(34px, 5.4cqi, 44px); letter-spacing: calc(-.03em * var(--tight)); }
 /* Faces that are looked at one by one blink, and look where their person is going. */
 .av .eyes { transform-box: fill-box; transform-origin: center; translate: var(--gx, 0) var(--gy, 0); }
 .pin .av .eyes, .av.lg .eyes, .faces .av .eyes { animation: blink 4.6s infinite; animation-delay: calc(var(--h) * -37ms); }
@@ -483,6 +496,15 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .cols .scene { margin-top: 0; height: 180px; }
 .cols .scene + .blk { margin-top: 24px; }
 .cols.one { grid-template-columns: minmax(0, 1fr); }
+.cols.of-person { --side: 320px; }
+.cols.of-person .scene { height: 240px; }
+/* One thread with nothing beside it: what it rests on beside what comes next, and the rest below across both. */
+@container (min-width: 640px) {
+  .cols.one > .matter:has(> .rests) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 56px; align-items: start; }
+  .matter:has(> .rests) > * { grid-column: 1 / -1; }
+  .cols.one > .matter > .rests { grid-area: 1 / 1; }
+  .cols.one > .matter > .rests ~ .comes { grid-area: 1 / 2; margin-top: 0; }
+}
 @container (max-width: 639px) {
   .cols { grid-template-columns: minmax(0, 1fr); }
   .cols.first > .side { order: -1; }
@@ -496,8 +518,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .cols.of-room > :first-child > .papers { order: 1; }
 }
 .show-all { margin-top: 8px; }
-/* what no route serves yet, said once under a page's head */
-.not-yet { margin: -8px 0 24px; }
+/* what no route serves yet, said once at a page's foot */
+.not-yet { margin-top: 32px; }
 /* documents: each is its own first page, drawn small */
 .leaves { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 24px; margin-top: 20px; }
 .leaf { position: relative; display: grid; gap: 2px; align-content: start; }
@@ -545,6 +567,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .steps a:hover { background: var(--p4); }
 .steps .what { font-size: 14px; line-height: 1.4; min-height: 59px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .steps .av { width: 22px; height: 22px; font-size: 10px; }
+/* What comes first is what the page is opened for. */
+.steps li:first-child { grid-column: span 2; }
+.steps li:first-child::after { left: 5px; top: 25px; width: 18px; height: 18px; box-shadow: 0 0 0 5px color-mix(in oklab, var(--copper) 24%, var(--canvas)), 0 0 0 9px var(--canvas); }
+.steps li:first-child .will-t { font: 650 40px/1.1 var(--display); letter-spacing: calc(-.03em * var(--tight)); font-variant-numeric: tabular-nums; }
+.steps li:first-child .what { min-height: 0; margin-bottom: 6px; font: 600 22px/1.25 var(--display); letter-spacing: calc(-.015em * var(--tight)); text-wrap: balance; }
+.steps li:first-child .av { width: 28px; height: 28px; }
 
 /* rows */
 .row { border-bottom: 1px solid var(--p6); }
@@ -575,6 +603,9 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .threads .row:focus-within .threadr::before { opacity: 1; transform: none; }
 .row h3 { font: 600 17px/1.35 var(--display); letter-spacing: calc(-.01em * var(--tight)); }
 .row .next { margin-top: 4px; display: block; }
+/* The words leave room for the ribbon at their side. */
+@container (min-width: 640px) { .threads .open > * { max-width: 64cqi; } }
+.threads h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .row .ans { padding: 0 0 16px; }
 .threadr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
 .threadr .open { grid-column: 1; }
@@ -630,6 +661,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .chip[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 
 /* a thread */
+.back + h1 { font-size: clamp(28px, 4.6cqi, 44px); letter-spacing: calc(-.03em * var(--tight)); }
 .side .will-t { margin: -4px 0 8px; }
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; margin: -8px 0 8px -12px; border-radius: 99px; color: var(--soft); font-weight: 500; }
 .back:hover { background: var(--p4); }
@@ -742,6 +774,9 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .card .to:hover { background: var(--p4); }
 .card .to > span:nth-child(2) { flex: 1; min-width: 0; }
 .card .to > .i { color: var(--soft); }
+/* With nothing beside it the way to a record needs no frame, and a card with nothing at all is not there. */
+.card:has(> .to:only-child) { padding: 0; border: 0; border-radius: 10px; background: none; } .card:has(> .to:only-child) > .to { margin: 0 -8px; }
+.card:empty { display: none; }
 .st.sent { color: var(--ok); } .st.refused { color: var(--bad); }
 .working .bub { display: grid; gap: 6px; padding: 12px 14px 10px; color: var(--petal); }
 .working canvas { width: 232px; height: 40px; }
@@ -792,7 +827,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .digit { display: inline-block; height: 1.3em; overflow: hidden; mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
 .digit i { display: grid; font-style: normal; transition: transform .9s cubic-bezier(.2, .9, .2, 1); }
 .digit u { height: 1.3em; line-height: 1.3; text-decoration: none; text-align: center; }
-.digits[data-seen] .digit i, .paper .digit i { transform: translateY(calc(var(--d) * -1.3em)); }
+.digits[data-seen] .digit i, .paper .digit i { transform: translateY(calc(var(--d) * -10%)); }
 
 /* a document is read on its own sheet */
 .in.wide.read { max-width: 1120px; }
@@ -1134,7 +1169,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .doc, .bk-section { display: block; } .doc > * + *, .bk-section > * + * { margin-top: 18px; }
   /* There is no gap on paper for a heading's line to be drawn up into. */
   .bk-section > :is(h2, h3, h4, h5, h6) + p.soft { margin-top: 4px; }
-  .digit i { transform: translateY(calc(var(--d) * -1.3em)); }
+  .digit i { transform: translateY(calc(var(--d) * -10%)); }
   .bk-panel, .bk-plan.mapped, .bk-compare, .bk-compare > li, .bk-row, .bk-facts > div, .bk-plan li, .bk-lane, .bk-span, .bk-note, .bk-figure, .bk-map, .bk-gallery, .bk-diagram, .bk-chart, .bk-more summary, tr { break-inside: avoid; }
   :is(h1, h2, h3, h4, h5, h6), .bk-top, .bk-captioned > p, figcaption, summary { break-after: avoid; } thead { display: table-header-group; }
   .bk-table, .bk-drawn, .bk-code pre, .bk-schedule > div { overflow: visible; } .bk-code pre, .bk-diagram pre { white-space: pre-wrap; overflow-wrap: anywhere; } .bk-table :is(th, td) { font-size: 9.5pt; white-space: normal; word-break: keep-all; } .bk-table :is(th, td).long { min-width: 0; word-break: normal; }
@@ -1528,10 +1563,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gflag:hover b { color: var(--copper-t); }
 
 .ghead { position: absolute; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 146px; pointer-events: none; opacity: 0; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in); }
-.graph:is([data-far], [data-bare])[data-state=whole] :is(.ghead, .legend) { opacity: 1; visibility: visible; translate: 0; transition: opacity .6s var(--in), translate .6s var(--in); }
+.graph:is(:not([data-near]), [data-bare])[data-state=whole] .ghead, .graph[data-far][data-state=whole] .legend { opacity: 1; visibility: visible; translate: 0; transition: opacity .6s var(--in), translate .6s var(--in); }
 .ghead h1 { max-width: 8ch; font-size: clamp(38px, 4.1cqw, 68px); line-height: .94; letter-spacing: calc(-.04em * var(--tight)); }
 .ghead h1:lang(zh) { line-height: 1.12; word-break: keep-all; }
-.ghead p { margin-top: 14px; max-width: 34ch; }
+.ghead p { margin-top: 14px; max-width: 34ch; min-height: 3lh; text-shadow: 0 0 3px var(--canvas), 0 0 6px var(--canvas), 0 0 9px var(--canvas), 0 0 12px var(--canvas); }
 .gkinds { display: flex; flex-wrap: wrap; gap: 0 2px; margin: 12px 0 0 -8px; font-size: 13px; }
 .gkinds > :is(button, span) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border-radius: 99px; }
 .legend { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 74px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .24s var(--in), visibility 0s .24s; }
@@ -1714,7 +1749,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .frame.sheet .convo, .frame.sheet.solo .convo { transform: none; visibility: visible; transition: transform .24s var(--in); }
 /* It reaches the edge of the glass, where a phone on its side has its corners and its camera. */
 :where(.frame.over) .chead { padding-right: max(8px, env(safe-area-inset-right)); } :where(.frame.over) .log { padding-right: max(16px, env(safe-area-inset-right)); } :where(.frame.over) .comp { padding-right: max(12px, env(safe-area-inset-right)); }
-:where(.frame.over) .scrim { display: block; position: fixed; inset: 0; z-index: 19; background: rgb(26 33 52 / .28); opacity: 0; pointer-events: none; transition: opacity .24s var(--in); }
+:where(.frame.over) .scrim { display: block; position: fixed; inset: 0; z-index: 19; background: color-mix(in oklab, var(--canvas) 74%, transparent); opacity: 0; pointer-events: none; transition: opacity .24s var(--in); }
 .frame.sheet .scrim { opacity: 1; pointer-events: auto; }
 /* the narrow rail shows icons; their names stand beside them under a pointer or the keyboard */
 @media (min-width: 640px) and (max-width: 1099px) and (min-height: 581px) {
@@ -1994,27 +2029,38 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 /* A knot is a filled ground and nothing else, which forced colours would take away. */
 @media (forced-colors: active) {
   .reachw, .manage-legend, .changes { --hole: Canvas; }
-  .soul, .manage-legend, .changes { --thread: CanvasText; }
-  .soul td > i, .manage-legend :is(i, u), .changes i { forced-color-adjust: none; }
+  .soul, .manage-legend, .reach .opened > td > .person1 { --thread: CanvasText; }
+  .soul td > i, .manage-legend :is(i, u), .changes i, .person1::before { forced-color-adjust: none; }
   .manage-legend u { background: CanvasText; }
-  .changes i { background: CanvasText; border-color: CanvasText; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .run { animation: runs .7s var(--in) backwards; }
 }
 @keyframes runs { from { clip-path: inset(-20px 100% -20px 0); } to { clip-path: inset(-20px 0 -20px 0); } }
-.reach .opened > td { padding: 4px 0 16px; font-weight: 400; }
-.person1 { position: sticky; left: 0; width: calc(100cqi - 22px); box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 28px 36px; padding: 22px 24px 24px; border-radius: 16px; background: var(--surface); border: 1px solid var(--p6); }
-.person1 h3, .facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
-.person1 section + section { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--p6); }
+/* The row of an opened person is the head of what stands below it, and a line in their own hue hangs from their face through all of it. */
+.soul[data-open] > * { height: 72px; }
+.soul[data-open] .av { width: 52px; height: 52px; }
+/* With many rooms the column is narrow, and the name is set smaller to fit it. */
+.soul[data-open] b { font: 650 clamp(16px, (100cqi - var(--n) * var(--cell, 84px)) * .065, 24px)/1.15 var(--display); letter-spacing: calc(-.02em * var(--tight)); }
+.soul[data-open] b .i { width: 17px; height: 17px; }
+.reach .opened > td { padding: 0 0 28px; font-weight: 400; }
+.person1 { --thread: oklch(var(--hue-dot) var(--h, 60)); position: sticky; left: 0; width: calc(100cqi - 22px); box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 32px 48px; padding: 2px 16px 4px 74px; }
+.any + .opened .person1 { --thread: var(--p11); }
+.person1::before { content: ""; position: absolute; left: 35px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: var(--thread); }
+.person1 h3 { font-size: 17px; }
+.facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
+.person1 > div > * + section { margin-top: 32px; }
 .person1 b { font-weight: 550; }
-.person1 > .unserved { grid-column: 1 / -1; margin: 0; }
+.person1 > :is(.sum, .unserved) { grid-column: 1 / -1; margin: 0; }
+.sum { display: grid; gap: 2px; max-width: 64ch; line-height: 1.5; }
+.person1 > .unserved button { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
+.person1 > .unserved button:hover { color: var(--ink); }
 .changes { margin-top: 8px; }
 .changes li { position: relative; display: grid; padding: 0 0 12px 26px; line-height: 1.4; }
 .changes li:not(:last-child)::before { content: ""; position: absolute; left: 6.5px; top: 12px; bottom: -6px; width: 1.5px; background: var(--p7); }
-.changes i { position: absolute; left: 1px; top: 4px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 99px; background: var(--copper); box-shadow: 0 0 0 3px var(--surface); }
-.changes :is([data-did=taken_back], [data-did=shut]) > i { background: var(--surface); }
-.changes [data-did=taken_back] > i { border: 2.5px solid var(--copper); }
+.changes i { position: absolute; left: 1px; top: 4px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 99px; background: var(--thread); box-shadow: 0 0 0 3px var(--hole); }
+.changes :is([data-did=taken_back], [data-did=shut]) > i { background: var(--hole); }
+.changes [data-did=taken_back] > i { border: 2.5px solid var(--thread); }
 .changes i .i { width: 16px; height: 16px; stroke-width: 2.75; color: var(--bad); }
 .where { margin-top: 4px; }
 .where > li { position: relative; padding: 10px 0; }
@@ -2039,7 +2085,8 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .accounts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--p4); font-size: 13px; }
 .accounts .brand { width: 15px; height: 15px; }
 .kept { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
-section > .kept:first-child { margin-top: 0; }
+.alone .kept { margin-top: 0; }
+.alone b { font: 600 17px/1.15 var(--display); letter-spacing: calc(-.015em * var(--tight)); margin-bottom: 4px; }
 .kept > div { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
 
 .rooms { padding: 4px 20px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); }
@@ -2078,6 +2125,7 @@ section > .kept:first-child { margin-top: 0; }
 .weft > header { display: flex; align-items: center; gap: 24px; min-height: 152px; }
 .weft > header > div { flex: 1; min-width: 0; display: grid; gap: 10px; }
 .weft h2 { font-size: clamp(30px, 4.6cqi, 48px); line-height: 1.04; letter-spacing: calc(-.03em * var(--tight)); }
+.weft h2 button { padding: 0; letter-spacing: inherit; }
 .weft > header .rosette { flex: none; background: radial-gradient(circle, var(--canvas) 52%, transparent 70%); }
 .weft > section { margin-right: calc(var(--lanes) + 6px); }
 .weft h3 { font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); margin-bottom: 4px; }
@@ -2113,6 +2161,7 @@ section > .kept:first-child { margin-top: 0; }
 .weft .gaps li + li { border-top: 1px solid var(--p6); }
 .weft .gaps b { font-weight: 500; }
 @media (hover: hover) {
+  .weft h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: var(--p8); }
   .weft summary:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--p8); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -2142,13 +2191,16 @@ section > .kept:first-child { margin-top: 0; }
 .proof form { display: grid; gap: 12px; }
 
 @container (max-width: 700px) {
-  .person1 { grid-template-columns: minmax(0, 1fr); padding: 18px; }
+  .person1 { grid-template-columns: minmax(0, 1fr); padding-right: 6px; }
   .reachw { --cell: 60px; }
 }
 /* On a narrow page the names of the rooms stand upright over their columns. */
 @container (max-width: 560px) {
   .reachw { --cell: 30px; padding-inline: 8px; scroll-padding: 160px 8px 8px 152px; }
-  .person1 { width: calc(100cqi - 18px); }
+  .person1 { width: calc(100cqi - 18px); padding-left: 50px; }
+  .person1::before { left: 19px; }
+  .soul[data-open] .av { width: 40px; height: 40px; }
+  .soul[data-open] b { font-size: 18px; }
   table.reach { min-width: calc(148px + var(--n) * var(--cell)); }
   .reach thead tr:last-child th { height: auto; padding: 10px 2px 6px; }
   .reach thead .servers th > span:not(.sr) { margin-inline: 3px; }

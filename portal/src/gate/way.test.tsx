@@ -51,6 +51,17 @@ async function signIn() {
   await send();
 }
 
+test("the form says how long one stays signed in, at the choice and again where the code is given", async () => {
+  const stays = "You stay signed in here till";
+  await open("/sign-in");
+  await sees(() => expect(box.textContent).toContain(stays));
+  await press("Nora sends me a code");
+  expect(box.textContent).not.toContain(stays);
+  await write("acct", "+85200000000");
+  await send();
+  await sees(() => expect(field("code").closest("form")!.textContent).toContain(stays));
+});
+
 test("only a page of this portal is a way back, however the link is written", () => {
   expect(["/documents/doc-hill?version=2&talk", "/circle?who=a#b", `${location.origin}/you`].map(wanted)).toEqual(["/documents/doc-hill?version=2&talk", "/circle?who=a#b", "/you"]);
   expect(["https://evil.example/you", "//evil.example", "/\\evil.example", "/.//evil.example", "javascript:alert(1)", "http://", "/", "/sign-in?next=/you", "/SIGN-IN", "/%73ign-in/", "/%2Fevil.example", "/%E0", "", 5, undefined].map(wanted)).toEqual(Array(15).fill(undefined));

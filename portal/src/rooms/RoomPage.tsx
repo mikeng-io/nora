@@ -7,11 +7,11 @@ import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { EventRow } from "../circle/Events";
-import { useInstant } from "../circle/moment";
 import { Unread } from "../circle/Panel";
 import { signal, whereNow } from "../circle/signal";
 import { useWhereNow } from "../circle/words";
 import { t } from "../i18n";
+import { useNow } from "../now";
 import { failing, noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
 import { useThreads } from "../threads/data";
@@ -25,8 +25,10 @@ export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
   const people = useQuery(q.roomPeople(id));
   const inRoom = useQuery(q.roomThreads(id));
-  const threadIds = inRoom.data?.payload ?? [];
   const threads = useThreads();
+  // Until a route gives a room's threads, they are those that name it.
+  const named = inRoom.error instanceof Unserved;
+  const threadIds = inRoom.data?.payload ?? (named ? threads.items.filter((th) => th.room?.id === id).map((th) => th.id) : []);
   const coming = useQuery(q.mapEvents);
   const week = useWeek();
   const events = week?.events.filter((c) => threadIds.includes(c.event.thread)) ?? [];
@@ -60,16 +62,16 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <NotYet parts={[[inRoom.error, "nav.threads"], [coming.error, "circle.coming"], [files.error, "read.files"]]} />
           <div className="cols of-room">
             <div>
-              {!(inRoom.error instanceof Unserved) && <section className="blk">
+              <section className="blk">
                 <h2>{t("nav.threads")}</h2>
-                <ReadNotice error={inRoom.error ?? threads.error} what={t("read.threads")} />
-                {(inRoom.isPending || (threadIds.length > 0 && !threads.all && !threads.error)) && <Waiting what={t("read.threads")} />}
-                {inRoom.data && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
+                <ReadNotice error={failing(inRoom.error) ?? threads.error} what={t("read.threads")} />
+                {(inRoom.isPending || ((named ? !threadIds.length : threadIds.length > 0) && !threads.all && !threads.error)) && <Waiting what={t("read.threads")} />}
+                {(named ? threads.all && !threads.partly : inRoom.data) && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
                 <ThreadLinks threads={threads.items.filter((th) => threadIds.includes(th.id))} />
-              </section>}
+                {named && threads.partly && <p className="small soft">{t("read.partly")}</p>}
+              </section>
               <Unread week={week} days={[]} />
               {week && events.length > 0 && (
                 <section className="blk">
@@ -111,6 +113,7 @@ export function RoomPage({ id }: { id: string }) {
             </div>
             <div className="side"><Where key={id} people={people} head={peopleHead} /></div>
           </div>
+          <NotYet parts={[[coming.error, "circle.coming"], [files.error, "read.files"]]} />
         </>
       )}
     </div>
@@ -123,7 +126,7 @@ const FIRST = 8;
 /** The room's people, and the map of those who share where they are. */
 function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.list"]>; head: RefObject<HTMLHeadingElement | null> }) {
   const week = useWeek();
-  const now = useInstant();
+  const now = useNow();
   const names = useNames();
   const where = useWhereNow();
   const [whole, setWhole] = useState(false);

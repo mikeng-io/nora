@@ -99,7 +99,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   vi.resetModules();
   const page = await load(), { NowMap } = await import("./Now");
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
-  await show(page, {}, <nav><NowMap map={false} /></nav>);
+  await show(page, {}, <nav><NowMap /></nav>);
   const menu = () => box.querySelector("nav")!.textContent!;
   await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now|\d+ min ago)?([^,]+, since|Seen|Driving)/)), 5_000);
   expect(menu()).toContain("RaviNot sharing where they are");
@@ -111,14 +111,6 @@ test("the menu says who is where from the live positions alone, beside every pag
   await positions((read) => { for (const { person } of read.items) if (person.id !== people.you.id) person.name = null; });
   await vi.waitFor(() => act(async () => expect([menu().match(/Somebody without a name/g)?.length, words().match(/Somebody without a name/g)?.length]).toEqual([3, 3])), 3_000);
   expect(/Theo|null|person-|\[object/.test(menu() + [...box.querySelectorAll(".panel [data-row^=person-]")].map((row) => row.textContent).join())).toBe(false);
-});
-
-test("beside Circle the menu leaves it to the page to say that positions cannot be read", async () => {
-  const page = await load(), { NowMap } = await import("./Now");
-  page.demo.answers.set("unread");
-  await show(page, {}, <nav><NowMap map={false} /></nav>);
-  await says("can't be read right now.");
-  expect([box.querySelectorAll(".panel .note").length, box.querySelector("nav")!.textContent]).toEqual([1, ""]);
 });
 
 test("an answer to an invitation keeps the keyboard where it was, with the answer on it", async () => {
@@ -361,9 +353,10 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   // Somebody changed it meanwhile: what was seen is not what would be removed.
   page.sampleState.places.set("place-coffee", { ...page.sampleState.places.get("place-coffee")!, revision: 9 });
   await press(button("Remove"));
-  expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12)? Nora forgets it too.");
+  expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12)? Nora stops using it too.");
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")?.textContent).toMatch(/^This place was changed meanwhile/)), 3_000);
+  await settled();
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect([page.moment.view.get().place, words().includes("Tide Tea")]).toEqual([null, false])), 3_000);
 });

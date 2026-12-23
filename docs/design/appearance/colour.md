@@ -24,13 +24,15 @@ toward red or blue. The step number is the job:
 | 9-10 | solids and their hover |
 | 11-12 | text: secondary, primary |
 
-Night is tuned on its own, never inverted. Paper is warm ivory by day; by night
-it is the navy of her vest, so the whole page darkens into indigo rather than
-charcoal. The portal and the site carry these values one for one.
+Night is tuned on its own, never inverted. Paper is warm ivory by day and black
+by night. In the portal somebody may have the other night instead, the navy of her
+vest, in which the whole page darkens into indigo: it has a ground of its own, and
+shares every other colour. The portal and the site carry these values one for one.
 
 | scale | paper (light), steps 1 to 12 | night, steps 1 to 12 |
 |---|---|---|
 | **paper** (neutral) | `#FEFDFA #FAF9F4 #F4F1EA #EDE9E1 #E6E2D8 #DED9CD #D3CCBE #BFB6A5 #908572 #817664 #6B6253 #25211B` | `#0D0E10 #121417 #1B1E23 #22252C #282D35 #303640 #3E4552 #525B6C #6A758A #798399 #BBC4D8 #E8EDF8` |
+| **paper**, the navy night | | `#0E1220 #141929 #1C2234 #232A3E #2A3249 #333C56 #414B68`, and from 8 on the same |
 | **indigo** | `#FCFDFE #F5F9FF #E9F2FF #DEEBFF #D3E4FD #C8DBF9 #B7CEF3 #9DB8E6 #324575 #263767 #304169 #1A2134` | `#0D0E12 #11131B #1A1E29 #202533 #262C3E #2D344B #3A4461 #4C597F #A1B7E8 #AFC7F9 #B0C4EE #E3EEFF` |
 | **copper** | `#FFFCFA #FFF7F2 #FFEDE2 #FEE4D2 #FFDAC2 #FFCEAE #FCBD93 #F2A271 #AF5321 #9F440F #974A25 #391509` | `#140C09 #1D100B #2C1810 #381D12 #432314 #512916 #68351C #884622 #F4A16D #FEB482 #F8B284 #FFE8D6` |
 | **petal** | `#FFFCFB #FFF7F3 #FEEDE6 #FFE3D8 #FED9CA #FDCDBA #F8BDA7 #ECA38A #CC7962 #BB6954 #914E3F #361813` | `#130D0B #1C110F #2A1916 #351E1A #40241F #4D2B24 #63372F #82493D #EDA28D #FEB29B #F3B29F #FFE7DE` |

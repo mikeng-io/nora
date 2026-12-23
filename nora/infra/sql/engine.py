@@ -160,7 +160,7 @@ def create_sync_engine(
     option, because `connect_args` could turn the server's check off."""
     return sa.create_engine(
         sync_url_for(url, session_settings=session_settings), poolclass=poolclass,
-        isolation_level="AUTOCOMMIT" if autocommit else None)
+        hide_parameters=True, isolation_level="AUTOCOMMIT" if autocommit else None)
 
 
 def listen_dsn(url: str) -> str:

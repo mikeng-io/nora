@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Schemas } from "../api/client";
 import type { LngLat, Person } from "../api/proposed";
-import { legAt, liveAt, metres, placeAt, runAt, SILENCE, tracksOf, type Heard } from "./movement";
+import { legAt, metres, placeAt, runAt, SILENCE, tracksOf } from "./movement";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");
 const at = (s: number) => T0 + s * 1000;
@@ -44,22 +44,4 @@ test("a trip whose line is not told is drawn nowhere", () => {
     const [day] = tracksOf([], [trip(0, 600, none)], who);
     expect([legAt(day!, at(300))?.kind, placeAt(day!, at(300))]).toEqual(["trip", null]);
   }
-});
-
-/** A position taken at `s`, half a minute after the one before, and had by the page `late` seconds later. */
-const heard = (s: number, late = 0, stale = false): Heard => {
-  const fix = (when: number) => ({ at: at(when), place: placeAt(track(), at(when))! });
-  return { ...fix(s), from: fix(s - 30), since: at(s + late), stale, driving: false, stay: null };
-};
-
-test("whoever moves travels to the newest position, never past it, however late it came", () => {
-  const newest = heard(700, 12), drawn = (s: number) => liveAt(at(s), newest).at[0];
-  expect(drawn(712)).toBeCloseTo(newest.from.place[0], 6);
-  expect(drawn(727)).toBeCloseTo((newest.from.place[0] + newest.place[0]) / 2, 6);
-  expect(liveAt(at(3000), newest)).toEqual({ at: newest.place, moment: newest.at, ahead: null });
-});
-
-test("without a signal the picture rests at the last position received", () => {
-  const last = heard(700, 0, true);
-  expect(liveAt(at(701), last)).toEqual({ at: last.place, moment: last.at, ahead: null });
 });

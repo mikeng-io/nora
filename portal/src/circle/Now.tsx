@@ -12,8 +12,8 @@ import { signal, usePeople, whereNow } from "./signal";
 import { useWhereNow, whereabouts } from "./words";
 import { useMe } from "../shell/session";
 
-/** The small map in the frame and who is where now; both open Circle. Without the `map` it stands beside Circle itself, which says what cannot be read. */
-export function NowMap({ map }: { map: boolean }) {
+/** The small map in the menu and who is where now; both open Circle, beside which they would only say it twice. */
+export function NowMap() {
   const week = useWeek();
   const { people: all, error } = usePeople();
   const names = useNames();
@@ -25,8 +25,8 @@ export function NowMap({ map }: { map: boolean }) {
     const timer = setInterval(() => setNow(nowMs()), 1000);
     return () => clearInterval(timer);
   }, []);
-  // Nor does the menu complain on every page of what no route serves.
-  if (!all && error && (!map || error instanceof Unserved)) return null;
+  // The menu does not complain on every page of what no route serves.
+  if (!all && error instanceof Unserved) return null;
   if (!all) return <><h2 className="rl">{t("frame.now")}</h2>{error ? <ReadNotice error={error} what={t("read.whereabouts")} /> : <Waiting what={t("read.whereabouts")} />}</>;
   const tracks = week.tracks(0);
   const people = tracks.flatMap((tr) => {
@@ -39,7 +39,7 @@ export function NowMap({ map }: { map: boolean }) {
   return (
     <>
       <h2 className="rl">{t("frame.now")}</h2>
-      {map && points.length > 0 && (
+      {points.length > 0 && (
         <Link to="/circle" className="mini" aria-label={t("frame.openMap")}>
           <CityPicture points={points} marks={people} closest={14.6} margin={34} still />
         </Link>

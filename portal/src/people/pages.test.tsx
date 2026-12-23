@@ -17,6 +17,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -113,6 +114,42 @@ test("a person Nora does not have for the viewer is not there, and one she canno
   expect(all(".nothing")).toEqual([]);
 });
 
+type Asked = Record<string, (payload: { items: any[] }) => object>;
+/** Nora's answers on master, some of them changed. */
+const instead = (change: Asked) => (m: Awaited<ReturnType<typeof modules>>) => vi.stubGlobal("fetch", async (asked: Request) => {
+  const answer = await m.sampleFetch(asked), to = change[new URL(asked.url).pathname];
+  if (!to) return answer;
+  const body = await answer.json();
+  return new Response(JSON.stringify({ ...body, payload: { ...body.payload, ...to(body.payload) } }));
+});
+const POSITIONS = "/v1/presence/positions", STAYS = "/v1/presence/stays", AWAY = ["Not here yet: Coming up."];
+/** What stands on the page of somebody: under their name, the headings, whether there is a map, and the quiet line. */
+const page = () => [all("h1"), all(".top p"), all(".blk h2"), !!box.querySelector(".scene"), all(".not-yet")];
+
+test("the page of somebody says where they are and how their day went, as the map does", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 14, 20) });
+  const since = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const stay = (name: string, from: number, to: number) => ({ id: name, person: { id: "person-theo", name: "Theo" }, place: { id: name, name }, point: { longitude: 0, latitude: 0, accuracy_m: 20 }, since: since(from), until: since(to) });
+  const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
+  await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Today", "Places", "Rooms you share"], true, AWAY]));
+  expect([all(".top button"), all(".note")]).toEqual([[], []]);
+  await act(async () => root.unmount());
+  vi.resetModules();
+  // Where they are now was said under the name already.
+  await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0)] }), "/v1/presence/trips": () => ({ items: [] }) }) });
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Threads", "Places", "Rooms you share"], true, AWAY]));
+});
+
+test("somebody's page says no more of where they are than the map: that they do not share, or nothing where it leaves them out", async () => {
+  await open("person", "person-ravi", { real: true });
+  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Threads", "Places", "Rooms you share"], false, AWAY]));
+  await act(async () => root.unmount());
+  vi.resetModules();
+  await open("person", "person-ravi", { real: true, before: instead({ [POSITIONS]: (p) => ({ items: p.items.filter((i) => i.person.id !== "person-ravi") }) }) });
+  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Threads", "Places", "Rooms you share"], false, AWAY]));
+});
+
 /** The threads' own answer, changed or held back before the page has it. */
 const threadsAnswer = (change: (payload: object) => object) => (m: Awaited<ReturnType<typeof modules>>) => {
   const get = m.client.api.GET.bind(m.client.api) as (...a: unknown[]) => Promise<{ data: { payload: object }; response: Response }>;
@@ -152,7 +189,7 @@ const FILES = ["peak-trail.pdf", "the-view-from-the-ridge.png", "two-notes.wav"]
 test("in a room of today what is served is shown, and the rest is named once", async () => {
   await open("room", "room-hikers", { real: true });
   await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
-  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: Threads and Coming up."], [], ["Documents", "People"], [""]]);
+  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: Coming up."], [], ["Threads", "Documents", "People"], [""]]);
   expect(rows("People")).toEqual(["You", "Mei", "Ravi", "Theo"]);
 });
 

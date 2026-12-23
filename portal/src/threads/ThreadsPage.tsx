@@ -130,18 +130,12 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
           <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
-          <span className="next swap" key={step ? step.id + step.at : "none"}>
-            {step ? (
-              <>
-                {step.at && <span className="will-t">{clock(step.at)}</span>} {step.text ?? t("threads.nextStep")}
-              </>
-            ) : (
-              <span className="soft">{t("threads.keptInMind")}</span>
-            )}
-          </span>
+          {/* What comes at a time is told on the line above, so its words stand here only when it has none. */}
+          {step?.text && !step.at && <span className="next soft">{step.text}</span>}
           <span className="meta">
             <Avatars people={th.people} />
             <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
+            {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
             {((offer && !offer.mine && !closed(offer)) || invite?.open) && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>

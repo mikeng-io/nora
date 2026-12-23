@@ -6,7 +6,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.memory.domain.wake import WakeDecision, WakeHistory, WakePolicy, decide_wake, next_wake
+from nora.memory.domain.wake import (
+    WakeDecision,
+    WakeHistory,
+    WakePolicy,
+    claim_batch,
+    decide_wake,
+    next_wake,
+)
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 POLICY = WakePolicy(
@@ -27,8 +34,8 @@ def signals(*kinds_and_ages):
     ("strong_cue", (("strong_cue", 6),)),
     ("batch", (("new_item", 0), ("verdict", 0), ("dependency", 0))),
     ("max_age", (("new_item", 121), ("new_item", 0))),
-    ("clock", (("review_time", 0),)),
-    ("clock", (("valid_to", 0),)),
+    ("clock", (("review_time", 86_401),)),
+    ("clock", (("valid_to", 86_401),)),
     ("clock", (("deadline", 0),)),
 ])
 def test_each_wake_reason_decides_alone(reason, stimuli):
@@ -122,6 +129,22 @@ def test_too_few_items_wait_for_more_a_cue_or_the_sweep():
                        attempts=0) == WakeDecision(reason="settled")
     assert next_wake([(one_quiet[0], 0)], WakeHistory(), NOW, policy, target=None)[0] \
         == one_quiet[0].eligible_at + timedelta(seconds=600, microseconds=1)
+
+
+@pytest.mark.parametrize("kind", ["review_time", "valid_to"])
+def test_a_due_look_joins_the_next_wake_and_starts_one_only_after_the_sweep(kind):
+    policy = replace(POLICY, batch_min=2, sweep_seconds=600)
+    looks = signals((kind, 300), (kind, 200), (kind, 100))  # past batch_min and batch_max
+    alone = (looks[0].eligible_at + timedelta(seconds=600, microseconds=1), "clock")
+    assert decide_wake(looks, WakeHistory(), NOW, policy, attempts=0).brake == "waiting"
+    assert next_wake([(s, 0) for s in looks], WakeHistory(), NOW, policy, target=None) == alone
+    # One new item is still too few, and a deadline still starts a wake at once, carrying them.
+    item, = signals(("new_item", 61))
+    assert decide_wake((*looks, item), WakeHistory(), NOW, policy, attempts=0).reason is None
+    due, = signals(("deadline", 0))
+    assert decide_wake((*looks, due), WakeHistory(), NOW, policy, attempts=0).reason == "clock"
+    # They are older, yet a full batch keeps the deadline that started it.
+    assert claim_batch((*looks, due), policy, "default") == (*looks[:2], due)
 
 
 def test_live_config_waits_for_ten_items_or_a_day():

@@ -8,6 +8,7 @@ import { parts as joined, t, tn } from "../i18n";
 import { useNow } from "../now";
 import { useManages } from "../shell/session";
 import { Waiting } from "../shell/states";
+import { still } from "../thread/pace";
 import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
 import { dayLabel, hourMinute, lasted } from "../time";
@@ -15,6 +16,18 @@ import { atPresent, begun, days, DAYS, faults, fromBefore, grouped, old, type Da
 import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
 const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
+
+/** Goes from the sentence to the row it speaks of: opens it, and its thread rings out. */
+function goTo(from: Element, id: string) {
+  const all = from.closest(".weft")!, row = all.querySelector<HTMLElement>(`[data-part="${CSS.escape(id)}"]`)!, days = row.querySelector("details");
+  if (days) days.open = true;
+  row.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
+  row.querySelector<HTMLElement>("summary, .now-is")!.focus({ preventScroll: true });
+  const nth = [...all.querySelectorAll("[data-part]")].indexOf(row);
+  for (const thread of [all.querySelector(":scope > svg")!.children[nth], row.querySelector(".stub path")]) if (!still()) thread?.animate?.(RINGS, { duration: 1_100, delay: 420, easing: "linear" });
+}
+/** A thread that was plucked, coming to rest. */
+const RINGS = [0, 5, -4.2, 3.4, -2.6, 1.8, -1, 0.5, 0].map((x) => ({ transform: `translate(${x}px, ${x / 2}px)` }));
 
 /** Whether every part of Nora works: each one a thread that runs to her. Whoever may manage finds the days before as well. */
 export function Status({ read }: { read: Schemas["health.list"] }) {
@@ -31,7 +44,7 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
         <Weft parts={parts} />
         <header>
           <div>
-            <h2>{first}</h2>
+            <h2>{worst ? <button type="button" onClick={(e) => goTo(e.currentTarget, worst.parts[0]!.id)}>{first}</button> : first}</h2>
             {worst?.parts.length === 1 && <p className="soft">{meaning(worst.parts[0]!)}</p>}
             {(well < parts.length || unasked) && <p className="soft">{sentences([...more, well < parts.length && well && tn("status.rest", well), unasked && t("status.unasked")])}</p>}
           </div>
@@ -62,7 +75,7 @@ function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undef
   );
 }
 
-const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part={part.id} data-state={part.state}><div className="now-is"><Now part={part} now={now} /></div><Stub state={part.state} /></li>;
+const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part={part.id} data-state={part.state}><div className="now-is" tabIndex={-1}><Now part={part} now={now} /></div><Stub state={part.state} /></li>;
 
 /** A part with its days before. Where Nora finds none to tell, it stands as it does for everybody. */
 function Remembered({ part, now }: { part: HealthPart; now: number }) {

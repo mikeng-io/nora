@@ -124,7 +124,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("intention", "holds_while_form"): _ENUM_OR_LABEL,
     ("intention", "drop_when_form"): _ENUM_OR_LABEL,
     ("intention", "delivery_mode"): _ENUM_OR_LABEL,
-    ("intention", "event"): "times, place names, provider place ids and a person, not graph ids",
+    ("intention", "event"): "times, place names, ids of places and a person, not graph ids",
     ("intention", "ending"): _ENUM_OR_LABEL,
     ("intention_stop", "author"): _ENUM_OR_LABEL,
     ("intention_verdict", "ending"): _ENUM_OR_LABEL,

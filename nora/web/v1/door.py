@@ -264,6 +264,7 @@ def build_door(
         record_read=record,
         record_operation=record_operation,
         trace_id=trace_id,
+        session_cookie=session_cookie,
     )
     register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id,
                          portal_origin=validated_origin)
