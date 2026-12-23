@@ -1,6 +1,6 @@
 // The files that the sample's Nora made and sent: one of each kind the page tells apart.
 import type { Schemas } from "../client";
-import { ago, ok, page, rooms } from "./common";
+import { ago, ok, page, roomRef, rooms } from "./common";
 import { samplePicture } from "./pictures";
 
 const as = (type: string, bytes: string) => `data:${type};base64,${btoa(bytes)}`;
@@ -30,11 +30,11 @@ export function sampleFile(key: string): string | null {
 }
 
 const items = (): Schemas["ExportItem"][] => [
-  { id: "file-trail", title: "peak-trail.pdf", kind: "link", media_type: "application/pdf", size: 182_000, platform: "signal", room: rooms.hikers.name, created_at: ago(20), revised: true },
-  { id: "file-view", title: "the-view-from-the-ridge.png", kind: "chat", media_type: "image/png", size: 1_240_000, platform: "signal", room: rooms.hikers.name, created_at: ago(26), revised: false },
-  { id: "file-tune", title: "two-notes.wav", kind: "chat", media_type: "audio/wav", size: 16_044, platform: "signal", room: rooms.hikers.name, created_at: ago(30), revised: false },
+  { id: "file-trail", title: "peak-trail.pdf", kind: "link", media_type: "application/pdf", size: 182_000, platform: "signal", room: roomRef(rooms.hikers), created_at: ago(20), revised: true },
+  { id: "file-view", title: "the-view-from-the-ridge.png", kind: "chat", media_type: "image/png", size: 1_240_000, platform: "signal", room: roomRef(rooms.hikers), created_at: ago(26), revised: false },
+  { id: "file-tune", title: "two-notes.wav", kind: "chat", media_type: "audio/wav", size: 16_044, platform: "signal", room: roomRef(rooms.hikers), created_at: ago(30), revised: false },
   { id: "file-kyoto", title: "kyoto-days.csv", kind: "chat", media_type: "text/csv", size: 4_100, platform: "portal", room: null, created_at: ago(24 * 2), revised: false },
-  { id: "file-photos", title: "every-photograph-of-the-flat-before-the-painters-came-and-after-they-left.zip", kind: "link", media_type: "application/zip", size: 21_600_000, platform: "whatsapp", room: rooms.flat.name, created_at: ago(24 * 16), revised: false },
+  { id: "file-photos", title: "every-photograph-of-the-flat-before-the-painters-came-and-after-they-left.zip", kind: "link", media_type: "application/zip", size: 21_600_000, platform: "whatsapp", room: roomRef(rooms.flat), created_at: ago(24 * 16), revised: false },
 ];
 export const files = (): Schemas["computer_exports.list"] => ok(page(items(), "created_at desc,id"));
 export function fileItem(id: string): Schemas["computer_exports.item"] | null {

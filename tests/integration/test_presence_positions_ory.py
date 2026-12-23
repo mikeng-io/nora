@@ -393,7 +393,7 @@ async def _assert_drift_and_outages(
     store.before_release = _drop_b_circle
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_drop_c:
         assert r_drop_c.status == 200
-        ids = {i["person_id"] for i in (await r_drop_c.json())["payload"]["items"]}
+        ids = {i["person"]["id"] for i in (await r_drop_c.json())["payload"]["items"]}
         assert "person_b_planted_404" not in ids and "person_a_viewer" in ids
 
     # 3. Access gained mid-read: B rejoins circle observation -> 503.
@@ -414,7 +414,7 @@ async def _assert_drift_and_outages(
     store.before_release = _drop_b_roster
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_drop_r:
         assert r_drop_r.status == 200
-        ids = {i["person_id"] for i in (await r_drop_r.json())["payload"]["items"]}
+        ids = {i["person"]["id"] for i in (await r_drop_r.json())["payload"]["items"]}
         assert "person_b_planted_404" not in ids
 
     # Restore B to roster, then retract ROOM_LOC view statement mid-read -> empty ok.
@@ -481,7 +481,7 @@ async def _assert_initial_read_and_leaks(
             assert resp.headers.get("Cache-Control") == "no-store"
             body = await resp.json()
 
-    by_id = {item["person_id"]: item for item in body["payload"]["items"]}
+    by_id = {item["person"]["id"]: item for item in body["payload"]["items"]}
     assert set(by_id) == {
         "person_a_viewer",
         "person_b_planted_404",

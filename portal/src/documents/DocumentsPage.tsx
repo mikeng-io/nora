@@ -72,7 +72,7 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
     <li className="leaf">
       <div ref={box} className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{near && read.isPending && <Waiting what={d.title} like="words" many={5} />}{!read.isPending && !whole && <div className="nocopy"><Cut /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
-      <span className="small soft">{dotted([d.room, clock(d.updated_at), !read.isPending && !whole && t("documents.noPreview")])}</span>
+      <span className="small soft">{dotted([d.room && (d.room.name ?? t("room.unnamed")), clock(d.changed_at), !read.isPending && !whole && t("documents.noPreview")])}</span>
     </li>
   );
 }
@@ -89,7 +89,7 @@ function Files() {
                 <span className="tile"><Icon className="i" aria-hidden="true" /></span>
                 <div>
                   <b className="filename" dir="auto">{f.title}</b>
-                  <div className="small soft">{dotted([t(name), size(f.size), f.room, clock(f.created_at)])}</div>
+                  <div className="small soft">{dotted([t(name), size(f.size), f.room && (f.room.name ?? t("room.unnamed")), clock(f.created_at)])}</div>
                 </div>
               </Link>
             </li>

@@ -26,7 +26,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import MAX_PAGE_LIMIT
 from nora.domain.authentication import PersonSession
-from nora.domain.identity import Identifier
+from nora.domain.identity import Identifier, room_handle
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -411,16 +411,16 @@ async def test_claims_shaping_filtering_ordering_cap_and_source_authors(
     assert by_id["c-guess"]["room"] is None
     assert by_id["c-guess"]["verdict"] == "confirmed"
     assert by_id["c-guess"]["prediction"] == "Runs before 8am"
-    assert by_id["c-guess"]["window_end"] is not None
+    assert by_id["c-guess"]["until"] is not None
 
-    assert by_id["c-tie-a"]["room"] == "Kitchen"
+    assert by_id["c-tie-a"]["room"] == {"id": room_handle(":".join(ROOM_A)), "name": "Kitchen"}
     assert by_id["c-tie-a"]["from_direct_room"] is False
     sources = by_id["c-tie-a"]["sources"]
     assert len(sources) == 3  # unseen citation dropped, never counted
-    assert sources[0]["said_by"] == {"id": "bob", "name": "Bob"}
-    assert sources[1]["said_by"] is None  # suspended
-    assert sources[2]["said_by"] is None  # identity held
-    assert sources[0]["said_at"] == t1.isoformat().replace("+00:00", "Z")
+    assert sources[0]["sent_by"] == {"id": "bob", "name": "Bob"}
+    assert sources[1]["sent_by"] is None  # suspended
+    assert sources[2]["sent_by"] is None  # identity held
+    assert sources[0]["sent_at"] == t1.isoformat().replace("+00:00", "Z")
 
     assert by_id["c-disputed"]["state"] == "disputed"
     assert by_id["c-disputed"]["disputed_at"] == t3.isoformat().replace("+00:00", "Z")
@@ -527,8 +527,8 @@ async def test_room_labels_are_coordinate_masked_and_screened_under_both_modes(
     assert "12.3456" not in raw
 
     by_id = {item["id"]: item for item in body["payload"]["items"]}
-    assert by_id["c-room-coord"]["room"] == "Base [location withheld]"
-    assert by_id["c-room-canary"]["room"] is None
+    assert by_id["c-room-coord"]["room"]["name"] == "Base [location withheld]"
+    assert by_id["c-room-canary"]["room"]["name"] is None
 
 
 async def test_unknown_and_unreadable_units_are_byte_equal_nothing_found(

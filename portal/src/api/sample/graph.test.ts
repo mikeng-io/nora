@@ -87,8 +87,8 @@ test("what people said outside a room the viewer is in has no words, and what sh
 test("every matter Threads lists is there and open, and leads to its thread by the same name", () => {
   const open = read({ open: true });
   for (const th of sampleThreads(new Date())) {
-    expect(open).toContain(th.id);
-    expect(of.get(th.id)).toMatchObject({ thread: th.id, text: th.text });
+    expect(open).toContain(th.anchor);
+    expect(of.get(th.anchor)).toMatchObject({ thread: th.id, text: th.text });
   }
 });
 

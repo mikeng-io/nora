@@ -1,4 +1,5 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet } from "@tanstack/react-router";
+import { sampled } from "./api/demo";
 import { CirclePage, type CircleSearch } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
@@ -31,12 +32,17 @@ const root = createRootRoute({ staticData: { called: "lost.title" }, component: 
 
 /* Without signing in: sign-in, approving a client, and the fixed legal text. */
 const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", staticData: { called: "signin.go" }, component: SignIn });
-const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, component: Approve });
+/** What it asks for is invented, so outside the sample there is no such page. */
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: Approve });
 const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <Legal page="privacy" /> });
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
 
 /* Signed in: every place inside the frame. */
-const frame = createRoute({ getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame });
+const frame = createRoute({
+  getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame,
+  /** `?talk` on any page opens the conversation with it, and says nothing else. */
+  validateSearch: (s: Record<string, unknown>): { talk?: true } => ("talk" in s ? { talk: true } : {}),
+});
 
 /** Which of their groups a page shows. */
 const ofUnit = (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {});
@@ -155,7 +161,8 @@ const routeTree = root.addChildren([
 
 export const router = createRouter({
   routeTree,
-  defaultViewTransition: true,
+  // A step that stays on the page, as opening the conversation over it is, is no change of pages.
+  defaultViewTransition: { types: ({ hrefChanged }) => (hrefChanged ? [] : false) },
   defaultNotFoundComponent: NoPage,
   defaultErrorComponent: Broken,
 });

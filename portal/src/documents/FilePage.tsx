@@ -41,7 +41,7 @@ function Opened({ file: f }: { file: Schemas["ExportDetail"] }) {
         <div>
           <h1 dir="auto">{f.title}</h1>
           <p className="soft">{dotted([t(name), size(f.size)])}</p>
-          <p className="soft">{f.room ? t("file.madeFor", { room: f.room, when }) : t("file.made", { when })}{f.revised && t("join.sentences") + t("file.revised")}</p>
+          <p className="soft">{f.room?.name ? t("file.madeFor", { room: f.room.name, when }) : t("file.made", { when })}{f.revised && t("join.sentences") + t("file.revised")}</p>
         </div>
         {url && !gone && <div className="does">
           {!failed && opensAlone(f.media_type) && <a className="b" href={url} target="_blank" rel="noreferrer"><ExternalLink className="i" aria-hidden="true" />{t("file.open")}</a>}

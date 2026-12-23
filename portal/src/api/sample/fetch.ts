@@ -33,8 +33,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
   ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["POST", /^\/v1\/management\/queries$/, async (_m, r) => {
-    const { within, q, cursor, limit } = (await r.json()) as { within: string; q: string; cursor: string | null; limit: number };
-    return paged(holderList(within, { named: q, cursor, limit }));
+    const { within, words, cursor, limit } = (await r.json()) as { within: string; words: string; cursor: string | null; limit: number };
+    return paged(holderList(within, { named: words, cursor, limit }));
   }],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
@@ -55,8 +55,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { query: string; state: string };
-    return json(merged.documentSearch(body.query, body.state));
+    const body = (await r.json()) as { words: string; state: string };
+    return json(merged.documentSearch(body.words, body.state));
   }],
   ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
   ["GET", /^\/v1\/files\/exports$/, () => json(files())],
@@ -88,7 +88,7 @@ export const routes: [string, RegExp, Handler][] = [
       return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
     }
     const { line, at } = sampleSay(said);
-    return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
+    return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
   ["GET", /^\/v1\/music\/songs$/, () => json(sampleMusic.songs())],

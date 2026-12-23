@@ -78,8 +78,8 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
       {shown && (
         <>
           <div className="meta tools">
-            {d?.room && <span className="tag">{d.room}</span>}
-            {!old && d && <span>{t("documents.updated", { time: clock(d.updated_at) })}</span>}
+            {d?.room && <span className="tag">{d.room.name ?? t("room.unnamed")}</span>}
+            {!old && d && <span>{t("documents.updated", { time: clock(d.changed_at) })}</span>}
             <span className="does">
               {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
               {root && <button type="button" className="b sm" onClick={() => void print()}><Printer className="i" aria-hidden="true" />{t(busy ? "document.preparing" : "document.print")}</button>}
@@ -113,7 +113,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
                         <Link className="ev" to="/documents/$id" params={{ id }} search={today ? {} : { version: r.revision }} aria-current={r.revision === (old ? version : d?.revision) || undefined}>
                           <div>
                             <div>{t("document.version", { version: r.revision })}</div>
-                            <div className="small soft">{parts([t(r.written_by === "nora" ? "document.byNora" : "document.byPerson"), clock(r.recorded_at)])}</div>
+                            <div className="small soft">{parts([t(r.author === "nora" ? "document.byNora" : "document.byPerson"), clock(r.recorded_at)])}</div>
                           </div>
                           {today && <span className="tag">{t("document.current")}</span>}
                         </Link>
