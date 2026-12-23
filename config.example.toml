@@ -809,7 +809,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
 
 # sign_in_providers = ["discord"]   # platforms whose own sign-in opens the portal; none by default.
-# Give Kratos the client first: deploy/ory/kratos/providers.example.yaml. Telegram cannot be one.
+# Set Kratos up first: "Signing in with Discord" in docs/operations/ory.md. Telegram cannot be one.
 
 # [identity.provisioning.community_bridge]
 # token_env = "NORA_COMMUNITY_PROVISIONING_TOKEN"  # private secret reference

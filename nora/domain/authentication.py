@@ -147,6 +147,12 @@ class OpenedSession:
 ProviderAccounts = frozenset[tuple[str, str]]
 
 
+#: The details that name what does not pass by itself: a provider the authority does not have,
+#: and an account that already signs somebody else in.
+PROVIDER_NOT_CONFIGURED = "provider-not-configured"
+HELD_BY_ANOTHER = "held-by-another"
+
+
 @dataclass(frozen=True)
 class ProviderFlow:
     """One sign-in waiting at the provider. `exchange_code` stays with the browser that began."""
@@ -162,3 +168,19 @@ class HeldAccounts:
 
     accounts: ProviderAccounts
     changed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ProviderIdentity:
+    """Where one person's provider accounts are kept, and which ones are."""
+
+    identity_id: str
+    accounts: ProviderAccounts
+
+
+@dataclass(frozen=True)
+class SessionCodes:
+    """The two halves that together are worth one session's token."""
+
+    exchange_code: str = field(repr=False)
+    return_code: str = field(repr=False)

@@ -234,7 +234,7 @@ def build_public_door(
     steps = (sign_in_steps(sign_in) if sign_in is not None
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
-    close_hooks = (sign_in.close,) if sign_in is not None else ()
+    close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
 
     app = build_door(
         routes=routes,

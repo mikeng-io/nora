@@ -15,8 +15,16 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import aiohttp
 
-from nora.domain.authentication import HeldAccounts, ProviderAccounts, ProviderFlow
-from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
+from nora.domain.authentication import (
+    HELD_BY_ANOTHER,
+    PROVIDER_NOT_CONFIGURED,
+    HeldAccounts,
+    ProviderAccounts,
+    ProviderFlow,
+    ProviderIdentity,
+    SessionCodes,
+)
+from nora.domain.managed import Outcome, complete, denied, unavailable
 from nora.infra.ory.http import HttpResult, HttpStatus, request
 from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
 
@@ -105,18 +113,18 @@ class KratosProviderClient:
         sent = await self._public(
             "POST", "self-service", "login", params={"flow": flow_id},
             json_body={"method": "oidc", "provider": provider},
-            expected={422: HttpStatus.OK})
+            expected={422: HttpStatus.OK, 404: HttpStatus.ABSENT})
+        if sent.status is HttpStatus.ABSENT:  # it has no such provider, or signs in at none
+            return unavailable(PROVIDER_NOT_CONFIGURED), None
         url = sent.body.get("redirect_browser_to") if isinstance(sent.body, dict) else None
         if sent.status is not HttpStatus.OK or not isinstance(url, str) or not url:
             return unavailable(sent.detail), None
         return complete(), ProviderFlow(flow_id=flow_id, exchange_code=exchange_code, url=url)
 
-    async def finish(
-        self, provider: str, *, flow_id: str, exchange_code: str, code: str, state: str,
-    ) -> tuple[Outcome, str | None]:
-        """Hand Kratos the provider's answer, then trade the code pair for the session's token."""
+    async def answer(self, *, flow_id: str, code: str, state: str) -> tuple[Outcome, str | None]:
+        """Hand Kratos what the provider sent back; the second code of the session it opened."""
         back = await self._public(
-            "GET", "self-service", "methods", "oidc", "callback", provider,
+            "GET", "self-service", "methods", "oidc", "callback",
             params={"code": code, "state": state},
             expected={303: HttpStatus.OK, 400: HttpStatus.CONFLICT,
                       **dict.fromkeys((401, 403, 404, 410), HttpStatus.DENIED)})
@@ -125,9 +133,13 @@ class KratosProviderClient:
         returned = parse_qs(urlsplit(back.location or "").query).get("code", [])
         if len(returned) != 1:
             return await self._why(flow_id), None
+        return complete(), returned[0]
+
+    async def session_token(self, codes: SessionCodes) -> tuple[Outcome, str | None]:
+        """Trade the code pair for the session's token; Kratos answers it again when asked."""
         traded = await self._public(
             "GET", "sessions", "token-exchange",
-            params={"init_code": exchange_code, "return_to_code": returned[0]},
+            params={"init_code": codes.exchange_code, "return_to_code": codes.return_code},
             expected={200: HttpStatus.OK, 404: HttpStatus.DENIED})
         if traded.status is not HttpStatus.OK:
             return _refused(traded), None
@@ -148,9 +160,8 @@ class KratosProviderClient:
             return denied("refused")
         return unavailable("sign-in-unfinished")
 
-    async def _identity(
-        self, person_id: str,
-    ) -> tuple[Outcome, tuple[str, HeldAccounts] | None]:
+    async def accounts_of(self, person_id: str) -> tuple[Outcome, HeldAccounts | None]:
+        """The accounts that sign this person in, and when they last changed."""
         result = await request(
             self.session, "GET",
             _path(self.admin_url, "admin", "identities", "by", "external", person_id),
@@ -162,17 +173,12 @@ class KratosProviderClient:
         parsed = _parse_held(result.body) if result.status is HttpStatus.OK else None
         if parsed is None or parsed[0] != person_id:
             return unavailable(result.detail), None
-        return complete(), (parsed[1], parsed[2])
+        return complete(), parsed[2]
 
-    async def accounts_of(self, person_id: str) -> tuple[Outcome, HeldAccounts | None]:
-        """The accounts that sign this person in, and when they last changed."""
-        outcome, found = await self._identity(person_id)
-        return outcome, None if found is None else found[1]
-
-    async def all_accounts(self) -> tuple[Outcome, Mapping[str, ProviderAccounts] | None]:
+    async def all_accounts(self) -> tuple[Outcome, Mapping[str, ProviderIdentity] | None]:
         """Every identity's accounts by external id, read to the last page or not at all."""
         # ponytail: reads every identity each time; ask by account when there are thousands.
-        everybody: dict[str, ProviderAccounts] = {}
+        everybody: dict[str, ProviderIdentity] = {}
         params = {"include_credential": "oidc", "page_size": str(_PAGE_SIZE)}
         while True:
             result = await request(
@@ -185,23 +191,19 @@ class KratosProviderClient:
                 parsed = _parse_held(entry)
                 if parsed is None:
                     return unavailable("malformed-body"), None
-                if parsed[0] is not None and parsed[2].accounts:
-                    everybody[parsed[0]] = parsed[2].accounts
+                if parsed[0] is not None:
+                    everybody[parsed[0]] = ProviderIdentity(parsed[1], parsed[2].accounts)
             following = _NEXT.search(result.link or "")
             token = unquote(following.group(1)) if following else None
             if token is None or token == params.get("page_token"):
                 return complete(), everybody
             params = {**params, "page_token": token}
 
-    async def set_accounts(self, person_id: str, accounts: ProviderAccounts) -> Outcome:
-        """Replace the accounts that sign this person in, and confirm them. Kratos keeps the
-        identity's other credentials; an account another identity holds is a conflict."""
-        outcome, found = await self._identity(person_id)
-        if found is None:
-            return outcome
-        identity, held = found
-        if held.accounts == accounts:
-            return complete()
+    async def replace_accounts(
+        self, identity_id: str, *, person_id: str, accounts: ProviderAccounts,
+    ) -> Outcome:
+        """One call: Kratos answers with the identity as written, its other credentials kept. An
+        account another identity holds is a conflict."""
         named = sorted(accounts)
         change: dict[str, Any] = {"op": "remove", "path": "/credentials/oidc"}
         if named:
@@ -210,12 +212,37 @@ class KratosProviderClient:
                 "config": {"providers": [
                     {"provider": p, "subject": subject} for p, subject in named]}}}
         result = await request(
-            self.session, "PATCH", _path(self.admin_url, "admin", "identities", identity),
+            self.session, "PATCH", _path(self.admin_url, "admin", "identities", identity_id),
             json_body=[change], api_key=self.api_key, timeout_seconds=self.timeout_seconds,
             expected={200: HttpStatus.OK, 409: HttpStatus.CONFLICT})
         if result.status is HttpStatus.CONFLICT:
-            return denied("held-by-another")
-        outcome, found = await self._identity(person_id)
-        if outcome.status is OutcomeStatus.COMPLETE and found is not None:
-            return complete() if found[1].accounts == accounts else unavailable("not-applied")
-        return outcome
+            return denied(HELD_BY_ANOTHER)
+        written = _parse_held(result.body) if result.status is HttpStatus.OK else None
+        if written is None:
+            return unavailable(result.detail)
+        applied = written[0] == person_id and written[2].accounts == accounts
+        return complete() if applied else unavailable("not-applied")
+
+    async def remove_stranger(self, provider: str, account: str) -> Outcome:
+        """Remove the identity holding this account when it has no external id: somebody who
+        registered at Kratos by themselves. One with an external id is never touched."""
+        found = await request(
+            self.session, "GET", _path(self.admin_url, "admin", "identities"),
+            params={"credentials_identifier": f"{provider}:{account}",
+                    "include_credential": "oidc"},
+            api_key=self.api_key, timeout_seconds=self.timeout_seconds,
+            expected={200: HttpStatus.OK})
+        if found.status is not HttpStatus.OK or not isinstance(found.body, list):
+            return unavailable(found.detail)
+        if not found.body:
+            return complete()
+        holder = _parse_held(found.body[0]) if len(found.body) == 1 else None
+        if holder is None or (provider, account) not in holder[2].accounts:
+            return unavailable("holder-unread")
+        if holder[0] is not None:
+            return denied(HELD_BY_ANOTHER)
+        removed = await request(
+            self.session, "DELETE", _path(self.admin_url, "admin", "identities", holder[1]),
+            api_key=self.api_key, timeout_seconds=self.timeout_seconds,
+            expected={204: HttpStatus.OK, 404: HttpStatus.OK})
+        return complete() if removed.status is HttpStatus.OK else unavailable(removed.detail)

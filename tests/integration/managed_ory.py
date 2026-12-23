@@ -9,10 +9,11 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -261,9 +262,12 @@ class _Kratos:
 
 
 @contextmanager
-def kratos_service(config_dir: Path | None = None) -> Iterator[_Kratos]:
+def kratos_service(
+    config_dir: Path | None = None, environment: Mapping[str, str] = MappingProxyType({}),
+) -> Iterator[_Kratos]:
     """Disposable pinned Kratos container on dynamic loopback ports, optionally mounted
-    with a test-only configuration directory (leaving `deploy/ory/` untouched)."""
+    with a test-only configuration directory (leaving `deploy/ory/` untouched), and with
+    settings from the environment as an installation gives them."""
     tag = f"nora-mit-{uuid.uuid4().hex[:10]}"
     name = f"{tag}-kratos"
     root = Path(__file__).resolve().parents[2]
@@ -286,6 +290,7 @@ def kratos_service(config_dir: Path | None = None) -> Iterator[_Kratos]:
                 "-e", "DSN=sqlite:///home/ory/data/kratos.db?_fk=true",
                 "-e", "SERVE_PUBLIC_HOST=0.0.0.0",
                 "-e", "SERVE_ADMIN_HOST=0.0.0.0",
+                *(part for item in environment.items() for part in ("-e", "=".join(item))),
                 "-p", "127.0.0.1:0:4433", "-p", "127.0.0.1:0:4434",
                 KRATOS_IMAGE, "serve", "--dev", "-c",
                 "/etc/kratos/kratos.dev.yaml")

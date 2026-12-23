@@ -33,7 +33,8 @@ class ProviderResponse(BaseModel):
         description="Kept by this browser alone until the provider sends it back.")
     url: str = Field(
         description="The provider's page to send the browser to. It comes back to the portal at "
-        "`/self-service/methods/oidc/callback/{provider}`, with `code` and `state`, or `error`.")
+        "`/self-service/methods/oidc/callback`, with `code` and `state`, or `error`. That page "
+        "takes them out of the address at once and sends no referrer.")
 
 
 class ProviderSessionRequest(_Closed):

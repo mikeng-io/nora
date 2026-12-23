@@ -1,0 +1,27 @@
+# Lets the installed Kratos sign people in with Discord. Only for an installation that wants it:
+# copy this file to `compose.d/` under the runtime root. The guide is docs/operations/ory.md.
+services:
+  kratos:
+    # The release adds its own definition after this file, and its image wins.
+    image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+    networks: [kratos-out]
+    environment:
+      # At `info` Kratos writes the provider's address, its `state` included.
+      LOG_LEVEL: warning
+      # Kratos's own default lets anybody in.
+      SELFSERVICE_FLOWS_REGISTRATION_ENABLED: "false"
+      SELFSERVICE_METHODS_OIDC_ENABLED: "true"
+      # The portal's exact origin: the provider sends the browser back there, never here.
+      SELFSERVICE_METHODS_OIDC_CONFIG_BASE_REDIRECT_URI: https://portal.example
+      # `id` is Nora's name for the platform. Without `pkce: force` Kratos uses no proof key at
+      # Discord. `mapper_url` is required and used for nobody: `{identity: {traits: {}}}`.
+      SELFSERVICE_METHODS_OIDC_CONFIG_PROVIDERS: >-
+        [{"id": "discord", "provider": "discord",
+        "client_id": "${DISCORD_CLIENT_ID:?set it in secret.toml}",
+        "client_secret": "${DISCORD_CLIENT_SECRET:?set it in secret.toml}",
+        "scope": ["identify"], "pkce": "force",
+        "mapper_url": "base64://e2lkZW50aXR5OiB7dHJhaXRzOiB7fX19"}]
+
+networks:
+  # The `ory` network has no way out, and Kratos asks Discord itself. Nothing else joins this one.
+  kratos-out: {}
