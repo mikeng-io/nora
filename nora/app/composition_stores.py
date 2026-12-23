@@ -273,14 +273,13 @@ class OtpWiring:
 
 def code_service(
     cfg: Any, engine: Any, *, secret: bytes, persons: Any, doctrine_store: Any, metrics: Any,
-    adapters: Mapping[str, Any], records: Any, identity: Any = None,
+    adapters: Mapping[str, Any], records: Any, bindings: Any = None, registry: Any = None,
 ) -> OtpService:
     """The code service under the installation's key and caps, the same in every process that
-    records a request or sends its code. `identity` holds the managed bindings and registry."""
+    records a request or sends its code. `bindings` and `registry` are managed identity's."""
     return OtpService(
         store=SqlOtpStore(engine),
-        bindings=None if identity is None else identity.bindings,
-        registry=None if identity is None else identity.registry,
+        bindings=bindings, registry=registry,
         persons=persons, adapters=adapters, records=records,
         doctrine_store=doctrine_store, canary=cfg.doctrine.canary, metrics=metrics,
         secret=secret, ttl=timedelta(seconds=cfg.otp.ttl_seconds),
@@ -299,10 +298,12 @@ def build_otp(
     otp_api_token = ""
     if cfg.otp.enabled:
         otp_secret, otp_api_token = _otp_secrets(cfg)
+        managed = identity_services if cfg.identity.backend == "managed" else None
         otp = code_service(
             cfg, engine, secret=otp_secret, persons=persons, doctrine_store=doctrine_store,
             metrics=metrics, adapters=dict(registry.adapters), records=audit,
-            identity=identity_services if cfg.identity.backend == "managed" else None,
+            bindings=None if managed is None else managed.bindings,
+            registry=None if managed is None else managed.registry,
         )
     return OtpWiring(otp=otp, otp_api_token=otp_api_token)
 

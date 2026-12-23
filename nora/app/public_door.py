@@ -45,11 +45,13 @@ from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.documents import SqlDocumentStore
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
@@ -66,8 +68,10 @@ from nora.people import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
+    from nora.app.otp import OtpService
     from nora.config import Config
     from nora.doctrine.loader import DoctrineStore
+    from nora.domain.managed_ports import BindingStore
     from nora.domain.ports import BlobStore
     from nora.people import ManagedServices
     from nora.policy import Policy
@@ -157,8 +161,8 @@ async def open_door_parts(
     owned: list[Close] = []
     try:
         if shared is None:
-            shared = await _own_shared(cfg, engine, policy, owned)
-        return _parts(cfg, engine, policy, database_url, shared, tuple(owned))
+            shared = await _own_shared(cfg, engine, policy, database_url, owned)
+        return _parts(cfg, engine, policy, database_url, shared, owned)
     except BaseException:
         with contextlib.suppress(Exception):  # each close failure is logged; the cause is raised
             await close_each(reversed(owned))
@@ -166,7 +170,7 @@ async def open_door_parts(
 
 
 async def _own_shared(
-    cfg: Config, engine: AsyncEngine, policy: Policy, owned: list[Close],
+    cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, owned: list[Close],
 ) -> SharedParts:
     session = aiohttp.ClientSession()
     owned.append(session.close)
@@ -180,6 +184,7 @@ async def _own_shared(
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
             recognition_erasers=recognition_erasers(),
+            lock_engine=_one_connection(cfg, database_url, "nora_public_door_lock", owned),
         )
     except ValueError:
         raise PublicDoorError(
@@ -193,8 +198,19 @@ async def _own_shared(
                        session=session)
 
 
+def _one_connection(cfg: Config, database_url: str, name: str, owned: list[Close]) -> AsyncEngine:
+    """One connection beside the requests' pool, for work that must not wait for that pool."""
+    seconds = cfg.api.public.statement_timeout_seconds
+    engine = create_sql_engine(
+        database_url, pool_size=1, pool_timeout=seconds,
+        session_settings={"statement_timeout": str(int(seconds * 1000)), "application_name": name})
+    owned.append(engine.dispose)
+    return engine
+
+
 def _sign_in(
     cfg: Config, engine: AsyncEngine, shared: SharedParts, opener: KratosSessionOpener,
+    database_url: str, owned: list[Close],
 ) -> CodeSignIn | None:
     """The sign-in steps while `[otp]` is on; the Nora that holds the platform makes the code."""
     if not cfg.otp.enabled:
@@ -204,11 +220,17 @@ def _sign_in(
         log.warning("public door: the sign-in steps are unavailable, [otp] secret_env is unset")
         return None
     managed = shared.managed
-    codes = code_service(
-        cfg, engine, secret=secret.encode(), persons=EmptyPersons(),
-        doctrine_store=shared.doctrine, metrics=shared.metrics, adapters={}, records=None,
-        identity=managed)
-    return CodeSignIn(codes=codes, opener=opener,
+
+    def _codes(engine: AsyncEngine, bindings: BindingStore) -> OtpService:
+        return code_service(
+            cfg, engine, secret=secret.encode(), persons=EmptyPersons(),
+            doctrine_store=shared.doctrine, metrics=shared.metrics, adapters={}, records=None,
+            bindings=bindings, registry=managed.registry)
+
+    # Recording takes longer for a registered account, so it takes nothing a request waits for.
+    beside = _one_connection(cfg, database_url, "nora_public_door_codes", owned)
+    return CodeSignIn(codes=_codes(engine, managed.bindings), opener=opener,
+                      requests=_codes(beside, SqlBindingStore(beside)),
                       account_sessions=AccountSessions(managed.bindings, managed.registry))
 
 
@@ -250,7 +272,7 @@ def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
 
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
-    owned: tuple[Close, ...],
+    owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "music", "people")}
@@ -274,7 +296,8 @@ def _parts(
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
         kratos_public=kratos_public,
         sign_in=_sign_in(cfg, engine, shared,
-                         KratosSessionOpener(public=kratos_public, admin=kratos_admin)),
+                         KratosSessionOpener(public=kratos_public, admin=kratos_admin),
+                         database_url, owned),
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -308,7 +331,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session),
-        owned=owned,
+        owned=tuple(owned),
     )
 
 

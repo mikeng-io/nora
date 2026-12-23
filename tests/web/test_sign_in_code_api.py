@@ -526,6 +526,37 @@ async def test_hanging_send_does_not_block_response_is_bounded_and_cancels_on_cl
     assert codes.cancelled == 2
 
 
+async def test_a_full_queue_of_code_requests_is_logged_once_and_once_when_it_is_free_again(
+    aiohttp_client: Any, caplog: pytest.LogCaptureFixture,
+) -> None:
+    codes = _StubSignInCodes()
+    app, _, _, _, _, _, _, _ = await _make_world(codes=codes, max_in_flight=2)
+    client = await aiohttp_client(app)
+
+    async def ask() -> None:
+        resp = await client.post("/v1/sign-in/code", headers={"Origin": PORTAL_ORIGIN},
+                                 json={"platform": "signal", "account": PHONE.value})
+        assert resp.status == 202
+
+    def said() -> list[str]:
+        return [f"{r.levelname} {r.getMessage()}" for r in caplog.records
+                if "code requests" in r.getMessage()]
+
+    once = ["WARNING sign-in code requests skipped: 2 are being recorded",
+            "INFO sign-in code requests taken again"]
+    with caplog.at_level(logging.INFO):
+        for fills in (1, 2):
+            codes.block_event = asyncio.Event()
+            for _ in range(5):
+                await ask()
+            assert said() == (once * fills)[:-1]
+            codes.block_event.set()
+            async with asyncio.timeout(30):
+                while said() != once * fills:  # noqa: ASYNC110 — said by a done task
+                    await asyncio.sleep(0)
+    assert len(codes.deliveries) == 4  # the skipped ones are not recorded later
+
+
 async def test_recording_failure_ends_the_session_kratos_just_opened(
     aiohttp_client: Any,
 ) -> None:
