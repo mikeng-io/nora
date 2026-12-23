@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import sys
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -19,14 +20,14 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
+from nora.infra.sql.schema import BRIDGE_WORK, OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
 from tests.integration.door_beside_nora_world import (
     ROOMS,
+    ROOT,
     UNIT,
     Beside,
     Person,
     Signal,
-    answers_on_signal,
     seed_person,
     set_secrets,
     until,
@@ -160,14 +161,18 @@ async def test_with_codes_off_both_sign_in_steps_are_unavailable_and_write_nothi
 
 
 class _Kept(logging.Handler):
-    """Every record any logger makes, formatted with its fields and its exception."""
+    """Every record any logger makes: its line, its exception and the fields it was given. A
+    record's own numbers, such as its time and thread, may hold any six digits."""
+
+    _OWN = frozenset(logging.makeLogRecord({}).__dict__)
 
     def __init__(self) -> None:
         super().__init__(logging.DEBUG)
         self.said: list[str] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.said.append(f"{logging.Formatter().format(record)} {record.__dict__}")
+        self.said.append(f"{logging.Formatter().format(record)} {record.args} "
+                         f"{ {k: v for k, v in record.__dict__.items() if k not in self._OWN} }")
 
 
 async def test_the_door_makes_no_code_and_the_one_nora_sends_is_in_no_row_log_span_or_answer(
@@ -269,39 +274,37 @@ async def test_known_unknown_and_capped_accounts_are_answered_alike_before_they_
     assert len(await world.rows(OTP_CHALLENGE)) == 2
 
 
-async def test_a_flooded_door_and_a_stopped_one_change_nothing_for_a_turn_on_signal(
-    beside: Any, ory: Any,
+async def test_a_nora_killed_between_her_line_and_her_turns_end_answers_once(
+    beside: Any, ory: Any, tmp_path: Path,
 ) -> None:
-    world = beside(statement_timeout_seconds=60)
-    engine = create_sql_engine(world.database_url)
-    try:
+    world, mark = beside(), tmp_path / "mark"
+    async with world.door() as door:
         async with world.nora() as nora:
-            async with world.door() as door, engine.connect() as watch:
-                person = await seed_person(nora.app.deps.managed_services, ory.kratos_admin)
-                _, asked = await door.ask_code(person.signal_uuid)
+            person = await seed_person(nora.app.deps.managed_services, ory.kratos_admin)
+            token = await world.sign_in(door, person)
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "tests.integration.nora_until_killed", world.config, mark,
+            cwd=ROOT)
+        try:
+            assert (await door.say(token, "Fixture?"))[0] == 200
 
-                async def _claimed() -> bool:
-                    return bool(await world.rows(OTP_CLAIM))
+            async def _stopped() -> bool:
+                assert process.returncode is None, "she ended before she was killed"
+                return mark.exists()
 
-                await until(_claimed)
-                most = int(await watch.scalar(sa.text("SHOW max_connections")))
-                async with engine.connect() as writer:
-                    # Everyone who is not signed in may redeem, and each redeem waits here.
-                    await writer.execute(sa.select(OTP_CHALLENGE.c.challenge_id).with_for_update())
-                    flood = [asyncio.ensure_future(door.redeem(asked["challenge_id"], f"{n:06d}"))
-                             for n in range(most + 20)]
-
-                    async def _full() -> bool:
-                        await watch.rollback()  # the activity view is read once per transaction
-                        waiting = await watch.scalar(sa.text(
-                            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                            "AND application_name = 'nora_public_door'"))
-                        return bool(waiting >= door.process.settings.pool_size)
-
-                    await until(_full)
-                    await answers_on_signal(world, nora, person, "nora fixture flooded")
-                    assert not any(redeem.done() for redeem in flood)
-                assert {status for status, _ in await asyncio.gather(*flood)} == {401}
-            await answers_on_signal(world, nora, person, "nora fixture stopped")
-    finally:
-        await engine.dispose()
+            await until(_stopped)
+        finally:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+        # Nothing told of her end, so the answer reads as being made until the lease is over.
+        assert await door.answer(token) == "working"
+        engine = create_sql_engine(world.database_url)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.update(BRIDGE_WORK).values(leased_until=sa.func.now()))
+        finally:
+            await engine.dispose()
+        async with world.nora():
+            await world.answered(door, token)
+    await _answered_once(world, "Fixture?")

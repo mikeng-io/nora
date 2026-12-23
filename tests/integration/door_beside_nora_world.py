@@ -35,7 +35,6 @@ from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.identity import Identifier
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
-from nora.domain.models import NormalizedMessage
 from nora.domain.resource_registry import room_address, unit_address
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
@@ -329,23 +328,6 @@ async def seed_person(managed: Any, kratos_admin: str) -> Person:
     assert changed.status.value == "complete", changed
     assert (await managed.authority.publish()).status.value == "complete"
     return Person(person, signal_uuid)
-
-
-async def answers_on_signal(world: Beside, nora: Nora, person: Person, body: str) -> None:
-    """The person tags Nora in the group, as her Signal listener hands it to her dispatcher, and
-    her reply goes out through Signal."""
-    background = nora.app.deps.background
-    loops = len(background)
-    await nora.app.deps.dispatcher.on_message(NormalizedMessage(
-        platform=GROUP[0], conversation_id=GROUP[1], conversation_type="group",
-        sender_id=person.signal_uuid, sender_name="Door Person",
-        timestamp=int(time.time() * 1000), body=body, raw={}, message_id=uuid.uuid4().hex))
-
-    async def _replied() -> bool:
-        # What the turn spawned has ended too, so nothing of it is cut short when she stops.
-        return bool(world.signal.said(f"reply-to-{body}")) and len(background) <= loops
-
-    await until(_replied)
 
 
 async def until(condition: Callable[[], Awaitable[bool]]) -> None:
