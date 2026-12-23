@@ -10,7 +10,6 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
-import { sampleHealth } from "./health";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -361,6 +360,5 @@ export const sampleProposed = {
     return complete;
   },
 
-  ...sampleHealth,
   ...sampleManage,
 };

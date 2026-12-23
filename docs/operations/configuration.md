@@ -280,11 +280,20 @@ change of access made in Nora can show here up to a minute late.
 
 `GET /v1/system/health` tells of the parts this file switches on: each enabled
 `[platforms]` entry, her work on messages where one of them has `mode = "bridge"`, `[presence]`,
-and online activity where Discord or `[online]` is on. Social reading is not among them yet.
+online activity where Discord or `[online]` is on, and always the model that `[llm]` answers people
+with. Social reading is not among them yet.
 Everyone signed in may read it, and [sees less of it](../design/web/status.md#who-sees-what) than
 whoever holds a management action. Her work on messages is what `/health` calls `bridge`: that they
-are taken up and worked on, not that her model answers. While the model fails it still reads `ok`. The
-door must be given the same file as Nora, or it tells of other parts than she runs. It reads only
+are taken up and worked on. While the model fails it still reads `ok`, and `model` is the part that
+says so.
+
+`model` is told [from her own turns](../design/web/status.md#whether-her-model-answers) and costs no
+call. It is `unavailable` when three minutes after the first failed turn no answer has come. A model
+that hangs is known to fail only when `[llm] timeout_seconds` is over, and one whose gateway answers
+400 to everything is not told of. After a start the last reading stands until it is five minutes old,
+then it is `unknown` until she first asks the model.
+
+The door must be given the same file as Nora, or it tells of other parts than she runs. It reads only
 the `source_health` rows: the list looks one day back, so a state older than that has
 `since: null`, and a part's interruptions go back 90 days.
 

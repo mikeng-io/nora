@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
-import { demo } from "../demo";
+import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { healthList, interruptionList } from "./health";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -34,6 +35,8 @@ export const routes: [string, RegExp, Handler][] = [
     const { within, q, cursor, limit } = (await r.json()) as { within: string; q: string; cursor: string | null; limit: number };
     return paged(holderList(within, { named: q, cursor, limit }));
   }],
+  ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
+  ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/graph\/holdings$/, async (_m, _r, url) => {
     const { holdings, holdingWords } = await told(), asked = url.searchParams, unit = asked.get("unit")!, ids = asked.get("ids");
@@ -108,7 +111,13 @@ export async function sampleFetch(input: Request): Promise<Response> {
   if (named && named !== people.you.id) return json({ error: "different_person" }, 403);
   for (const [method, pattern, handle] of routes) {
     const match = pattern.exec(url.pathname);
-    if (match && method === input.method) return handle(match, input, url);
+    if (!match || method !== input.method) continue;
+    // Who is here and in which rooms is known in any case, or there would be no page to look at.
+    if (!(method === "GET" || url.pathname.endsWith("/queries")) || /\/(identities|rooms)$/.test(url.pathname)) return handle(match, input, url);
+    const answer = await answered(() => handle(match, input, url));
+    const how = demo.answers.get();
+    if (!answer.ok || how === "now" || how === "late") return answer;
+    return how === "nothing" ? json(nothing()) : json({ outcome: "unavailable", when: new Date().toISOString(), payload: null }, 503);
   }
   return json({ error: "not in the sample" }, 404);
 }

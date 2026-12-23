@@ -5,8 +5,10 @@ import { CardView } from "../cards/CardView";
 import { parts, t } from "../i18n";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
+import { Nothing, Waiting } from "../shell/states";
 import { About, Composer } from "./Composer";
 import { still } from "../thread/pace";
+import { ReadNotice } from "../threads/ReadNotice";
 import { Rosette } from "../thread/Rosette";
 import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
@@ -16,7 +18,7 @@ import { Working } from "./Working";
 export default function Conversation({ onClose }: { onClose: () => void }) {
   const { sure } = session.use();
   const step = useProgress();
-  const { runtime, unavailable, over } = useConversation(useOffline() || !sure);
+  const { runtime, room, over } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">
@@ -31,7 +33,9 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
       </div>
       <ThreadPrimitive.Root className="talkin">
         <ThreadPrimitive.Viewport className="log" role="log" aria-live="polite" tabIndex={0} aria-label={t("talk.label")}>
-          {unavailable && <p className="note bad">{t("talk.unavailable")}</p>}
+          <ReadNotice error={room.error} what={t("read.talk")} />
+          {room.isPending && <Waiting what={t("read.talk")} like="talk" many={5} />}
+          {room.isSuccess && <ThreadPrimitive.Empty><Nothing>{t("talk.none")}</Nothing></ThreadPrimitive.Empty>}
           <AuiIf condition={(s) => s.thread.hasEarlier}>
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>

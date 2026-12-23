@@ -40,7 +40,7 @@ from tests.web.test_management_reach_api import (
 
 HEALTH = "/v1/system/health"
 PAST = f"{HEALTH}/platform.signal/interruptions"
-EVERY_PART = ("activity", "messages", "platform.signal", "positions")
+EVERY_PART = ("activity", "messages", "model", "platform.signal", "positions")
 CIRCLE, ACCOUNT, DETAIL = "c1", "generated-account-digest", "generated error text"
 _MOMENT = re.compile(r'"(when|trace|until)": (?:"[^"]*"|null)')
 
@@ -99,6 +99,8 @@ async def _recorded(door: Door) -> None:
     await door.write("signal", "", "up", *range(30, 12, -1))
     await door.write("signal", "", "down", *range(12, -1, -1))
     await door.write("messages", STATUS_SCOPE, "up", *range(30, 0, -1))
+    await door.write("model", STATUS_SCOPE, "up", *range(30, 3, -1))
+    await door.write("model", STATUS_SCOPE, "down", *range(3, -1, -1))
     await door.write("presence", CIRCLE, "banned", 10, 5)
     await door.write("activity.steam", STATUS_SCOPE, "ok", *range(30, 0, -1))
     for account in (ACCOUNT, "another"):
@@ -115,7 +117,7 @@ async def test_whoever_manages_anything_gets_the_same_answer(door: Door) -> None
 
     listed = json.loads((await door.get(HEALTH, "spaceadmin"))[1])["payload"]
     assert [(item["id"], item["state"], item["reason"]) for item in listed["items"]] == [
-        ("activity", "ok", None), ("messages", "ok", None),
+        ("activity", "ok", None), ("messages", "ok", None), ("model", "unavailable", None),
         ("platform.signal", "unavailable", None), ("positions", "unavailable", "refused")]
     assert {item["last_event_at"] for item in listed["items"]} == {None}
 
@@ -134,9 +136,10 @@ async def test_everyone_else_signed_in_is_shown_how_she_is_and_nothing_of_a_pers
         (await door.get(HEALTH, "spaceadmin"))[1])["payload"]["items"]}
     assert whole["positions"]["reason"] and whole["positions"]["since"], "there is more to it"
     items = [_shown("messages", "unavailable", whole["messages"]["since"]),
+             _shown("model", "unavailable", whole["model"]["since"]),
              _shown("platform.signal", "unavailable", whole["platform.signal"]["since"]),
              _shown("positions", "unavailable")]
-    assert items[0]["since"] and items[1]["since"]
+    assert all(item["since"] for item in items[:3])
     for person in ("viewer", "bob", "carol", "alice"):
         status, body = await door.get(HEALTH, person)
         assert (status, json.loads(body)["payload"]) == (
@@ -249,7 +252,7 @@ async def test_an_action_lost_while_it_was_asked_releases_nothing(door: Door, pa
 async def test_a_part_that_is_off_or_never_was_is_nothing_found(door: Door) -> None:
     await _recorded(door)
     await door.write("discord", "", "up", 1)
-    for part in ("platform.discord", "social", "presence", "model"):
+    for part in ("platform.discord", "social", "presence", "reflection"):
         for path in (f"{HEALTH}/{part}", f"{HEALTH}/{part}/interruptions"):
             status, body = await door.get(path, "spaceadmin")
             assert (status, json.loads(body)["outcome"]) == (200, "nothing_found")

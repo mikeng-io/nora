@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from nora.app.source_health import MESSAGES, STEADY_READING_INTERVAL_MS
+from nora.app.source_health import MESSAGES, MODEL, STEADY_READING_INTERVAL_MS
 from nora.domain.activity import POLL_SECONDS as ACTIVITY_POLL_SECONDS
 from nora.domain.api import (
     Caller,
@@ -94,6 +94,8 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
     parts = [RecordedPart(f"platform.{name}", (HealthTrack(name),), silence, silence,
                           everyone="state_and_since") for name in on]
+    parts.append(RecordedPart("model", (HealthTrack(MODEL, STATUS_SCOPE),), silence, silence,
+                              everyone="state_and_since"))
     if bridge_platforms(cfg.platforms):
         parts.append(RecordedPart(
             "messages", (HealthTrack(MESSAGES, STATUS_SCOPE),), silence, silence,
@@ -124,7 +126,8 @@ class RecordedHealthPart(BaseModel):
 
     id: str = Field(
         description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
-        "not whether her model answers), `positions` or `activity`.")
+        "not whether her model answers), `model` (whether it answers her), `positions` or "
+        "`activity`.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from nora.domain.model_answers import ModelAnswers
 from nora.domain.ports import AdapterHealth, SourceHealthLog
 from nora.domain.source_health import STATUS_SCOPE
 
@@ -21,10 +23,13 @@ log = logging.getLogger("nora.app.source_health")
 STALE_AFTER_SECONDS = 900.0
 # ponytail: a steady adapter contributes at most one reading per minute, whatever its state.
 STEADY_READING_INTERVAL_MS = 60_000
+_MINUTE_MS = 60_000
 #: How long whoever takes a reading waits for its row to be written.
 WRITE_TIMEOUT_SECONDS = 5.0
 #: The source of what is recorded of her work on messages, for the status read alone.
 MESSAGES = "messages"
+#: The same, of whether her model answers her.
+MODEL = "model"
 #: How often that is asked, as often as a platform is.
 SAMPLE_SECONDS = 10.0
 
@@ -64,25 +69,37 @@ class AdapterHealthRecorder:
         self._clock = clock
         self._last: dict[str, tuple[str, int]] = {}
 
-    async def sample(self, health: AdapterHealth, *, scope: str = "") -> None:
-        """Record a state change, or a steady state when its reading is due."""
+    async def sample(
+        self, health: AdapterHealth, *, scope: str = "", since: float | None = None,
+    ) -> None:
+        """Record a state change, or a steady state when its reading is due. A change known to have
+        begun at `since` is dated at the full minute after it, once that is over."""
         await self._transition(
             health.platform, scope, state_of(health, stale_after=self._stale_after), health.detail,
+            since=since,
         )
 
     async def unknown(self, platform: str, *, scope: str = "") -> None:
         """`health()` raised for `platform`."""
         await self._transition(platform, scope, "unknown", "health() raised")
 
-    async def _transition(self, platform: str, scope: str, state: str, detail: str) -> None:
+    async def _transition(
+        self, platform: str, scope: str, state: str, detail: str, *, since: float | None = None,
+    ) -> None:
         now = int(self._clock() * 1000)
-        last_state, last_at = self._last.get(platform, ("", now))
+        last_state, last_at = self._last.get(platform, ("", 0))
         steady = last_state == state
         if steady and now - last_at < STEADY_READING_INTERVAL_MS:
             return
+        at_ms = now
+        if since is not None and not steady:
+            # Not before a saved reading, or the history would tell of a change that was none.
+            at_ms = math.ceil(max(since * 1000, last_at) / _MINUTE_MS) * _MINUTE_MS
+            if at_ms > now:
+                return
         if await written_in_time(self._log.record(
             source=platform, scope=scope, event="poll" if steady else "transition",
-            outcome=state, at_ms=now, detail=detail,
+            outcome=state, at_ms=at_ms, detail=detail,
         ), platform, within=self._timeout):
             self._last[platform] = state, now
         else:
@@ -113,3 +130,18 @@ async def record_messages_forever(
         # First, for nothing has failed yet at a start, and one start after another would say `up`.
         await sleep(SAMPLE_SECONDS)
         await record_messages(health, recorder)
+
+
+async def record_model(answers: ModelAnswers, recorder: AdapterHealthRecorder) -> None:
+    """Record whether her model answers, or nothing while nobody can say."""
+    if (known := answers.known()) is not None:
+        answering, since = known
+        await recorder.sample(
+            AdapterHealth(MODEL, connected=answering), scope=STATUS_SCOPE, since=since)
+
+
+async def record_model_forever(answers: ModelAnswers, recorder: AdapterHealthRecorder) -> None:
+    """What is known goes on being recorded while she asks nothing."""
+    while True:
+        await record_model(answers, recorder)
+        await asyncio.sleep(SAMPLE_SECONDS)

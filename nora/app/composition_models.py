@@ -8,6 +8,7 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.composition_skills import skill_catalogue_source
 from nora.domain.learned_skills import LearnedSkillSource
+from nora.domain.model_answers import ModelAnswers
 from nora.skills.catalogue import SkillCatalogueSource
 
 """Model-lane wiring steps: clients, runners and limits."""
@@ -87,6 +88,7 @@ class RunnerWiring:
 
 def build_runner(
     cfg: Any, metrics: Any, models: Any, tier: Any, *, learned: LearnedSkillSource | None = None,
+    answers: ModelAnswers | None = None,
 ) -> RunnerWiring:
 
     skills = skill_catalogue_source(cfg, learned=learned)
@@ -101,6 +103,7 @@ def build_runner(
         # The process-wide registry, not a private one — `nora_tagtrace_
         # truncations_total` has to land where `/metrics` reads it.
         metrics=metrics,
+        answers=answers,
     )
     return RunnerWiring(runner=runner, skills=skills)
 

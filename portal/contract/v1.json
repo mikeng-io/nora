@@ -3796,7 +3796,7 @@
     "description": "One part of Nora as she last recorded it. No account, person, room or error text. A caller\nwho holds no management action is shown its `id` and `state`, and of some parts `since`; the\nrest is null.",
     "properties": {
      "id": {
-      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `positions` or `activity`.",
+      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`.",
       "title": "Id",
       "type": "string"
      },

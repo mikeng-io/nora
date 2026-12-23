@@ -72,6 +72,7 @@ async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_the
         nothing = {"reason": None, "last_event_at": None, "recorded_since": None}
         assert (status, body["payload"]["items"]) == (200, [
             {"id": "messages", "state": "unknown", "since": None, **nothing},
+            {"id": "model", "state": "unknown", "since": None, **nothing},
             {"id": "platform.signal", "state": "unavailable",
              "since": parts["platform.signal"]["since"], **nothing},
             {"id": "positions", "state": "unknown", "since": None, **nothing}])
