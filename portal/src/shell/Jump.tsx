@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Reaching, Spool } from "./icons";
+import { composing } from "./keys";
 import { matching, useNamed, type Known } from "./records";
 import { ReadNotice } from "../threads/ReadNotice";
 import { useManages } from "./session";
@@ -70,9 +71,10 @@ function Box() {
           placeholder={t("jump.placeholder")} value={text}
           onChange={(e) => (setText(e.target.value), setAt(0))}
           onKeyDown={(e) => {
+            if (composing(e.nativeEvent)) return;
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
             if (step) (e.preventDefault(), setAt((chosen + step + shown.length) % shown.length));
-            else if (e.key === "Enter" && !e.nativeEvent.isComposing) (e.preventDefault(), take(shown[chosen]));
+            else if (e.key === "Enter") (e.preventDefault(), take(shown[chosen]));
           }}
         />
         <kbd>esc</kbd>
