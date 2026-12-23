@@ -35,6 +35,8 @@ class ManagedOryConfig(BaseModel):
     # How recent a person's proof must be before an act that needs fresh proof
     # (docs/design/web/sign-in.md#fresh-proof).
     fresh_proof_seconds: float = Field(default=300.0, ge=30, le=900)
+    # Platforms whose own sign-in opens the portal. Kratos must hold the client of each.
+    sign_in_providers: tuple[Literal["discord"], ...] = ()
 
 
 class ProvisioningScopeConfig(BaseModel):

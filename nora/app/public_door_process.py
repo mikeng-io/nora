@@ -31,8 +31,10 @@ from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
+from nora.infra.version import VersionManifest
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import build_sampler, join_no_callers_trace, setup_process_tracing
 from nora.persons import PersonsError
 from nora.policy import PolicyError
 from nora.web.v1.responses import unavailable_auth
@@ -58,6 +60,25 @@ Probe = Callable[[], Awaitable[bool]]
 
 class PublicDoorStartupError(Exception):
     """The door will not start with this configuration; the message names the setting."""
+
+
+def start_tracing(cfg: Config) -> None:
+    """Send the door's server spans where `[obs.tracing]` says, as the service `public-door`. A
+    fault costs the traces, never the door."""
+    join_no_callers_trace()  # first: an answer names its trace while none is sent as well
+    tracing = cfg.obs.tracing
+    if not tracing.enabled:
+        return
+    try:
+        running = VersionManifest().current().entry
+        setup_process_tracing(
+            sampler=build_sampler(), service_name="public-door", exporter=tracing.exporter,
+            endpoint=tracing.endpoint, headers_env=tracing.headers_env,
+            credentials=cfg.credentials,
+            service_version=running.version if running is not None else "",
+            environment=cfg.obs.errors.environment, strangers_call=True)
+    except Exception as exc:  # noqa: BLE001 — its own words may hold the address
+        log.warning("public door: tracing is off, its setup failed (%s)", type(exc).__name__)
 
 
 def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
@@ -307,13 +328,15 @@ class PublicDoorProcess:
         log.info("public door listening on port %s", self.port)
 
     async def run(self) -> None:
-        """Start, then reload policy and identity and ask readiness again until cancelled."""
+        """Start, then reload policy and identity, ask readiness again and keep the accounts that
+        sign people in, until cancelled."""
         await self.start()
         if self.reload is None or self.readiness is None:
             raise RuntimeError("the public door did not start")
         loop = asyncio.get_running_loop()
         self._tasks = (loop.create_task(self._reloading(self.reload)),
-                       loop.create_task(self.readiness.run(self._readiness_seconds)))
+                       loop.create_task(self.readiness.run(self._readiness_seconds)),
+                       loop.create_task(self.parts.providers.run()))
         await asyncio.gather(*self._tasks)
 
     async def _reloading(self, reload: ReloadFiles) -> None:

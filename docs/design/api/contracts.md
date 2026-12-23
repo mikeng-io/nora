@@ -64,7 +64,7 @@ of several owners; a collection is never shared by two.
 | | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | `identities`, `accounts`, `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, `link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, and [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries) | people |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
-| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues` | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
+| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
@@ -116,6 +116,10 @@ document](conventions.md#versions) holds each one's shape.
   switched off is empty. It names no setting, host or version, and never says whether a
   credential is there. Ways to sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
+- In `system`, *page faults* are told and never read: a page of the web app says that it broke,
+  in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
+  to the error service her own errors go to only where the operator switched that on, without who
+  sent them or from where.
 - In `management`, *rooms* are the group rooms the caller may view. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those

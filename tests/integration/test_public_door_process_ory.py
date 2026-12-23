@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,9 +20,13 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
+from nora.domain.identity import Identifier
+from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.infra.ory import KratosClient, KratosProviderClient
 from nora.infra.sql import engine as engine_module
 from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
 from tests.builders import override_config
 from tests.integration.managed_ory import _docker
@@ -80,6 +85,43 @@ async def test_a_database_down_at_start_leaves_the_door_listening_and_not_ready(
                 f"http://127.0.0.1:{process.port}/v1/files/documents",
                 headers={"Authorization": "Bearer generated"}) as resp:
             assert resp.status == 503
+
+
+async def test_the_running_process_gives_kratos_the_accounts_that_sign_people_in(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = door_config(example_config, tmp_path, ory)
+    cfg = override_config(cfg, {"identity.managed": cfg.identity.managed.model_copy(
+        update={"sign_in_providers": ("discord",)})})
+    person, account = f"generated-{uuid.uuid4().hex[:8]}", str(uuid.uuid4().int)[:18]
+    async with aiohttp.ClientSession() as http:
+        _, identity = await KratosClient(http, ory.kratos_admin).create_identity(
+            external_id=person, traits={"display_name": person})
+        assert identity is not None
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            await SqlBindingStore(engine).register(
+                person=ManagedPerson(person, PersonLifecycle.ACTIVE,
+                                     kratos_identity_id=identity.kratos_identity_id),
+                account=ManagedAccount(
+                    account_id=str(uuid.uuid4()), person_id=person, platform="discord",
+                    identifiers=frozenset({Identifier("discord", "user_id", account)}),
+                    state=AccountState.BOUND))
+        finally:
+            await engine.dispose()
+        held = KratosProviderClient(http, ory.kratos_public, ory.kratos_admin)
+
+        async def _given() -> bool:
+            _, found = await held.accounts_of(person)
+            return found is not None and found.accounts == {("discord", account)}
+
+        process = PublicDoorProcess(cfg)
+        running = asyncio.ensure_future(process.run())
+        try:
+            await _until(_given)
+        finally:
+            await process.shutdown()
+            await asyncio.gather(running, return_exceptions=True)
 
 
 async def test_a_discord_server_without_a_listing_is_said_once_naming_no_server(

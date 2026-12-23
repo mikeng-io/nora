@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
+  Act, Answer, LngLat, Person, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
   Offer, Passkey, Progress, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
@@ -27,13 +27,13 @@ const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
+type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -84,7 +84,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
     drafts.set(id, { id, room: rooms.hikers.name, said_as: you.name, text: "I'll be about 20 minutes late on Wednesday. Start without waiting.", open_until: at(1, 20), state: "waiting", reason: null });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
-  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
+  if (/why/.test(asked) && /harbour/.test(asked + `${about?.name ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
   }
   if (/morning/.test(asked)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong." };

@@ -8,6 +8,8 @@ self-hosted Ory **v26.2.0** (OSS):
   ownership in mutable traits.
 - `kratos/kratos.dev.yaml` — development config: sqlite DSN, private
   listeners, `identity.schemas` entry for the identity schema.
+- `sign-in-discord.compose.yaml` — what an installation that lets people sign in with
+  Discord adds to its Compose files (`docs/operations/ory.md`); off until then.
 - `keto/namespaces.ts` — the OPL permission model declared by
   `docs/design/identity/access.md`.
 - `keto/keto.dev.yaml` — development config: sqlite DSN, private read/write

@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.domain.api import (
     CallerKind,
@@ -23,8 +23,9 @@ from nora.location.app.positions import (
     LocationUnit,
     NamedRooms,
     PositionReads,
+    Staying,
 )
-from nora.location.domain.positions import PersonPosition, SharingState
+from nora.location.domain.positions import PersonPosition, PlaceName, SharingState
 from nora.web.v1 import CollectionRoute, PersonRef
 
 
@@ -33,13 +34,14 @@ def _now_utc() -> datetime:
 
 
 class Coordinate(BaseModel):
-    """Geographic coordinate, returned only by the map read (`presence` `positions`)."""
+    """Geographic coordinate, returned only by the map read."""
 
     model_config = ConfigDict(extra="forbid")
 
     latitude: float
     longitude: float
-    accuracy_m: float
+    #: Null where it is not known.
+    accuracy_m: float | None
 
 
 class PositionReading(BaseModel):
@@ -54,6 +56,21 @@ class PositionReading(BaseModel):
     driving: bool | None = None
 
 
+class PlaceRef(BaseModel):
+    """A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora
+    knows only the street."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = None
+    name: str
+    kind: Literal["home", "saved"] | None = None
+
+
+def place_ref(place: PlaceName | None) -> PlaceRef | None:
+    return None if place is None else PlaceRef(id=place.id, name=place.name, kind=place.kind)
+
+
 class PositionItem(BaseModel):
     """One visible person's current presence state (no address, battery, speed or room)."""
 
@@ -62,6 +79,14 @@ class PositionItem(BaseModel):
     person: PersonRef
     sharing: SharingState
     position: PositionReading | None = None
+    place: PlaceRef | None = Field(None, description=(
+        "The place of the stay that `position` is in, by the rule of `presence` `stays`; null "
+        "where no name is known or may be told."))
+    since: datetime | None = Field(None, description=(
+        "Since when they stay there without a break, as far back as the signed-in person may see "
+        "it, seven days at most. Null says that they are in no stay now, as does a position more "
+        "than a day old: wherever that could not be known, `from` names `presence.stays` as "
+        "failed."))
 
 
 def _to_item(entry: PersonPosition) -> PositionItem:
@@ -85,6 +110,8 @@ def _to_item(entry: PersonPosition) -> PositionItem:
         person=PersonRef(id=entry.person_id, name=entry.name),
         sharing=entry.sharing,
         position=reading,
+        place=place_ref(entry.staying.place) if entry.staying else None,
+        since=entry.staying.since if entry.staying else None,
     )
 
 
@@ -103,6 +130,7 @@ def positions_route(
     current_circles: CurrentCircles,
     location_unit: LocationUnit,
     clock: Callable[[], datetime] = _now_utc,
+    staying: Staying | None = None,
 ) -> CollectionRoute[PositionItem]:
     """Declare the unpaged `presence` `positions` list route for a signed-in person."""
     reads = PositionReads(
@@ -112,6 +140,7 @@ def positions_route(
         current_circles=current_circles,
         location_unit=location_unit,
         clock=clock,
+        staying=staying,
     )
 
     async def _list_positions(request: ReadRequest) -> Read[Page[PositionItem]]:
