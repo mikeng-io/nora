@@ -22,7 +22,9 @@ HERE = "room:generated-here"
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
 
-async def _run(model: _ScriptedModel, answers: list[str], *, here: str | None = None, turns: int = 8):
+async def _run(
+    model: _ScriptedModel, answers: list[str], *, here: str | None = None, turns: int = 8,
+):
     """Run a turn whose `message_send` gives these answers, then says it was sent."""
     called, metrics = [], Metrics()
 

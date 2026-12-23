@@ -58,8 +58,8 @@ def _stop_reason_of(result: Any) -> str | None:
 
 
 def _ended(result: Any, guard: ReplyGuard) -> tuple[str | None, str]:
-    """How the loop stopped, and its prose."""
-    if guard.gave_up:  # as at the limit of its calls: the SDK's words for it are not hers
+    """How the loop stopped, and its prose; where the guard gave up, as at the limit of calls."""
+    if guard.gave_up:
         return "limit_turns", ""
     return _stop_reason_of(result), factory.final_text(result)
 
