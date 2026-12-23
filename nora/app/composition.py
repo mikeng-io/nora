@@ -273,8 +273,7 @@ class Dependencies:
     recognition_loop: Any = None
     # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
     owed_readings: MediaComprehension | None = None
-    # None unless story expiry and media custody are enabled. App.run
-    # starts expiry even with the poller disabled.
+    # None without media custody, the first also when expiry is off; the poller may be off.
     story_expiry: StoryMediaExpiry | None = None
     small_copies: Any = None
     # A group's music's fetching; App.run starts it.
@@ -887,7 +886,6 @@ async def _compose_dependencies(
     social_perception = _social_poller.social_perception
     social_poller = _social_poller.social_poller
     _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics, access=access)
-    story_expiry = _social_expiry.story_expiry
     _pipelines_dispatcher = build_dispatcher(
         background=background,
         engagement=engagement,
@@ -1031,7 +1029,7 @@ async def _compose_dependencies(
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry, small_copies=_social_expiry.small_copies,
+        story_expiry=_social_expiry.story_expiry, small_copies=_social_expiry.small_copies,
         owed_readings=comprehension,
         music_fetching=importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
