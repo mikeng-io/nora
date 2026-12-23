@@ -68,7 +68,7 @@ class ManagementOperation:
     #: The link request a brought code opened.
     link: str | None = None
     state: LinkStanding | None = None
-    #: A link code and when it lapses, in the answer that made it and never in the record.
+    #: A link code and when it lapses, in its operation's answers and never in the record.
     code: str | None = field(default=None, repr=False)
     until: datetime | None = None
 

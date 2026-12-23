@@ -17,6 +17,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import own_accounts_change
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
     AccountState,
@@ -38,6 +39,7 @@ from nora.domain.managed import (
 from nora.domain.management import Scope
 from nora.infra.sql import managed_observations
 from nora.infra.sql import managed_scoped_names as scoped_names
+from nora.infra.sql.changes import publish
 from nora.infra.sql.identity_views import stored_identity_family
 from nora.infra.sql.managed_publication import (
     consolidate_people,
@@ -235,10 +237,13 @@ class SqlBindingStore:
             raise ManagedError("an identity hold requires an owning operation")
         async with self._engine.begin() as connection:
             canonical = await self._canonical(connection, person_id)
-            await connection.execute(sa.delete(MANAGED_IDENTITY_HOLD).where(
+            released = await connection.execute(sa.delete(MANAGED_IDENTITY_HOLD).where(
                 MANAGED_IDENTITY_HOLD.c.person_id.in_({person_id, canonical} - {None}),
                 MANAGED_IDENTITY_HOLD.c.operation_id == operation_id,
             ))
+            if released.rowcount:  # only now can what the operation changed be read again
+                await publish(connection, own_accounts_change(
+                    canonical or person_id, "accounts", "links"))
             return complete()
 
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
@@ -458,9 +463,13 @@ class SqlBindingStore:
                     state=AccountState.REVOKED.value,
                     revoked_at=sa.func.now(),
                     revision=MANAGED_ACCOUNT.c.revision + 1,
-                )
+                ).returning(MANAGED_ACCOUNT.c.person_id)
             )
-            return complete() if result.rowcount else denied("already-revoked")
+            holder = result.scalar_one_or_none()
+            if holder is None:
+                return denied("already-revoked")
+            await publish(conn, own_accounts_change(holder, "accounts", "links"))
+            return complete()
 
     # ------------------------------------------------------------------
     # membership

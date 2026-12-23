@@ -2,7 +2,7 @@
  "components": {
   "schemas": {
    "AccountItem": {
-    "description": "One platform account bound to the asking person: carries no identifier. `can` is null\nwhen it could not be read, and absent where linking is not served.",
+    "description": "One platform account bound to the asking person: carries no identifier. `can` is null\nwhen it could not be read; it and `reason` are absent where linking is not served.",
     "properties": {
      "can": {
       "anyOf": [
@@ -43,6 +43,24 @@
      "platform": {
       "title": "Platform",
       "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "account_not_linkable",
+         "account_not_proved",
+         "second_factor_needed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why `link` is not in `can`: `account_not_proved` asks for a sign-in with this account, `second_factor_needed` for a passkey or second factor.",
+      "title": "Reason"
      }
     },
     "required": [
@@ -1651,6 +1669,18 @@
       "title": "State",
       "type": "string"
      },
+     "survivors": {
+      "description": "The sides this session may name in `choose_survivor`: one where only that one may stay, none where it may not choose.",
+      "items": {
+       "enum": [
+        "asked",
+        "brought"
+       ],
+       "type": "string"
+      },
+      "title": "Survivors",
+      "type": "array"
+     },
      "until": {
       "description": "An open request lapses then, and its approvals with it.",
       "format": "date-time",
@@ -1665,6 +1695,7 @@
      "asked",
      "brought",
      "effect",
+     "survivors",
      "opened_at",
      "until"
     ],
@@ -1721,7 +1752,7 @@
        }
       ],
       "default": null,
-      "description": "`link_code`: the code, in the first answer only. An operation sent again or read back has none; ask for another.",
+      "description": "`link_code`: the code, also when the operation is sent again. None once it lapsed or was used, and none when the operation is read back.",
       "title": "Code"
      },
      "id": {
@@ -4744,6 +4775,36 @@
     ],
     "type": "object"
    },
+   "changes.management_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `management` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "accounts",
+       "links"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "management",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
    "changes.music_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `music` changed.",
@@ -6406,7 +6467,7 @@
    },
    "management_operations.link_code": {
     "additionalProperties": false,
-    "description": "Typed request body for `link_code`: a code for `subject`, to bring from the\nother account. The code is in this operation's first answer and nowhere else.",
+    "description": "Typed request body for `link_code`: a code for `subject`, to bring from the\nother account. Sent again, it answers the same code while that can still be brought.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -8284,6 +8345,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.music_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
         }

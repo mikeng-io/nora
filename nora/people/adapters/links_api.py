@@ -64,6 +64,9 @@ class LinkItem(BaseModel):
     asked: LinkSideItem
     brought: LinkSideItem
     effect: LinkEffectItem
+    survivors: Annotated[tuple[LinkRole, ...], Field(description=(
+        "The sides this session may name in `choose_survivor`: one where only that one may "
+        "stay, none where it may not choose."))]
     opened_at: datetime
     until: Annotated[datetime, Field(
         description="An open request lapses then, and its approvals with it.")]
@@ -79,7 +82,8 @@ def _item(link: OwnLink) -> LinkItem:
     return LinkItem(
         id=link.id, revision=link.revision, state="finishing" if link.finishing else "open",
         asked=_side(link.asked), brought=_side(link.brought),
-        effect=LinkEffectItem(survivor=link.survivor), opened_at=link.opened_at, until=link.until)
+        effect=LinkEffectItem(survivor=link.survivor), survivors=link.survivors,
+        opened_at=link.opened_at, until=link.until)
 
 
 def _now_utc() -> datetime:

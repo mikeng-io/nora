@@ -1,13 +1,13 @@
 """What a person carries and sees of a link: the code, the two sides and the effect.
 
-A code only brings two accounts together and approves nothing. It is kept as a hash, so what
-Nora stores cannot be brought.
+A code only brings two accounts together and approves nothing. It is made from a key and the
+operation that asked, and kept as a hash, so what Nora stores cannot be brought.
 """
 
 from __future__ import annotations
 
 import hashlib
-import secrets
+import hmac
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,9 +29,11 @@ _MISREAD = str.maketrans({"O": "0", "I": "1", "L": "1", "-": None, " ": None})
 _CODE_LENGTH = 12
 
 
-def new_code() -> str:
-    """A fresh link code as a person reads it, such as `7K2M-9QXD-4TBH`."""
-    raw = "".join(secrets.choice(_ALPHABET) for _ in range(_CODE_LENGTH))
+def code_for(key: bytes, asked_by: str) -> str:
+    """The link code of the operation `asked_by`, as a person reads it: `7K2M-9QXD-4TBH`. The
+    same for the same operation, and to whoever lacks the key as good as drawn at random."""
+    drawn = hmac.digest(key, f"link-code:{asked_by}".encode(), hashlib.sha256)
+    raw = "".join(_ALPHABET[byte % len(_ALPHABET)] for byte in drawn[:_CODE_LENGTH])
     return "-".join(raw[at:at + 4] for at in range(0, _CODE_LENGTH, 4))
 
 
@@ -85,6 +87,8 @@ class OwnLink:
     asked: OwnLinkSide
     brought: OwnLinkSide
     survivor: LinkRole
+    #: The sides this viewer's session may name as the survivor.
+    survivors: tuple[LinkRole, ...]
     #: Both approved, and the link is being carried out.
     finishing: bool
     opened_at: datetime

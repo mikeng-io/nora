@@ -26,8 +26,10 @@ from nora.domain.account_linking import (
     PendingLink,
     challenge_now,
 )
+from nora.domain.changes import own_accounts_change
 from nora.domain.identity import Identifier
 from nora.domain.management import LinkApproval, LinkRefusal, LinkSide, Operation
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema import (
     MANAGED_LINK_DECISION,
     MANAGED_LINK_DELIVERY,
@@ -86,6 +88,12 @@ def _effect_id(evidence: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(effect, sort_keys=True).encode()).hexdigest()
 
 
+async def _tell_both(connection: AsyncConnection, link: PendingLink) -> None:
+    """Tell the holders of both accounts that their open requests changed."""
+    for person_id in sorted(set(link.owners.values())):
+        await publish(connection, own_accounts_change(person_id, "links"))
+
+
 def _moment(name: str) -> sa.ColumnElement[datetime]:
     return sa.cast(MANAGED_LINK_REQUEST.c.snapshot[name].astext, sa.DateTime(timezone=True))
 
@@ -124,6 +132,7 @@ class SqlLinkRequests:
                  "nonce": nonces[side]}
                 for side in LinkSide
             ]))
+            await _tell_both(connection, link)
             return link
 
     async def get(self, request_id: str) -> PendingLink | None:
@@ -178,6 +187,7 @@ class SqlLinkRequests:
             await connection.execute(sa.update(MANAGED_LINK_REQUEST)
                 .where(MANAGED_LINK_REQUEST.c.request_id == payload.request_id)
                 .values(snapshot=_snapshot(changed)))
+            await _tell_both(connection, changed)
             return changed
 
     async def choose_survivor(
@@ -195,6 +205,7 @@ class SqlLinkRequests:
             changed = link.choose_survivor(person_id, sent=sent, now=now)
             await connection.execute(sa.update(MANAGED_LINK_REQUEST)
                 .where(r.request_id == request_id).values(snapshot=_snapshot(changed)))
+            await _tell_both(connection, changed)
             return changed
 
     async def _requests(self, *where: sa.ColumnElement[bool]) -> tuple[PendingLink, ...]:
@@ -243,6 +254,7 @@ class SqlLinkRequests:
             await connection.execute(sa.update(MANAGED_LINK_REQUEST)
                 .where(MANAGED_LINK_REQUEST.c.request_id == request_id)
                 .values(snapshot=_snapshot(changed)))
+            await _tell_both(connection, changed)
             return changed
 
     async def mark_committed(self, request_id: str) -> PendingLink:

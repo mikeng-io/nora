@@ -100,7 +100,7 @@ class _OwnAccount(BaseModel):
 
 class LinkCodeOperation(_OwnAccount):
     """Typed request body for `link_code`: a code for `subject`, to bring from the
-    other account. The code is in this operation's first answer and nowhere else."""
+    other account. Sent again, it answers the same code while that can still be brought."""
 
     kind: Literal["link_code"]
 
@@ -170,8 +170,8 @@ class ManagementOperationItem(BaseModel):
     state: Annotated[LinkStanding | None, Field(
         description="`approve_link`: `waiting` for the other side, or `linked`.")] = None
     code: Annotated[str | None, Field(repr=False, description=(
-        "`link_code`: the code, in the first answer only. An operation sent again or "
-        "read back has none; ask for another."))] = None
+        "`link_code`: the code, also when the operation is sent again. None once it lapsed or "
+        "was used, and none when the operation is read back."))] = None
     until: Annotated[datetime | None, Field(
         description="When `code` lapses; with the code only.")] = None
 

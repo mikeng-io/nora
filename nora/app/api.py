@@ -68,6 +68,7 @@ from nora.people import (
     CodeSignIn,
     FreshProof,
     Issuer,
+    OwnAccountsAudience,
     PortalLinks,
     RecognitionOperations,
     SessionAuthority,
@@ -570,12 +571,13 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    """The change stream: documents and a person's own accounts, and each other audience whose
+    reads are given: direct lines with the direct access, holdings with the member graph, and
+    `music`. Its one listening connection opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
-        ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
+        ChangeFeed.FILES: DocumentChangeAudience(named_rooms),
+        ChangeFeed.OWN_ACCOUNTS: OwnAccountsAudience()}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:

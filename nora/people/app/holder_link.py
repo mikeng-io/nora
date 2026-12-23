@@ -134,6 +134,7 @@ class HolderLinkService:
         signal_delivery: LinkChallengeDelivery | None = None,
         lifetime: timedelta = LIFETIME,
         clock: Callable[[], datetime] = _utcnow,
+        code_key: bytes = b"",
     ) -> None:
         self._bindings = bindings
         self._sessions = AccountSessions(bindings, registry)
@@ -143,7 +144,9 @@ class HolderLinkService:
         self._signal_delivery = signal_delivery
         self._lifetime = lifetime
         self._clock = clock
-        self._codes = LinkCodes(bindings, lifetime=lifetime, clock=clock)
+        self._codes = LinkCodes(
+            # A key of this process alone serves too: a code is then shown again only by it.
+            bindings, key=code_key or secrets.token_bytes(32), lifetime=lifetime, clock=clock)
 
     async def request_link(
         self,
@@ -175,9 +178,20 @@ class HolderLinkService:
         view = await self.view_link(authentication, request_id=link.request_id)
         return view
 
-    async def issue_code(self, account: ManagedAccount) -> tuple[str, datetime]:
+    async def issue_code(
+        self, account: ManagedAccount, *, asked_by: str,
+    ) -> tuple[str, datetime]:
         """A link code for an account whose holder proved it, and when the code lapses."""
-        return await self._codes.make(account)
+        return await self._codes.make(account, asked_by=asked_by)
+
+    async def issued_code(self, *, asked_by: str) -> tuple[str, datetime] | None:
+        """The code that operation was given, while it can still be brought."""
+        return await self._codes.made(asked_by=asked_by)
+
+    async def survivors(self, link: PendingLink) -> tuple[LinkSide, ...]:
+        """The sides whose identity may stay: whoever manages access where only one does."""
+        managers = await self._publication.managers(frozenset(link.owners.values()))
+        return tuple(side for side in LinkSide if not managers or link.owners[side] in managers)
 
     async def link_with_code(
         self, holder: HolderProof, *, code: str, request_id: str,
@@ -224,8 +238,7 @@ class HolderLinkService:
         if survivor == link.surviving_person:
             return complete()
         try:
-            managers = await self._publication.managers(frozenset(link.owners.values()))
-            if managers and survivor not in managers:
+            if side not in await self.survivors(link):
                 return denied("administrator-survives")
             await self._links.choose_survivor(
                 request_id, effect_id=effect_id, person_id=survivor, now=self._clock())

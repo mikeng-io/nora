@@ -339,7 +339,9 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
-        links=wires["people"].portal_links(shared.managed, sessions),
+        links=wires["people"].portal_links(
+            shared.managed, sessions,
+            code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,

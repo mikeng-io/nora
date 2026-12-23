@@ -10,13 +10,16 @@ from typing import Any
 
 import pytest
 
+from nora.domain.changes import Change
 from nora.domain.identity import Identifier
 from nora.domain.management import LinkSide
 from nora.infra.sql.account_links import SqlLinkRequests
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.changes import ChangeListener
+from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.people.app.link_codes import LinkCodes
 from nora.people.app.link_notices import LinkNotices
+from nora.people.app.own_accounts_audience import OwnAccountsAudience
 from tests.web.link_door_helpers import LINKS, LinkWorld
 
 ADA = Identifier("discord", "user_id", "1001")
@@ -42,13 +45,15 @@ async def world(processes: Any, aiohttp_client: Any) -> LinkWorld:
 
 
 async def test_two_processes_spend_one_code_once(processes, world):
-    held = [LinkCodes(bindings, lifetime=timedelta(minutes=15),
+    held = [LinkCodes(bindings, key=b"synthetic", lifetime=timedelta(minutes=15),
                       clock=lambda: datetime.now(UTC)) for bindings, _ in processes]
     account = await world.bindings.record_for(account=BEN)
-    code, _ = await held[0].make(account)
+    code, _ = await held[0].make(account, asked_by="one-operation")
+    assert (await held[1].made(asked_by="one-operation"))[0] == code
     spent = await asyncio.gather(*(codes.spend(code) for codes in held * 3))
     assert sum(live is not None for live in spent) == 1
     assert await held[1].find(code) is None
+    assert await held[1].made(asked_by="one-operation") is None
 
 
 async def test_the_whole_way_from_a_code_to_an_unlink_over_the_stored_request(world):
@@ -98,3 +103,41 @@ async def test_two_senders_send_each_notice_once(processes, world):
     senders = [LinkNotices(bindings, links, delivery) for bindings, links in processes]
     await asyncio.gather(*(sender.send_owed() for sender in senders * 2))
     assert sorted(sent) == sorted([world.ada_account, world.ben_account])
+
+
+async def test_each_step_of_a_link_tells_both_holders_and_nobody_else(world, clean_pg_url):
+    heard: asyncio.Queue[Change] = asyncio.Queue()
+    receiver = SimpleNamespace(
+        received=heard.put_nowait, missed=lambda: None, listening=lambda _on: None)
+    listener = ChangeListener(
+        listen_dsn(clean_pg_url), receiver, health_interval=5, health_timeout=15, backoff=(0.05,))
+    await listener.start()
+
+    async def _told(count: int) -> list[tuple[str, tuple[str, ...]]]:
+        """The next notices: whom each is for, and what it says changed."""
+        said = []
+        for _ in range(count):
+            change = await asyncio.wait_for(heard.get(), 15)
+            views = {who: await OwnAccountsAudience().reach(who) for who in ("ada", "ben", "cat")}
+            [who] = [who for who, view in views.items() if view.sees(change)]
+            said.append((who, change.collections))
+        return said
+
+    both = [("ada", ("links",)), ("ben", ("links",))]
+    try:
+        await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
+        assert await _told(2) == both
+        link = await world.open_link(world.ben)
+        await world.do(world.ben, "choose_survivor", link["id"], revision=link["revision"],
+                       survivor="asked")
+        assert await _told(2) == both
+        await world.approve(world.ada)
+        assert await _told(2) == both
+        await world.approve(world.ben)
+        done = ("ben", ("accounts", "links"))  # Ben stays, and may read again only now
+        assert await _told(5) == [*both, *both, done]
+        await world.do(world.ben, "unlink", world.ada_account)
+        assert await _told(1) == [done]
+        assert heard.empty()
+    finally:
+        await listener.close()

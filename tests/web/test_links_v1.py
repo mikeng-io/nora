@@ -145,13 +145,40 @@ async def test_of_two_requests_for_one_account_only_the_first_carried_out_moves_
     assert (await world.read(world.cat, LINKS))["payload"]["items"] == []
 
 
+async def _acts(w: LinkWorld, token: str) -> dict[str, tuple[list[str], str | None]]:
+    items = (await w.read(token, ACCOUNTS))["payload"]["items"]
+    return {a["id"]: (a["can"], a["reason"]) for a in items}
+
+
+async def test_an_account_says_why_it_cannot_be_linked(world):
+    steam = await world.account("ada", Identifier("steam", "steam_id", "4001"))
+    await world.manage("ada")
+    by_code = await _acts(world, world.ada)
+    assert by_code == {world.ada_account: (["unlink"], "second_factor_needed"),
+                       steam: ([], "account_not_linkable")}
+    passkey = await world.sign_in("ada", None, passkey=True)
+    assert (await _acts(world, passkey))[world.ada_account] == (["link"], None)
+
+
+async def test_a_request_offers_the_survivors_its_viewer_may_name(world):
+    await _requested(world)
+    link = await world.open_link(world.ada)
+    assert link["survivors"] == ["asked", "brought"]
+    await world.account("ada", ADA_2)
+    elsewhere = await world.sign_in("ada", ADA_2)
+    assert (await world.open_link(elsewhere))["survivors"] == []
+    await world.manage("ben")
+    assert (await world.open_link(world.ada))["survivors"] == ["asked"]
+    assert (await world.open_link(world.ben))["survivors"] == []  # by code, no second factor
+
+
 async def test_a_side_is_given_only_with_the_account_the_session_was_opened_with(world):
     other = await world.account("ada", ADA_2)
     for kind, said in (("link_code", {}), ("link", {"code": "0000-0000-0000"})):
         refused = await world.do(world.ada, kind, other, **said)
         assert (refused["outcome"], refused["reason"]) == ("rejected", "account_not_proved")
-    can = {a["id"]: a["can"] for a in (await world.read(world.ada, ACCOUNTS))["payload"]["items"]}
-    assert can == {world.ada_account: ["link", "unlink"], other: []}
+    assert await _acts(world, world.ada) == {
+        world.ada_account: (["link", "unlink"], None), other: ([], "account_not_proved")}
 
     await _requested(world)
     link = await world.open_link(world.ada)
@@ -289,17 +316,22 @@ async def test_every_link_operation_needs_a_recent_proof(world):
     assert (await world.do(world.ada, "link_code", world.ada_account))["code"]
 
 
-async def test_a_code_is_in_its_first_answer_and_in_no_record_log_or_metric(world, caplog):
+async def test_a_code_is_in_its_own_operations_answers_and_in_no_record_log_or_metric(
+        world, caplog):
     op_id = str(uuid4())
     with caplog.at_level(logging.DEBUG):
         first = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
+        assert await world.do(world.ben, "link_code", world.ben_account, op_id=op_id) == first
+        read_back = (await world.read(world.ben, f"{OPERATIONS}/{op_id}"))["payload"]
+        assert read_back == {**first, "code": None, "until": None}
         opened_id = str(uuid4())
         opened = await world.do(
             world.ada, "link", world.ada_account, op_id=opened_id, code=first["code"])
         other = await world.do(
             world.ada, "link", world.ada_account, op_id=opened_id, code="0000-0000-0000")
     again = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
-    assert first["until"] is not None and again == {**first, "code": None, "until": None}
+    assert first["until"] is not None  # and used now, so it is not shown again
+    assert again == {**first, "code": None, "until": None}
     read_back = (await world.read(world.ada, f"{OPERATIONS}/{opened_id}"))["payload"]
     assert read_back == opened and opened["link"]
     assert (other["outcome"], other["reason"]) == ("rejected", "operation_conflict")
@@ -323,7 +355,7 @@ async def test_what_cannot_be_read_is_unavailable_and_never_empty(world):
     world.statements.down = True
     accounts = await world.read(world.ada, ACCOUNTS)
     assert accounts["outcome"] == "ok" and accounts["from"]["complete"] is False
-    assert [a["can"] for a in accounts["payload"]["items"]] == [None]
+    assert [(a["can"], a["reason"]) for a in accounts["payload"]["items"]] == [(None, None)]
     assert (await world.do(world.ada, "link_code", world.ada_account))["outcome"] == "unavailable"
     world.statements.down = False
 

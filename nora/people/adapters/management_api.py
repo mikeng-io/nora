@@ -29,7 +29,7 @@ from nora.people.app.management_reads import (
     list_own_rooms,
     read_own_identity,
 )
-from nora.people.app.portal_links import AccountAct, PortalLinks
+from nora.people.app.portal_links import AccountAct, AccountActs, PortalLinks, UnlinkableReason
 from nora.people.app.recognition import OwnRecognition, RecognitionOperations
 from nora.web.v1 import CollectionRoute
 
@@ -69,7 +69,7 @@ class IdentityItem(BaseModel):
 
 class AccountItem(BaseModel):
     """One platform account bound to the asking person: carries no identifier. `can` is null
-    when it could not be read, and absent where linking is not served."""
+    when it could not be read; it and `reason` are absent where linking is not served."""
 
     id: str
     platform: str
@@ -77,12 +77,16 @@ class AccountItem(BaseModel):
     can: Annotated[tuple[AccountAct, ...] | None, Field(description=(
         "What this session may do with the account, once fresh proof is given. Without a "
         "management action, only the account the session was opened with proves itself."))] = None
+    reason: Annotated[UnlinkableReason | None, Field(description=(
+        "Why `link` is not in `can`: `account_not_proved` asks for a sign-in with this "
+        "account, `second_factor_needed` for a passkey or second factor."))] = None
 
     @model_serializer(mode="wrap")
     def _omit_unserved(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
         if "can" not in self.model_fields_set:
             data.pop("can", None)
+            data.pop("reason", None)
         return data
 
 
@@ -135,7 +139,7 @@ def _project_identity(person: ManagedPerson, own: OwnRecognition | None) -> Iden
 
 
 def _project_account(
-    account: ManagedAccount, served: bool, acts: dict[str, tuple[AccountAct, ...]] | None,
+    account: ManagedAccount, served: bool, acts: dict[str, AccountActs] | None,
 ) -> AccountItem:
     item = AccountItem(
         id=account.account_id,
@@ -143,7 +147,9 @@ def _project_account(
         label=account.label or None,
     )
     if served:
-        item.can = None if acts is None else acts.get(account.account_id, ())
+        found = None if acts is None else acts.get(account.account_id, AccountActs())
+        item.can = None if found is None else found.can
+        item.reason = None if found is None else found.reason
     return item
 
 
@@ -226,7 +232,7 @@ def accounts_route(
 
     async def _acts(
         caller: Caller,
-    ) -> tuple[dict[str, tuple[AccountAct, ...]] | None, tuple[str, ...]]:
+    ) -> tuple[dict[str, AccountActs] | None, tuple[str, ...]]:
         acts = None if links is None else await links.account_acts(caller)
         return acts, (_LINKS_SOURCE,) if links is not None and acts is None else ()
 

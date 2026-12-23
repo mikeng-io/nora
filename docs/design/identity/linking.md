@@ -83,8 +83,17 @@ same link service that a private chat uses.
   every private message sent for the old choice.
 - An account is shown by its platform and its label, or by the last four digits of a phone
   without one: enough to recognise one's own, and nothing to reach somebody else by.
-- A code is shown once, to whoever asked for it. Nora keeps only what recognises it, and
-  somebody who lost it asks for another.
+- A code is shown to whoever asked for it, and shown again when the same operation is sent
+  again, until it lapses or is used. Nora keeps only what recognises it: the code is worked
+  out from the operation and a key that is not in the database.
+- An account says what may be done with it and, where it cannot be linked, why: this kind
+  never is, sign in with it, or give a second factor.
+- A request says which sides its viewer may let survive. Where exactly one of them manages
+  access that is the only one, and it is not said why.
+- **Whoever waits is told.** Both holders, and nobody who merely sees one of them, get a
+  [change notice](../api/conventions.md#live-changes) when the request is opened, approved,
+  refused, given another survivor or carried out. One that lapses sends none: it says until
+  when it stands.
 - A code that lapsed, was used or was never made is refused in the same words, and so is one
   whose account changed hands. Only its own identity is told that it is their own.
 - **What is owed in a private chat is recorded**: that a code was brought, to both accounts,

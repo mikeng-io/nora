@@ -194,13 +194,16 @@ def managed_services(
     )
 
 
-def portal_links(services: ManagedServices, sessions: SessionAuthority) -> PortalLinks:
-    """A signed-in person's links, over the same link service that the private chat uses."""
+def portal_links(
+    services: ManagedServices, sessions: SessionAuthority, *, code_key: bytes = b"",
+) -> PortalLinks:
+    """A signed-in person's links, over the same link service that the private chat uses. A
+    link code is made from `code_key`."""
     from nora.people.app.portal_links import PortalLinks
 
     return PortalLinks(
         bindings=services.bindings, sessions=sessions, links=services.links,
-        publication=services.publication, service=holder_links(services))
+        publication=services.publication, service=holder_links(services, code_key=code_key))
 
 
 def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> LinkNotices:
@@ -215,6 +218,7 @@ def holder_links(
     services: ManagedServices,
     *,
     signal_delivery: LinkChallengeDelivery | None = None,
+    code_key: bytes = b"",
 ) -> HolderLinkService:
     """Share one managed graph for requests, private views, decisions and exact unlink. Without
     Signal delivery, challenges remain visible only through the holder's own authenticated view."""
@@ -227,4 +231,5 @@ def holder_links(
         services.publication,
         services.registration,
         signal_delivery=signal_delivery,
+        code_key=code_key,
     )
