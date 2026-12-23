@@ -39,11 +39,12 @@ def test_the_template_stands_alone(written, template):
         "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
-        "IAM::Policy", "IAM::Role", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
+        "IAM::Policy", "IAM::Role", "Lambda::Function", "Lambda::Permission", "Lambda::Url",
+        "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
-    # The CDK command sends a template up to this size by itself; a larger one needs a bucket.
-    assert len((written / "Nora.template.json").read_bytes()) < 50 * 1024
+    # AWS takes a template up to this size in the request itself; a larger one needs a bucket.
+    assert len((written / "Nora.template.json").read_bytes()) <= 51_200
     stack = json.loads((written / "manifest.json").read_text())["artifacts"]["Nora"]["properties"]
     assert not {"requiresBootstrapStackVersion", "stackTemplateAssetObjectUrl",
                 "assumeRoleArn", "cloudFormationExecutionRoleArn"} & set(stack)
@@ -93,7 +94,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
     policies = {name: made for name, made in template["Resources"].items()
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
     assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy", "SignInToml",
-                            "SignInPolicy", "SignInAdminPolicy"}
+                            "SignInPolicy", "SignInAdminPolicy", "PublicDoorAddress"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
@@ -110,9 +111,10 @@ def test_the_outputs_are_the_config_and_each_policy(template):
         assert outputs[output]["Ref"] in policies and outputs[output]["Ref"].startswith(starts)
 
 
-def test_the_only_input_is_the_database_address_and_it_is_not_shown(template):
-    [(name, address)] = template["Parameters"].items()
-    assert (name, address["Type"], address["NoEcho"]) == ("DatabaseAddress", "String", True)
+def test_the_database_address_is_not_shown(template):
+    assert set(template["Parameters"]) == {"DatabaseAddress", "ImageUri", "NoraFiles"}
+    address = template["Parameters"]["DatabaseAddress"]
+    assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
     # It goes into its secret and nowhere else.
     assert json.dumps(template).count('{"Ref": "DatabaseAddress"}') == 1
@@ -299,7 +301,8 @@ def test_nothing_serves_before_the_first_step_ended_well(template, containers):
         assert script.index(f"{service} migrate ") < script.index(f"exec {service} serve ")
     deployed = _only(template, "AWS::ECS::Service")["Properties"]["DeploymentConfiguration"]
     assert deployed["DeploymentCircuitBreaker"] == {"Enable": True, "Rollback": True}
-    assert _only(template, "AWS::Logs::LogGroup")["DeletionPolicy"] == "Retain"  # it says why
+    assert _only(
+        template, "AWS::Logs::LogGroup", "SignInLog")["DeletionPolicy"] == "Retain"  # it says why
 
 
 def test_the_health_check_asks_alive_and_never_ready(containers):
@@ -316,3 +319,65 @@ def test_the_task_is_the_smallest_there_is(template):
     assert (task["Cpu"], task["Memory"], task["RuntimePlatform"]["CpuArchitecture"]) == (
         "256", "512", "ARM64")
     assert "DesiredCount" not in _only(template, "AWS::ECS::Service")["Properties"]
+
+
+def _functions(template: dict) -> dict:
+    return {name: made["Properties"]
+            for name, made in _all(template, "AWS::Lambda::Function").items()}
+
+
+def test_each_function_runs_the_image_given_outside_the_network(template):
+    made = _functions(template)
+    assert {name: each["ImageConfig"]["Command"] for name, each in made.items()} == {
+        "Migrate": ["migrate"], "PublicDoor": ["public-door"]}
+    for each in made.values():
+        assert (each["PackageType"], each["Architectures"]) == ("Image", ["arm64"])
+        assert each["Code"] == {"ImageUri": {"Ref": "ImageUri"}}
+        assert "VpcConfig" not in each
+        assert "ReservedConcurrentExecutions" not in each  # a new account cannot make the stack
+        assert _named(template, each["LoggingConfig"]["LogGroup"]) == "FunctionLog"
+        # Names of secrets, never what is in them.
+        plain = each["Environment"]["Variables"]
+        assert plain["FILES_SECRET"] == {"Ref": "NoraFiles"}
+        assert _named(template, plain["DATABASE_SECRET"]) == "DatabaseAddressSecret"
+    kept = _only(template, "AWS::Logs::LogGroup", "FunctionLog")
+    assert (kept["Properties"], kept["DeletionPolicy"]) == ({"RetentionInDays": 30}, "Retain")
+
+
+@pytest.mark.parametrize(("name", "more"), [
+    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin"])])
+def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
+    role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
+    assert set(role) == {"AssumeRolePolicyDocument", "Policies"} | (
+        {"ManagedPolicyArns"} if more else set())
+    assert [_named(template, each) for each in role.get("ManagedPolicyArns", [])] == more
+    [own] = role["Policies"]
+    secret, log = own["PolicyDocument"]["Statement"]
+    assert secret["Action"] == "secretsmanager:GetSecretValue"
+    assert [_named(template, each) for each in secret["Resource"]] == [
+        "NoraFiles", "DatabaseAddressSecret"]
+    assert log["Action"] == ["logs:CreateLogStream", "logs:PutLogEvents"]
+    assert _named(template, log["Resource"]) == "FunctionLog"
+
+
+def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
+    step = _only(template, "AWS::CloudFormation::CustomResource")["Properties"]
+    assert step["ServiceToken"] == {"Fn::GetAtt": ["Migrate", "Arn"]}
+    assert step["Image"] == {"Ref": "ImageUri"}  # so that a new image runs it again
+    # The stack hears of a function that was cut off, and does not wait the usual hour for it.
+    assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
+    assert template["Resources"]["PublicDoor"]["DependsOn"] == ["Schema"]
+
+
+def test_the_door_is_open_to_all_at_its_own_address(template):
+    door = _functions(template)["PublicDoor"]
+    assert door["Environment"]["Variables"]["AWS_LWA_INVOKE_MODE"] == "response_stream"
+    here = {"Fn::GetAtt": ["PublicDoor", "Arn"]}
+    assert _only(template, "AWS::Lambda::Url")["Properties"] == {
+        "AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": here}
+    allowed = [made["Properties"] for made in _all(template, "AWS::Lambda::Permission").values()]
+    assert allowed == [
+        {"Action": "lambda:InvokeFunctionUrl", "FunctionName": here, "FunctionUrlAuthType": "NONE",
+         "Principal": "*"},
+        {"Action": "lambda:InvokeFunction", "FunctionName": here, "InvokedViaFunctionUrl": True,
+         "Principal": "*"}]
