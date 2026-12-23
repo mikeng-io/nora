@@ -59,16 +59,16 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
     finally:
         before = item.stash[_SPAN_EXPORT_THREADS]
         del item.stash[_SPAN_EXPORT_THREADS]
-        leaked = _span_export_threads() - before
-        if leaked:
+        faults = []
+        if leaked := _span_export_threads() - before:
             threads = ", ".join(sorted(thread.name for thread in leaked))
-            pytest.fail(f"OpenTelemetry span export thread still alive after teardown: {threads}")
+            faults.append(f"OpenTelemetry span export thread still alive after teardown: {threads}")
         servers = item.config.stash.get(_PG_SERVERS, None)
-        if servers is not None and servers.guard is not None and (
-            refused := servers.guard.take()
-        ):
+        if servers is not None and servers.guard is not None:
             # The refusal raised too, but the code under test may have handled it.
-            pytest.fail("Shared test PostgreSQL: " + "\n".join(refused))
+            faults += servers.guard.take()
+        if faults:
+            pytest.fail("\n".join(faults))
 
 # The deployment's Postgres image, read from `deploy/postgres/image` — the one
 # place the digest-pinned reference is stated. `docker-compose.yml`'s `db`

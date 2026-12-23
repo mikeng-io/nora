@@ -104,7 +104,8 @@ Test PostgreSQL:
   gets a generated name. A module that is about the server itself sets
   `pytestmark = pytest.mark.own_postgres` and gets a server of the run's own; the
   timing modules get one without the marker. The guard reads this process only: a
-  child process a test starts is not covered.
+  child process a test starts is not covered. It is there for the ordinary mistake,
+  so a green run does not prove that a statement is scoped.
 - Make targets use `python -m scripts.pytest_gate`: file-grouped workers per
   job, capped by `NORA_TEST_MAX_WORKERS` (two by default; a CI job may set its
   own), followed by a serial phase for the timing modules declared in that

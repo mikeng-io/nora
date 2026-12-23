@@ -5,7 +5,7 @@ Mirrors `tests/test_reminder_tools.py`'s lightweight `_tools` pattern: built
 through `ToolRegistry.specs(...)`, no database, no real Tavily. `web_search`'s
 provider-call path is covered by `tests/test_tavily.py`; this file is about the
 closure IN `nora.agent.tools` that sits in front of it — the part
-`tests/unit/test_tool_registry.py`/`tests/test_tools.py` (name, budget, tier)
+`tests/unit/test_tool_registry.py`/`tests/tool_helpers.py` (name, budget, tier)
 and `tests/test_tavily.py` (provider behaviour) do not reach.
 """
 

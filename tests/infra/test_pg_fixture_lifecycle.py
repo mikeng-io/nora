@@ -225,6 +225,9 @@ def test_a_server_that_stops_answering_is_an_error(monkeypatch):
     "SELECT datname FROM pg_database",
     "SELECT datname FROM pg_database WHERE starts_with(datname, 'nora_e6_')",
     "SELECT datname FROM pg_database WHERE datname LIKE 'nora_e6_%'",
+    "SELECT pid FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0",
+    "SELECT count(*) FROM pg_locks -- not current_database()",
+    "/* generated */ CREATE DATABASE generated_eval",
     "SELECT wal_bytes FROM pg_stat_wal",
     "ALTER SYSTEM SET autovacuum_naptime = '1s'",
     'CREATE DATABASE "generated_eval"',
@@ -239,6 +242,7 @@ def test_a_statement_about_the_whole_server_is_refused(statement):
     "SELECT 1 FROM pg_locks WHERE database = "
     "(SELECT oid FROM pg_database WHERE datname = current_database())",
     "SELECT pid FROM pg_stat_activity WHERE :held = ANY(pg_blocking_pids(pid))",
+    "SELECT pid FROM pg_locks WHERE $1::INTEGER = ANY(pg_blocking_pids(pid))",
     "SELECT 1 FROM pg_database WHERE datname = :name",
     "SELECT datname FROM pg_database WHERE datname ~ :pattern",
     'CREATE DATABASE "t_0a1b2c3d_generated" TEMPLATE "t_0a1b2c3d_template"',
@@ -274,6 +278,10 @@ async def through_psycopg(url):
     with psycopg.connect(url.replace("+asyncpg", "")) as conn:
         conn.execute(WIDE)
 
+async def through_a_server_cursor(url):
+    with psycopg.connect(url.replace("+asyncpg", "")) as conn, conn.cursor(name="wide") as cur:
+        cur.execute(WIDE)
+
 async def through_asyncpg(url):
     conn = await asyncpg.connect(url.replace("+asyncpg", ""))
     try:
@@ -282,7 +290,8 @@ async def through_asyncpg(url):
         await conn.close()
 
 @pytest.mark.parametrize("read", [
-    through_the_engine, through_the_sync_engine, through_psycopg, through_asyncpg])
+    through_the_engine, through_the_sync_engine, through_psycopg,
+    through_a_server_cursor, through_asyncpg])
 async def test_swallowed(clean_pg_url, read):
     try:
         await read(clean_pg_url)
@@ -297,8 +306,8 @@ async def test_the_next_test_is_not_blamed(clean_pg_url):
 def test_a_refusal_fails_the_test_through_every_driver_even_when_swallowed(tmp_path):
     (tmp_path / "pytest.ini").write_text(
         "[pytest]\nasyncio_mode = auto\nmarkers = own_postgres: generated\n")
-    for mark, expected in (("", "5 passed, 4 errors in"),
-                           ("\npytestmark = pytest.mark.own_postgres\n", "5 passed in")):
+    for mark, expected in (("", "6 passed, 5 errors in"),
+                           ("\npytestmark = pytest.mark.own_postgres\n", "6 passed in")):
         (tmp_path / "test_generated.py").write_text(_GUARDED + mark)
         run = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-W", "ignore", "-p", "no:cacheprovider",

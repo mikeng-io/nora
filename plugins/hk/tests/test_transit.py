@@ -644,7 +644,7 @@ async def test_a_near_answer_is_still_bounded(operators):
 def _tool_wiring(client: TransitClient) -> dict:
     """`build_tools` with everything except transit stubbed out to nothing.
 
-    The other collaborators are the ones `tests/test_tools.py` already covers;
+    The other collaborators are the ones `tests/tool_helpers.py` already covers;
     what is exercised here is the one tool that has a collaborator outside the
     host, against a server that behaves like the two real operators.
     """

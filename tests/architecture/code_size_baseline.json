@@ -769,7 +769,7 @@
   "comment_blocks": 2
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1499,
+  "file_lines": 1485,
   "internal_docstrings": 2
  },
  "tests/integration/test_snapshot_holds_what_was_held.py": {
@@ -1002,10 +1002,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "tests/test_tools.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
  "tests/test_tracing.py": {
   "comment_blocks": 2
  },
@@ -1027,6 +1023,10 @@
  "tests/test_whereis.py": {
   "comment_blocks": 3,
   "file_lines": 1236
+ },
+ "tests/tool_helpers.py": {
+  "comment_blocks": 3,
+  "internal_docstrings": 1
  },
  "tests/unit/instagram_read_links_helpers.py": {
   "comment_blocks": 1
