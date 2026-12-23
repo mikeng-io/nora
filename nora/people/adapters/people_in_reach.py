@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.changes import look_change
+from nora.domain.changes import management_notice
 from nora.domain.managed import (
     MembershipState,
     OperationJournalState,
@@ -108,7 +108,7 @@ class SqlPeopleInReach:
                     .on_conflict_do_update(
                         index_elements=["person_id"],
                         set_={**fields, "chosen_at": sa.func.clock_timestamp()}))
-                await publish(conn, look_change(person_id))
+                await publish(conn, management_notice("identities", person=person_id))
             row = (await conn.execute(sa.select(MANAGED_OPERATION).where(
                 MANAGED_OPERATION.c.operation_id == record.operation_id))).one()
         return _operation_from(row)

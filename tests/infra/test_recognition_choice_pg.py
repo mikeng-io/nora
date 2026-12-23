@@ -296,7 +296,7 @@ def _nobody_else(engine: AsyncEngine) -> PeopleInReach:
     """Access that answers, over an installation with no room."""
     bindings, topology = SqlBindingStore(engine), FakeTopologySource()
     return PeopleInReach(
-        topology=topology, reads=SqlPeopleInReach(engine),
+        topology=topology, reads=SqlPeopleInReach(engine), room_label=lambda _p, _c: "",
         authority=AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology))
 
 

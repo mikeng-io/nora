@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from nora.domain.managed_ports import LinkChallengeDelivery
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.managed import ManagedServices
+    from nora.people.app.management_reads import RoomLabel
     from nora.people.app.own_look import LookOperations
     from nora.people.app.people_in_reach import PeopleInReach
     from nora.people.domain.recognition import LearnedErasure
@@ -205,7 +206,9 @@ class DoorPeople:
     audiences: Mapping[ChangeFeed, ChangeAudience]
 
 
-def door_people(engine: AsyncEngine, services: ManagedServices) -> DoorPeople:
+def door_people(
+    engine: AsyncEngine, services: ManagedServices, *, room_label: RoomLabel,
+) -> DoorPeople:
     """Built over the door's own engine, so no read waits for a running Nora."""
     from nora.people.adapters.people_in_reach import SqlPeopleInReach
     from nora.people.app.change_audiences import (
@@ -218,7 +221,8 @@ def door_people(engine: AsyncEngine, services: ManagedServices) -> DoorPeople:
 
     store = SqlPeopleInReach(engine)
     reach = PeopleInReach(
-        topology=services.topology, authority=services.authority, reads=store)
+        topology=services.topology, authority=services.authority, reads=store,
+        room_label=room_label)
     return DoorPeople(reach, LookOperations(store), {
         ChangeFeed.PEOPLE: PeopleChangeAudience(reach),
         ChangeFeed.OWN: OwnChangeAudience(),

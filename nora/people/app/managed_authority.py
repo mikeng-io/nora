@@ -71,6 +71,7 @@ from nora.people.app.managed_ops import (
     _revisions_fresh,
     _step_done,
 )
+from nora.people.app.one_question import asked_together
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 
@@ -169,6 +170,13 @@ class AuthorityService:
         `GrantStore.ask`. Missing live answers stay unavailable."""
         if not questions:
             return ()
+        if (together := asked_together()) is not None:
+            return await together.answer(questions, self._topology, self._answered)
+        return await self._answered(questions)
+
+    async def _answered(
+        self, questions: Sequence[AccessQuestion]
+    ) -> tuple[CheckResult, ...]:
         try:
             return await self._check_many(questions)
         except ManagedError:

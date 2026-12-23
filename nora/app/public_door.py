@@ -342,7 +342,8 @@ def _parts(
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
-        people=wires["people"].door_people(engine, shared.managed),
+        people=wires["people"].door_people(
+            engine, shared.managed, room_label=functools.partial(room_label, policy)),
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),

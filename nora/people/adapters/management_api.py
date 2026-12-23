@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar
 
@@ -163,6 +164,12 @@ def _project_identity(
         "look": _look(look), "recognition": shown})
 
 
+class IdentitiesQuery(BaseModel):
+    """`room` keeps the active people on the member list of a room the caller may view now."""
+
+    room: str | None = Field(default=None, min_length=1, max_length=128)
+
+
 def _project_known(person: KnownPerson) -> IdentityItem:
     """Somebody else's record, which never says recognition."""
     return IdentityItem.model_validate({
@@ -193,110 +200,168 @@ def _project_room(room: ViewableRoom) -> RoomItem:
     )
 
 
-def _after(request: ReadRequest, bound: dict[str, str]) -> str | None:
-    """The id a cursor stopped at; one minted for another list is refused."""
+def _start(
+    people: Sequence[KnownPerson], request: ReadRequest, bound: dict[str, str],
+) -> int:
+    """Where the page begins; a cursor minted for another list is refused. It holds the id and the
+    place of the last person shown, never a name. Once they left or moved down, whoever followed
+    has come up into their place, so the page begins there: somebody may be shown twice, but one
+    person who leaves, joins or is renamed hides nobody. Whether that id is still, or ever was,
+    on the list is not told."""
     if request.cursor is None:
-        return None
+        return 0
     data = decode_cursor(request.cursor)
-    after = data.pop("after", None)
-    if data != bound or not isinstance(after, str):
+    after, place = data.pop("after", None), data.pop("place", None)
+    if data != bound or not isinstance(after, str) or type(place) is not int or place < 0:
         raise InvalidCursorError("invalid people cursor")
-    return after
+    now = next((index for index, person in enumerate(people) if person.id == after), None)
+    return place if now is None or now > place else now + 1
 
 
 def _people_page(
     people: Sequence[KnownPerson], request: ReadRequest, bound: dict[str, str],
 ) -> tuple[Sequence[KnownPerson], str | None]:
-    """One page of `people`, and the cursor to the next, which holds an id and never a name."""
-    after, start = _after(request, bound), 0
-    if after is not None:
-        places = {person.id: index for index, person in enumerate(people)}
-        if after not in places:  # gone since, or never shown: one answer for both
-            raise InvalidCursorError("invalid people cursor")
-        start = places[after] + 1
+    """One page of `people`, and the cursor to the next."""
+    start = _start(people, request, bound)
     taken = people[start:start + (request.limit or DEFAULT_PAGE_LIMIT)]
-    more = start + len(taken) < len(people)
-    return taken, encode_cursor({**bound, "after": taken[-1].id}) if more else None
+    end = start + len(taken)
+    return taken, _cursor(taken[-1].id, end - 1, bound) if end < len(people) else None
 
 
-def identities_route(
-    *,
-    bindings: BindingStore,
-    recognition: RecognitionOperations | None = None,
-    people: PeopleInReach | None = None,
-    clock: Callable[[], datetime] = _now_utc,
-) -> CollectionRoute[IdentityItem]:
-    """Declare the `management` `identities` collection and one-item read route for a person.
-    The caller's own record needs no access store, so without `people`, or while it cannot
-    answer, it is given alone and the read is partial, as when recognition cannot be read."""
+def _cursor(after: str, place: int, bound: dict[str, str]) -> str:
+    return encode_cursor({**bound, "after": after, "place": place})
+
+
+@dataclass(frozen=True)
+class _Read:
+    """The caller, how they are drawn, whom they see (None when it cannot be told), and what
+    could not be read."""
+
+    person: ManagedPerson
+    look: Look | None
+    seen: SeenPeople | None
+    failed: tuple[str, ...]
+
+
+def _identities_read(
+    page: Page[IdentityItem], failed: tuple[str, ...], observed_at: datetime,
+) -> Read[Page[IdentityItem]]:
+    return Read(
+        outcome=ReadOutcome.OK,
+        payload=page,
+        observed_at=observed_at,
+        source=_IDENTITIES_SOURCE,
+        scope=_SELF_SCOPE,
+        failed_sources=failed,
+        complete=page.complete and not failed,
+    )
+
+
+class _Identities:
+    """The reads behind `identities`: the caller, and whom `people` says they see."""
+
+    def __init__(
+        self, *, bindings: BindingStore, recognition: RecognitionOperations | None,
+        people: PeopleInReach | None, clock: Callable[[], datetime],
+    ) -> None:
+        self._bindings = bindings
+        self._recognition = recognition
+        self._people = people
+        self._clock = clock
 
     async def _own(
-        person: ManagedPerson, seen: SeenPeople | None,
+        self, person: ManagedPerson, look: Look | None,
     ) -> tuple[IdentityItem, tuple[str, ...]]:
-        own = None if recognition is None else await recognition.own(person.person_id)
-        failed = (_RECOGNITION_SOURCE,) if own is None else ()
-        me = None if seen is None else seen.people.get(person.person_id)
-        return _project_identity(person, own, None if me is None else me.look), failed
+        own = None if self._recognition is None else await self._recognition.own(person.person_id)
+        return _project_identity(person, own, look), (_RECOGNITION_SOURCE,) if own is None else ()
 
-    async def _read(
-        request: ReadRequest,
-        *, alone: bool,
-    ) -> tuple[ManagedPerson | None, SeenPeople | None, tuple[str, ...]]:
-        """The caller, whom they see unless `alone`, and what failed. The caller is read last."""
-        caller, seen = request.caller.person_id, None
-        if people is not None and caller is not None:
-            seen = await (people.alone(caller) if alone else people.seen_by(caller))
-        _, person = await read_own_identity(request.caller, bindings=bindings)
-        return person, seen, () if seen is not None else (_REACH_SOURCE,)
-
-    async def _list_identities(request: ReadRequest) -> Read[Page[IdentityItem]]:
-        observed_at = clock()
-        # The caller comes first, so a page of one needs no answer about anybody else.
-        first = request.limit == 1 and request.cursor is None
-        person, seen, failed = await _read(request, alone=first)
+    async def _read(self, request: ReadRequest, *, alone: bool) -> _Read | None:
+        """The caller, read last, and whom they see unless `alone`; None when nobody can say who
+        the caller is and how they are drawn."""
+        caller, seen, me = request.caller.person_id, None, None
+        if self._people is not None and caller is not None:
+            seen = await (self._people.alone(caller) if alone else self._people.seen_by(caller))
+            # How the caller is drawn asks access nothing, so it is told while that is away.
+            drawn = seen or await self._people.alone(caller)
+            me = None if drawn is None else drawn.people.get(caller)
+            if me is None:
+                return None
+        _, person = await read_own_identity(request.caller, bindings=self._bindings)
         if person is None:
-            return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
-        if seen is None and request.cursor is not None:
-            return _unavailable_read(_REACH_SOURCE, observed_at)
-        others = () if seen is None else seen.others()
-        shown = [KnownPerson(person.person_id, person.display_name),
-                 *(other for other in others if not other.held)]
-        page, cursor = _people_page(shown, request, {})
-        if first and seen is not None:  # whether anybody follows is for the next page to say
-            cursor = encode_cursor({"after": person.person_id})
+            return None
+        return _Read(person, None if me is None else me.look, seen,
+                     () if seen is not None else (_REACH_SOURCE,))
+
+    async def _page(
+        self, read: _Read, others: Sequence[KnownPerson], request: ReadRequest,
+        bound: dict[str, str], *, listed: bool, whole: bool,
+    ) -> tuple[Page[IdentityItem], tuple[str, ...]]:
+        """One page of the caller, if `listed`, and then `others`, with what could not be read."""
+        me, failed = KnownPerson(read.person.person_id, read.person.display_name), read.failed
+        shown = [*((me,) if listed else ()), *(other for other in others if not other.held)]
+        page, cursor = _people_page(shown, request, bound)
         items: list[IdentityItem] = []
         for known in page:
-            if known.id == person.person_id:
-                own, unread = await _own(person, seen)
+            if known is me:
+                own, unread = await self._own(read.person, read.look)
                 items.append(own)
                 failed += unread
             else:
                 items.append(_project_known(known))
-        whole = seen is not None and len(shown) == len(others) + 1
-        return Read(
-            outcome=ReadOutcome.OK,
-            payload=Page(items=tuple(items), order="self,name,id", next_cursor=cursor,
-                         complete=whole),
-            observed_at=observed_at,
-            source=_IDENTITIES_SOURCE,
-            scope=_SELF_SCOPE,
-            failed_sources=failed,
-            complete=whole and not failed,
-        )
+        whole = whole and not any(other.held for other in others)
+        return Page(items=tuple(items), order="self,name,id", next_cursor=cursor,
+                    complete=whole), failed
 
-    async def _get_identity(request: ReadRequest) -> Read[IdentityItem]:
-        observed_at = clock()
-        own_item = request.item_id == request.caller.person_id
-        person, seen, failed = await _read(request, alone=own_item)
-        if person is None:
+    async def read_page(self, request: ReadRequest) -> Read[Page[IdentityItem]]:
+        room = None if request.params is None else request.params.room
+        if room is not None:
+            return await self._list_in_room(request, room)
+        observed_at = self._clock()
+        # The caller comes first, so a page of one needs no answer about anybody else.
+        first = request.limit == 1 and request.cursor is None
+        read = await self._read(request, alone=first)
+        if read is None:
             return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
-        if request.item_id == person.person_id:
-            item, unread = await _own(person, seen)
+        if read.seen is None and request.cursor is not None:
+            return _unavailable_read(_REACH_SOURCE, observed_at)
+        others = () if read.seen is None else read.seen.others()
+        page, failed = await self._page(
+            read, others, request, {}, listed=True, whole=read.seen is not None)
+        if first and read.seen is not None:  # whether anybody follows is for the next page to say
+            page = replace(page, next_cursor=_cursor(read.person.person_id, 0, {}))
+        return _identities_read(page, failed, observed_at)
+
+    async def _list_in_room(self, request: ReadRequest, room: str) -> Read[Page[IdentityItem]]:
+        read_at, caller = self._clock(), request.caller.person_id
+        if self._people is None or caller is None:
+            return _unavailable_read(_REACH_SOURCE, read_at)
+        outcome, found = await self._people.in_room(caller, room)
+        _, person = await read_own_identity(request.caller, bindings=self._bindings)
+        if outcome.status is not OutcomeStatus.COMPLETE or person is None:
+            return _unavailable_read(_REACH_SOURCE, read_at)
+        if found is None:
+            return _nothing_found_read(_IDENTITIES_SOURCE, read_at)
+        me = next((known for known in found.people if known.id == caller), None)
+        others = [known for known in found.people if known.id != caller]
+        read = _Read(person, None if me is None else me.look, None, ())
+        page, failed = await self._page(
+            read, others, request, {"room": room}, listed=me is not None,
+            whole=found.observed_at is not None)
+        return _identities_read(page, failed, found.observed_at or read_at)
+
+    async def read_one(self, request: ReadRequest) -> Read[IdentityItem]:
+        observed_at = self._clock()
+        read = await self._read(request, alone=request.item_id == request.caller.person_id)
+        if read is None:
+            return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
+        failed = read.failed
+        if request.item_id == read.person.person_id:
+            item, unread = await self._own(read.person, read.look)
             failed += unread
         else:
-            if seen is None:
+            if read.seen is None:
                 return _unavailable_read(_REACH_SOURCE, observed_at)
-            known = seen.people.get(request.item_id or "")
+            known = read.seen.people.get(request.item_id or "")
             if known is None:
                 return _nothing_found_read(_IDENTITIES_SOURCE, observed_at)
             if known.held:
@@ -312,20 +377,35 @@ def identities_route(
             complete=not failed,
         )
 
+
+def identities_route(
+    *,
+    bindings: BindingStore,
+    recognition: RecognitionOperations | None = None,
+    people: PeopleInReach | None = None,
+    clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[IdentityItem]:
+    """Declare the `management` `identities` collection and one-item read route for a person.
+    The caller's own record needs no access store, so without `people`, or while it cannot
+    answer, it is given alone and the read is partial, as when recognition cannot be read."""
+    reads = _Identities(
+        bindings=bindings, recognition=recognition, people=people, clock=clock)
     return CollectionRoute(
         contract=ContractName.MANAGEMENT,
         collection="identities",
         stable_name="identities",
         item_type=IdentityItem,
         callers=frozenset({CallerKind.PERSON}),
-        list_handler=_list_identities,
-        item_handler=_get_identity,
+        list_handler=reads.read_page,
+        item_handler=reads.read_one,
         paged=True,
+        query_type=IdentitiesQuery,
         description="The caller first, then by name the active people on the member list of a "
                     "room the caller may view now. In a room that anyone may view, only for a "
                     "caller who is on its list. Not `complete` while who is seen cannot be "
                     "told: the caller is then given alone. The first page of one is the caller and "
-                    "asks nothing else; the page after it may be empty.",
+                    "asks nothing else; the page after it may be empty. With `room`, the people "
+                    "of that one room as its `members` are, the caller first if on its list.",
     )
 
 
@@ -434,6 +514,8 @@ def rooms_route(
             shared = seen.shared_with(person)
             if not shared:
                 return _nothing_found_read(_ROOMS_SOURCE, observed_at)
+            if seen.people[person].held:  # as `identities` answers of them
+                return _unavailable_read(_ROOMS_SOURCE, observed_at)
         outcome, found = await list_own_rooms(
             request.caller,
             bindings=bindings,

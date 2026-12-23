@@ -80,6 +80,7 @@ from nora.people import (
     identities_route,
     management_operations_route,
     named_viewable_rooms,
+    one_question,
     read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
@@ -587,7 +588,7 @@ def live_changes(
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
     audiences.update(people or {})
-    hub = ChangeHub(audiences, timings, clock)
+    hub = ChangeHub(audiences, timings, clock, one_question)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,
         health_timeout=health_timeout, backoff=backoff,

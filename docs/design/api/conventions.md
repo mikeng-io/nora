@@ -159,6 +159,10 @@ revoked caller learns nothing from a connection it already held.
   caller is sent an *access changed* notice for that collection. It hides what it shows
   from that collection at once and shows again only what the next read returns. What
   happens there afterwards is silent.
+- **Each part answers for itself.** All that one check asks about access is one question, and its
+  parts are asked at once. A part that cannot be answered costs its own collections: they are
+  told of as *access changed*, once when it is lost and once when it is back, and the others go
+  on. A connection of which no part answers is refused or closed.
 - A connection whose own session, client sign-in or MCP grant ends is closed.
 
 ## What a request may cost

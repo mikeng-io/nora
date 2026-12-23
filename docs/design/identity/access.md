@@ -141,6 +141,8 @@ a room's members.
   look opens what is shared there, not who is there.
 - **Losing the room is losing its people**, at the next read, and open pages are told that
   access changed.
+- **A new name or look** is told to whoever sees the person, and a room's new name to whoever may
+  view the room.
 - **Whoever is suspended is seen by nobody**, and one that was linked is seen as the identity it
   became. One whose change is unfinished is missing, and the list says that it is not complete.
 

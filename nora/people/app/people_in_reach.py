@@ -5,15 +5,23 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from nora.domain.access_contract import Action, ResourceKind
-from nora.domain.managed import AccessQuestion, Outcome, Verdict, complete, unavailable
+from nora.domain.managed import (
+    AccessQuestion,
+    Outcome,
+    Verdict,
+    complete,
+    split_room_scope_id,
+    unavailable,
+)
 from nora.domain.managed_ports import TopologySource
 from nora.domain.management import Scope, ScopeKind
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reach import resource_id
+from nora.people.app.management_reads import RoomLabel
 from nora.people.domain.people_in_reach import KnownPerson, PeopleReads
 
 log = logging.getLogger("nora.people.people_in_reach")
@@ -33,8 +41,8 @@ class SeenPeople:
     people: Mapping[str, KnownPerson]
     #: (room id, person id), for every room that counts.
     places: frozenset[tuple[str, str]]
-    #: Every room the viewer may view, whether or not they are told who is in it.
-    rooms: frozenset[str] = frozenset()
+    #: Every room the viewer may view, whether or not they are told who is in it, by its name.
+    rooms: Mapping[str, str] = field(default_factory=dict)
 
     def shared_with(self, person_id: str) -> frozenset[str]:
         """The rooms where the viewer sees `person_id`; none for whoever they do not see."""
@@ -60,10 +68,12 @@ class PeopleInReach:
 
     def __init__(
         self, *, topology: TopologySource, authority: AuthorityService, reads: PeopleReads,
+        room_label: RoomLabel,
     ) -> None:
         self._topology = topology
         self._authority = authority
         self._reads = reads
+        self._room_label = room_label
 
     async def _rooms(self) -> Rooms:
         """Each group room's id with every scope its member list may be kept under."""
@@ -113,7 +123,9 @@ class PeopleInReach:
             places |= {(room, person) for person in members}
         seen = {person for _, person in places} | {viewer}
         people = {pid: person for pid, person in listed.people.items() if pid in seen}
-        return SeenPeople(viewer, people, frozenset(places), frozenset(viewed)), counted
+        labels = {room: self._room_label(*split_room_scope_id(asked[room][0].id))
+                  for room in viewed}
+        return SeenPeople(viewer, people, frozenset(places), labels), counted
 
     async def alone(self, viewer: str) -> SeenPeople | None:
         """`viewer` as they are drawn, without asking access whom they see."""
