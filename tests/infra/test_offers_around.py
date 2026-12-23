@@ -71,6 +71,7 @@ async def test_for_somebody_of_another_unit_an_offer_is_not_there(offers):
     ):
         for body in (answer, nothing):
             body.pop("observed_at", None)
+            body.pop("trace", None)
             for field in ("id", "subject", "recorded_at"):
                 (body["payload"] or {}).pop(field, None)
         assert answer == nothing
