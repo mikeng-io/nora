@@ -86,7 +86,17 @@ export const routes: [string, RegExp, Handler][] = [
   }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
-    const { kind, about, ...said } = (await r.json()) as components["schemas"]["message_operations.message"];
+    const { kind, ...said } = (await r.json()) as components["schemas"]["message_operations.message"] | { id: string; kind: "dispute" | "forget"; unit: string; subject: string };
+    if ("subject" in said) {
+      if (kind === "forget" && !sampleState.signedInAgain) return json({ error: "fresh_proof_required", step: "sign_in" }, 403);
+      const { id, unit, subject } = said;
+      const known = merged.held().some((c) => c.id === subject) && !(kind === "dispute" && sampleState.hidden.has(subject));
+      const done = sampleState.intake.get(id) ?? { outcome: known ? "complete" as const : "rejected" as const, reason: known ? null : "no_such_claim" as const };
+      sampleState.intake.set(id, done);
+      if (done.outcome === "complete") { sampleState.hidden.add(subject); announce("you"); }
+      return json({ ...ok({ id, kind, unit, subject, ...done, recorded_at: new Date().toISOString() }), outcome: done.outcome });
+    }
+    const { about } = said;
     const { line, at } = sampleSay({ ...said, about: about && { ...about, name: await named(about) } });
     return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
   }],
