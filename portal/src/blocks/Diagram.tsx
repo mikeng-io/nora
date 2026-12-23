@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n";
 import { isDark, onPaper, useDark } from "../shell/dark";
+import { night } from "../shell/theme";
 import { MERMAID_PLAIN } from "../../../app/src/lib/documents/catalog";
 import type { Props } from "./blocks";
 import { Near } from "./shared";
@@ -69,7 +70,7 @@ export const Diagram = ({ props: { source, caption } }: { props: Props<"Diagram"
 
 function Drawing({ source, caption }: Props<"Diagram">) {
   const id = `m${useId().replace(/\W/g, "")}`;
-  const dark = useDark();
+  const dark = useDark(), which = night.use();
   const paper = onPaper.use();
   /** Whether the one on the page was drawn for the dark; it stays until another is there. */
   const [drawn, setDrawn] = useState<boolean | null>(null);
@@ -89,7 +90,7 @@ function Drawing({ source, caption }: Props<"Diagram">) {
       setDrawn(dark);
     }).catch(() => gone || setFailed(true));
     return () => { gone = true; };
-  }, [id, source, dark]);
+  }, [id, source, dark, which]);
   // Paper that is not waited for gets what the diagram says, as does whoever cannot have it drawn.
   const words = drawn === null && (failed || paper);
   return (
