@@ -44,8 +44,11 @@ database is not there either: without it there is no answer to show, and the pag
 | **down** | it was checked and did not do its work | its thread is cut |
 | **not to be checked** | nobody can say, for its last sign of life is too old | a dotted thread |
 
-- **It shows what Nora recorded**: every change of state, and a sign of life while a part is well. The
-  page asks nothing of a bridge itself, so looking at it costs her nothing.
+- **It shows what Nora recorded**: every change of state, and in between a sign of life whatever the
+  state is, so silence means that nobody recorded. The page asks nothing of a bridge itself, so
+  looking at it costs her nothing.
+- **A part is judged by whether its source answered, never by a person's account.** Whoever links,
+  unlinks, leaves or hides an account changes nothing here, or everybody would be told of it.
 - **What cannot be checked is never shown as working**, and neither is an answer that has itself grown
   old while the page was open.
 - **Quiet is not a fault.** A room in which nobody wrote all night has a bridge that works.
