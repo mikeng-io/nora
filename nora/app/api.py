@@ -13,6 +13,7 @@ from aiohttp import web
 
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.queues_api import queues_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
@@ -333,6 +334,7 @@ def public_routes(
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None,
+    installation: InstallationItem | None = None,
     music: DoorMusic | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -427,6 +429,7 @@ def public_routes(
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
         recorded_health=recorded_health,
     )
+    routes.extend(() if installation is None else (installations_route(installation),))
     routes.extend(music_routes(music.reads) if music is not None else ())
     return tuple(routes)
 

@@ -64,7 +64,7 @@ of several owners; a collection is never shared by two.
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements, subjects | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
-| `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
+| `system` | health, installations, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
@@ -106,6 +106,11 @@ one's exact name and shape.
   [less of it](../web/status.md#who-sees-what) in the same shape: what they are not shown is empty,
   a part they are not shown is one that does not exist, and of interruptions they find
   nothing. The operator's is measured in the process that is asked, at the moment it is asked.
+- *Installations* has one item, the same for every person signed in: what this installation
+  offers and allows, such as the zone its days are in and how far back the map goes. What is
+  switched off is empty. It names no setting, host or version, and never says whether a
+  credential is there. Ways to sign in are read before anybody is signed in, so they are a
+  [sign-in step](conventions.md#paths-and-methods) and not here.
 - In `management`, *rooms* are the group rooms the caller may view. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those

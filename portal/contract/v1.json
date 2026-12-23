@@ -1436,6 +1436,40 @@
     "title": "IdentityItem",
     "type": "object"
    },
+   "InstallationItem": {
+    "description": "What a person's client needs to know of the Nora it speaks with. What is switched off is\nnull. No setting's name, host, version or credential's presence belongs in it.",
+    "properties": {
+     "id": {
+      "description": "Always `installation`: there is one.",
+      "title": "Id",
+      "type": "string"
+     },
+     "map_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How far back the map goes: a position is kept for so long. Null while no positions are read.",
+      "title": "Map Seconds"
+     },
+     "timezone": {
+      "description": "The IANA name of the zone that Nora's days are in.",
+      "title": "Timezone",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "timezone",
+     "map_seconds"
+    ],
+    "title": "InstallationItem",
+    "type": "object"
+   },
    "IntakeOperationItem": {
     "description": "One recorded dispute or forget: echoed ids, its outcome and why it applied nothing.",
     "properties": {
@@ -2577,6 +2611,45 @@
     "title": "PagePayload[IdentityItem]",
     "type": "object"
    },
+   "PagePayload_InstallationItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/InstallationItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[InstallationItem]",
+    "type": "object"
+   },
    "PagePayload_MessageItem_": {
     "properties": {
      "complete": {
@@ -3177,7 +3250,7 @@
     "description": "One part of Nora as she last recorded it. No account, person, room or error text. A caller\nwho holds no management action is shown its `id` and `state`, and of some parts `since`; the\nrest is null.",
     "properties": {
      "id": {
-      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`.",
+      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`. A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
       "title": "Id",
       "type": "string"
      },
@@ -5711,6 +5784,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[IdentityItem]]",
+    "type": "object"
+   },
+   "installations.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_InstallationItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[InstallationItem]]",
     "type": "object"
    },
    "intake_operations.dispute": {
@@ -13725,6 +13854,97 @@
      "unavailable"
     ],
     "x-nora-parent": "health"
+   }
+  },
+  "/v1/system/installations": {
+   "get": {
+    "description": "What this installation of Nora offers and allows: one item, the same for everyone signed in.",
+    "operationId": "list_installations",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/installations.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/installations.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "installations",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "installations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
    }
   }
  }
