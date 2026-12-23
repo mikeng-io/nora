@@ -80,16 +80,16 @@ class ProviderStandIn:
         return web.json_response({"id": account, "username": "somebody", "discriminator": "0"})
 
 
-def provider_certificate(folder: Path) -> Path:
-    """A certificate for Discord's name with its key, trusted by whoever trusts this file."""
+def provider_certificate(folder: Path, host: str = _HOST) -> Path:
+    """A certificate for `host` with its key, trusted by whoever trusts this file."""
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, _HOST)])
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)])
     now, day = datetime.datetime.now(datetime.UTC), datetime.timedelta(days=1)
     certificate = (
         x509.CertificateBuilder().subject_name(name).issuer_name(name)
         .public_key(key.public_key()).serial_number(x509.random_serial_number())
         .not_valid_before(now - day).not_valid_after(now + day)
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(_HOST)]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .sign(key, hashes.SHA256()))
     path = folder / "provider.pem"

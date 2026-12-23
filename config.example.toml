@@ -799,6 +799,10 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
 # keto_key_env = ""
+
+# region = ""   # e.g. "ap-southeast-1" when the four addresses are an AWS API Gateway of that region:
+# each call is signed as this machine's role, and neither key above may be set beside it.
+
 # timeout_seconds = 5.0
 
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act

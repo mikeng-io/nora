@@ -44,7 +44,7 @@ from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blocking import BlockingPool
-from nora.infra.ory import KratosClient, KratosPublicClient
+from nora.infra.ory import KratosClient, KratosPublicClient, OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
@@ -70,6 +70,7 @@ from nora.people import (
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
+    ory_session,
 )
 
 if TYPE_CHECKING:
@@ -110,6 +111,7 @@ class SharedParts:
     blobs: CheckedBlobs | None
     metrics: Metrics
     session: aiohttp.ClientSession
+    ory: OrySession
 
 
 @dataclass(frozen=True)
@@ -198,8 +200,9 @@ async def _own_shared(
     owned.append(session.close)
     metrics = Metrics()
     try:
+        ory = await ory_session(cfg.identity.managed, session)
         managed = managed_services(
-            managed=cfg.identity.managed, session=session, policy=policy, engine=engine,
+            managed=cfg.identity.managed, session=ory, policy=policy, engine=engine,
             credentials=cfg.credentials, circle_observations=circle_observations(cfg),
             # The door serves positions through these circles, so it records them first.
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
@@ -211,13 +214,15 @@ async def _own_shared(
     except ValueError:
         raise PublicDoorError(
             "an [identity.managed] key variable does not resolve") from None
+    except OrySignInError as exc:
+        raise PublicDoorError(str(exc)) from None
     try:
         doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics).doctrine_store
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
     return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics,
-                       session=session)
+                       session=session, ory=ory)
 
 
 def _beside(
@@ -304,10 +309,10 @@ def _parts(
         owned.append(page_faults.aclose)
     access = shared.managed.access
     ory = cfg.identity.managed
-    kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
+    kratos_public = KratosPublicClient(shared.ory, ory.kratos_public_url,
                                        timeout_seconds=ory.timeout_seconds)
     admin_key = _key(cfg, ory.kratos_admin_key_env)
-    kratos_admin = KratosClient(shared.session, ory.kratos_admin_url,
+    kratos_admin = KratosClient(shared.ory, ory.kratos_admin_url,
                                 timeout_seconds=ory.timeout_seconds, api_key=admin_key)
     sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
     opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
@@ -353,7 +358,7 @@ def _parts(
             engine=engine, bindings=shared.managed.bindings,
             running=cfg.media.recognition.enabled),
         providers=wires["people"].provider_sign_in(
-            shared.managed, cfg=cfg, session=shared.session, sessions=sessions, opener=opener,
+            shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
             admin_key=admin_key),
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         herself=Herself.from_config(cfg, doctrine),

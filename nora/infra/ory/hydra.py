@@ -10,11 +10,9 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-import aiohttp
-
 from nora.domain.authentication import ConsentRequest, IssuedToken
 from nora.domain.managed import Outcome, complete, denied, unavailable
-from nora.infra.ory.http import HttpStatus, request
+from nora.infra.ory.http import HttpStatus, OrySession, request
 from nora.infra.ory.kratos import _path, _valid_token_text
 
 APPROVAL_MARK = "nora_approved"  # set at consent, carried by every token of that approval
@@ -81,7 +79,7 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
 class HydraClient:
     """Calls on Hydra's private admin listener, which only Nora reaches."""
 
-    session: aiohttp.ClientSession
+    session: OrySession
     admin_url: str
     timeout_seconds: float = 5.0
 

@@ -1809,7 +1809,7 @@ _REMOVED_MEMORY_KEYS = (
 )
 
 
-class Config(BaseModel):
+class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
     _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
