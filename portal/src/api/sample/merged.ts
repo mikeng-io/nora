@@ -11,11 +11,6 @@ import { now as clockNow } from "../../now";
 type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
-export function identities(): S["identities.list"] {
-  const social_reading = { state: sampleState.socialReading ? "on" as const : "off" as const, since: null };
-  return ok(page([{ id: you.id, name: you.name, self: true, look: null, recognition: sampleState.recognition, social_reading }], "self,name,id"));
-}
-
 export function accounts(): S["accounts.list"] {
   return ok(page([
     { id: "account-signal", platform: "signal", label: "Number ending 4821", can: ["link", "unlink"], reason: null },
@@ -29,10 +24,6 @@ export function sessions(now = clockNow()): S["sessions.list"] {
     { id: "session-here", current: true, method: "code", opened_at: ago(3, now), expires_at: new Date(now.getTime() + 13 * day).toISOString() },
     { id: "session-laptop", current: false, method: "other", opened_at: ago(24 * 6, now), expires_at: new Date(now.getTime() + 8 * day).toISOString() },
   ] satisfies S["SessionItem"][]).filter((s) => !sampleState.endedSessions.has(s.id))));
-}
-
-export function roomList(): S["rooms.list"] {
-  return ok(page([rooms.hikers, rooms.flat], "name"));
 }
 
 export function roomItem(id: string): S["rooms.item"] | null {

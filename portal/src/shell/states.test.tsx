@@ -7,6 +7,7 @@ import { newCache } from "../api/cache";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { ANSWERS, demo } from "../api/demo";
 import { people, rooms } from "../api/sample/common";
+import { routes } from "../api/sample/fetch";
 import { documents } from "../api/sample/merged";
 import { CityMap } from "../circle/CityMap";
 import { NowMap } from "../circle/Now";
@@ -88,7 +89,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
     whole: { late: [["This room"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
+    parts: { late: [["Threads", "Documents", "People"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
@@ -263,6 +264,17 @@ test("the jump box says that a name may still come or cannot be read, and that t
   await act(async () => again()!.click());
   await pass(100);
   expect([found(), document.activeElement]).toEqual([["Ravi", "Ask Nora: ravi person"], field]);
+});
+
+test("the jump box says that not everybody can be shown, rather than that nobody was found", async () => {
+  jump.set(true);
+  const alone: Parameters<typeof routes.unshift>[0] = ["GET", /\/identities$/, () => new Response(JSON.stringify({ outcome: "ok", when: "", payload: { items: [{ ...people.you, self: true, look: null }], complete: false, next_cursor: null, order: "" } }))];
+  routes.unshift(alone);
+  await show(() => <Jump />);
+  await vi.waitFor(() => act(async () => expect(seen().late).toEqual([])));
+  await type(box.querySelector<HTMLInputElement>(".jump input")!, "ravi person");
+  expect([box.querySelector(".jumpsays")?.textContent, seen().nothing]).toEqual(["Not everybody can be shown now.", []]);
+  routes.splice(routes.indexOf(alone), 1);
 });
 
 test("one press asks again for everything on the page that failed, and nothing is offered where that would not help", async () => {

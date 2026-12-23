@@ -1,6 +1,7 @@
 // The one time the whole map shows (docs/design/web/map.md): now, a minute of a past day, or a
 // day ahead; and who or which place is looked at. Every part of the page reads it from here.
 import { useEffect, useState } from "react";
+import { sampled } from "../api/demo";
 import type { LngLat } from "../api/proposed";
 import { nowMs } from "../now";
 import { store } from "../shell/store";
@@ -75,6 +76,8 @@ export const pickPlace = (place: string) => change({ ...NOBODY, place });
 /** An event is still to come, so a day gone by gives way to now. */
 export const pickEvent = (event: string) => change({ ...NOBODY, event, ...(view.get().day <= 0 && { day: 0, live: true, playing: false }) });
 export const showEveryone = () => change(NOBODY);
+/** What can be put on the map. An event has no route yet. */
+export const ADDS: readonly ["event" | "place", ...("event" | "place")[]] = sampled ? ["event", "place"] : ["place"];
 export const startAdding = (adding: "event" | "place") => change({ ...NOBODY, adding, day: 0, live: true, playing: false });
 export const toggleKind = (kind: Kind) => {
   const { hidden } = view.get();
@@ -82,6 +85,8 @@ export const toggleKind = (kind: Kind) => {
 };
 /** The ground under the pin while something is being added. */
 export const spot = store<LngLat | null>(null);
+/** Whether the city cannot be drawn, so that no spot can be chosen on it. */
+export const undrawn = store(false);
 /** Look at a stretch of a day, at one of its moments. */
 export function showAt(ms: number, look: (LngLat | null | undefined)[]) {
   seek(ms);

@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId } from "react";
-import type { Look } from "../api/proposed";
 import { q } from "../api/queries";
 import { inLanguage, t, type MessageKey } from "../i18n";
-import { face, hue, looks } from "./looks";
+import { face, hue, looks, type Look } from "./looks";
 import { useMe } from "./session";
 
 export { hue };
@@ -14,8 +13,8 @@ export const nameOf = ({ name }: Pick<Person, "name">) => name ?? t("manage.unna
 
 /** Draws everyone as they chose to be drawn. */
 export function useLooks() {
-  const chosen = useQuery(q.looks).data?.payload;
-  useEffect(() => looks.set(new Map(chosen?.map((c) => [c.person, c.look]))), [chosen]);
+  const seen = useQuery(q.people).data?.payload?.items;
+  useEffect(() => looks.set(new Map(seen?.flatMap(({ id, look }) => (look ? [[id, look]] : [])))), [seen]);
 }
 
 /** A person's picture, beside their name unless it is `alone`. `look` shows them as they would be, before they have chosen it. */

@@ -44,9 +44,16 @@ function answering({ routes }: Page, path: RegExp, answer: (url: URL, request: R
   routes.unshift(mine);
   return () => void routes.splice(routes.indexOf(mine), 1);
 }
+const PLACES = /\/presence\/places$/;
+const listOf = (items: object[], complete = true) => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items, complete, next_cursor: null, order: "id" } }));
 const cannot = () => new Response(JSON.stringify({ outcome: "unavailable", when: new Date().toISOString(), payload: null }), { status: 503 });
 /** The proposed reads, with one of them failing or changed. */
 const sample = async () => ({ ...(await import("../api/sample/proposed")), ...(await import("../api/sample/days")), ...(await import("../api/client")) });
+/** Begins to add something with the pin at a spot, as if the city were drawn, which no test can. */
+async function pinned({ moment }: Page, kind: "event" | "place", at: [number, number]) {
+  await vi.waitFor(() => act(async () => expect(moment.undrawn.get()).toBe(true)), 5_000);
+  await act(async () => { moment.undrawn.set(false); moment.startAdding(kind); moment.spot.set(at); });
+}
 const quiet = (page: Page, to: Parameters<Page["moment"]["change"]>[0]) => act(async () => page.moment.change(to));
 
 beforeEach(() => {
@@ -79,16 +86,17 @@ test("with only what Nora serves today, the page shows people, Nora and the room
   expect(words()).toMatch(/Theo([^,]+, since|Seen|Driving)/);
   expect(words()).toContain("RaviNot sharing where they are");
   expect(box.querySelector('.panel a[href="/nora"]')!.textContent).toContain("Nora");
+  await says("Lucky Noodles");
   expect(words().match(/can't be shown here yet/g)).toEqual(["can't be shown here yet"]);
-  expect(words()).toContain("Places and plans can't be shown here yet.");
-  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 0, 1, 0, 0]);
-  expect([button("Add"), !!button("Play this day"), box.querySelectorAll(".day").length]).toEqual([undefined, true, 7]);
+  expect(words()).toContain("Plans can't be shown here yet.");
+  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 1, 1, 0, 9]);
+  expect([button("Event"), !!button("Play this day"), box.querySelectorAll(".day").length]).toEqual([undefined, true, 7]);
   await act(async () => page.moment.showDay(-1));
   await says("At Flat 12");
   // A link of hers may still name a moment long gone.
   await act(async () => page.moment.seek(Date.now() - 40 * 86_400_000));
   await says("Nora keeps nothing of this day.");
-  expect([words().includes("Theo"), /right now|Try again/.test(words()), !!button("Back to now")]).toEqual([false, false, true]);
+  expect([box.querySelector("[data-row=person-theo]"), /right now|Try again/.test(words()), !!button("Back to now")]).toEqual([null, false, true]);
 });
 
 test("the menu says who is where from the live positions alone, beside every page", async () => {
@@ -107,7 +115,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   // Nora may not be able to tell a name.
   await positions((read) => { for (const { person } of read.items) if (person.id !== people.you.id) person.name = null; });
   await vi.waitFor(() => act(async () => expect([menu().match(/Somebody without a name/g)?.length, words().match(/Somebody without a name/g)?.length]).toEqual([3, 3])), 3_000);
-  expect(/Theo|null|person-|\[object/.test(box.textContent!)).toBe(false);
+  expect(/Theo|null|person-|\[object/.test(menu() + [...box.querySelectorAll(".panel [data-row^=person-]")].map((row) => row.textContent).join())).toBe(false);
 });
 
 test("an answer to an invitation keeps the keyboard where it was, with the answer on it", async () => {
@@ -121,14 +129,15 @@ test("an answer to an invitation keeps the keyboard where it was, with the answe
 });
 
 test("what cannot be read is said once, and what appears because of it does not ask again", async () => {
-  const page = await load(), { sampleProposed } = await import("../api/sample/proposed");
+  const page = await load();
+  let asked = 0;
   page.demo.answers.set("unread");
   // Were it asked for again and again, the page would never come to rest: after a few times it hears nothing more.
-  const real = sampleProposed.mapPlaces, asked = vi.spyOn(sampleProposed, "mapPlaces").mockImplementation(() => (asked.mock.calls.length > 5 ? new Promise(() => {}) : real()));
+  answering(page, PLACES, () => (++asked > 5 ? new Promise<Response>(() => {}) : cannot()));
   await show(page);
   await says("The map can't be read right now.");
   await act(async () => new Promise((r) => setTimeout(r, 300)));
-  expect([box.querySelectorAll(".panel .note").length, asked.mock.calls.length]).toEqual([1, 1]);
+  expect([box.querySelectorAll(".panel .note").length, asked]).toEqual([1, 1]);
 });
 
 test("what a link leads to is waited for, and nothing else is shown in its place", async () => {
@@ -158,8 +167,8 @@ test("a link to what is not there says so above everyone else, the same for each
 });
 
 test("of places that were read only in part, none is said to be missing", async () => {
-  const page = await load(), { sampleProposed } = await sample(), real = sampleProposed.mapPlaces;
-  vi.spyOn(sampleProposed, "mapPlaces").mockImplementation(async () => { const read = await real(); return { ...read, payload: { ...read.payload!, complete: false } }; });
+  const page = await load(), { samplePlaces } = await sample();
+  answering(page, PLACES, () => listOf(samplePlaces(), false));
   await show(page, { place: "gone" });
   await says("Theo");
   await settled();
@@ -167,8 +176,8 @@ test("of places that were read only in part, none is said to be missing", async 
 });
 
 test("while the places are not read an event says nothing of where it is, and never a place's id", async () => {
-  const page = await load(), { sampleProposed, Unavailable } = await sample();
-  vi.spyOn(sampleProposed, "mapPlaces").mockRejectedValue(new Unavailable(new Date().toISOString()));
+  const page = await load();
+  answering(page, PLACES, cannot);
   await show(page);
   await says("Football");
   await says("Your places can't be read right now.");
@@ -246,11 +255,24 @@ test("that nobody was at a place is said only when the day of everyone who share
 
 test("who has just come to a place is told, and not that no visit was seen", async () => {
   const page = await load(), { samplePlace } = await sample();
-  await show(page, { place: "place-coffee" });
+  await show(page, { place: "place-pitch" });
   await says("No visit was seen in the last few days.");
-  await standsAt(people.you.id, samplePlace("coffee").at);
+  await standsAt(people.you.id, samplePlace("pitch").at);
   await says("Here now: you");
   expect(words()).not.toContain("No visit was seen");
+});
+
+test("of a place that somebody saved for their group it is said who is there now, and never that nobody came, for no day names it", async () => {
+  const page = await load(), { samplePlace } = await sample();
+  await show(page, { place: "place-coffee" });
+  await says("Nobody is here now");
+  await settled();
+  expect([words().includes("This week"), words().includes("No visit was seen")]).toEqual([false, false]);
+  await standsAt(people.you.id, samplePlace("coffee").at);
+  await says("Here now: you");
+  await act(async () => page.moment.showDay(-1));
+  await says("Everybody in your group");
+  expect(words()).not.toMatch(/was here|Here at/);
 });
 
 test("a part of a day that fails is told once, as a part", async () => {
@@ -330,17 +352,129 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   await vi.waitFor(() => act(async () => expect(box.querySelector(".who h2")!.textContent).toBe("Tide Tea")), 3_000);
   expect(document.activeElement!.textContent).toBe("Rename");
   await press(button("Remove"));
-  expect(document.getElementById(box.querySelector(".leave")!.getAttribute("aria-labelledby")!)!.textContent).toMatch(/^Remove Tide Tea for everyone/);
+  expect(document.getElementById(box.querySelector(".leave")!.getAttribute("aria-labelledby")!)!.textContent).toMatch(/^Remove Tide Tea for everybody/);
   await press(button("Keep it"));
   expect(document.activeElement!.textContent).toBe("Remove");
   // Somebody changed it meanwhile: what was seen is not what would be removed.
-  page.sampleState.renamed.set("place-coffee", { name: "Tide Tea", revision: 9 });
+  page.sampleState.places.set("place-coffee", { ...page.sampleState.places.get("place-coffee")!, revision: 9 });
   await press(button("Remove"));
-  expect(words()).toContain("Remove Tide Tea for everyone in Sunday hikers? Nora stops using it too.");
+  expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12)? Nora stops using it too.");
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
-  await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")).not.toBeNull()), 3_000);
+  await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")?.textContent).toMatch(/^This place was changed meanwhile/)), 3_000);
+  await settled();
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect([page.moment.view.get().place, words().includes("Tide Tea")]).toEqual([null, false])), 3_000);
+});
+
+/** Every operation that is sent, answered in turn: lost on the way, or by the sample. */
+function sending(page: Page, ...lost: boolean[]) {
+  const sent: Record<string, unknown>[] = [], at = page.routes.findIndex(([method, path]) => method === "POST" && path.test("/v1/intake/operations")), [method, path, real] = page.routes[at]!;
+  page.routes[at] = [method, path, async (m, request, url) => { sent.push(await request.clone().json() as Record<string, unknown>); if (lost.shift()) throw new TypeError("no way to Nora"); return real(m, request, url); }];
+  return sent;
+}
+
+test("a place is saved for everybody in the group, who are told of before; asked again after no answer it is the same one", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const page = await load(), { samplePlace } = await sample(), sent = sending(page, true);
+  vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
+  await show(page);
+  await says("Lucky Noodles");
+  await pinned(page, "place", [...samplePlace("pitch").at]);
+  await says("Everybody in your group (Sunday hikers, Flat 12) will see this place: its name, your note, where it is, and that you saved it.");
+  expect([box.querySelector("#add-room"), box.querySelector("#add-day"), button("Tell Nora")]).toEqual([null, null, undefined]);
+  await type("#add-name", " Court\u200b two ");
+  await press(button("Save the place"));
+  await says("Nora did not answer. Try again.");
+  await press(button("Save the place"));
+  await vi.waitFor(() => act(async () => expect(box.querySelector(".who h2")?.textContent).toBe("Court two")), 3_000);
+  expect(words()).toContain("Saved by you");
+  const { id, ...asked } = sent[0]!, [longitude, latitude] = samplePlace("pitch").at;
+  expect([sent.length, sent[1]!.id]).toEqual([2, id]);
+  expect(asked).toEqual({ kind: "save_place", unit: "unit-sample", name: "Court two", note: null, radius_m: null, coordinate: { latitude, longitude } });
+  // A name that the group has already is refused in words, and what was typed stays.
+  await act(async () => page.moment.startAdding("place"));
+  await type("#add-name", "tide coffee");
+  await press(button("Save the place"));
+  await says("Your group already has a place with this name. Choose another one.");
+  expect(box.querySelector<HTMLInputElement>("#add-name")!.value).toBe("tide coffee");
+});
+
+test("whoever is in no group is told that a place needs one, and is given nothing to press", async () => {
+  const page = await load();
+  answering(page, /\/management\/rooms$/, () => listOf([]));
+  await show(page);
+  await act(async () => page.moment.startAdding("place"));
+  await says("A place is saved for a group, and you are in none here yet.");
+  expect([button("Save the place"), !!button("Cancel")]).toEqual([undefined, true]);
+});
+
+test("a place whose saver has left can be removed by anybody in the group, and renamed by nobody", async () => {
+  const page = await load(), { samplePlaces } = await sample();
+  answering(page, PLACES, () => listOf(samplePlaces().map((p) => (p.id === "place-noodles" ? { ...p, saved_by: null, revision: 1 } : p))));
+  await show(page, { place: "place-noodles" });
+  await says("Saved by somebody who has left");
+  expect([button("Rename"), !!button("Remove")]).toEqual([undefined, true]);
+});
+
+test("a place saved by somebody whose name cannot be told is saved by somebody, and never by an id", async () => {
+  const page = await load(), { samplePlaces } = await sample();
+  answering(page, PLACES, () => listOf(samplePlaces().map((p) => (p.id === "place-noodles" ? { ...p, saved_by: { id: "person-ravi", name: null } } : p))));
+  await show(page, { place: "place-noodles" });
+  await says("Saved by somebody");
+  expect(words()).not.toMatch(/person-|null|without a name|has left/);
+});
+
+/** The form for a place with a name typed, over rooms of two groups: `mine` are those that list the viewer, and the open one shows itself to anyone. */
+async function forGroup() {
+  const page = await load(), { samplePlace } = await sample(), sent = sending(page);
+  const all = [["hikers", "a"], ["climbers", "b"], ["the open one", "c"]].map(([name, unit]) => ({ id: `room-${unit}`, platform: "signal", unit: `unit-${unit}`, name: name! }));
+  const now = { mine: all.slice(0, 2), held: null as Promise<void> | null };
+  answering(page, /\/management\/rooms$/, async (url) => { await now.held; return listOf(url.searchParams.has("person") ? now.mine : all); });
+  await show(page);
+  await pinned(page, "place", samplePlace("pitch").at);
+  await says("Everybody in your group (hikers) will see this place");
+  await type("#add-name", "Court two");
+  const choice = () => box.querySelector<HTMLSelectElement>("#add-group");
+  return { page, sent, all, now, choice, save: () => button("Save the place"), choose: (unit: string) => act(async () => { choice()!.value = unit; choice()!.dispatchEvent(new Event("change", { bubbles: true })); }) };
+}
+
+test("only groups that list the viewer are offered, and one that goes while the form is open is never changed for another by itself", async () => {
+  const { sent, all, now, choice, save, choose } = await forGroup();
+  expect([...choice()!.options].map((o) => o.text)).toEqual(["hikers", "climbers"]);
+  now.mine = all.slice(1, 2);
+  await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
+  await says("The group you chose is not there for you any more. Choose who this place is for.");
+  expect([save().disabled, words().includes("will see this place"), choice()!.selectedOptions[0]!.text, box.querySelector<HTMLInputElement>("#add-name")!.value]).toEqual([true, false, "Choose a group", "Court two"]);
+  await act(async () => box.querySelector<HTMLFormElement>("form.addf")!.requestSubmit());
+  expect(sent).toEqual([]);
+  await choose("unit-b");
+  await says("Everybody in your group (climbers) will see this place");
+  await press(save());
+  await vi.waitFor(() => act(async () => expect(sent.map((s) => s.unit)).toEqual(["unit-b"])), 3_000);
+});
+
+test("while the rooms are read again nothing can be saved, and no group is named without its rooms", async () => {
+  const { now, save, choose } = await forGroup();
+  await choose("unit-b");
+  let go!: () => void;
+  now.held = new Promise((done) => { go = done; });
+  await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
+  await says("Still loading: Your rooms");
+  expect([save().disabled, words().includes("your group"), box.querySelector<HTMLInputElement>("#add-name")!.value]).toEqual([true, false, "Court two"]);
+  await act(async () => go());
+  await says("Everybody in your group (climbers) will see this place");
+  expect(save().disabled).toBe(false);
+});
+
+test("where the city cannot be drawn the form says that the map is needed, and takes no spot from before", async () => {
+  const page = await load(), { samplePlace } = await sample();
+  await show(page);
+  await vi.waitFor(() => act(async () => expect(page.moment.undrawn.get()).toBe(true)), 5_000);
+  await act(async () => { page.moment.spot.set(samplePlace("pitch").at); page.moment.startAdding("place"); });
+  await says("Choosing the spot needs the map, which can't be shown here.");
+  await says("Everybody in your group");
+  expect([button("Save the place").disabled, words().includes("Move the map")]).toEqual([true, false]);
 });
 
 test("an event at a spot with no name asks what it is called, and Nora is told that and how far it is from a place she knows", async () => {
@@ -348,7 +482,7 @@ test("an event at a spot with no name asks what it is called, and Nora is told t
   const said: string[] = [];
   await show(page);
   await says("Theo");
-  await act(async () => { page.moment.startAdding("event"); page.moment.spot.set([114.17, 22.26]); });
+  await pinned(page, "event", [114.17, 22.26]);
   await says("Where is it?");
   await vi.waitFor(() => act(async () => expect(words()).toContain("Mei")), 3_000);
   expect(["name", "where"].map((id) => box.querySelector<HTMLInputElement>(`#add-${id}`)!.maxLength)).toEqual([80, 80]);
@@ -371,7 +505,7 @@ test("what is asked for in a room names no place that only another circle keeps"
   vi.spyOn(sampleProposed, "addEvent").mockImplementation(async (e) => (said.push(e.text), { outcome: "complete" }));
   await show(page);
   await says("Flat 12");
-  await act(async () => { page.moment.startAdding("event"); page.moment.spot.set([...samplePlace("flat").at]); });
+  await pinned(page, "event", [...samplePlace("flat").at]);
   await says("Where is it?");
   expect(words()).toMatch(/from Lucky Noodles/);
   await type("#add-name", "Picnic");
@@ -391,7 +525,7 @@ test("on a device elsewhere the days of the bar and an hour that is picked are t
   await press(button("Earlier days"));
   const days = [...box.querySelectorAll<HTMLElement>(".day")].filter((d) => /\d/.test(d.textContent!));
   expect([days.length, days.filter((d) => d.textContent!.match(/\d+/)![0] !== d.ariaLabel!.match(/\d+/)![0]).map((d) => d.ariaLabel)]).toEqual([7, []]);
-  await act(async () => { page.moment.startAdding("event"); page.moment.spot.set([114.17, 22.26]); });
+  await pinned(page, "event", [114.17, 22.26]);
   await says("Where is it?");
   await type("#add-name", "Picnic");
   await type("#add-where", "the old reservoir");

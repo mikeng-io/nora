@@ -48,7 +48,7 @@ type Reads = {
 const PARTS = { places: "whole", coming: "whole", failed: [] } satisfies Pick<Week, "places" | "coming" | "failed">;
 const NO_DAY: Day = { part: "waits", tracks: [], together: [] };
 /** How far from its point a place still goes, in metres, where it does not say so itself. */
-const REACH = 75;
+export const REACH = 75;
 /** Further apart than this, in metres, nobody is at one place with another. */
 export const NEAR = 150;
 
@@ -151,7 +151,7 @@ export function useWeek(shown: readonly number[] = [], visited: readonly number[
       { what: "places" as const, error: places.error }, { what: "events" as const, error: events.error },
       ...days.map((d) => ({ what: d.part === "unread" ? "day" as const : "dayPart" as const, day: dayOfDate(d.date), error: d.error })),
     ].filter(({ error }) => error && !(error instanceof Unserved));
-    return weekOf({ places: items(places), events: items(events), days }, people?.filter((p) => p.sharing === "sharing") ?? null, { places: partOf(places, sampled), coming: partOf(events, sampled), failed });
+    return weekOf({ places: items(places), events: items(events), days }, people?.filter((p) => p.sharing === "sharing") ?? null, { places: partOf(places), coming: partOf(events, sampled), failed });
   }, [read, key, shownKey, people, places.data, places.error, events.data, events.error]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 

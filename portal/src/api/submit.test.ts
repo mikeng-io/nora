@@ -54,6 +54,13 @@ test("an unanswered off is not taken for the one that is asked after it was turn
   expect(same()).toEqual([0, 1, 2]);
 });
 
+test("a look is the same operation only while no other was asked for after it", async () => {
+  const wear = (hue: number) => submit("/v1/management/operations", "ines", { kind: "profile", look: { hue, shape: null, eyes: null, mouth: null } }).catch(() => null);
+  replies = ["lost", "lost", away, done, "lost", done, done];
+  for (const hue of [10, 10, 20, 10, 10, 20, 10]) await wear(hue);
+  expect(same()).toEqual([0, 0, 2, 3, 4, 5, 6]);
+});
+
 test("where the record can stay open for good, one that Nora twice cannot tell of is let go, so that it can still be done", async () => {
   replies = [unsure, unsure, done];
   for (let i = 0; i < 3; i++) await end("d");

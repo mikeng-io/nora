@@ -5,7 +5,7 @@ import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
 import { nowMs, pace } from "../now";
 import { dayOfDate, onDay } from "../time";
-import { proposed, type Me, type Read } from "./proposed";
+import { proposed, type MapPlace, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -36,6 +36,14 @@ export async function own(): Promise<Read<Me>> {
   return { outcome, when, payload: { person: { id: person.id, name: person.name ?? person.id }, operator: sampled } };
 }
 
+/** Everyone the viewer may see, themselves first and each with how they are drawn. While Nora cannot tell whom they see, it is they alone and not `complete`. */
+const everybody = () => every((cursor) => read(api.GET("/v1/management/identities", { params: { query: { limit: 50, ...(cursor && { cursor }) } } })));
+
+async function placesKept() {
+  const got = await every((cursor) => read(api.GET("/v1/presence/places", { params: { query: { limit: 50, ...(cursor && { cursor }) } } })));
+  return { ...got, payload: got.payload && { ...got.payload, items: got.payload.items.map((p): MapPlace => ({ ...p, at: [p.coordinate.longitude, p.coordinate.latitude] })) } };
+}
+
 /** Many parts of a page watch what is on the map. One that appears because a read failed must not set it off again, or the two go round without end. */
 const WATCHED = { retryOnMount: false } as const;
 /** What every read of a day is kept under, and after it the day's own date. */
@@ -55,8 +63,8 @@ const dayList = <T extends { when: string; payload: { complete: boolean } | null
 
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
-  people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
-  person: (id: string) => queryOptions({ queryKey: ["people", id], queryFn: () => proposal(proposed.person(id)) }),
+  people: queryOptions({ queryKey: ["people"], queryFn: everybody }),
+  person: (id: string) => queryOptions({ queryKey: ["people", id], queryFn: () => read(api.GET("/v1/management/identities/{id}", { params: { path: { id } } })) }),
   recognition: queryOptions({ queryKey: ["recognition"], queryFn: recognised }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
@@ -86,10 +94,8 @@ export const q = {
       queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions/{n}", { params: { path: { id, n: String(n) } } })),
     }),
 
-  /** How those the viewer may see chose to be drawn. */
-  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()) }),
   /* What lies on the map, each by itself, so that one that is missing leaves the others standing. A day is asked for by its date. */
-  mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: () => proposal(proposed.mapPlaces()), ...WATCHED }),
+  mapPlaces: queryOptions({ queryKey: ["map", "places"], queryFn: placesKept, ...WATCHED }),
   mapEvents: queryOptions({ queryKey: ["map", "events"], queryFn: () => proposal(proposed.mapEvents()), ...WATCHED }),
   stays: (date: string) => dayList(date, "stays", (query, signal) => read(api.GET("/v1/presence/stays", { params: { query }, signal }))),
   /** Each with its line, for a day is asked for by its date; the page draws the line of one person alone. */
@@ -107,8 +113,10 @@ export const q = {
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
   draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => proposal(proposed.draft(id)) }),
   offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
-  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
+  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => every((cursor) => read(api.GET("/v1/management/rooms/{id}/members", { params: { path: { id: room }, query: { limit: 50, ...(cursor && { cursor }) } } }))) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
+  /** The rooms where the viewer sees somebody. */
+  roomsWith: (person: string) => queryOptions({ queryKey: ["rooms", "with", person], queryFn: () => read(api.GET("/v1/management/rooms", { params: { query: { person } } })) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
   /** What she can do. This list and the next come whole in one page, and their routes take no cursor. */
   tools: queryOptions({ queryKey: ["tools"], queryFn: () => read(api.GET("/v1/system/tools")) }),

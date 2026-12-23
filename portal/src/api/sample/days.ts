@@ -5,7 +5,7 @@ import { PLACES, STATIONS, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
 import type { components } from "../contract.gen";
 import type { Answer, LngLat, MapEvent, MapPlace, Person } from "../proposed";
-import { people, rooms } from "./common";
+import { ago, people, roomRef, rooms, UNIT } from "./common";
 import { quiet, sampleState } from "./state";
 import { threadRoom } from "./threads";
 
@@ -13,13 +13,13 @@ type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
-/** Only who saved a place may rename or remove it. */
-const seeds: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({
-  id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]), revision: p.kind === "saved" && p.by.includes("you") ? 1 : null,
+const seeds: S["PlaceItem"][] = Object.entries(PLACES).map(([id, { name, kind = "saved" as const, people: living = [], room, saved_by, note = null, at: [longitude, latitude], radius_m }]) => ({
+  id: `place-${id}`, name, kind, people: living.map((k) => people[k]), room: room ? roomRef(rooms[room]) : null, unit: room ? null : UNIT, coordinate: { latitude, longitude }, radius_m, note,
+  saved_by: saved_by ? people[saved_by] : null, saved_at: saved_by ? ago(24 * 60) : null, revision: saved_by === "you" ? 1 : null,
 }));
 /** Every place, with what was added, renamed and removed while the page is open. */
-export const samplePlaces = (): MapPlace[] => [...seeds, ...sampleState.places].filter((p) => !sampleState.removedPlaces.has(p.id)).map((p) => ({ ...p, ...sampleState.renamed.get(p.id) }));
-export const samplePlace = (id: string): MapPlace => seeds.find((p) => p.id === `place-${id}`)!;
+export const samplePlaces = (): S["PlaceItem"][] => [...new Map<string, S["PlaceItem"] | null>([...seeds.map((p) => [p.id, p] as const), ...sampleState.places]).values()].filter((p) => p !== null);
+export const samplePlace = (id: string): MapPlace => ({ ...seeds.find((p) => p.id === `place-${id}`)!, at: PLACES[id]!.at });
 
 /** A way as it was heard of between two moments, and whether the phone knew that they drove. */
 type Way = { heard: (from: number, to: number) => [at: number, place: LngLat][]; driving: boolean };
@@ -96,7 +96,7 @@ function stepsOf(offset: number): Record<"T" | "M" | "I", Step[]> {
 
 const named = (key: string): S["PlaceRef"] => {
   const place = PLACES[key];
-  return place ? { id: `place-${key}`, name: place.name, kind: place.kind === "public" ? null : place.kind } : { id: null, name: key, kind: null };
+  return place ? { id: `place-${key}`, name: place.name, kind: place.kind ?? "saved" } : { id: null, name: key, kind: null };
 };
 const spot = (key: string): LngLat => PLACES[key]?.at ?? Object.values(STATIONS).find((s) => s.name === key)!.at;
 

@@ -1440,7 +1440,6 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .panel .li b { display: block; line-height: 1.4; }
 .pm { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--p4); color: var(--indigo); flex: none; }
 .pm svg.i { width: 15px; height: 15px; }
-.pm.public { color: var(--soft); }
 .pm.home { background: var(--indigo); color: var(--raised); }
 .pm.ev { background: var(--copper-w); color: var(--copper-t); }
 .list .ans { padding: 0 0 12px 40px; }

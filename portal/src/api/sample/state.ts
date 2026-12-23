@@ -3,7 +3,8 @@
 
 import { nowMs } from "../../now";
 import { demo } from "../demo";
-import type { Answer, Look, MapPlace } from "../proposed";
+import type { components } from "../contract.gen";
+import type { Answer } from "../proposed";
 
 export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
 /** An event Nora was asked for from the map while the page was open: a thread, and nothing on the map yet. */
@@ -15,9 +16,9 @@ export const sampleState = {
   /** What each person answered to an invitation, by thread and person. */
   answers: new Map<string, Answer>(),
   events: [] as AddedEvent[],
-  places: [] as MapPlace[],
-  renamed: new Map<string, Pick<MapPlace, "name" | "revision">>(),
-  removedPlaces: new Set<string>(),
+  /** Places as they were saved, renamed or, with null, removed. */
+  places: new Map<string, components["schemas"]["PlaceItem"] | null>(),
+  placeOperations: new Map<string, components["schemas"]["PlaceOperationItem"]>(),
   /** Beliefs their person called wrong or had forgotten: Nora hides both at once. */
   hidden: new Set<string>(),
   /** What became of each such operation, by its id, so that a second try is answered like the first. */
@@ -28,7 +29,7 @@ export const sampleState = {
   socialReading: true,
   recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
   signedInAgain: false,
-  looks: new Map<string, Look>(),
+  looks: new Map<string, components["schemas"]["LookItem"]>(),
   /** What was put away, taken away or brought back while the page was open. */
   documents: new Map<string, "active" | "archived" | "deleted">(),
   /** For each document the versions that were made current again, in that order. */

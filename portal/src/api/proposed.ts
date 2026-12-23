@@ -2,6 +2,7 @@
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
 import { answered, demo, sampled } from "./demo";
+import type { components } from "./contract.gen";
 import type { Action } from "./managed";
 import { sampleProposed } from "./sample/proposed";
 
@@ -32,17 +33,8 @@ export type Draft = {
 export type LngLat = [number, number];
 /** A list, and whether all of it could be read. */
 export type Whole<T> = { items: T[]; complete: boolean };
-/** What a place is to the people on the map: a home, one somebody saved, or one they go to. */
-export type MapPlace = {
-  id: string; name: string; kind: "home" | "saved" | "public"; use: "food" | "coffee" | "sport" | "work" | "outdoors" | null;
-  /** Whose home it is or who saved it, and the words they saved it with. Nobody, when no person saved it here. */
-  by: Person[]; note: string | null;
-  /** The room whose location circle may see it; none for a public place. */
-  circle: string | null;
-  at: LngLat; radius_m: number | null;
-  /** There when the viewer may rename or remove it. */
-  revision: number | null;
-};
+/** A place as Nora gives it, with its point as the map takes one. */
+export type MapPlace = components["schemas"]["PlaceItem"] & { at: LngLat };
 export type Answer = "going" | "maybe" | "no";
 /** Something with a place and a time: a thread, seen on the map. Several places are a choice still open. */
 export type MapEvent = {
@@ -70,9 +62,6 @@ export type Offer = {
 export type ThreadExtra = {
   thread: string; offer: string | null; stoppable: boolean;
 };
-
-/** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */
-export type Look = { hue: number | null; shape: string | null; eyes: string | null; mouth: string | null };
 
 /** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
 export type Me = { person: Person; operator: boolean };
