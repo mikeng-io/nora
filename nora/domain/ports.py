@@ -1271,6 +1271,7 @@ class MusicAsker:
     unit: str | None
 
 
+@runtime_checkable
 class GroupMusicBridge(Protocol):
     """Control the list a group shares on the Music page, in the name of one of its people."""
 
