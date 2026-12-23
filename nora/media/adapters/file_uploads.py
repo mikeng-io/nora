@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -10,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.blobs import BlobKeyTakenError
-from nora.domain.media import MediaBlob
+from nora.domain.media import MediaBlob, SentFile
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS, KEPT
 
@@ -21,6 +22,12 @@ _LAPSED = _U.begun_at <= sa.func.clock_timestamp() - KEPT
 def _blob(row: sa.Row[tuple[object, ...]]) -> MediaBlob:
     return MediaBlob(sha256=row.sha256, media_type=row.media_type, size=row.size,
                      width=row.width, height=row.height)
+
+
+def _read(row: sa.Row[tuple[object, ...]]) -> MediaBlob | None:
+    if row.read_sha256 is None:
+        return None
+    return replace(_blob(row), sha256=row.read_sha256, size=row.read_size)
 
 
 class SqlFileUploads:
@@ -35,7 +42,8 @@ class SqlFileUploads:
         fresh = fresh.on_conflict_do_update(
             index_elements=[_U.person_id, _U.key], where=_LAPSED,
             set_={"sha256": sha256, "begun_at": sa.func.clock_timestamp(), "media_type": None,
-                  "size": None, "width": None, "height": None})
+                  "size": None, "width": None, "height": None, "read_sha256": None,
+                  "read_size": None})
         async with self._engine.begin() as conn:
             await conn.execute(fresh)
             row = (await conn.execute(sa.select(FILE_UPLOADS).where(
@@ -44,25 +52,28 @@ class SqlFileUploads:
             raise BlobKeyTakenError
         return None if row.media_type is None else _blob(row)
 
-    async def finish(self, person_id: str, key: UUID, blob: MediaBlob) -> None:
+    async def finish(self, person_id: str, key: UUID, file: SentFile) -> None:
+        blob, read = file.kept, file.read
         async with self._engine.begin() as conn:
             held = await conn.execute(sa.update(FILE_UPLOADS).where(
                 _U.person_id == person_id, _U.key == key, _U.sha256 == blob.sha256,
             ).values(media_type=blob.media_type, size=blob.size,
-                     width=blob.width, height=blob.height))
+                     width=blob.width, height=blob.height,
+                     read_sha256=read and read.sha256, read_size=read and read.size))
             if held.rowcount != 1:
                 raise LookupError("the upload's record is gone")
 
     async def find(
         self, owners: frozenset[str], keys: frozenset[UUID],
-    ) -> Mapping[UUID, MediaBlob]:
+    ) -> Mapping[UUID, SentFile]:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(sa.select(FILE_UPLOADS).where(
                 *_theirs(owners, keys)))).all()
-        return {row.key: _blob(row) for row in rows}
+        return {row.key: SentFile(_blob(row), _read(row)) for row in rows}
 
     async def lapsed(self, limit: int) -> tuple[str, ...]:
-        query = sa.select(_U.sha256).where(_LAPSED).distinct().limit(limit)
+        query = (sa.select(_U.sha256).where(_LAPSED).group_by(_U.sha256)
+                 .order_by(sa.func.min(_U.begun_at)).limit(limit))
         async with self._engine.connect() as conn:
             return tuple((await conn.execute(query)).scalars())
 

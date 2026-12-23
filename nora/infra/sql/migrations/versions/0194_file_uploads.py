@@ -24,10 +24,14 @@ def upgrade() -> None:
         sa.Column("size", sa.BigInteger),
         sa.Column("width", sa.Integer),
         sa.Column("height", sa.Integer),
+        sa.Column("read_sha256", sa.Text),
+        sa.Column("read_size", sa.BigInteger),
         sa.PrimaryKeyConstraint("person_id", "key", name="pk_file_uploads"),
         sa.CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="ck_file_uploads_sha256"),
         sa.CheckConstraint("(media_type IS NULL) = (size IS NULL)", name="ck_file_uploads_held"),
         sa.CheckConstraint("(width IS NULL) = (height IS NULL)", name="ck_file_uploads_measures"),
+        sa.CheckConstraint("(read_sha256 IS NULL) = (read_size IS NULL)",
+                           name="ck_file_uploads_read"),
     )
     op.create_index("idx_file_uploads_sha256", "file_uploads", ["sha256"])
 

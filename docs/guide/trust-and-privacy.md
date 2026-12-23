@@ -7,6 +7,7 @@ links:
   - {to: docs/design/cognition/claims.md, rel: derives}
   - {to: docs/design/identity/direct-messages.md, rel: derives}
   - {to: docs/design/media/recognition.md, rel: derives}
+  - {to: docs/design/media/custody.md, rel: derives}
 ---
 
 # Trust and privacy
@@ -49,6 +50,9 @@ Your private conversation with Nora belongs to her home circle, and is yours.
   something code can guarantee**: code limits what the model is shown, never how
   it might paraphrase.
 - Other circles never see any of it.
+- **A photo you send her in the portal is kept as you took it, for you alone.** She works
+  with a copy without what your camera wrote into it, such as the place. A video keeps
+  what the camera wrote, so whoever she passes it on to could read where it was taken.
 
 ## What she believes about you
 

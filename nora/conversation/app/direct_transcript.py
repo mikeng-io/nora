@@ -18,9 +18,16 @@ from nora.conversation.domain.direct_transcript import (
     OwedTurns,
     TranscriptRows,
 )
-from nora.conversation.domain.line_files import FileKind, encode_file_key, file_id, kinds_of
+from nora.conversation.domain.line_files import (
+    FileKind,
+    encode_file_key,
+    file_id,
+    kinds_of,
+    shown_type,
+)
 from nora.conversation.domain.portal_message import (
     answered_turn,
+    files_kept,
     read_envelope,
     said_with_files,
 )
@@ -108,7 +115,7 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
     if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
         return None
     # A file is shown as a file, not by the mark the record keeps of it among the words.
-    said = said_with_files(row.raw_json) if row.is_nora else None
+    said = said_with_files(row.raw_json) if hit.platform == PORTAL else None
     body = without_media_markers(row.body, (
         blob.sha256 for blob in blobs_from_media_json(row.media_json))) if said is None else said
     text = mask_coordinates(body) if body else ""
@@ -116,18 +123,21 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
 
 
 def shown_files(hit: RecordHit, screen: TextScreen) -> tuple[Attachment, ...]:
-    """What the API shows of a shown line's files, in the order they were sent."""
+    """What the API shows of a shown line's files, in the order they were sent. A person's portal
+    line keeps them as they were sent; what Nora has of them may be a copy."""
     row = hit.row
+    kept = files_kept(row.raw_json) if hit.platform == PORTAL else None
+    files = blobs_from_media_json(row.media_json) if kept is None else kept
     kinds = kinds_of(row.body or "")
     return tuple(
         Attachment(
             id=file_id(row.id, position), key=encode_file_key(row.id, position, blob.sha256),
-            sha256=blob.sha256, media_type=blob.media_type,
+            sha256=blob.sha256, media_type=shown_type(blob.media_type),
             kind=kinds(blob), size=blob.size, width=blob.width, height=blob.height,
             name=None if not blob.filename or screen(blob.filename)
             else mask_coordinates(blob.filename),
         )
-        for position, blob in enumerate(blobs_from_media_json(row.media_json), start=1)
+        for position, blob in enumerate(files, start=1)
     )
 
 

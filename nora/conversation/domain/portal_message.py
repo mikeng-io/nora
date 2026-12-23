@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
 
-from nora.domain.media import MediaBlob
+from nora.domain.media import MediaBlob, SentFile, blobs_from_media_json, media_json
 from nora.domain.models import NormalizedMessage
 
 #: The most characters one message holds once trimmed.
@@ -59,7 +59,7 @@ class UnknownFileError(Exception):
 class SentFiles(Protocol):
     """The files people uploaded and did not send yet (`nora.media`)."""
 
-    async def find(self, owners: frozenset[str], keys: frozenset[UUID]) -> Mapping[UUID, MediaBlob]:
+    async def find(self, owners: frozenset[str], keys: frozenset[UUID]) -> Mapping[UUID, SentFile]:
         """The files among `keys` that one of `owners` uploaded and that may still be sent."""
         ...
 
@@ -102,8 +102,21 @@ def answered_turn(raw_json: str | None) -> int | None:
     return int(parts[1]) if len(parts) == 3 and parts[0] == "turn" and parts[1].isdigit() else None
 
 
+def files_envelope(said: str, kept: tuple[MediaBlob, ...]) -> dict[str, Any]:
+    """What a person's line with files keeps in `raw_json` for them alone: their words without
+    the marks of the files, and the files as they sent them, in order."""
+    return {"said": said, "files": json.loads(media_json(kept) or "[]")}
+
+
+def files_kept(raw_json: str | None) -> tuple[MediaBlob, ...] | None:
+    """The files of a person's portal line as they sent them; None on every other line."""
+    raw = json.loads(raw_json) if raw_json else {}
+    held = raw.get("files") if isinstance(raw, dict) else None
+    return None if held is None else blobs_from_media_json(json.dumps(held))
+
+
 def said_with_files(raw_json: str | None) -> str | None:
-    """The words of a line of hers that carried files, where its record also names what was sent;
+    """The words of a portal line that carried files, where its record also names what was sent;
     None on every other line."""
     raw = json.loads(raw_json) if raw_json else {}
     said = raw.get("said") if isinstance(raw, dict) else None

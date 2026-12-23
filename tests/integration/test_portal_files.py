@@ -19,20 +19,31 @@ import pytest
 import sqlalchemy as sa
 from PIL import Image
 
+from nora.agent.room import Room
+from nora.agent.tools import build_tool_specs
 from nora.app.api import build_public_door, public_blobs, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.conversation import LineFileReads, SqlOwedTurns, SqlPortalLines, holds_direct
 from nora.conversation.adapters.tools import replies
 from nora.domain.api import SESSION_COOKIE_NAME
+from nora.domain.computer import ComputerToolSettings, computer_dm_scope
+from nora.domain.lineage import PORTAL
+from nora.domain.media import MediaBlob
+from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.ports import OutboundAttachment
+from nora.engagement.portal_records import PortalRoomRecords
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.media.adapters.place_free import PlaceFreeBlobs
-from nora.media.wire import lapsed_files, uploads
+from nora.media.wire import lapsed_files, portal_custody, uploads
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
-from nora.testing import FakeBlobStore, FakeTranscriber
+from nora.testing import (
+    FakeBlobStore,
+    FakeComputerEventStore,
+    FakeSandboxRuntime,
+    FakeTranscriber,
+)
 from nora.testing.documents import FakeDocumentStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
@@ -46,11 +57,13 @@ from tests.integration.portal_world import (
     Echo,
     World,
     died,
+    due,
     policy,
     portal_lines,
     process,
     turn_row,
 )
+from tests.integration.test_portal_reply import MS, _store
 from tests.integration.test_portal_reply import world as world
 from tests.integration.test_portal_turn import GIF
 from tests.web.test_intake_operations_v1 import _person
@@ -109,9 +122,9 @@ class Door:
             "Authorization": f"Bearer {TOKENS[who]}", "Content-Type": "application/json"})
         return resp.status, dict(await resp.json())
 
-    async def lines(self, who: str = PERSON) -> list[dict[str, Any]]:
-        """The person's portal lines, oldest first."""
-        resp = await self.client.get("/v1/graph/messages?room=portal",
+    async def lines(self, who: str = PERSON, *, room: str = "portal") -> list[dict[str, Any]]:
+        """The person's lines in one of their direct rooms, oldest first."""
+        resp = await self.client.get(f"/v1/graph/messages?room={room}",
                                      headers={"Authorization": f"Bearer {TOKENS[who]}"})
         body = await resp.json()
         assert resp.status == 200, body
@@ -152,7 +165,7 @@ async def door(world: World, aiohttp_client: Any) -> Door:
     blobs = FakeBlobStore()
     transcript = SqlTranscriptHistory(world.engine)
     built = Door(world, None, blobs, Custody(
-        PlaceFreeBlobs(blobs), transcriber=FakeTranscriber(WORDS)), world.access())
+        blobs, transcriber=FakeTranscriber(WORDS)), world.access())
 
     async def may_send(person: str) -> bool:
         return await holds_direct(built.access, UNIT, person)
@@ -210,14 +223,80 @@ async def test_a_picture_is_sent_read_by_nora_and_given_back_whole(door: Door) -
     [shown] = line["attachments"]
     assert (shown["kind"], shown["name"]) == ("image", "fixture.jpg")
     assert {**shown["blob"], "key": key} == taken
-    # Nora read it as any chat's picture: the same reader, once, and her turn names it.
-    assert door.custody.eyes.labels == ["image"]
-    assert f"[image {shown['blob']['hash'][:6]}" in model.shown[0]["prompt"]
-    # The original goes back to its sender with what the camera wrote; Nora's own view has none.
+    # The original goes back to its sender with what the camera wrote.
     status, got, headers = await door.fetch(shown["blob"]["key"])
     assert (status, got, headers["Content-Type"]) == (200, data, "image/jpeg")
-    assert CAMERA in got
-    assert CAMERA not in (await door.custody.blobs.get(key=shown["blob"]["hash"]) or CAMERA)
+    # Nora read it as any chat's picture, once; hers is a copy of its own, and names no original.
+    assert door.custody.eyes.labels == ["image"]
+    row, *_ = await portal_lines(door.world)
+    [hers] = json.loads(row["media_json"])
+    assert hers["sha256"] != shown["blob"]["hash"] and shown["blob"]["hash"] not in row["body"]
+    assert f"[image {hers['sha256'][:6]}" in model.shown[0]["prompt"]
+    assert shown["blob"]["hash"][:6] not in model.shown[0]["prompt"]
+    copy = door.blobs.blobs[hers["sha256"]]
+    assert CAMERA in data and CAMERA not in copy
+    assert hashlib.sha256(copy).hexdigest() == hers["sha256"] and len(copy) == hers["size"]
+
+
+async def test_she_can_copy_a_photo_into_her_computer(door: Door) -> None:
+    await door.send({"key": await door.held(photo()), "name": "fixture.jpg"})
+    [hers] = json.loads((await portal_lines(door.world))[0]["media_json"])
+    files, answer = await _imported(door, hers["sha256"][:6])
+    assert answer["status"] == "ok", answer
+    assert files == [door.blobs.blobs[hers["sha256"]]]
+
+
+async def _imported(door: Door, handle: str) -> tuple[list[bytes], dict[str, Any]]:
+    computer = FakeSandboxRuntime()
+    people, access = door.world.persons, door.world.access()
+    records = PortalRoomRecords(
+        door.world.record_store(), SqlTranscriptHistory(door.world.engine), access, PERSON)
+    tools = {t.name: t.call for t in build_tool_specs(
+        unit_for=lambda _platform, _room: UNIT, store=records, conversation_id=PERSON,
+        conversation_type="dm", persons=people, deliverer=None, metrics=Metrics(),
+        room=Room(platform=PORTAL, conversation_id=PERSON, roster_source=None, persons=people),
+        blob_store=door.blobs, computer=computer, computer_events=FakeComputerEventStore(),
+        # A portal room has no workspace of its own yet: one is given to it here.
+        computer_scope_for=lambda *_, **__: computer_dm_scope("fixture"),
+        computer_settings=ComputerToolSettings(import_max_bytes=LIMIT))}
+    answer = await tools["computer_import"](code=handle)
+    return [data for held in computer.files_by_scope.values() for data in held.values()], answer
+
+
+async def test_a_photo_she_may_not_have_is_shown_to_its_sender_and_named_by_nobody(
+    door: Door,
+) -> None:
+    raw = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic" + CAMERA * 9
+    await door.send({"key": await door.held(raw), "name": "fixture.heic"}, text="Fixture look")
+    model = await door.answered()
+    line, _ = await door.lines()
+    [shown] = line["attachments"]
+    assert (line["text"], shown["kind"], shown["name"]) == (
+        "Fixture look", "file", "fixture.heic")
+    status, got, headers = await door.fetch(shown["blob"]["key"])
+    assert (status, got, headers["Content-Type"]) == (200, raw, shown["blob"]["media_type"])
+    assert headers["Content-Disposition"].startswith("attachment")
+    row, *_ = await portal_lines(door.world)
+    assert (row["body"], row["media_json"]) == ("Fixture look [image]", None)
+    assert "[image]" in model.shown[0]["prompt"] and door.custody.eyes.calls == []
+
+
+async def test_a_busy_room_does_not_listen_to_a_voice_note_again_and_again(door: Door) -> None:
+    await door.send({"key": await door.held(VOICE), "name": "note.ogg", "voice": True})
+    nora = process(door.world, Echo(texts=("Fixture answer",)), custody=door.custody)
+    door.custody.transcriber.available = False  # so nothing is kept that would spare a second try
+    try:
+        assert nora.runner._slots.try_acquire(("portal", PERSON))
+        for _ in range(3):
+            work = await nora.run_next()
+            assert work is not None
+            await due(door.world, work.id)
+        assert door.custody.transcriber.calls == []
+        nora.runner._slots.release_and_dispatch(("portal", PERSON))
+        await nora.run_next()
+        assert len(door.custody.transcriber.calls) == 1
+    finally:
+        await nora.close()
 
 
 async def test_files_come_back_in_the_order_they_were_sent_with_no_words(door: Door) -> None:
@@ -267,7 +346,7 @@ async def test_a_holder_who_lost_direct_reads_and_sends_no_file(door: Door) -> N
     assert (await door.fetch(key))[0] == 404
     status, body, _ = await door.upload(photo("blue"))
     assert (status, body["outcome"]) == (404, "nothing_found")
-    assert len(door.blobs.blobs) == 1
+    assert len(door.blobs.blobs) == 2  # what was sent before, and its copy
 
 
 async def test_direct_lost_while_the_bytes_are_checked_gives_nothing_out(door: Door) -> None:
@@ -366,7 +445,7 @@ async def test_a_repeated_operation_is_one_line_and_its_file_goes_with_no_other(
     assert (await door.send({**file, "name": "b.jpg"}, op_id=op_id))[1]["outcome"] == "rejected"
     assert (await door.send(file))[1]["outcome"] == "rejected"
     assert (await door.count(MESSAGES), await door.count(BRIDGE_WORK),
-            await door.count(FILE_UPLOADS)) == (1, 1, 0)
+            await door.count(FILE_UPLOADS)) == (1, 1, 1)  # her copy's own, until the cleaning
 
 
 async def test_two_messages_at_once_cannot_both_take_one_file(door: Door) -> None:
@@ -447,6 +526,25 @@ async def test_a_store_that_is_down_leaves_the_turn_its_answer(door: Door) -> No
     assert (await door.lines())[1]["text"] == "Fixture answer"
 
 
+async def test_what_is_listed_is_what_is_sent_and_only_a_proven_type_is_shown(door: Door) -> None:
+    """A line of an account's room: its types are what a platform said, not what the bytes are."""
+    held = [(await door.blobs.put(data=data), told, len(data)) for data, told in (
+        (photo(), "image/jpeg"), (PAGE, "image/png"), (PAGE, "text/html"), (VOICE, "audio/ogg"))]
+    line = NormalizedMessage(
+        "signal", PERSON, "dm", PERSON, None, MS, "Fixture files", {}, message_id=str(uuid4()),
+        admitted_unit=UNIT, media_blobs=tuple(MediaBlob(*blob) for blob in held))
+    await _store(door.world, PERSON).append(
+        message=line, person_id=PERSON, delivery_status=DeliveryStatus.SENT, owner_required=True)
+    [shown] = await door.lines(room="accounts")
+    sent = []
+    for file in shown["attachments"]:
+        status, _, headers = await door.fetch(file["blob"]["key"])
+        assert (status, headers["Content-Type"]) == (200, file["blob"]["media_type"])
+        sent.append((headers["Content-Type"], headers["Content-Disposition"].split(";")[0]))
+    assert sent == [("image/jpeg", "inline"), ("image/png", "attachment"),
+                    ("application/octet-stream", "attachment"), ("audio/ogg", "inline")]
+
+
 # --- what she sends -----------------------------------------------------------
 
 
@@ -502,16 +600,46 @@ async def test_a_picture_of_hers_that_cannot_be_kept_leaves_her_words_alone(
 async def test_what_nobody_sends_is_let_go_and_what_was_sent_stays(door: Door) -> None:
     sent, left = photo("red"), photo("blue")
     await door.send({"key": await door.held(sent), "name": "a.jpg"})
+    stays = set(door.blobs.blobs)
+    assert len(stays) == 2  # as it was sent, and her copy
     waiting, twice = await door.held(left), await door.held(sent)
     cleaning = lapsed_files(door.world.engine, blobs=door.blobs)
     assert await cleaning.prune_all() == 0
-    assert await door.count(FILE_UPLOADS) == 2
+    assert len(door.blobs.blobs) == 4
     async with door.world.engine.begin() as conn:
         await conn.execute(sa.update(FILE_UPLOADS).values(
             begun_at=sa.func.now() - sa.text("interval '25 hours'")))
     door.blobs.put_at = dict.fromkeys(door.blobs.put_at, 0.0)
     assert (await door.send({"key": waiting, "name": "b.jpg"}))[1]["outcome"] == "rejected"
     assert (await door.send({"key": twice, "name": "b.jpg"}))[1]["outcome"] == "rejected"
-    assert await cleaning.prune_all() == 1
-    assert set(door.blobs.blobs) == {hashlib.sha256(sent).hexdigest()}
+    assert await cleaning.prune_all() == 2
+    assert set(door.blobs.blobs) == stays
     assert await door.count(FILE_UPLOADS) == 0
+
+
+async def test_what_she_sends_is_recorded_before_its_bytes_are_kept(door: Door) -> None:
+    named: list[int] = []
+    put = door.blobs.put
+
+    async def put_and_look(*, data: bytes) -> str:
+        named.append(await door.count(FILE_UPLOADS))
+        return await put(data=data)
+
+    door.blobs.put = put_and_look  # type: ignore[method-assign]
+    hold = portal_custody(door.world.engine, blobs=door.blobs)
+    await hold(PERSON, (OutboundAttachment(photo(), "image/jpeg", "a.jpg"),))
+    assert named == [1]  # so the cleaning finds them when no line comes to name them
+
+
+@pytest.mark.parametrize("name", [
+    "Screenshot 2026-12-23 at 9.41.05\u202fPM.png", "\u5716\u7247\u3000\u4e00.jpg",
+    "\U0001f468\u200d\U0001f469\u200d\U0001f467.jpg"])
+async def test_a_name_people_give_their_files_passes_as_it_is(door: Door, name: str) -> None:
+    status, body = await door.send({"key": await door.held(VOICE), "name": name})
+    assert (status, body["outcome"]) == (200, "complete"), body
+    assert (await door.lines())[0]["attachments"][0]["name"] == name
+
+
+@pytest.mark.parametrize("name", ["a\nb.jpg", "a\x00.jpg", "gpj.\u202eexe", "a\u2066b", " "])
+async def test_a_name_that_hides_something_is_refused(door: Door, name: str) -> None:
+    assert (await door.send({"key": await door.held(VOICE), "name": name}))[0] == 400

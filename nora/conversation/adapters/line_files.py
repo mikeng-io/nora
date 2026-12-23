@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, cast
 
-from nora.conversation.app.line_files import LINE_MEDIA_TYPES, LineFileReads
+from nora.conversation.app.line_files import LineFileReads
+from nora.conversation.domain.line_files import LINE_MEDIA_TYPES
 from nora.domain.api import Caller, CallerKind, ContractName, Read
 from nora.web.v1 import BlobPayload, BlobRoute
 

@@ -75,12 +75,20 @@ message that names them after.
   What a browser would run, a page or a drawing with a script, is a file of no type, and
   is only ever saved.
 - It waits, recorded as its sender's, for the message that takes it. **What no message
-  takes within a day is let go**, unless something else names the same bytes.
-- **A photo is kept as it was taken**, with the place its camera wrote into it, and that
-  original goes back to its sender alone. Everything Nora does with it, reading it,
-  showing it to a model or sending it on, is done with a copy without what the camera
-  wrote; when no such copy can be made, she cannot read it. No answer says that a photo
-  has a place. It is not put into a [document](../documents/README.md), which others open.
+  takes within a day is let go**, unless something else names the same bytes. Whatever is
+  stored is recorded first, her own pictures for the portal too, so nothing is ever held
+  that the cleaning would not find; a step of it that fails leaves the others done.
+- **A photo is kept as it was taken**, with the place its camera wrote into it, for its
+  sender alone: they see it and save it, and nobody else is given it. Nora has a **copy
+  written again from the pixels**, without any of that. It is made once, as the photo comes
+  in, and is a file of its own with a hash of its own; everything she does, from reading it
+  to sending it on, is done with the copy, and no handle of hers names the original.
+- A moving picture keeps its movement in the copy. **A picture no copy can be made of is one
+  she does not have**, as an attachment that never arrived: a photo in a format the library
+  cannot write, one that is damaged, or one too large to hold uncompressed.
+- **A video keeps its place.** What a camera writes into a video is not taken out, neither
+  here nor when one comes from a platform.
+- Nothing that comes from a platform changes by this: it is read as it is stored.
 
 ## The store
 

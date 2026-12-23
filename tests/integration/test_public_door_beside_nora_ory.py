@@ -130,14 +130,16 @@ async def test_a_picture_goes_from_the_door_to_nora_through_the_one_store(
             token, "Fixture look", attachments=[{"key": key, "name": "fixture.jpg"}])
         assert (status, sent["outcome"]) == (200, "complete"), sent
         await world.answered(door, token)
-        assert f"[image {sha256.hexdigest()[:6]}" in nora.model.shown[0]["prompt"]
-        hers = await nora.app.deps.blobs.get(key=sha256.hexdigest())
+        [(copy, source)] = [
+            (row["sha256"], row["source"]) for row in await world.rows(MEDIA_OBJECTS)]
+        assert f"[image {copy[:6]}" in nora.model.shown[0]["prompt"]
+        hers = await nora.app.deps.blobs.get(key=copy)
         [shown] = (await door.portal(token))[0]["attachments"]
         async with door.http.get(f"{door.base}/v1/files/blobs/{shown['blob']['key']}", headers={
                 "Authorization": f"Bearer {token}"}) as resp:
             assert (resp.status, await resp.read()) == (200, data)
         assert CAMERA in data and hers and CAMERA not in hers
-    assert [row["source"] for row in await world.rows(MEDIA_OBJECTS)] == ["inbound"]
+        assert source == "inbound" and copy != sha256.hexdigest()
 
 
 @pytest.mark.parametrize("stops", ["the door", "nora"])

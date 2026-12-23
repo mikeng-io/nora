@@ -7,16 +7,26 @@ from collections.abc import Callable
 from typing import Literal
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
-from nora.domain.computer_exports import is_inline
+from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, OPAQUE, is_inline
 from nora.domain.media import MediaBlob, label_from_media_type, placeholders_in
 
 #: What a file is to whoever looks at it. `voice` was spoken into a client; every `file` is only
 #: ever a download.
 FileKind = Literal["image", "video", "audio", "voice", "file"]
 
+#: Every type a line's file is listed and sent as. What a browser would run is none of them.
+LINE_MEDIA_TYPES: tuple[str, ...] = (
+    *(told for told in EXPORT_MEDIA_TYPES if told != "image/svg+xml"),
+    "audio/webm", "image/avif", "image/heic", "image/tiff")
+
 _KINDS: dict[str, FileKind] = {"image": "image", "video": "video", "audio": "audio"}
 _SHA256_CHARS = 64
 _HEX = frozenset("0123456789abcdef")
+
+
+def shown_type(recorded: str) -> str:
+    """The type a file is listed and sent as; one that is not declared is a file of no type."""
+    return recorded if recorded in LINE_MEDIA_TYPES else OPAQUE
 
 
 def file_id(row_id: int, position: int) -> str:
@@ -53,11 +63,11 @@ def is_line_file_key(token: str) -> bool:
 
 def kinds_of(body: str) -> Callable[[MediaBlob], FileKind]:
     """What each file of a line is: a voice note by the line's own mark of it, any other by its
-    type, and a file when no browser may show it in place."""
+    shown type, and a file when no browser may show it in place."""
     spoken = {handle for label, handle in placeholders_in(body) if label == "voice note"}
 
     def _kind(blob: MediaBlob) -> FileKind:
-        if not is_inline(blob.media_type):
+        if not is_inline(shown_type(blob.media_type)):
             return "file"
         kind = _KINDS.get(label_from_media_type(blob.media_type), "file")
         return "voice" if kind == "audio" and blob.handle in spoken else kind

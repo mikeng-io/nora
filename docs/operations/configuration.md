@@ -444,7 +444,11 @@ What the role needs, and nothing else:
 - The condition `aws:ResourceAccount` with your account's number on each of them, so that a
   bucket of the same name in somebody else's account is never used.
 
-The public door only reads, so its own role can be `s3:ListBucket` and `s3:GetObject` alone.
+The public door reads files and takes in what people send in the portal, so its own role needs
+`s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:AbortMultipartUpload`; it deletes
+nothing. Nora's needs `s3:ListBucketMultipartUploads` on the bucket and
+`s3:AbortMultipartUpload` on what is in it besides, to clear what was left of a file that never
+came whole. Without them that step fails, is told in the log, and the rest of the cleaning goes on.
 Give nobody else the right to write or delete, and keep these roles away from anything that runs
 code you do not trust.
 

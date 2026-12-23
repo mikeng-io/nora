@@ -392,10 +392,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # Nora's own custody: whose an unsent file is, and the bytes no row names any more.
  'media/adapters/file_uploads.py': {'SqlFileUploads.forget sa.delete FILE_UPLOADS': 1,
                                     'take_files sa.delete FILE_UPLOADS': 1},
- 'media/adapters/place_free.py': {'PlaceFreeBlobs.put self._blobs.put': 1,
-                                  'PlaceFreeBlobs.delete self._blobs.delete': 1},
- 'media/app/file_uploads.py': {'hold_sent blobs.put': 1,
-                               'LapsedFiles.prune_all self._blobs.delete': 1},
+ 'media/app/file_uploads.py': {'_put_named blobs.put': 1,
+                               'LapsedFiles._let_go self._blobs.delete': 1},
  'media/adapters/tools/create.py': {'_image_create__store_blob c.blob_store.put': 1},
  'media/adapters/tools/fetch.py': {'_media_fetch__answer c.video_readings.put': 1},
  # A recorded receipt retires the derived ready members it now covers.

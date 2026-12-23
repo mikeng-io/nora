@@ -24,8 +24,8 @@ from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.vision import MediaComprehender, VisionClient
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
+from nora.media.adapters.clean_copy import clean_copy
 from nora.media.adapters.file_uploads import SqlFileUploads, take_files
-from nora.media.adapters.place_free import PlaceFreeBlobs
 from nora.media.adapters.tools import build as _build
 from nora.media.app.file_uploads import FileUploads, LapsedFiles, hold_sent
 
@@ -93,8 +93,7 @@ class SourcesWiring:
 async def sources(cfg) -> SourcesWiring:
 
     media_sources, blobs = await _build_media_custody(cfg)
-    return SourcesWiring(
-        blobs=None if blobs is None else PlaceFreeBlobs(blobs), media_sources=media_sources)
+    return SourcesWiring(blobs=blobs, media_sources=media_sources)
 
 
 @dataclass(frozen=True)
@@ -345,13 +344,16 @@ def uploads(engine, *, blobs, may_send, max_bytes) -> DoorUploads:
     """The files people send in, for the door over `engine`; without `blobs` none is taken."""
     record = SqlFileUploads(engine)
     return DoorUploads(
-        files=FileUploads(record=record, blobs=blobs, may_send=may_send), max_bytes=max_bytes,
+        files=FileUploads(record=record, blobs=blobs, may_send=may_send, clean_copy=clean_copy),
+        max_bytes=max_bytes,
         sent=record, take=take_files)
 
 
-def portal_custody(blobs):
+def portal_custody(engine, *, blobs):
     """How a file she sends in the portal is kept, for its surface; None without a store."""
-    return functools.partial(hold_sent, blobs) if blobs is not None else None
+    if blobs is None:
+        return None
+    return functools.partial(hold_sent, SqlFileUploads(engine), blobs)
 
 
 def lapsed_files(engine, *, blobs) -> LapsedFiles | None:

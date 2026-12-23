@@ -36,7 +36,7 @@ class PortalLine:
         line = cls(store, adapter, row, attempt, fulfils)
         if files and line.handle is not None:
             try:
-                held = await adapter.hold(files)
+                held = await adapter.hold(row.conversation_id, files)
             except Exception as error:  # noqa: BLE001 — the turn says so; never log what was sent
                 log.warning("her line's files could not be held (%s)", type(error).__name__)
                 line.handle = None

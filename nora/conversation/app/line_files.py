@@ -15,28 +15,18 @@ from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptR
 from nora.conversation.domain.line_files import decode_file_key
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
-from nora.domain.computer_exports import (
-    EXPORT_MEDIA_TYPES,
-    OPAQUE,
-    is_inline,
-    sniff_export_head,
-)
+from nora.domain.computer_exports import is_inline, sniff_export_head
 
 log = logging.getLogger("nora.conversation.line_files")
 
 _SOURCE = "conversation.blobs"
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
-_TEXTS = frozenset({"text/plain", "text/csv", "text/markdown", "application/json"})
 _NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9._-]+")
-
-#: Every type a line's file is sent as.
-LINE_MEDIA_TYPES: tuple[str, ...] = tuple(
-    kind for kind in (*EXPORT_MEDIA_TYPES, "audio/webm") if kind != "image/svg+xml")
 
 
 @dataclass(frozen=True)
 class LineFile:
-    """One checked file, as the type its bytes prove, and whether a browser may show it."""
+    """One checked file, as the type the line lists it as, and whether a browser may show it."""
 
     media_type: str
     blob: CheckedBlob
@@ -44,14 +34,11 @@ class LineFile:
     inline: bool
 
 
-def _served(head: bytes, recorded: str) -> str:
-    """The type its beginning proves, or the recorded one where that only refines it."""
+def _shows(head: bytes, listed: str) -> bool:
+    """Whether a browser may show it in place: only what begins as the type it is listed as."""
     proved = sniff_export_head(head)
-    if proved in ("video/webm", "video/mp4") and recorded == proved.replace("video/", "audio/"):
-        return recorded
-    if head[4:8] == b"ftyp" and recorded.startswith("image/"):
-        return OPAQUE  # a still picture in a film's container, which few browsers show
-    return proved or (recorded if recorded in _TEXTS else OPAQUE)
+    return is_inline(listed) and (proved == listed or (
+        proved in ("video/webm", "video/mp4") and listed == proved.replace("video/", "audio/")))
 
 
 def _saved_as(name: str | None) -> str:
@@ -93,10 +80,10 @@ class LineFileReads:
             raise _NotVisible
         return frozenset({viewer, *await self._access.former_persons(viewer)})
 
-    async def _recorded(
+    async def _listed(
         self, viewer: str, key: tuple[int, int, str],
     ) -> tuple[str, str | None]:
-        """The recorded type and name of the file `key` names, while its line is shown."""
+        """The type and name listed of the file `key` names, while its line is shown."""
         row_id, position, sha256 = key
         hits = await self._rows.direct_lines(
             await self._owners(viewer), frozenset({row_id}), portal=None,
@@ -112,16 +99,15 @@ class LineFileReads:
         key = decode_file_key(token)
         if key is None:
             raise _NotVisible
-        await self._recorded(viewer, key)
+        await self._listed(viewer, key)
         if self._blobs is None:
             raise _Unsettled
         blob = await self._blobs.open(key=key[2])
         if blob is None:
             raise _NotVisible  # the store answered: its bytes were let go
         # Asked again: checking a large file takes time in which access or the line may go.
-        recorded, name = await self._recorded(viewer, key)
-        media_type = _served(blob.head, recorded)
-        return LineFile(media_type, blob, _saved_as(name), is_inline(media_type))
+        listed, name = await self._listed(viewer, key)
+        return LineFile(listed, blob, _saved_as(name), _shows(blob.head, listed))
 
     async def open(self, viewer: str, token: str) -> Read[LineFile]:
         """The file `token` names; nothing found for a line of anybody else's."""

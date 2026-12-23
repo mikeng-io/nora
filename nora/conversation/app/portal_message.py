@@ -19,6 +19,7 @@ from nora.conversation.domain.portal_message import (
     PortalMessageRecord,
     SentFiles,
     UnknownFileError,
+    files_envelope,
     line_envelope,
     row_id_of,
 )
@@ -35,7 +36,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
-from nora.domain.media import MediaBlob, MediaRef, label_for, render_placeholder
+from nora.domain.media import MediaBlob, MediaRef, SentFile, label_for, render_placeholder
 from nora.domain.models import NormalizedMessage, Quote
 from nora.domain.prompt import contains_source_span
 
@@ -68,17 +69,24 @@ def _asked(text: str, reply_to: tuple[str, str | None] | None,
 
 def _with_files(
     message: NormalizedMessage, attachments: tuple[AttachedFile, ...],
-    held: Mapping[UUID, MediaBlob],
+    held: Mapping[UUID, SentFile],
 ) -> NormalizedMessage:
-    """The line with its files, as a platform's message that has been taken into custody."""
-    blobs = tuple(replace(held[f.key], filename=f.name) for f in attachments)
-    refs = tuple(MediaRef(platform_id=blob.sha256, media_type=blob.media_type, size=blob.size,
-                          voice_note=f.voice and blob.media_type.startswith("audio/"))
-                 for f, blob in zip(attachments, blobs, strict=True))
-    marks = (render_placeholder(label_for(ref), blob.handle)
-             for ref, blob in zip(refs, blobs, strict=True))
+    """The line with its files, as a platform's message that has been taken into custody. What
+    Nora may not have leaves a bare mark, as a file that never arrived does."""
+    kept, refs, reads, marks = [], [], [], []
+    for f in attachments:
+        sent = replace(held[f.key].kept, filename=f.name)
+        read = held[f.key].read or MediaBlob("", sent.media_type, 0)
+        ref = MediaRef(platform_id=read.sha256, media_type=read.media_type, size=read.size,
+                       voice_note=f.voice and read.media_type.startswith("audio/"))
+        kept.append(sent)
+        marks.append(render_placeholder(label_for(ref), read.handle))
+        if read.sha256:
+            refs.append(ref)
+            reads.append(replace(read, filename=f.name))
     return replace(message, body=" ".join(filter(None, (message.body, *marks))),
-                   media=refs, media_blobs=blobs)
+                   raw={**message.raw, **files_envelope(message.body, tuple(kept))},
+                   media=tuple(refs), media_blobs=tuple(reads))
 
 
 def _parse_uuid(raw: str) -> UUID | None:
@@ -168,7 +176,7 @@ class PortalMessages:
 
     async def _held(
         self, owners: frozenset[str], keys: frozenset[UUID],
-    ) -> Mapping[UUID, MediaBlob]:
+    ) -> Mapping[UUID, SentFile]:
         """The sender's own uploads by key; `UnknownFileError` when one is not theirs to send."""
         if self._files is None:
             raise LookupError("uploads unwired")

@@ -68,9 +68,10 @@ and the message names those keys.
   spent.
 - **A key is its sender's own.** One that somebody else sent is an unknown key, and a
   message that names it is *rejected* and records nothing.
-- **She reads them as from any chat.** When the turn is taken up, the files go through the
+- **She reads them as from any chat.** Once the turn has the room's slot, the files go through the
   one [reading](../media/comprehension.md) every platform's media goes through, and a voice
-  note's words are there before she answers. A turn taken up again reads nothing twice. A
+  note's words are there before she answers. Of a photo she has a [copy without its
+  place](../media/custody.md#sent-in-through-the-portal). A turn taken up again reads nothing twice. A
   file she cannot read is a file she says she cannot read: the message keeps its answer.
 - **She answers the same way.** A picture or a clip of hers is taken into custody and named
   by her line, which is its delivery. One that cannot be kept is not written.

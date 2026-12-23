@@ -116,6 +116,15 @@ class MediaBlob:
 
 
 @dataclass(frozen=True)
+class SentFile:
+    """A file somebody sent in the portal. `kept` is what they sent, for them alone; `read` is
+    what Nora has of it: the same bytes, of a picture its clean copy, or nothing."""
+
+    kept: MediaBlob
+    read: MediaBlob | None
+
+
+@dataclass(frozen=True)
 class MediaObject:
     """An index entry can have an empty title, description and content until comprehension runs."""
 
@@ -561,20 +570,19 @@ def placeholder_suffix(
 
 def media_json(blobs: tuple[MediaBlob, ...]) -> str | None:
     """Encode held attachments consistently across stores. None means no bytes were retained."""
-    if not blobs:
-        return None
-    return json.dumps([
-        {
-            "sha256": blob.sha256,
-            "media_type": blob.media_type,
-            "size": blob.size,
-            "filename": blob.filename,
-            **({"role": blob.role} if blob.role else {}),
-            **({"width": blob.width, "height": blob.height}
-               if blob.width and blob.height else {}),
-        }
-        for blob in blobs
-    ])
+    return json.dumps([_media_entry(blob) for blob in blobs]) if blobs else None
+
+
+def _media_entry(blob: MediaBlob) -> dict[str, object]:
+    return {
+        "sha256": blob.sha256,
+        "media_type": blob.media_type,
+        "size": blob.size,
+        "filename": blob.filename,
+        **({"role": blob.role} if blob.role else {}),
+        **({"width": blob.width, "height": blob.height}
+           if blob.width and blob.height else {}),
+    }
 
 
 def blobs_from_media_json(text: str | None) -> tuple[MediaBlob, ...]:

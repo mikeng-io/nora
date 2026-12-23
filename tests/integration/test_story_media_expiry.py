@@ -559,6 +559,14 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     "file_uploads.sha256": lambda sha: (FILE_UPLOADS, {
         "person_id": "p1", "key": uuid4(), "sha256": sha,
     }),
+    "file_uploads.read_sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": "0" * 64, "media_type": "image/png",
+        "size": 1, "read_sha256": sha, "read_size": 1,
+    }),
+    "messages.raw_json": lambda sha: (MESSAGES, {
+        **_row("messages"), "platform": "portal",
+        "raw_json": json.dumps({"files": [{"sha256": sha}]}),
+    }),
 }
 
 

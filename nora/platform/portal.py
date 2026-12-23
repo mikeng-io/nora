@@ -30,8 +30,8 @@ class PortalSurface:
     first_line: int = 0
     next_line: dict[str, int] = field(default_factory=dict, compare=False, repr=False)
     #: Puts files into custody; None where nothing is kept, and then no file is sent.
-    hold_files: Callable[[Sequence[OutboundAttachment]], Awaitable[tuple[MediaBlob, ...]]] | None \
-        = field(default=None, compare=False, repr=False)
+    hold_files: (Callable[[str, Sequence[OutboundAttachment]], Awaitable[tuple[MediaBlob, ...]]]
+                 | None) = field(default=None, compare=False, repr=False)
 
     def bind_owner(self, owner: ActionOwner) -> PortalSurface:
         return replace(self, action_owner=owner, first_line=self.next_line.pop(owner.id, 0))
@@ -39,11 +39,13 @@ class PortalSurface:
     async def resolve_identity(self) -> PlatformIdentity:
         return PlatformIdentity(platform=PORTAL, primary=NORA_ON_PORTAL)
 
-    async def hold(self, files: Sequence[OutboundAttachment]) -> tuple[MediaBlob, ...]:
-        """The files as they are held; raises when they cannot be."""
+    async def hold(
+        self, person_id: str, files: Sequence[OutboundAttachment],
+    ) -> tuple[MediaBlob, ...]:
+        """The files as they are held for the person's room; raises when they cannot be."""
         if self.hold_files is None:
             raise LookupError("no store keeps files here")
-        return await self.hold_files(files)
+        return await self.hold_files(person_id, files)
 
     async def send(self, **_: Any) -> SendResult:
         return SendResult(ok=False)  # her line is recorded, never sent

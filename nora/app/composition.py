@@ -906,7 +906,7 @@ async def _compose_dependencies(
         persons=persons,
         registry=registry,
         slots=slots,
-        owner=owner, audit=audit, hold_files=_media_wire.portal_custody(blobs),
+        owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime

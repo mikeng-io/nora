@@ -3,6 +3,7 @@ found by their operation, written in one transaction with the turn they are owed
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -48,6 +49,11 @@ OweTurn = Callable[[AsyncConnection, NormalizedMessage, int], Awaitable[None]]
 TakeFiles = Callable[[AsyncConnection, frozenset[str], frozenset[UUID]], Awaitable[bool]]
 
 
+#: Control characters, lone surrogates, and what turns the direction of the text around it.
+_UNSEEN = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
 class ReplyTo(BaseModel):
     """The line of hers a message answers, by the id `GET /v1/graph/messages` gives it, and the
     part of it that was picked, kept as sent: never trimmed."""
@@ -78,8 +84,8 @@ class Attached(BaseModel):
     @field_validator("name")
     @classmethod
     def _valid_name(cls, value: str | None) -> str | None:
-        if value is not None and (not value.strip() or not value.isprintable()):
-            raise ValueError("name must be printable and not blank")
+        if value is not None and (not value.strip() or _UNSEEN.search(value)):
+            raise ValueError("name must not be blank, nor hold what cannot be seen")
         return value
 
 

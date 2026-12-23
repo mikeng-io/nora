@@ -63,6 +63,10 @@ class IncomingBlobs(Protocol):
         error, nothing is stored."""
         ...
 
+    async def get(self, *, key: str) -> bytes | None: ...
+
+    async def put(self, *, data: bytes) -> str: ...
+
 
 @dataclass(frozen=True, slots=True)
 class HeldBlob:
