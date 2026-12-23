@@ -82,7 +82,8 @@ message that names them after.
   sender alone: they see it and save it, and nobody else is given it. Nora has a **copy
   written again from the pixels**, without any of that. It is made once, as the photo comes
   in, and is a file of its own with a hash of its own; everything she does, from reading it
-  to sending it on, is done with the copy, and no handle of hers names the original.
+  to sending it on or putting it into a document of that room, is done with the copy, and no
+  handle of hers names the original.
 - A moving picture keeps its movement in the copy. **A picture no copy can be made of is one
   she does not have**, as an attachment that never arrived: a photo in a format the library
   cannot write, one that is damaged, or one too large to hold uncompressed.

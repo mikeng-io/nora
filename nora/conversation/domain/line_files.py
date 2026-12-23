@@ -17,11 +17,14 @@ FileKind = Literal["image", "video", "audio", "voice", "file"]
 #: Every type a line's file is listed and sent as. What a browser would run is none of them.
 LINE_MEDIA_TYPES: tuple[str, ...] = (
     *(told for told in EXPORT_MEDIA_TYPES if told != "image/svg+xml"),
-    "audio/webm", "image/avif", "image/heic", "image/tiff")
+    "audio/aac", "audio/webm", "audio/x-m4a", "image/avif", "image/heic", "image/tiff",
+    "video/quicktime")
 
 _KINDS: dict[str, FileKind] = {"image": "image", "video": "video", "audio": "audio"}
 _SHA256_CHARS = 64
 _HEX = frozenset("0123456789abcdef")
+#: How a line is registered: under this, and a digest.
+_ITEM = "item:"
 
 
 def shown_type(recorded: str) -> str:
@@ -29,31 +32,39 @@ def shown_type(recorded: str) -> str:
     return recorded if recorded in LINE_MEDIA_TYPES else OPAQUE
 
 
-def file_id(row_id: int, position: int) -> str:
-    """The id of the file at `position`, from 1, among those line `row_id` carries: the same one
-    `files/attachments` gives it."""
-    return encode_cursor({"v": 1, "a": row_id, "n": position})
+def line_digest(graph_id: str | None) -> str | None:
+    """The digest a line is registered under; None for one that is not registered."""
+    return graph_id.removeprefix(_ITEM) if graph_id and _is_digest(
+        graph_id.removeprefix(_ITEM)) else None
 
 
-def encode_file_key(row_id: int, position: int, sha256: str) -> str:
+def _is_digest(text: object) -> bool:
+    return isinstance(text, str) and len(text) == _SHA256_CHARS and set(text) <= _HEX
+
+
+def file_id(line: str, position: int) -> str:
+    """The id of the file at `position`, from 1, among all that were sent with the line of digest
+    `line`: the same one `files/attachments` gives it."""
+    return encode_cursor({"v": 1, "a": line, "n": position})
+
+
+def encode_file_key(line: str, position: int, sha256: str) -> str:
     """An opaque key naming a line, one file of it and its content. It grants nothing."""
-    return encode_cursor({"v": 1, "l": row_id, "n": position, "h": sha256})
+    return encode_cursor({"v": 1, "l": line, "n": position, "h": sha256})
 
 
-def decode_file_key(token: str) -> tuple[int, int, str] | None:
-    """`(row_id, position, sha256)` for a well-formed key of a line's file, else None."""
+def decode_file_key(token: str) -> tuple[str, int, str] | None:
+    """`(line, position, sha256)` for a well-formed key of a line's file, else None."""
     try:
         data = decode_cursor(token)
     except InvalidCursorError:
         return None
     if set(data) != {"v", "l", "n", "h"} or type(data["v"]) is not int or data["v"] != 1:
         return None
-    row_id, position, sha256 = data["l"], data["n"], data["h"]
-    if any(type(number) is not int or not 0 < number < 2**31 for number in (row_id, position)):
+    line, position, sha256 = data["l"], data["n"], data["h"]
+    if type(position) is not int or not 0 < position < 2**31:
         return None
-    if not isinstance(sha256, str) or len(sha256) != _SHA256_CHARS or not set(sha256) <= _HEX:
-        return None
-    return row_id, position, sha256
+    return (line, position, sha256) if _is_digest(line) and _is_digest(sha256) else None
 
 
 def is_line_file_key(token: str) -> bool:

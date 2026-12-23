@@ -19,11 +19,11 @@ _MODULE = "nora.infra.sql.blob_refs"
 _READER = f"{_MODULE}.held_elsewhere"
 BLOB_CUSTODY_SITES = frozenset(Site(_MODULE, "held_elsewhere", digest) for digest in (
     "5edddf2884a657881c3a", "8b81b7e70233cf0ef2ed", "8f22dcf20da5d03cc186",
-    "d543c8c71e7376e242cd", "d5c6ca86f60765db76ba", "ea67585ca902a0be5bff",
+    "d543c8c71e7376e242cd", "be446c5769493f400173", "ea67585ca902a0be5bff",
 ))
 
 _PHYSICAL_SINKS = {
-    _READER: "77dfc2cc04176331ff7d",
+    _READER: "f582309993e3665317be",
     "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "3be1ac3b05d32f73b84e",
     "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
     "nora.app.social_expiry.StoryMediaExpiry._delete": "bca4de298cfdcd79caa9",

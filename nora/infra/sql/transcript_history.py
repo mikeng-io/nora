@@ -97,18 +97,31 @@ class SqlTranscriptHistory:
 
     async def direct_lines(
         self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
-        portal: bool | None = True,
     ) -> tuple[RecordHit, ...]:
-        """Lines among `ids` whose address one of `owners` held, in their portal room or on their
-        accounts, or either for None, as known at `as_of_ms`, by `direct_rows`' guarded select."""
+        """Portal lines among `ids` whose address one of `owners` held, as known at `as_of_ms`,
+        through the same guarded select as `direct_rows`."""
         if not owners or not ids:
             return ()
         lines = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=len(ids))
         hits, _, _ = await self._query(
             lines, as_of_ms=as_of_ms, limit=len(ids), known_before=as_of_ms, owners=owners,
-            portal=portal, row_ids=ids,
+            portal=True, row_ids=ids,
         )
         return hits
+
+    async def direct_line(
+        self, owners: frozenset[str], digest: str, *, as_of_ms: int,
+    ) -> RecordHit | None:
+        """The direct line registered under `digest`, in any room whose address one of `owners`
+        held, as known at `as_of_ms`, through the same guarded select as `direct_rows`."""
+        if not owners:
+            return None
+        lines = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=1)
+        hits, _, _ = await self._query(
+            lines, as_of_ms=as_of_ms, limit=1, known_before=as_of_ms, owners=owners,
+            portal=None, digest=digest,
+        )
+        return hits[0] if hits else None
 
     async def turn_lines(
         self, owners: frozenset[str], turns: frozenset[int], *, since_ms: int,
@@ -141,13 +154,15 @@ class SqlTranscriptHistory:
         kind: TranscriptKind = "all",
         row_ids: frozenset[int] | None = None,
         turns: frozenset[int] | None = None,
+        digest: str | None = None,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         if not (q.rooms or owners) or limit == 0 or q.end_ms <= q.start_ms:
             return (), False, frozenset()
         latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
         if owners:
             in_rooms = _owned_lines(
-                latest, owners, unowned=unowned, portal=portal, ids=row_ids, turns=turns)
+                latest, owners, unowned=unowned, portal=portal, ids=row_ids, turns=turns,
+                digest=digest)
         else:
             in_rooms = sa.or_(*(
                 sa.and_(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == cid)
@@ -385,9 +400,11 @@ class SqlTranscriptHistory:
 def _owned_lines(
     latest: Any, owners: frozenset[str], *, unowned: bool, portal: bool | None,
     ids: frozenset[int] | None = None, turns: frozenset[int] | None = None,
+    digest: str | None = None,
 ) -> sa.ColumnElement[bool]:
     # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned;
-    # with `ids`, only those rows; with `turns`, only hers under a handle `turn:<id>:<n>`.
+    # with `ids`, only those rows; with `turns`, only hers under a handle `turn:<id>:<n>`; with
+    # `digest`, only the line registered under it.
     handle = MESSAGES.c.platform_message_id
     owned = (
         sa.and_(MESSAGES.c.direct_owner.is_(None), MESSAGES.c.is_nora == 0,
@@ -402,6 +419,7 @@ def _owned_lines(
         MESSAGES.c.exposure != "operator",
         sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
         sa.true() if ids is None else MESSAGES.c.id.in_(sorted(ids)),
+        sa.true() if digest is None else MESSAGES.c.graph_id == f"item:{digest}",
         sa.true() if turns is None else sa.and_(
             MESSAGES.c.is_nora == 1, handle.startswith("turn:"),
             sa.func.split_part(handle, ":", 2).in_(sorted(str(turn) for turn in turns))),

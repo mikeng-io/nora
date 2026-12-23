@@ -81,18 +81,16 @@ class LineFileReads:
         return frozenset({viewer, *await self._access.former_persons(viewer)})
 
     async def _listed(
-        self, viewer: str, key: tuple[int, int, str],
+        self, viewer: str, key: tuple[str, int, str],
     ) -> tuple[str, str | None]:
         """The type and name listed of the file `key` names, while its line is shown."""
-        row_id, position, sha256 = key
-        hits = await self._rows.direct_lines(
-            await self._owners(viewer), frozenset({row_id}), portal=None,
-            as_of_ms=int(self._clock().timestamp() * 1000))
-        for hit in hits:
-            if hit.row.id == row_id and shown_text(hit, self._screen) is not None:
-                files = shown_files(hit, self._screen)
-                if position <= len(files) and files[position - 1].sha256 == sha256:
-                    return files[position - 1].media_type, files[position - 1].name
+        line, position, sha256 = key
+        hit = await self._rows.direct_line(
+            await self._owners(viewer), line, as_of_ms=int(self._clock().timestamp() * 1000))
+        if hit is not None and shown_text(hit, self._screen) is not None:
+            files = shown_files(hit, self._screen)
+            if position <= len(files) and files[position - 1].sha256 == sha256:
+                return files[position - 1].media_type, files[position - 1].name
         raise _NotVisible
 
     async def _open(self, viewer: str, token: str) -> LineFile:

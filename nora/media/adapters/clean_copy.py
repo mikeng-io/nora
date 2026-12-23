@@ -16,7 +16,8 @@ _FORMATS = ("AVIF", "GIF", "JPEG", "PNG", "WEBP")
 _NOTES = frozenset({"exif", "xmp", "photoshop", "comment"})
 #: A larger picture gets no copy: it is held several times over, uncompressed, to make one.
 PIXELS_MAX = 60_000_000
-#: The same for a moving picture, over all its frames, of which few are held at a time.
+#: The same for a moving WebP or AVIF over all its frames, of which few are held at a time. The
+#: writers of GIF and PNG hold every frame, so theirs together have the room of one picture.
 MOVING_PIXELS_MAX = 200_000_000
 
 
@@ -28,7 +29,8 @@ def clean_copy(data: bytes) -> bytes | None:
             # What a phone's JPEG may hold after the first picture, for depth or a preview, goes.
             frames = 1 if image.format == "MPO" else getattr(image, "n_frames", 1)
             size = image.width * image.height
-            if size > PIXELS_MAX or (frames > 1 and size * frames > MOVING_PIXELS_MAX):
+            most = MOVING_PIXELS_MAX if image.format in ("WEBP", "AVIF") else PIXELS_MAX
+            if size > PIXELS_MAX or size * frames > most:
                 return None
             copy = _moving(image) if frames > 1 else _still(image)
         with Image.open(BytesIO(copy), formats=_FORMATS) as written:

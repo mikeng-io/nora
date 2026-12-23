@@ -9,6 +9,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import time
 from dataclasses import dataclass
 from io import BytesIO
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.app.api import build_public_door, public_blobs, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.documents_media import resolve_media
 from nora.conversation import LineFileReads, SqlOwedTurns, SqlPortalLines, holds_direct
 from nora.conversation.adapters.tools import replies
 from nora.domain.api import SESSION_COOKIE_NAME
@@ -32,6 +34,7 @@ from nora.domain.media import MediaBlob
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.ports import OutboundAttachment
 from nora.engagement.portal_records import PortalRoomRecords
+from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -261,6 +264,28 @@ async def _imported(door: Door, handle: str) -> tuple[list[bytes], dict[str, Any
         computer_settings=ComputerToolSettings(import_max_bytes=LIMIT))}
     answer = await tools["computer_import"](code=handle)
     return [data for held in computer.files_by_scope.values() for data in held.values()], answer
+
+
+async def test_a_document_holds_her_copy_of_a_photo_and_never_the_original(door: Door) -> None:
+    data = photo()
+    await door.send({"key": await door.held(data), "name": "fixture.jpg"})
+    [hers] = json.loads((await portal_lines(door.world))[0]["media_json"])
+
+    async def put_in(code: str) -> tuple[Any, ...]:
+        return await resolve_media(
+            records=PortalRoomRecords(
+                door.world.record_store(), SqlTranscriptHistory(door.world.engine),
+                door.world.access(), PERSON),
+            media=SqlMediaObjectStore(door.world.engine), now_ms=lambda: int(time.time() * 1000),
+            room_ids=lambda _platform, room: frozenset({room}), window=100, platform=PORTAL,
+            conversation_id=PERSON,
+            document={"root": {"type": "Image", "props": {"media": code}}})
+
+    document, held, findings, down = await put_in(hers["sha256"][:12])
+    assert (held, findings, down) == ((hers["sha256"],), [], False)
+    assert document["root"]["props"]["media"] == hers["sha256"]
+    _, held, [finding], _ = await put_in(hashlib.sha256(data).hexdigest())
+    assert (held, finding.rule) == ((), "media_unknown")
 
 
 async def test_a_photo_she_may_not_have_is_shown_to_its_sender_and_named_by_nobody(
@@ -599,7 +624,9 @@ async def test_a_picture_of_hers_that_cannot_be_kept_leaves_her_words_alone(
 
 async def test_what_nobody_sends_is_let_go_and_what_was_sent_stays(door: Door) -> None:
     sent, left = photo("red"), photo("blue")
-    await door.send({"key": await door.held(sent), "name": "a.jpg"})
+    # Words that spell the digest of the other file do not keep it.
+    typed = f"Fixture {hashlib.sha256(left).hexdigest()}"
+    await door.send({"key": await door.held(sent), "name": "a.jpg"}, text=typed)
     stays = set(door.blobs.blobs)
     assert len(stays) == 2  # as it was sent, and her copy
     waiting, twice = await door.held(left), await door.held(sent)

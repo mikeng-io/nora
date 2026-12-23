@@ -1057,13 +1057,15 @@
   {
     "module": "nora.infra.sql.blob_refs",
     "symbol": "held_elsewhere",
-    "fingerprint": "d5c6ca86f60765db76ba",
+    "fingerprint": "be446c5769493f400173",
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
     "guard": "excused",
     "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
     "reachable_from": null,
+    "replaces": "d5c6ca86f60765db76ba",
+    "replacement_reason": "The same existence check also reads the files a portal line keeps for its sender, by digest alone.",
     "reclassification": {
       "from": "open",
       "to": "excused",

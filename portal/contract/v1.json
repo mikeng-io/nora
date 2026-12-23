@@ -8560,6 +8560,12 @@
          "type": "string"
         }
        },
+       "audio/aac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "audio/flac": {
         "schema": {
          "format": "binary",
@@ -8591,6 +8597,12 @@
         }
        },
        "audio/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/x-m4a": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -8663,6 +8675,12 @@
         }
        },
        "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/quicktime": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -8735,6 +8753,12 @@
          "type": "string"
         }
        },
+       "audio/aac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "audio/flac": {
         "schema": {
          "format": "binary",
@@ -8766,6 +8790,12 @@
         }
        },
        "audio/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/x-m4a": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -8838,6 +8868,12 @@
         }
        },
        "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/quicktime": {
         "schema": {
          "format": "binary",
          "type": "string"

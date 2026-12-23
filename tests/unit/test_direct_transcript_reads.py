@@ -4,6 +4,7 @@ lines show, when the answer says it is incomplete, and every way it fails closed
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from datetime import UTC, datetime
 
@@ -24,6 +25,10 @@ TS = int(NOW.timestamp() * 1000) - 60_000
 PNG = '[{"sha256": "' + "a" * 64 + '", "media_type": "image/png", "size": 3}]'
 
 
+def line_of(row_id: int) -> str:
+    return f"{row_id:064x}"
+
+
 def hit(row_id: int, body: str, *, nora: bool = False, media_json: str | None = None,
         status: DeliveryStatus = DeliveryStatus.SENT) -> RecordHit:
     """One line of the direct room as the transcript reader returns it."""
@@ -31,7 +36,7 @@ def hit(row_id: int, body: str, *, nora: bool = False, media_json: str | None = 
         id=row_id, sender_id="nora" if nora else "+85200000001", sender_name=None,
         ts=TS + row_id, body=body, is_nora=nora, delivery_status=status,
         raw_json=None, person_id=None if nora else "alice", media_json=media_json,
-    ))
+    ), graph_id=f"item:{line_of(row_id)}")
 
 
 class FakeTranscriptRows:
@@ -165,8 +170,40 @@ async def test_a_line_with_only_a_file_carries_a_key_that_names_the_line() -> No
     assert read.payload is not None
     [line] = read.payload.items
     [file] = line.attachments
-    assert line.text is None and decode_file_key(file.key) == (1, 1, "a" * 64)
+    assert line.text is None and decode_file_key(file.key) == (line_of(1), 1, "a" * 64)
     assert decode_file_key("a" * 64) is None
+
+
+async def test_a_files_id_is_the_one_every_list_of_files_gives_it_and_never_a_number() -> None:
+    read = await _reads(FakeTranscriptRows((hit(1, "", media_json=PNG),))).list_messages(
+        "alice", room="accounts")
+
+    assert read.payload is not None
+    assert read.payload.items[0].attachments[0].id == encode_cursor(
+        {"v": 1, "a": line_of(1), "n": 1})
+    assert decode_file_key(encode_cursor({"v": 1, "l": 1, "n": 1, "h": "a" * 64})) is None
+
+
+async def test_a_file_whose_line_is_registered_nowhere_makes_the_page_incomplete() -> None:
+    held = dataclasses.replace(hit(1, "hello", media_json=PNG), graph_id=None)
+    read = await _reads(FakeTranscriptRows((held,))).list_messages("alice", room="accounts")
+
+    assert read.payload is not None and (read.complete, read.payload.complete) == (False, False)
+    assert [(m.text, m.attachments) for m in read.payload.items] == [("hello", ())]
+
+
+@pytest.mark.parametrize(("media_type", "body", "kind"), [
+    ("audio/aac", f"[voice note {'a' * 6}]", "voice"), ("audio/x-m4a", "", "audio"),
+    ("video/quicktime", "", "video"), ("text/html", "", "file"),
+])
+async def test_what_a_phone_records_is_listed_as_what_it_is(
+    media_type: str, body: str, kind: str,
+) -> None:
+    sent = hit(1, body, media_json=PNG.replace("image/png", media_type))
+    read = await _reads(FakeTranscriptRows((sent,))).list_messages("alice", room="accounts")
+
+    assert read.payload is not None
+    assert read.payload.items[0].attachments[0].kind == kind
 
 
 async def test_a_walk_that_cannot_advance_is_unavailable_not_an_empty_page() -> None:

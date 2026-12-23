@@ -179,8 +179,12 @@ def test_a_picture_too_large_to_hold_uncompressed_has_no_copy(
     monkeypatch.setattr("nora.media.adapters.clean_copy.PIXELS_MAX", 24)
     assert clean_copy(picture("PNG")) is not None
     assert clean_copy(picture("PNG", size=(5, 5))) is None
-    monkeypatch.setattr("nora.media.adapters.clean_copy.MOVING_PIXELS_MAX", 47)
+    monkeypatch.setattr("nora.media.adapters.clean_copy.MOVING_PIXELS_MAX", 48)
+    assert clean_copy(picture("WEBP", frames=2)) is not None
+    assert clean_copy(picture("WEBP", frames=3)) is None
+    # The writers of these hold every frame, so all of them count as one picture.
     assert clean_copy(picture("GIF", frames=2)) is None
+    assert clean_copy(picture("PNG", frames=2)) is None
 
 
 async def test_one_failing_step_of_the_cleaning_leaves_the_others_done() -> None:

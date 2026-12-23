@@ -314,7 +314,10 @@ async def held_elsewhere(
     if gone:
         others = others.where(sa.tuple_(i.c.network, i.c.item_id).not_in(gone))
     held = sa.or_(
-        sa.exists().where(MESSAGES.c.media_json.contains(k)),
+        # Of a portal line's own record, its files: JSON escapes the quotation marks in its words.
+        sa.exists().where(sa.or_(MESSAGES.c.media_json.contains(k), sa.and_(
+            MESSAGES.c.platform == PORTAL,
+            MESSAGES.c.raw_json.contains('"sha256": "' + k + '"')))),
         sa.exists().where(STICKER_INDEX.c.sha256 == k),
         sa.exists().where(sa.or_(
             text(ev.c.request).contains(k), text(ev.c.result).contains(k),
@@ -325,7 +328,6 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(ex.c.sha256 == k, ex.c.blob_key == k)),
         sa.exists().where(FETCHED_PAGES.c.blob_key == k),
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),
-        sa.exists().where(MESSAGES.c.platform == PORTAL, MESSAGES.c.raw_json.contains(k)),
         sa.exists().where(sa.or_(FILE_UPLOADS.c.sha256 == k, FILE_UPLOADS.c.read_sha256 == k),
                           FILE_UPLOADS.c.begun_at > sa.func.clock_timestamp() - KEPT),
         sa.exists().where(k == sa.any_(DOCUMENT_REVISION.c.media)),
