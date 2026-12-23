@@ -59,6 +59,8 @@ value K@e5.lm -- coincidental ASCII bytes inside the generated site icon's compr
 
 value-re (852)?900001\d\d -- the scrub's pseudonym phone range (scrub/README.md): placeholders that replaced real numbers
 binary app/public/models/mini-nora/*.glb -- embedded public Mini Nora character mesh, textures and motion clips
+binary portal/src/api/sample/ferry.mp4 -- a drawn four-second film for the portal's sample, made from its own cut-paper scene
+binary portal/src/api/sample/lanterns.mp4 -- a drawn four-second film for the portal's sample, made from its own cut-paper scene
 
 large app/public/models/mini-nora/character.glb -- public deployable character asset; scan embedded strings despite its 28 MB size
 value 1789909891000 -- eval anchor instant of ROOM A (epoch ms, 2026-09-20T13:11:31Z) shared by the v1 corpora; a timestamp, not a phone number
