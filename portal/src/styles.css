@@ -1995,27 +1995,38 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 /* A knot is a filled ground and nothing else, which forced colours would take away. */
 @media (forced-colors: active) {
   .reachw, .manage-legend, .changes { --hole: Canvas; }
-  .soul, .manage-legend, .changes { --thread: CanvasText; }
-  .soul td > i, .manage-legend :is(i, u), .changes i { forced-color-adjust: none; }
+  .soul, .manage-legend, .reach .opened > td > .person1 { --thread: CanvasText; }
+  .soul td > i, .manage-legend :is(i, u), .changes i, .person1::before { forced-color-adjust: none; }
   .manage-legend u { background: CanvasText; }
-  .changes i { background: CanvasText; border-color: CanvasText; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .run { animation: runs .7s var(--in) backwards; }
 }
 @keyframes runs { from { clip-path: inset(-20px 100% -20px 0); } to { clip-path: inset(-20px 0 -20px 0); } }
-.reach .opened > td { padding: 4px 0 16px; font-weight: 400; }
-.person1 { position: sticky; left: 0; width: calc(100cqi - 22px); box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 28px 36px; padding: 22px 24px 24px; border-radius: 16px; background: var(--surface); border: 1px solid var(--p6); }
-.person1 h3, .facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
-.person1 section + section { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--p6); }
+/* The row of an opened person is the head of what stands below it, and a line in their own hue hangs from their face through all of it. */
+.soul[data-open] > * { height: 72px; }
+.soul[data-open] .av { width: 52px; height: 52px; }
+/* With many rooms the column is narrow, and the name is set smaller to fit it. */
+.soul[data-open] b { font: 650 clamp(16px, (100cqi - var(--n) * var(--cell, 84px)) * .065, 24px)/1.15 var(--display); letter-spacing: calc(-.02em * var(--tight)); }
+.soul[data-open] b .i { width: 17px; height: 17px; }
+.reach .opened > td { padding: 0 0 28px; font-weight: 400; }
+.person1 { --thread: oklch(var(--hue-dot) var(--h, 60)); position: sticky; left: 0; width: calc(100cqi - 22px); box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 32px 48px; padding: 2px 16px 4px 74px; }
+.any + .opened .person1 { --thread: var(--p11); }
+.person1::before { content: ""; position: absolute; left: 35px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: var(--thread); }
+.person1 h3 { font-size: 17px; }
+.facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
+.person1 > div > * + section { margin-top: 32px; }
 .person1 b { font-weight: 550; }
-.person1 > .unserved { grid-column: 1 / -1; margin: 0; }
+.person1 > :is(.sum, .unserved) { grid-column: 1 / -1; margin: 0; }
+.sum { display: grid; gap: 2px; max-width: 64ch; line-height: 1.5; }
+.person1 > .unserved button { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
+.person1 > .unserved button:hover { color: var(--ink); }
 .changes { margin-top: 8px; }
 .changes li { position: relative; display: grid; padding: 0 0 12px 26px; line-height: 1.4; }
 .changes li:not(:last-child)::before { content: ""; position: absolute; left: 6.5px; top: 12px; bottom: -6px; width: 1.5px; background: var(--p7); }
-.changes i { position: absolute; left: 1px; top: 4px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 99px; background: var(--copper); box-shadow: 0 0 0 3px var(--surface); }
-.changes :is([data-did=taken_back], [data-did=shut]) > i { background: var(--surface); }
-.changes [data-did=taken_back] > i { border: 2.5px solid var(--copper); }
+.changes i { position: absolute; left: 1px; top: 4px; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 99px; background: var(--thread); box-shadow: 0 0 0 3px var(--hole); }
+.changes :is([data-did=taken_back], [data-did=shut]) > i { background: var(--hole); }
+.changes [data-did=taken_back] > i { border: 2.5px solid var(--thread); }
 .changes i .i { width: 16px; height: 16px; stroke-width: 2.75; color: var(--bad); }
 .where { margin-top: 4px; }
 .where > li { position: relative; padding: 10px 0; }
@@ -2040,7 +2051,8 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .accounts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--p4); font-size: 13px; }
 .accounts .brand { width: 15px; height: 15px; }
 .kept { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
-section > .kept:first-child { margin-top: 0; }
+.alone .kept { margin-top: 0; }
+.alone b { font: 600 17px/1.15 var(--display); letter-spacing: calc(-.015em * var(--tight)); margin-bottom: 4px; }
 .kept > div { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
 
 .rooms { padding: 4px 20px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); }
@@ -2143,13 +2155,16 @@ section > .kept:first-child { margin-top: 0; }
 .proof form { display: grid; gap: 12px; }
 
 @container (max-width: 700px) {
-  .person1 { grid-template-columns: minmax(0, 1fr); padding: 18px; }
+  .person1 { grid-template-columns: minmax(0, 1fr); padding-right: 6px; }
   .reachw { --cell: 60px; }
 }
 /* On a narrow page the names of the rooms stand upright over their columns. */
 @container (max-width: 560px) {
   .reachw { --cell: 30px; padding-inline: 8px; scroll-padding: 160px 8px 8px 152px; }
-  .person1 { width: calc(100cqi - 18px); }
+  .person1 { width: calc(100cqi - 18px); padding-left: 50px; }
+  .person1::before { left: 19px; }
+  .soul[data-open] .av { width: 40px; height: 40px; }
+  .soul[data-open] b { font-size: 18px; }
   table.reach { min-width: calc(148px + var(--n) * var(--cell)); }
   .reach thead tr:last-child th { height: auto; padding: 10px 2px 6px; }
   .reach thead .servers th > span:not(.sr) { margin-inline: 3px; }

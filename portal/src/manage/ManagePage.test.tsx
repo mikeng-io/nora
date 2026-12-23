@@ -788,7 +788,9 @@ test("where nothing can be changed yet that is said once, and a place reached fr
   await real({ statements: only({ "place-crag": both("Jonas") }) });
   await press(row("Jonas").querySelector("button"));
   expect(box.querySelectorAll(".person1 > .unserved")).toHaveLength(1);
-  expect(box.querySelector(".person1 > .unserved")!.textContent).toContain("!!!member remove @name");
+  expect(box.querySelector(".person1 > .unserved")!.textContent).not.toContain("!!!");
+  // The words that do it stand once on the page, that which takes it back among them.
+  expect([...box.querySelectorAll(".tell > [lang=en]")].map((l) => l.textContent)).toEqual(["!!!member register @name", "!!!member add @name", "!!!member remove @name"]);
   expect(["lifts", "Flat 12"].map((place) => at(place).querySelector(".st")!.textContent)).toEqual(["Not set here", "Nothing given"]);
 });
 
@@ -812,6 +814,7 @@ test("a mark is explained where it is drawn, and a name that is looked for is al
   await real({ statements: only({ "place-friends": both("Bo", { effect: "deny" }), "room-flat": [...both("Bo"), ...crowd(60)] }) });
   expect(box.querySelector(".manage-legend ul")!.textContent).toContain("Given, but shut out of all around it");
   expect(box.querySelector(".manage-legend ul")!.textContent).not.toContain("Looks after it");
+  expect(box.querySelector(".manage-legend ul")!.textContent).not.toContain("Given for all of it");
   expect(box.querySelector(".soul.any")).not.toBeNull();
   await find("bo");
   await sees(() => expect(souls()).toEqual(["Bo"]));

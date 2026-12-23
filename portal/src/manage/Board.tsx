@@ -110,6 +110,7 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
     const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
     return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), waits(own) && t("manage.notYet"), ...around(stands, who, places, room)]) || t("manage.given.none") };
   });
+  // Opened, all of it is said in full right below.
   const where = member && !member.suspended && rooms.length > 0 ? sum(stands, who, places) : null;
   return (
     <tr className={member ? "soul" : "soul any"} data-open={open || undefined} style={member ? ({ "--h": hue(member.id) } as CSSProperties) : undefined} onClick={(e) => onOpen(open ? null : who, e.currentTarget)}>
@@ -118,7 +119,7 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
           {member ? <Avatar person={member} /> : <span className="av none" aria-hidden="true" />}
           <span>
             <b>{member ? names([member]) : t("manage.anyone")}{member && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: nameOf(unit) })} />}</b>
-            <span className="small soft" title={where?.all}>{!member ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : where?.short}</span>
+            <span className="small soft" title={where?.all}>{!member ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : !open && where?.short}</span>
           </span>
         </button>
       </th>
