@@ -38,7 +38,7 @@ curl -s http://127.0.0.1:9112/work -H 'Content-Type: application/json' \
 | `room` | `platform:room` | takes the room's waiting messages in order and at most one turn |
 | `due_time` | the unit | publishes what has fallen due |
 | `reminder` | the unit | says a published reminder; needs `[heartbeat] enabled` |
-| `reflection` | the unit | one reflection, if one is owed |
+| `reflection` | the unit | one reflection, if one is owed; no review |
 | `job_result` | the job | delivers finished jobs |
 | `sign_in_code` | the challenge | sends the codes that wait |
 | `sweep` | none | every kind once, for work whose nudge was lost, then the [upkeep](#what-it-leaves-out) |
@@ -68,6 +68,10 @@ settings let end by its age or number, files no message took, old drafts, and
 with managed identity half-finished changes, link notices and the accounts
 people sign in with at another platform. A pass that fails is logged and
 counted, does not change the answer, and has its next turn at the next sweep.
+
+The sweep alone also reviews what Nora guessed and has fallen due. A review that
+fails is a paid run and nothing records it, so its next try comes with the next
+sweep: at most one try a sweep for each unit, for as long as it fails.
 
 Nothing here does the rest of what the loops of `nora run` do: approved drafts,
 unread media, small copies of pictures and search embeddings.

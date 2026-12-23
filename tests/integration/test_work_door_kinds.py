@@ -17,7 +17,7 @@ import sqlalchemy as sa
 import tomli_w
 
 from nora.app import work_door
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM, INTENTION
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_STIMULUS_CLAIM, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.room_holds import SqlRoomHolds
@@ -27,6 +27,7 @@ from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.parser import BotSelf
 from nora.testing.telegram_bot_api import FakeBotApi
+from tests.infra.test_retrieval_scope import claim_values
 from tests.integration.test_work_door import make as make
 from tests.integration.work_door_world import (
     ACCOUNT,
@@ -105,6 +106,25 @@ async def test_a_reminder_that_failed_rests_as_at_home_whichever_process_is_aske
                      "UPDATE graph_stimulus_claim SET settled = settled - interval '60 seconds'")
         assert await door.work("reminder", UNIT) == {"state": "done"}
         assert world.bridge.said == ["generated reply"]
+
+
+async def test_a_failing_review_is_tried_by_the_sweep_and_by_no_other_ask(make, model):
+    world = make(llm={"base_url": model.url}, cognition=SOON)
+    model.refuses = True
+    ended = datetime.now(UTC) - timedelta(hours=1)
+    async with world.door() as door:
+        await SqlCognitiveGraph(door.deps.bridge_runtime.store._engine).create(CLAIM, {
+            **claim_values("generated-guess"), "unit": UNIT, "origin_room": None, "part": "guess",
+            "prediction": "Generated prediction", "window_end": ended,
+            "asserted_at": ended - timedelta(hours=1)})
+        # The next look it would ask for is one more that nobody paces.
+        assert await door.work("reflection", UNIT) == {"state": "done"}
+        assert model.calls == []
+        assert await door.ask({"kind": "sweep"}) == (200, {"state": "done"})
+        assert (tried := len(model.calls)) > 0
+    async with world.door() as door:  # the next process, which remembers no failure
+        assert await door.work("reflection", UNIT) == {"state": "done"}
+        assert len(model.calls) == tried
 
 
 async def test_a_sweep_also_does_the_upkeep_and_an_ordinary_ask_does_not(make):
