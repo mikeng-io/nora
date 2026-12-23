@@ -44,6 +44,7 @@ from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
+from nora.config_work_queue import WorkQueueConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
     DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
@@ -1964,9 +1965,9 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     agent: AgentConfig = AgentConfig()
     content_checks: ContentChecksConfig = ContentChecksConfig()
     platforms: PlatformsConfig
-    # `[bridges]`: the durable inbound handoff (docs/design/platform/).
-    # Platforms with `mode = "bridge"` read `redis_url_env`.
+    # The durable inbound handoff: platforms with `mode = "bridge"` read `redis_url_env`.
     bridges: BridgesConfig = Field(default_factory=BridgesConfig)
+    work_queue: WorkQueueConfig = WorkQueueConfig()
     llm: LLMConfig
     memory: MemoryConfig = MemoryConfig()
     store: StoreConfig
@@ -1998,8 +1999,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     # Optional and defaulted, see `ComputerConfig`. Ships INERT (`enabled = false`): no runtime is
     # built and every computer tool answers `unavailable`.
     computer: ComputerConfig = ComputerConfig()
-    # Optional and defaulted, see `OtpConfig`. Ships INERT (`enabled = false`):
-    # no service is built and no `/app/v1/otp/*` route is mounted.
+    # Ships INERT (`enabled = false`): no service is built, no `/app/v1/otp/*` route is mounted.
     otp: OtpConfig = OtpConfig()
     # Optional and defaulted — see `ImageGenConfig`. Ships INERT (`enabled = false`); a
     # misconfigured lane degrades the tool to `unavailable` rather than crashing the daemon.

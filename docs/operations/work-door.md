@@ -15,6 +15,9 @@ stopped. It is for a place where something else holds the clock, such as a
 queue and a scheduler that start her when there is work. At home `nora run` is
 the command to use: it has the clocks.
 
+On AWS, [`[work_queue]`](configuration.md#the-queue-that-starts-her-work-on-aws)
+names the queue she sends her own nudges to.
+
 ## Try it
 
 Use a database that no other Nora works on, with Telegram enabled and

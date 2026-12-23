@@ -54,7 +54,8 @@ later, says that work of this kind waits under this key, due at this time
   whoever recorded it.
 - Failed work is never retried sooner because of a nudge.
 - It reaches the executors of the process that sent it. Work another process
-  recorded waits for the interval.
+  recorded waits for the interval. Where no executor has an interval, a queue
+  outside Nora takes the nudge and asks her [work door](#asked-instead-of-waiting).
 
 ## Asked instead of waiting
 

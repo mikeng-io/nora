@@ -345,7 +345,7 @@ async def _compose_dependencies(
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner, loops=loops,
         semantic_clock=None if clock is wall_clock else clock, record=boot_config is not None)
     engine = _stores_backend.database.engine
     await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
