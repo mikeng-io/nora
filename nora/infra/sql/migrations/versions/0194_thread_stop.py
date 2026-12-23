@@ -84,10 +84,11 @@ def _checks(kinds: str, reasons: str) -> None:
         op.create_check_constraint(constraint, "memory_operation", condition)
 
 
-def _statuses(statuses: str) -> None:
+def _statuses(statuses: str, *, not_valid: bool = False) -> None:
     op.drop_constraint("ck_messages_delivery_status", "messages", type_="check")
     op.create_check_constraint(
-        "ck_messages_delivery_status", "messages", f"delivery_status IN ({statuses})")
+        "ck_messages_delivery_status", "messages", f"delivery_status IN ({statuses})",
+        postgresql_not_valid=not_valid)
 
 
 def upgrade() -> None:
@@ -97,7 +98,8 @@ def upgrade() -> None:
         "reason IS NULL OR (kind <> 'stop' AND reason = 'no_such_claim') "
         f"OR (kind = 'stop' AND reason IN ({_STOP_REASONS}))",
     )
-    _statuses("'pending', 'sent', 'failed', 'uncertain', 'withheld'")
+    # It only allows one value more, so no stored row is read again under the lock.
+    _statuses("'pending', 'sent', 'failed', 'uncertain', 'withheld'", not_valid=True)
 
 
 def downgrade() -> None:

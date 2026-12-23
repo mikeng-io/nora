@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.domain.api import (
+    MAX_CURSOR_LENGTH,
     CallerKind,
     ContractName,
     OperationAnswer,
@@ -83,7 +84,7 @@ class StopThreadOperation(BaseModel):
     id: UUID
     kind: Literal["stop"]
     unit: Annotated[str, Field(min_length=1, max_length=UNIT_MAX_LENGTH)]
-    subject: Annotated[str, Field(min_length=1, max_length=SUBJECT_MAX_LENGTH)]
+    subject: Annotated[str, Field(min_length=1, max_length=MAX_CURSOR_LENGTH)]
 
 
 class IntakeOperationItem(BaseModel):

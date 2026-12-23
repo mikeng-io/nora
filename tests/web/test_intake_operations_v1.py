@@ -40,6 +40,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, GRAPH_STIMULUS
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MEMORY_OPERATION
+from nora.memory.adapters.api import UNIT_MAX_LENGTH
 from nora.memory.adapters.intake_api import StopThreadOperation
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.threads import thread_address
@@ -443,8 +444,8 @@ async def test_no_log_line_metric_or_span_names_a_claim_unit_person_or_text(
         assert not any(needle in line for line in held), needle
 
 
-def test_the_address_of_a_matter_in_a_unit_named_by_a_uuid_fits_what_a_stop_takes() -> None:
-    address = thread_address(str(uuid4()), f"intention:{uuid4().hex}")
+def test_the_address_of_a_matter_in_the_longest_unit_id_fits_what_a_stop_takes() -> None:
+    address = thread_address("u" * UNIT_MAX_LENGTH, f"intention:{uuid4().hex}")
 
     taken = StopThreadOperation(id=uuid4(), kind="stop", unit=_UNIT, subject=address)
 

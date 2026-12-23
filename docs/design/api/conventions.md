@@ -62,7 +62,8 @@ One thing has one name in every contract, so what a caller learned in one is tru
 - **Filters.** `unit`, `room`, `person`, `resource` (this one), `within` (this one and what lies
   below it), `since` (included), `until` (not included), `date` (one whole day), `state`, `cursor`
   and `limit`. Any other filter has the name of the field it filters. Text looked for, a name included, is `words`. An id
-  has at most 128 characters. A direct room has no id, so its holder names it by the closed word
+  has at most 128 characters, and a thread's, which holds its unit and its anchor, as many as a
+  cursor. A direct room has no id, so its holder names it by the closed word
   for which of theirs it is.
 
 | what | is called | shape |

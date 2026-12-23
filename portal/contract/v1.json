@@ -5989,7 +5989,7 @@
       "type": "string"
      },
      "subject": {
-      "maxLength": 128,
+      "maxLength": 512,
       "minLength": 1,
       "title": "Subject",
       "type": "string"

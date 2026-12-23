@@ -25,6 +25,7 @@ EXCEPTIONS: dict[str, str] = {
     "field Holding.by": "the design's one exception: it points into the row's own `people`",
     "field HoldingDetail.by": "the design's one exception: it points into the row's own `people`",
     "field ThreadClosed.closed_by": "a row of the graph closes a matter, and its `by` is a person",
+    "length intake/stop.subject": "a thread's address holds its unit and its anchor",
     "subject intake/message": "what is said is new: its line gets its id from this operation",
     "subject management/turn_off_recognition": "it is always about the caller",
     "subject management/turn_on_recognition": "it is always about the caller",
@@ -327,7 +328,9 @@ class _Reading:
         if "subject" not in fields and not self._excepted(f"subject {contract}/{kind}"):
             self._fault(where, f"what `{kind}` is about is its `subject`")
         for name, schema in fields.items():
+            before = len(self.faults)
             self._short_id(f"{where} {kind}", name, schema)
+            self._unless_excepted(f"length {contract}/{kind}.{name}", before)
 
     def _read_back(self, where: str, operation: Mapping[str, Any]) -> None:
         envelope = operation["responses"]["200"]["content"]["application/json"]["schema"]

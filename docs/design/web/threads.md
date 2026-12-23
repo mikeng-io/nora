@@ -127,7 +127,7 @@ whether its viewer may stop it, and a stop that applies nothing says why.
 [takes its children with it](../cognition/loop.md#following-up-across-passes) to
 reconsideration, and after a stop that reaches the steps of its steps too. Nothing is sent
 for a held step and nothing it watches is polled, unless Nora, reconsidering it, keeps it for
-a reason of its own. She is shown that a person stopped the parent.
+a reason of its own; a kept step keeps what serves it. She is shown that a person stopped the parent.
 
 **Over one and the same intention, a stop and a delivery never both win.** Both take one lock
 of the unit's deliveries, and a revision of the intention does not escape it. A stop that is
