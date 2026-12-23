@@ -11,6 +11,8 @@ export const here = store<string | null>(null);
 export const device = crypto.randomUUID();
 
 const EVERY = 2_000;
+/** For how many seconds of a song that comes slowly the next one waits. */
+const PATIENT = 10;
 /** A moment of nothing: an iPhone lets a page start a sound later only on an element a touch has started once. */
 const NOTHING = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 
@@ -23,7 +25,7 @@ let after: Entry | null = null;
 let owed: Do[] = [];
 let telling = false;
 /** The next song, whole on this device before its turn, so that it follows without a silence. `again` is when it may be asked for once more. */
-type Whole = { song: string; url: string | null; again: number };
+type Whole = { song: string; url: string | null; again: number; stop: AbortController };
 let ahead: Whole | null = null;
 /** Between which seconds a song is heard. The silence at its two ends is not played. */
 const heard = new Map<string, { from: number; to: number }>();
@@ -108,8 +110,11 @@ async function listen(song: string) {
 async function fetchAhead(song: string) {
   if (ahead?.song === song && Date.now() < ahead.again) return;
   drop(ahead);
-  const mine: Whole = (ahead = { song, url: null, again: Infinity });
-  const [whole] = await Promise.all([fetch(soundOf(song)).then((r) => (r.ok ? r.blob() : null)).catch(() => null), listen(song)]);
+  ahead = null;
+  // On a slow line it would hold up the song that sounds now. Every report's answer brings it here again.
+  if (!sounding && audio!.readyState < 4 && position() - start < PATIENT) return;
+  const mine: Whole = (ahead = { song, url: null, again: Infinity, stop: new AbortController() });
+  const [whole] = await Promise.all([fetch(soundOf(song), { signal: mine.stop.signal }).then((r) => (r.ok ? r.blob() : null)).catch(() => null), listen(song)]);
   if (ahead !== mine) return;
   if (!whole) { mine.again = Date.now() + 5_000; return; }
   mine.url = URL.createObjectURL(whole);
@@ -121,6 +126,7 @@ function hold() {
   spare!.load();
 }
 function drop(one: Whole | null) {
+  one?.stop.abort();
   if (one?.url) URL.revokeObjectURL(one.url);
 }
 
@@ -139,7 +145,11 @@ function load(entry: Entry, at: number) {
     [audio, spare] = [spare, audio];
     spare!.pause();
     if (Math.abs(audio!.currentTime - start) > 0.05) audio!.currentTime = start;
-  } else audio!.src = soundOf(song);
+  } else {
+    // Its turn came before it was whole: it is asked for from its start, and only once at a time.
+    if (ahead?.song === song) { drop(ahead); ahead = null; }
+    audio!.src = soundOf(song);
+  }
   drop(was);
   sound(!!sounding);
   if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title, artist: by ?? "" });

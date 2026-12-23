@@ -62,7 +62,7 @@ vi.mock("./data", () => ({
 /** An audio element as far as the speaker knows one. */
 class Sound extends EventTarget {
   static all: Sound[] = [];
-  src = ""; paused = true; ended = false; currentTime = 0; preload = ""; error: unknown = null;
+  src = ""; paused = true; ended = false; currentTime = 0; preload = ""; readyState = 4; error: unknown = null;
   constructor() { super(); Sound.all.push(this); }
   load() { this.paused = true; }
   removeAttribute() { this.src = ""; }
@@ -372,4 +372,28 @@ test("another group's list is not followed, and playing for another group stops 
   await speaker.playHere("other", null);
   expect(sent.map((d) => d.kind).filter((k) => k !== "report")).toEqual(["play_on", "stop_on", "play_on"]);
   expect(speaker.here.get()).toBe("other");
+});
+
+test("on a slow line the next song waits for the one that sounds, and one whose turn comes early is not fetched twice at once", async () => {
+  const asked: { url: string; signal: AbortSignal }[] = [];
+  vi.stubGlobal("fetch", (url: string, { signal }: { signal: AbortSignal }) => { asked.push({ url, signal }); return new Promise((_, no) => signal.addEventListener("abort", () => no(new DOMException("", "AbortError")))); });
+  const speaker = await import("./speaker");
+  const done = speaker.playHere("unit", list());
+  const one = Sound.all[0]!;
+  const report = async () => { vi.setSystemTime(Date.now() + 2_500); one.dispatchEvent(new Event("timeupdate")); await settle(); };
+  one.readyState = 2;
+  await done;
+  await report();
+  expect(asked).toEqual([]);
+  one.readyState = 4;
+  await report();
+  expect(asked.map((a) => a.url)).toEqual(["/b"]);
+  one.readyState = 2;
+  one.end();
+  await settle();
+  expect([one.src, asked.length, asked[0]!.signal.aborted]).toEqual(["/b", 1, true]);
+  // A line that never says it is fast enough still brings the next song in time.
+  one.currentTime = 11;
+  await report();
+  expect(asked.map((a) => a.url)).toEqual(["/b", "/c"]);
 });
