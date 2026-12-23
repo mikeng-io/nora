@@ -31,7 +31,7 @@ def test_config_example_exists_and_parses():
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
         "documents", "external_files", "google", "google_cloud",
         "identity_file", "policy_file",
-        "obs", "evals", "skills",
+        "obs", "evals", "skills", "work_queue",
     }
     assert data["content_checks"] == {"enabled": False}
 
@@ -493,11 +493,16 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
             return ("presence",)
         return ("nora",)
 
+    # Read only by `nora work-door`, which holds Telegram's bridge itself. Compose never runs it.
+    work_door_only = {f"platforms.telegram.{name}_env" for name in (
+        "bot_token", "webhook_secret", "correlation_key")}
+    assert work_door_only <= set(found)
+
     missing = [
         f"{key} -> {name} (service {service})"
         for key, name in sorted(found.items())
         for service in readers(key)
-        if name not in passed(service)
+        if name not in passed(service) and key not in work_door_only
         and not (
             key in projection_delivered and name in overlay_env.get(service, set())
         )
