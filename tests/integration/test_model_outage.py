@@ -1,12 +1,14 @@
 """Her model stops answering, and everyone signed in is told so (nora-work#117): the real worker,
-pipeline, runner and client against a gateway that fails, over what is recorded in Postgres."""
+pipeline, runner and client against a gateway that fails, over what is recorded in Postgres. She
+and the door read one clock that only a test moves, so nothing depends on how long a step takes."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
-import time
+import math
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -14,14 +16,16 @@ import sqlalchemy as sa
 from aiohttp import web
 
 from nora.agent import factory
+from nora.app import status_api
 from nora.app.agent_runner import LiveAgentRunner
 from nora.app.source_health import AdapterHealthRecorder, record_model
-from nora.domain.model_answers import ModelAnswers
+from nora.domain.model_answers import PATIENCE_SECONDS, ModelAnswers
 from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
+from tests.fakes import FakeClock
 from tests.infra.test_recorded_health_door import HEALTH
 from tests.infra.test_recorded_health_door import door as door
 from tests.integration.portal_world import OTHER, PERSON, due, owe, portal_lines, process, turn_row
@@ -31,6 +35,11 @@ from tests.integration.test_portal_turn import world as world
 pytestmark = pytest.mark.integration
 
 MODEL, ERROR = "generated-model", "generated gateway error"
+START = 1_790_000_060.0
+
+
+def _at(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _chunk(delta: dict[str, Any], finish: str | None = None) -> bytes:
@@ -41,19 +50,14 @@ def _chunk(delta: dict[str, Any], finish: str | None = None) -> bytes:
 
 
 class Nora:
-    """Her process, `behind` seconds before the door's clock."""
-
-    def __init__(self, world: Any, door: Any, engine: Any) -> None:
-        self.behind, self.answering, self.asked = 0.0, True, 0
+    def __init__(self, world: Any, door: Any, engine: Any, clock: FakeClock) -> None:
+        self.clock, self.answering, self.asked = clock, True, 0
         self._world, self._door, self._engine = world, door, engine
-        self.answers = ModelAnswers(self.clock)
+        self.answers = ModelAnswers(clock)
         self._recorder = AdapterHealthRecorder(
-            log=SqlSourceHealthLog(engine), metrics=Metrics(), clock=self.clock)
+            log=SqlSourceHealthLog(engine), metrics=Metrics(), clock=clock)
         self.process: Any = None
         self._said = 0
-
-    def clock(self) -> float:
-        return time.time() - self.behind
 
     async def respond(self, request: web.Request) -> web.StreamResponse:
         """The gateway: `message_send`, then a closing word; or 503 to everything."""
@@ -86,17 +90,29 @@ class Nora:
         assert worked in owed
         return str((await turn_row(self._world, worked))["state"])
 
-    async def records(self) -> None:
+    async def records(self, seconds: int = 0) -> None:
+        """A reading now, and one each ten seconds for so long."""
         await record_model(self.answers, self._recorder)
+        for _ in range(seconds // 10):
+            self.clock.advance(10)
+            await record_model(self.answers, self._recorder)
 
     async def page(self) -> dict[str, dict[str, Any]]:
         """What everyone signed in is told, her work and platform being well."""
-        await self._door.write("messages", STATUS_SCOPE, "up", 0)
-        await self._door.write("signal", "", "up", 0)
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.insert(SOURCE_HEALTH), [
+                {"source": source, "scope": scope, "event": "poll", "outcome": "up", "detail": "",
+                 "at_ms": int(self.clock() * 1000)}
+                for source, scope in (("messages", STATUS_SCOPE), ("signal", ""))])
         status, body = await self._door.get(HEALTH, "viewer")
         assert status == 200
         assert [word for word in (ERROR, MODEL, PERSON, OTHER) if word in body] == []
         return {item["id"]: item for item in json.loads(body)["payload"]["items"]}
+
+    async def past(self) -> list[tuple[str, str]]:
+        """The interruptions that whoever may manage is told of: the state and its beginning."""
+        _, body = await self._door.get(f"{HEALTH}/model/interruptions", "spaceadmin")
+        return [(item["state"], item["from"]) for item in json.loads(body)["payload"]["items"]]
 
     async def rows(self) -> list[Any]:
         async with self._engine.connect() as conn:
@@ -105,10 +121,19 @@ class Nora:
 
 
 @pytest.fixture
-async def nora(world: Any, door: Any, clean_pg_url: str, aiohttp_server: Any,
+def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """20 seconds into a minute. Asked for before `door`, whose route takes it as its own."""
+    made = FakeClock(START)
+    monkeypatch.setitem(status_api.recorded_health_route.__kwdefaults__, "clock",
+                        lambda: datetime.fromtimestamp(made(), UTC))
+    return made
+
+
+@pytest.fixture
+async def nora(world: Any, clock: FakeClock, door: Any, clean_pg_url: str, aiohttp_server: Any,
                ) -> AsyncIterator[Nora]:
     engine = create_sql_engine(clean_pg_url)
-    made = Nora(world, door, engine)
+    made = Nora(world, door, engine, clock)
     app = web.Application()
     app.router.add_post("/v1/chat/completions", made.respond)
     gateway = await aiohttp_server(app)
@@ -129,7 +154,6 @@ async def nora(world: Any, door: Any, clean_pg_url: str, aiohttp_server: Any,
 
 
 async def test_a_model_that_fails_for_every_message_is_told_until_its_first_answer(nora, world):
-    nora.behind = 240
     assert await nora.tries(await nora.writes()) == "done"
     await nora.records()
     assert (await nora.page())["model"]["state"] == "ok"
@@ -138,14 +162,11 @@ async def test_a_model_that_fails_for_every_message_is_told_until_its_first_answ
     owed = [await nora.writes(person) for person in (PERSON, OTHER)]
     for _ in range(4):
         assert await nora.tries(*owed) == "retryable_failure"
-    nora.behind = 0
-    await nora.records()
+    await nora.records(int(PATIENCE_SECONDS))
     told = await nora.page()
     assert {part: item["state"] for part, item in told.items() if item["state"] != "ok"} == {
         "model": "unavailable", "positions": "unknown"}
-    assert told["model"]["reason"] is None and told["model"]["since"].endswith(":00Z"), told
-    (down,) = [row for row in await nora.rows() if row.outcome == "down"]
-    assert 0 <= down.at_ms / 1000 - began < 60 + 30
+    assert (told["model"]["reason"], told["model"]["since"]) == (None, _at(began + 40))
 
     nora.answering, asked = True, nora.asked
     assert await nora.tries(*owed) == "done"
@@ -157,33 +178,45 @@ async def test_a_model_that_fails_for_every_message_is_told_until_its_first_answ
 
 
 async def test_one_failure_that_she_makes_good_herself_is_never_told(nora):
-    nora.behind = 240
     assert await nora.tries(await nora.writes()) == "done"
-    await nora.records()
+    await nora.records(50)
     nora.answering, turn = False, await nora.writes()
     assert await nora.tries(turn) == "retryable_failure"
-    for later in (239, 180, 62):  # she is asked again only after almost three minutes
-        nora.behind = later
-        await nora.records()
+    for _ in range(int(PATIENCE_SECONDS) // 10 - 1):
+        await nora.records(10)
         assert (await nora.page())["model"]["state"] == "ok"
     nora.answering = True
     assert await nora.tries(turn) == "done"
-    nora.behind = 0
-    await nora.records()
+    await nora.records(600)
     assert (await nora.page())["model"]["state"] == "ok"
-    assert {row.outcome for row in await nora.rows()} == {"up"}
+    assert {row.outcome for row in await nora.rows()} == {"up"} and await nora.past() == []
+
+
+async def test_a_turn_that_ran_on_after_its_first_failed_call_is_dated_after_what_is_saved(nora):
+    """Else the page tells a time to the second, and the history an interruption that was none."""
+    nora.answers.answered()
+    await nora.records(120)
+    failed_at = nora.clock()
+    await nora.records(200)  # that she answers goes on being recorded while the turn runs
+    nora.answers.failed(failed_at)
+    saved = max(row.at_ms for row in await nora.rows()) / 1000
+    while (told := (await nora.page())["model"])["state"] == "ok":
+        await nora.records(10)
+    first = _at(math.ceil(saved / 60) * 60)
+    for _ in range(12):
+        assert (told["state"], told["since"]) == ("unavailable", first)
+        assert await nora.past() == [("unavailable", first)]
+        await nora.records(10)
+        told = (await nora.page())["model"]
 
 
 @pytest.mark.parametrize(("answering", "state"), [(True, "ok"), (False, "unavailable")])
 async def test_a_quiet_hour_leaves_what_was_last_known_and_asks_nothing(nora, answering, state):
-    nora.behind, nora.answering = 3_900, answering
+    nora.answering = answering
     assert await nora.tries(await nora.writes()) == ("done" if answering else "retryable_failure")
     asked = nora.asked
-    while nora.behind > 0:
-        nora.behind -= 60
-        await nora.records()
-    told = (await nora.page())["model"]
-    assert (told["state"], nora.asked) == (state, asked)
+    await nora.records(3_900)
+    assert ((await nora.page())["model"]["state"], nora.asked) == (state, asked)
     assert len(await nora.rows()) >= 60
 
 

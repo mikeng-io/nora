@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -22,6 +23,7 @@ log = logging.getLogger("nora.app.source_health")
 STALE_AFTER_SECONDS = 900.0
 # ponytail: a steady adapter contributes at most one reading per minute, whatever its state.
 STEADY_READING_INTERVAL_MS = 60_000
+_MINUTE_MS = 60_000
 #: How long whoever takes a reading waits for its row to be written.
 WRITE_TIMEOUT_SECONDS = 5.0
 #: The source of what is recorded of her work on messages, for the status read alone.
@@ -70,8 +72,8 @@ class AdapterHealthRecorder:
     async def sample(
         self, health: AdapterHealth, *, scope: str = "", since: float | None = None,
     ) -> None:
-        """Record a state change, or a steady state when its reading is due. A change that began
-        at a known time is dated then."""
+        """Record a state change, or a steady state when its reading is due. A change known to have
+        begun at `since` is dated at the full minute after it, once that is over."""
         await self._transition(
             health.platform, scope, state_of(health, stale_after=self._stale_after), health.detail,
             since=since,
@@ -85,14 +87,19 @@ class AdapterHealthRecorder:
         self, platform: str, scope: str, state: str, detail: str, *, since: float | None = None,
     ) -> None:
         now = int(self._clock() * 1000)
-        last_state, last_at = self._last.get(platform, ("", now))
+        last_state, last_at = self._last.get(platform, ("", 0))
         steady = last_state == state
         if steady and now - last_at < STEADY_READING_INTERVAL_MS:
             return
+        at_ms = now
+        if since is not None and not steady:
+            # Not before a saved reading, or the history would tell of a change that was none.
+            at_ms = math.ceil(max(since * 1000, last_at) / _MINUTE_MS) * _MINUTE_MS
+            if at_ms > now:
+                return
         if await written_in_time(self._log.record(
             source=platform, scope=scope, event="poll" if steady else "transition",
-            outcome=state, at_ms=now if steady or since is None else int(since * 1000),
-            detail=detail,
+            outcome=state, at_ms=at_ms, detail=detail,
         ), platform, within=self._timeout):
             self._last[platform] = state, now
         else:

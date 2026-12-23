@@ -118,14 +118,16 @@ the model.
 - **What counts is a turn that ended without an answer because the model failed.** An answer she did
   not want to give, one that was cut short and a tool that failed are answers of the model. A request
   that was turned down for what is in it says nothing either way, or one person's message could make
-  the page say that she is down.
-- **One failure is not an outage.** She tries again by herself. It is down when she asked again and
-  failed again, or when nobody asked for a few minutes after a failure. It works again at the first
-  answer.
+  the page say that she is down. So a gateway that begins to turn down everything as a faulty request
+  goes on reading as working.
+- **One failure is not an outage.** She tries again by herself. It is down when a few minutes after the
+  first failure no answer has come. It works again at the first answer. When nobody else asks, one
+  person's message that failed is enough for everyone to see that she is down.
 - **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
-  was. Only after a start nothing is known until she asks for the first time.
+  was. Only after a start nothing is known until she asks for the first time, however long that takes.
 - **When it began is told in whole minutes**, for at that moment somebody was waiting for an answer.
-  It does not say who, or where.
+  It does not say who, or where. Somebody who keeps watching can tell about when a message went
+  unanswered and when one was answered again, never whose or where.
 
 ## The days before
 

@@ -3,12 +3,11 @@
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Callable
 
-#: How long a failure waits for another try. Shorter than the silence after which the last good
-#: reading lapses (`nora.app.status_api`), so nothing is unknown in between.
+#: How long an answer may be missing after a failure; she tries again meanwhile. Shorter than the
+#: silence after which the last good reading lapses (`nora.app.status_api`).
 PATIENCE_SECONDS = 180.0
 
 
@@ -17,27 +16,24 @@ class ModelAnswers:
 
     def __init__(self, clock: Callable[[], float] = time.time) -> None:
         self.clock = clock
-        self._answered = False
+        self._answered_at: float | None = None
         self._failed_at: float | None = None
-        self._failed_again = False
 
     def answered(self) -> None:
-        self._answered, self._failed_at, self._failed_again = True, None, False
+        self._answered_at, self._failed_at = self.clock(), None
 
-    def failed(self, *, asked_at: float, failed_at: float) -> None:
-        """A turn that began at `asked_at` ended without an answer, its model failing first at
-        `failed_at`."""
-        if self._failed_at is None:
-            self._failed_at = failed_at
-        elif asked_at >= self._failed_at:
-            self._failed_again = True
+    def failed(self, at: float) -> None:
+        """A turn ended without an answer, its model failing first at `at`. Turns run side by side,
+        so another may have been answered since."""
+        if self._answered_at is not None and at < self._answered_at:
+            return
+        self._failed_at = at if self._failed_at is None else min(at, self._failed_at)
 
     def known(self) -> tuple[bool, float | None] | None:
-        """Whether it answers, and if not since which full minute. None while nobody can say:
-        before the first call, and while one failure stands alone."""
+        """Whether it answers, and if not since when. None while nobody can say: before the first
+        call, and until a failure is `PATIENCE_SECONDS` old."""
         if self._failed_at is None:
-            return (True, None) if self._answered else None
-        now, since = self.clock(), math.ceil(self._failed_at / 60) * 60.0
-        if now < since or not (self._failed_again or now - self._failed_at >= PATIENCE_SECONDS):
+            return None if self._answered_at is None else (True, None)
+        if self.clock() - self._failed_at < PATIENCE_SECONDS:
             return None
-        return False, since
+        return False, self._failed_at

@@ -65,7 +65,7 @@ class _Turn:
         self.answers = ModelAnswers(self.clock)
 
     def said(self) -> Any:
-        """What is known once a single failure has waited for its second try."""
+        """What is known once a failure is old enough to tell."""
         self.clock.advance(PATIENCE_SECONDS)
         known = self.answers.known()
         return FAILS if known and known[0] is False else known
@@ -201,7 +201,7 @@ async def test_an_outage_began_at_the_first_failing_call_of_the_first_failing_tu
             await turn.run(model=model)
         assert len(model.seen) == 2
     answering, since = turn.answers.known()
-    assert answering is False and 0 <= since - (first + 70) < 60 and since % 60 == 0
+    assert (answering, since) == (False, first + 70)
 
 
 async def test_a_call_that_she_was_not_allowed_to_make_says_nothing(turn):

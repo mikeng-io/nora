@@ -20,7 +20,6 @@ class ModelWatch(HookProvider):
 
     def __init__(self, answers: ModelAnswers) -> None:
         self._answers = answers
-        self._asked_at = answers.clock()
         self._waiting = False
         self._ever_answered = False
         self._failed_at: float | None = None
@@ -52,7 +51,7 @@ class ModelWatch(HookProvider):
             if self._waiting and not self._ever_answered:
                 self._failed_at = self._answers.clock()
         if self._failed_at is not None:
-            self._answers.failed(asked_at=self._asked_at, failed_at=self._failed_at)
+            self._answers.failed(self._failed_at)
 
 
 def _about_the_request(error: Exception | None) -> bool:
