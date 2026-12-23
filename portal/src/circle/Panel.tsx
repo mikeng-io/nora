@@ -35,7 +35,9 @@ export function Panel() {
   useEffect(() => { if (who && sharing && sharing.get(who) !== "sharing") showEveryone(); }, [who, sharing]);
   const box = useRef<HTMLDivElement>(null);
   const shown = adding ?? who ?? place ?? event ?? (day > 0 ? `day${day}` : "all");
-  useEffect(() => { box.current?.scrollTo({ top: 0 }); }, [shown]);
+  // Another subject begins at its top. What is there from the first is left where somebody comes back to it.
+  const was = useRef(shown);
+  useEffect(() => { if (was.current !== shown) box.current?.scrollTo({ top: 0 }); was.current = shown; }, [shown]);
   const track = week?.tracks(day).find((tr) => tr.person.id === who);
   const at = place ? week?.placeOf(place) : undefined;
   const coming = week?.events.find((c) => c.event.thread === event);

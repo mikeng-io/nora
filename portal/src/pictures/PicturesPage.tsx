@@ -1,8 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ChevronLeft, Search } from "lucide-react";
+import { ChevronLeft, Search, UserRound } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
@@ -11,7 +10,7 @@ import { Nothing, Waiting } from "../shell/states";
 import { unitsOf } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
-import { byMonth, monthName, monthsBack, picturesQuery, type Choosing } from "./data";
+import { byMonth, monthName, monthOf, monthsBack, pictureQuery, picturesQuery, type Choosing, type Item } from "./data";
 import { Look } from "./Look";
 import { Tile } from "./Tile";
 
@@ -41,16 +40,21 @@ export default function PicturesPage({ search }: { search: Choosing }) {
 function Wall({ unit, search }: { unit: string; search: Choosing }) {
   const { person, month, open } = search;
   const [text, setText] = useState("");
-  const words = useDeferredValue(text.trim());
-  const pages = useInfiniteQuery({ ...picturesQuery({ unit, person, month, words: words.length > 1 ? words : "" }), placeholderData: (before) => (words.length > 1 ? before : undefined) });
-  const items = useMemo(() => pages.data?.pages.flatMap((p) => p.payload?.items ?? []) ?? [], [pages.data]);
-  const people = useSeen(items), names = useNames();
+  const words = useDeferredValue(text.trim()), narrowed = !!(person || month || words);
+  // Who is to be picked comes from all of them, so that whoever is no longer named is not offered either.
+  const every = itemsOf(useInfiniteQuery(picturesQuery({ unit })).data);
+  const pages = useInfiniteQuery(picturesQuery({ unit, person, month, words })), { hasNextPage, isFetching, isError, fetchNextPage } = pages;
+  const items = itemsOf(pages.data), people = seenIn([...every, ...items]), names = useNames();
   const navigate = useNavigate(), router = useRouter();
   const [held, setHeld] = useState(open);
   if (open && open !== held) setHeld(open);
-  const to = (next: Partial<Record<keyof Choosing, string | undefined>>, replace = true) => void navigate({ to: "/pictures", search: Object.fromEntries(Object.entries({ ...search, ...next }).filter(([, v]) => v)) as Choosing, replace, viewTransition: false });
-  const at = items.findIndex((i) => i.id === open), narrowed = !!(person || month || words.length > 1);
-  const months = useMemo(() => { const all = monthsBack(24); return !month || all.includes(month) ? all : [...all, month]; }, [month]);
+  const to = (next: Partial<Record<keyof Choosing, string | undefined>>) => void navigate({ to: "/pictures", search: Object.fromEntries(Object.entries({ ...search, ...next }).filter(([, v]) => v)) as Choosing, replace: true, viewTransition: false });
+  const at = items.findIndex((i) => i.id === open);
+  const months = [...new Set([...monthsBack(24), ...every.map(monthOf), ...(month ? [month] : [])])].sort().reverse();
+  // What hangs beside the opened one is read before somebody goes on to it, and one that hangs further on is read up to.
+  const one = useQuery({ ...pictureQuery(open ?? ""), enabled: !!open }).data?.payload, last = items.at(-1), come = pages.data?.pages.length;
+  const further = !!open && (at < 0 ? !!one && !!last && Date.parse(last.shared_at) >= Date.parse(one.shared_at) : at >= items.length - 4) && hasNextPage && !isFetching && !isError;
+  useEffect(() => { if (further) void fetchNextPage(); }, [further, come, fetchNextPage]);
   return (
     <>
       <div className="picking">
@@ -62,28 +66,32 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
           <option value="">{t("pictures.anyTime")}</option>
           {months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
         </Select>
-        {people.length > 0 && (
+        {(people.length > 0 || person) && (
           <div className="quickopts" data-all={!person || undefined} role="group" aria-label={t("pictures.who")}>
             {people.map((p) => (
               <button key={p.id} type="button" className="chip who1" aria-pressed={p.id === person} onClick={() => to({ person: p.id === person ? undefined : p.id })}><Avatar person={p} />{names([p])}</button>
             ))}
+            {/* Whoever was picked can be put back, also while nobody knows their name. */}
+            {person && !people.some((p) => p.id === person) && <button type="button" className="chip who1" aria-pressed="true" onClick={() => to({ person: undefined })}><UserRound className="i" aria-hidden="true" />{t("pictures.onePerson")}</button>}
           </div>
         )}
       </div>
       <ReadNotice error={pages.error} what={t("pictures.title")} shownAt={pages.data ? pages.dataUpdatedAt : undefined} />
-      {pages.isPending && <Waiting what={t("pictures.title")} like="wall" many={8} />}
-      {pages.data && !items.length && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
+      {/* A search looks through some at a time, so one that found nothing yet may still find something further on. */}
+      {!items.length && !isError && (pages.isPending || hasNextPage) && <Waiting what={t("pictures.title")} like="wall" many={8} />}
+      {pages.data && !items.length && !hasNextPage && <Nothing>{t(narrowed ? "documents.noneFound" : "pictures.none")}</Nothing>}
       {byMonth(items).map(([m, some]) => (
         <section className="month" key={m}>
           <h2>{monthName(m)}</h2>
           <ul className="wall">{some.map((i) => <Tile key={i.id} item={i} search={search} held={i.id === held && !open} take={setHeld} />)}</ul>
         </section>
       ))}
-      {pages.hasNextPage && <More busy={pages.isFetchingNextPage} next={() => void pages.fetchNextPage()} />}
+      {hasNextPage && <More come={come} busy={isFetching} failed={isError} next={() => void fetchNextPage()} />}
       {open && (
         <Look
           id={open} item={items[at]} search={search} before={items[at - 1]?.id} after={at < 0 ? undefined : items[at + 1]?.id}
-          go={(id) => { if (at >= items.length - 4 && pages.hasNextPage && !pages.isFetchingNextPage) void pages.fetchNextPage(); to({ open: id }); }}
+          go={(id) => to({ open: id })}
+          afresh={() => setText("")}
           // Back leads to where it was opened from. An address that was opened by itself has nothing behind it.
           leave={() => (router.history.canGoBack() ? router.history.back() : to({ open: undefined }))}
         />
@@ -92,22 +100,19 @@ function Wall({ unit, search }: { unit: string; search: Choosing }) {
   );
 }
 
-/** Everybody named in what was shown so far, so that whoever is picked can be put back. */
-function useSeen(items: Schemas["MediaItem"][]) {
-  const [seen, setSeen] = useState<Schemas["MediaPerson"][]>([]);
-  useEffect(() => setSeen((had) => { const more = items.flatMap((i) => i.people).filter((p, n, all) => !had.some((h) => h.id === p.id) && all.findIndex((o) => o.id === p.id) === n); return more.length ? [...had, ...more] : had; }), [items]);
-  return seen;
-}
+const itemsOf = (data: { pages: { payload: { items: Item[] } | null }[] } | undefined) => data?.pages.flatMap((p) => p.payload?.items ?? []) ?? [];
+/** Everybody named in these, each once. */
+const seenIn = (items: Item[]) => [...new Map(items.flatMap((i) => i.people).map((p) => [p.id, p])).values()];
 
-/** The next of them, which come by themselves before somebody reaches the end. */
-function More({ busy, next }: { busy: boolean; next: () => void }) {
+/** The next of them, which come by themselves before somebody reaches the end. After they could not be read they come only when asked for. */
+function More({ come, busy, failed, next }: { /** How often some have come. */ come: number | undefined; busy: boolean; failed: boolean; next: () => void }) {
   const box = useRef<HTMLButtonElement>(null), go = useRef(next);
   go.current = next;
   useEffect(() => {
-    if (busy) return;
+    if (busy || failed) return;
     const view = new IntersectionObserver(([e]) => { if (e?.isIntersecting) go.current(); }, { rootMargin: "900px 0px" });
     view.observe(box.current!);
     return () => view.disconnect();
-  }, [busy]);
+  }, [come, busy, failed]);
   return <button ref={box} type="button" className="b" style={{ marginTop: 24 }} disabled={busy} onClick={next}>{t("pictures.more")}</button>;
 }

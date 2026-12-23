@@ -18,11 +18,14 @@ export const monthsBack = (many: number): string[] => Array.from({ length: many 
 const named = inLanguage((l) => new Intl.DateTimeFormat(l, { month: "long", year: "numeric" }));
 export const monthName = (month: string) => named().format(firstOf(month));
 
+/** The month in which a picture was posted, by the viewer's own clock. */
+export const monthOf = (i: Item) => written(new Date(i.shared_at));
+
 /** One run of pictures for each month in which some were posted, in the order they came. */
 export function byMonth(items: Item[]): [month: string, Item[]][] {
   const all: [string, Item[]][] = [];
   for (const i of items) {
-    const month = written(new Date(i.shared_at));
+    const month = monthOf(i);
     if (all.at(-1)?.[0] === month) all.at(-1)![1].push(i); else all.push([month, [i]]);
   }
   return all;

@@ -28,3 +28,13 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
     await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])));
   }
 });
+
+test("whoever narrows the pictures stays where they are, and a name on an opened one leads to the top of another wall", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const put = vi.fn(), go = async (search: object, from: number) => { vi.stubGlobal("scrollY", from); await act(async () => void (await router.navigate({ to: "/pictures", search }))); await vi.waitFor(() => act(async () => expect(router.state.status).toBe("idle"))); return put.mock.lastCall?.[1]; };
+  vi.stubGlobal("scrollTo", put);
+  await go({}, 0);
+  expect(await go({ person: "a" }, 120)).toBe(120);
+  expect(await go({ person: "a", open: "x" }, 900)).toBe(900);
+  expect(await go({ person: "b" }, 900)).toBe(0);
+});

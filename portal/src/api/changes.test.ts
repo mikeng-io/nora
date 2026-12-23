@@ -43,6 +43,12 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
+test("a notice of another picture has the pictures read again", () => {
+  client.setQueryData(["pictures", "unit"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"media","kind":"content_changed"}' });
+  expect([stale(["pictures", "unit"]), stale(["claims"])]).toEqual([true, false]);
+});
+
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });

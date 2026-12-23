@@ -163,12 +163,14 @@ export const router = createRouter({
 // Each page reopens where it was left. The router's own way of doing this also moves the
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
-/** An older version of a document is another page to read, with a place of its own. */
-const pageOf = ({ pathname, search }: { pathname: string; search: object }) => `${pathname} ${(search as { version?: number }).version ?? ""}`;
+/** An older version of a document is another page to read, with a place of its own, and so are the pictures of one person. */
+const pageOf = ({ pathname, search }: { pathname: string; search: { version?: number; person?: string } }) => `${pathname} ${search.version ?? ""} ${pathname === "/pictures" ? search.person ?? "" : ""}`;
 history.scrollRestoration = "manual";
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
   left.set(pageOf(fromLocation), scrollY);
+  // Whoever narrows the wall under their eyes stays where they are; a name on an opened picture leads to another wall.
+  if (fromLocation.pathname === "/pictures" && toLocation.pathname === "/pictures" && !(fromLocation.search as { open?: string }).open) left.set(pageOf(toLocation), scrollY);
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
 });
 router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(pageOf(toLocation)) ?? 0));

@@ -32,6 +32,8 @@ test("the button lists every place the person may go to, says which one is open,
   await act(async () => button().click());
   expect(rows().map((r) => r.textContent)).toEqual(["Threads", "Circle (open now)", "Graph", "Music", "Documents", "You", "Status", "Settings", "Nora"]);
   expect(rows().filter((r) => r.textContent!.includes("open now")).map((r) => r.textContent)).toEqual(["Circle (open now)"]);
+  await show("/pictures");
+  expect(rows().filter((r) => r.textContent!.includes("open now")).map((r) => r.textContent)).toEqual(["Circle (open now)"]);
   await show("/people/mei", true);
   expect(row("Manage")).toBeTruthy();
 });
