@@ -1,4 +1,5 @@
-"""Use case for `intake` `stop`: the one person an intention is owed to ends it.
+"""Use case for `intake` `stop`: the one person an intention is owed to ends it, or the person
+an alert is about.
 
 Whether they may is read as the threads read reads it, under the member authority, so what
 they cannot see and what does not exist answer alike (docs/design/web/threads.md)."""

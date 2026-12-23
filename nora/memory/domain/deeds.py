@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from nora.memory.domain.admission_proposals import CreateClaim, ProposalFields, RowFacts
+from nora.memory.domain.delivery_arbitration import STOPPED
 
 DeedOutcome = Literal["answered", "silent", "failed", "cut_off"]
 
@@ -37,6 +38,7 @@ _KNOWN_END_REASONS = (
     | frozenset({
         "timeout", "veto", "refused_commit", "llm_error", "handler_error",
         "error", "cancelled", "unsettled_at_cutover", "no_destination",
+        STOPPED,
     })
 )
 

@@ -27,12 +27,13 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.schema import MEMORY_OPERATION
-from nora.memory import Act, ActAuthority, ActEnvelope, Outcome
+from nora.memory import STOPPED, Act, ActAuthority, ActEnvelope, ActRefused, Outcome
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.delivery_arbitration import lock_deliveries
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.app.stops import ThreadStops
 from nora.memory.domain.acts import ActIdentity
+from nora.memory.domain.operations import MemoryOperationIn
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import memory_intake, thread_stops
 from tests.infra.test_graph_threads import (
@@ -131,8 +132,12 @@ class _Delivery:
             self.sent.append(str(act.authority.intention))
             return "sent"
 
-        return await ActEnvelope(self.acts).perform(
-            act, call, lambda _sent: Outcome("done")) is not None
+        try:
+            sent = await ActEnvelope(self.acts).perform(act, call, lambda _sent: Outcome("done"))
+        except ActRefused as refusal:
+            assert str(refusal) == STOPPED
+            return False
+        return sent is not None
 
 
 async def test_a_stop_ends_the_intention_dropped_with_the_act_as_its_witness(world, scenario):
@@ -214,6 +219,27 @@ async def test_what_is_not_owed_to_the_caller_alone_is_refused_with_its_reason(w
         assert shown.stoppable is False
     assert {t.text: t.stoppable for t in (await reads.list_threads(B, unit=UNIT)).payload.items} \
         == {"Remind B": True, "Plan the dinner": False, "Dinner on Friday": False}
+
+
+async def test_an_alert_about_a_person_is_theirs_to_stop_whoever_asked_for_it(world):
+    """agenda/README.md: the person whose acts the delivery trigger waits for."""
+    stops, nora = _Stops(world), _Delivery(world)
+    said = {"kind": "condition", "form": "identity_event",
+            "value": {"identity_id": B, "platform": "signal", "room": ROOM, "text": "I am off"}}
+    alert = await world.intention(
+        ROOM, content="Say when B leaves", owed_to=A, delivery="choose_moment", trigger=said)
+    step = await _scheduled(world, content="Tell A the bus times", serves=[alert])
+    hidden = await world.intention(DM_A, content="Say when B leaves, to A alone", owed_to=A,
+                                   delivery="choose_moment", trigger=said)
+    shown = {t.anchor: t.stoppable
+             for t in (await _reads(stops.graph).list_threads(B, unit=UNIT)).payload.items}
+    assert shown == {alert: True}
+    assert await stops.refused(B, hidden) == "no_such_thread"
+    assert (await stops.stop(B, alert)).outcome is OperationOutcome.COMPLETE
+    assert (await stops.held(alert))[0][:2] == ("ended", "dropped")
+    # What else was asked for is not theirs to end: it waits for Nora to reconsider it.
+    assert (await stops.held(step))[0][0] == "open"
+    assert step not in {due.intention for due in await nora.claims.due_intentions(DUE)}
 
 
 async def test_a_direct_rooms_intention_is_stopped_by_its_holder_only(world):
@@ -300,20 +326,49 @@ async def test_a_stop_that_was_first_withholds_the_delivery_already_claimed(worl
 
 
 async def test_a_delivery_waits_for_a_stop_that_is_committing(world, scenario):
-    nora = _Delivery(world)
+    stops, nora = _Stops(world), _Delivery(world)
     plan = await _scheduled(world)
     _, act = await nora.claim(plan)
     async with scenario.engine.connect() as conn, conn.begin():
-        await lock_deliveries(conn, UNIT)
+        written = await stops.effect._stop_in(conn, _record(plan), plan, A, datetime.now(UTC))
+        assert written.status == "written"
         sending = asyncio.create_task(nora.send(act))
-        # The send is waiting for the lock in Postgres before the stop's ending is written.
+        # The send is waiting for the lock in Postgres while the stop has not committed.
         async with asyncio.timeout(20):
             while not await _lock_awaited(scenario):  # noqa: ASYNC110 - Postgres says it
                 await asyncio.sleep(0.01)
-        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == plan).values(
-            state="ended", ending="dropped", ended_at=datetime.now(UTC)))
         assert nora.sent == []
     assert await sending is False and nora.sent == []
+
+
+def _record(plan: str) -> MemoryOperationIn:
+    return MemoryOperationIn(A, uuid4(), "stop", UNIT, thread_address(UNIT, plan), "0" * 64,
+                             "complete")
+
+
+async def test_a_stop_waits_for_the_row_before_it_takes_the_units_lock(world, scenario):
+    """As admission takes them; and whoever holds the row, such as a page being fetched, holds
+    up no other delivery of the unit through a stop that waits."""
+    stops, nora = _Stops(world), _Delivery(world)
+    plan, other = await _scheduled(world), await _scheduled(world, content="Another")
+    _, act = await nora.claim(other)
+    async with scenario.engine.connect() as holder, holder.begin():
+        await holder.execute(sa.select(INTENTION.c.id).where(
+            INTENTION.c.id == plan).with_for_update())
+        stopping = asyncio.create_task(stops.stop(A, plan))
+        async with asyncio.timeout(20):
+            while not await _row_awaited(scenario):  # noqa: ASYNC110 - Postgres says it
+                await asyncio.sleep(0.01)
+            assert await nora.send(act)
+            await lock_deliveries(holder, UNIT)  # no deadlock: the stop holds nothing yet
+    assert (await stopping).outcome is OperationOutcome.COMPLETE
+
+
+async def _row_awaited(scenario: Any) -> bool:
+    async with scenario.engine.connect() as conn:
+        return bool(await conn.scalar(sa.text(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'transactionid' "
+            "AND NOT granted)")))
 
 
 async def _lock_awaited(scenario: Any) -> bool:
@@ -399,6 +454,21 @@ async def test_a_room_lists_its_own_threads_and_an_unseen_one_does_not_exist(wor
     assert await texts(B, hidden) == ["Said in the hidden room"]
     for viewer, room in ((A, hidden), (A, "room:unknown"), (A, direct), (B, direct)):
         page = await reads.list_threads(viewer, unit=UNIT, room=room)
+        assert (page.outcome, page.payload) == (ReadOutcome.NOTHING_FOUND, None)
+
+
+async def test_a_direct_room_and_another_units_room_name_no_threads_even_when_granted(
+    world, scenario,
+):
+    await world.intention(DM_A, content="Said to Nora alone")
+    await world.intention(OTHER_ROOM, content="Said in the other room")
+    graph = _Graph(scenario)
+    granted = (("signal", ROOM), ("signal", DM_A), ("signal", OTHER_ROOM))
+    graph.scopes[A] = replace(graph.scopes[A], rooms=frozenset(granted), room_units={
+        **dict.fromkeys(granted, UNIT), ("signal", OTHER_ROOM): "another-unit"})
+    for room in (DM_A, OTHER_ROOM):
+        page = await _reads(graph).list_threads(
+            A, unit=UNIT, room=room_handle(f"signal:{room}"))
         assert (page.outcome, page.payload) == (ReadOutcome.NOTHING_FOUND, None)
 
 

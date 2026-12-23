@@ -47,7 +47,11 @@ class ThreadListParams(ClaimListParams):
     """Typed query parameters for `GET /v1/graph/threads`: the unit, as for claims, and one
     of its rooms by the id `management` `rooms` gives it."""
 
-    room: Annotated[str, Field(min_length=1, max_length=ROOM_MAX_LENGTH)] | None = None
+    room: Annotated[str, Field(
+        min_length=1, max_length=ROOM_MAX_LENGTH,
+        description="A shared room the caller may view. Any other, their own direct room "
+                    "included, is nothing found.",
+    )] | None = None
 
 
 class ThreadPerson(BaseModel):
@@ -120,7 +124,7 @@ class ThreadItem(BaseModel):
     changed_at: datetime
     ending: str | None = None
     ended_at: datetime | None = None
-    #: Whether the caller may `stop` it: it is open and owed to them alone.
+    #: Whether the caller may `stop` it: it is open, and owed to them alone or an alert about them.
     stoppable: bool
     #: Whether a person's own `stop` ended it.
     stopped: bool

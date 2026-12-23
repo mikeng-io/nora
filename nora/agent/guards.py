@@ -23,7 +23,7 @@ from ..domain.models import (
     TranscriptRow,
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
-from ..memory import ActRefused
+from ..memory import STOPPED, ActRefused
 from ..obs.metrics import Metrics
 from .egress import LeakGuard, internal_span, scan_reply
 from .links import LinkCarry
@@ -211,6 +211,19 @@ class Deliverer(PollActs):
             log.exception("compose raised (tag=%s); sending plain text", self._tag_id)
             return Outbound(styled)
 
+    async def _withheld(self, text: str) -> bool:
+        """Whether this send may not go now: held for publication, or its matter was stopped."""
+        try:
+            allowed = (await self._send_permitted() if callable(self._send_permitted)
+                       else self._send_permitted)
+        except ActRefused as refusal:
+            self._last_outcome = str(refusal)
+            return True
+        if not allowed:
+            self._held_texts.append(text)
+            self._last_outcome = "held"
+        return not allowed
+
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
@@ -236,12 +249,7 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
             self._last_outcome = failure
             return False
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            self._held_texts.append("\n".join(texts))
-            self._last_outcome = "held"
-            return False
-        return True
+        return not await self._withheld("\n".join(texts))
 
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""
@@ -249,7 +257,7 @@ class Deliverer(PollActs):
         if not await self._admit((emoji,)):
             return False
         self._attempts += 1
-        ok = False
+        ok = withdrawn = False
         supported = True
         try:
             await self._on_delivered.prepare_reaction()
@@ -267,10 +275,15 @@ class Deliverer(PollActs):
             )
             if result is not None:
                 ok, supported = result.ok, result.supported
+        except ActRefused as refusal:
+            withdrawn = str(refusal) == STOPPED
         except Exception:
             log.exception("reaction failed (tag=%s)", self._tag_id)
         finally:
             self._on_delivered.finish_reaction(ok=ok)
+        if withdrawn:
+            self._last_outcome = STOPPED
+            return False
         status = "sent" if ok else "failed" if supported else "unsupported"
         self._last_outcome = "sent" if ok else "send_failed" if supported else "unsupported"
         self._metrics.inc("nora_reactions_total", phase="reply", status=status,
@@ -390,14 +403,9 @@ class Deliverer(PollActs):
             return False
 
         # Apply the last-inch send decision before auditing or reaching the wire.
-        if not (await self._send_permitted() if callable(self._send_permitted)
-                else self._send_permitted):
-            log.info(
-                "send held for publication (tag=%s, %d chars)",
-                self._tag_id, len(styled.text),
-            )
-            self._held_texts.append(styled.text)
-            self._last_outcome = "held"
+        if await self._withheld(styled.text):
+            log.info("send withheld: %s (tag=%s, %d chars)",
+                     self._last_outcome, self._tag_id, len(styled.text))
             return False
 
         self._attempts += 1
@@ -473,7 +481,8 @@ class Deliverer(PollActs):
                 await self._store.set_delivery_outcome(
                     row_id=row_id,
                     status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                            if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
+                            if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
+                            if act_refusal == STOPPED else DeliveryStatus.FAILED),
                     ts=result.timestamp,          # the platform's stamp, not ours
                     # Save a handle for edits, reactions and quotes only on confirmed sends
                     # because failures and uncertain sends cannot establish an ID.
@@ -503,7 +512,7 @@ class Deliverer(PollActs):
                 "nora_silent_failures_total", reason="send_uncertain",
                 platform=self._target.platform, audience=self._audience,
             )
-        else:
+        elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
             self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
             self._metrics.inc(
                 "nora_silent_failures_total", reason="send_failed",

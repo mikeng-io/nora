@@ -47,7 +47,7 @@ export function ThreadPage({ id }: { id: string }) {
   useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
   const over = stopped || head?.state === "settled";
   const anchor = detail?.anchor;
-  const asks = refers && !over, stops = !!extra?.stoppable && !over;
+  const asks = refers && !over, stops = !!detail?.stoppable && !over;
 
   return (
     <div className="in wide">

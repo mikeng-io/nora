@@ -233,11 +233,11 @@ intention carries a deadline, and one nobody answers leaks like any other.
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.
 
-**A person may stop what is owed to them.** Whatever its drop-when says, an
-intention owed to one person, achieve or maintain, also drops on that person's explicit
-[stop](../web/threads.md#what-a-person-can-do), an item of theirs that names it.
-Nothing about it is read for meaning, so code writes the ending in the transaction that
-records the stop, and the stop wakes no pass.
+**A person may stop what is owed to them,** and an
+[alert](../agenda/README.md#delivery-triggers) about them. Whatever its drop-when says, the
+intention, achieve or maintain, also drops on that person's explicit
+[stop](../web/threads.md#what-a-person-can-do), an item of theirs that names it. Code writes
+the ending with it, unread for meaning; it wakes no pass, and ordinary ones read the verdict.
 
 **A deadline never achieves.** Time passing is not the promised thing done: a
 deadline may be a drop-when or the end of an intention's window, never its

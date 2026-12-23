@@ -76,8 +76,8 @@ class ForgetClaimOperation(_ClaimOperation):
 
 
 class StopThreadOperation(BaseModel):
-    """Typed request body for `stop`: end what a thread is about, owed to the actor alone.
-    `subject` is the thread's id."""
+    """Typed request body for `stop`: end what a thread is about, owed to the actor alone or an
+    alert about what they do. `subject` is the thread's id."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 

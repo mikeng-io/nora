@@ -183,5 +183,7 @@ test("a thread whose answers cannot be asked for says nothing about them", async
   vi.spyOn(proposed, "threadExtra").mockResolvedValue({ outcome: "unavailable", when: "2026-12-20T09:00:00Z", payload: null });
   await show(() => <><ThreadsPage /><ThreadPage id="thread-passport" /></>);
   await sees(() => expect([titles().length, headings().includes("What it rests on")]).toEqual([6, true]));
-  expect([box.querySelector(".note"), button("Stop this")]).toEqual([null, undefined]);
+  expect(box.querySelector(".note")).toBeNull();
+  // Whether it may be stopped is the thread's own word, not theirs.
+  expect(button("Stop this")).toBeTruthy();
 });

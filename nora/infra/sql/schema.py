@@ -201,7 +201,7 @@ MESSAGES = sa.Table(
     sa.CheckConstraint("conversation_type IN ('group','dm')"),
     # An uncertain send may have landed and cannot safely be retried.
     sa.CheckConstraint(
-        "delivery_status IN ('pending','sent','failed','uncertain')",
+        "delivery_status IN ('pending','sent','failed','uncertain','withheld')",
         name="ck_messages_delivery_status"),
 )
 

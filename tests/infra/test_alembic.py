@@ -297,6 +297,15 @@ def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
             conn.exec_driver_sql(record)
         with pytest.raises(RuntimeError, match="recorded stops"):
             command.downgrade(cfg, "0193_revoked_one_plan")
+        # A message withheld for a stop is recorded too, and has no status to go back to.
+        with engine.begin() as conn:
+            conn.exec_driver_sql("DELETE FROM memory_operation")
+            conn.exec_driver_sql(
+                "INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, "
+                "ts, is_nora, delivery_status) VALUES "
+                "('signal', 'generated-room', 'group', 'nora', 1, 1, 'withheld')")
+        with pytest.raises(RuntimeError, match="recorded stops"):
+            command.downgrade(cfg, "0193_revoked_one_plan")
     finally:
         engine.dispose()
 

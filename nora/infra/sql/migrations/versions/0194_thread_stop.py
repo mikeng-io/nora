@@ -1,5 +1,6 @@
 """Add `intention_stop`, a person's own act that ends an intention owed to them alone, and let
-`memory_operation` record a `stop` and why one applied nothing. No stored row changes."""
+`memory_operation` record a `stop` and why one applied nothing, and a message be `withheld`,
+as one is when a person stopped what it was for. No stored row changes."""
 
 from __future__ import annotations
 
@@ -83,6 +84,12 @@ def _checks(kinds: str, reasons: str) -> None:
         op.create_check_constraint(constraint, "memory_operation", condition)
 
 
+def _statuses(statuses: str) -> None:
+    op.drop_constraint("ck_messages_delivery_status", "messages", type_="check")
+    op.create_check_constraint(
+        "ck_messages_delivery_status", "messages", f"delivery_status IN ({statuses})")
+
+
 def upgrade() -> None:
     op.get_bind().exec_driver_sql(_TABLE)
     _checks(
@@ -90,14 +97,17 @@ def upgrade() -> None:
         "reason IS NULL OR (kind <> 'stop' AND reason = 'no_such_claim') "
         f"OR (kind = 'stop' AND reason IN ({_STOP_REASONS}))",
     )
+    _statuses("'pending', 'sent', 'failed', 'uncertain', 'withheld'")
 
 
 def downgrade() -> None:
     bind = op.get_bind()
     if bind.exec_driver_sql(
         "SELECT EXISTS (SELECT FROM intention_stop) "
-        "OR EXISTS (SELECT FROM memory_operation WHERE kind = 'stop')"
+        "OR EXISTS (SELECT FROM memory_operation WHERE kind = 'stop') "
+        "OR EXISTS (SELECT FROM messages WHERE delivery_status = 'withheld')"
     ).scalar_one():
         raise RuntimeError("recorded stops must be removed before downgrade")
     _checks("kind IN ('dispute', 'forget')", "reason IS NULL OR reason = 'no_such_claim'")
+    _statuses("'pending', 'sent', 'failed', 'uncertain'")
     op.drop_table("intention_stop")

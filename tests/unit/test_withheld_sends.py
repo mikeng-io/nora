@@ -1,0 +1,62 @@
+"""What a person stopped is withheld, never a failed send, whichever way she speaks and
+wherever the stop is found: at the recheck, or when the act is reserved after its row."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from nora.agent.guards import Deliverer
+from nora.domain.models import DeliveryStatus
+from nora.domain.ports import OutboundQuote
+from nora.memory import STOPPED, ActRefused
+from nora.testing import FakeRecordStore
+from tests.unit.test_poll_tools import _Bridge, _call, _deliverer, _tools
+from tests.unit.test_poll_tools import doctrine as doctrine
+
+
+class _Acts:
+    async def run(self, *_args: Any, **_kw: Any) -> None:
+        raise ActRefused(STOPPED)
+
+
+async def _stopped() -> bool:
+    raise ActRefused(STOPPED)
+
+
+async def _say(deliverer: Deliverer) -> Any:
+    return await deliverer.deliver("Dinner is at seven")
+
+
+async def _react(deliverer: Deliverer) -> Any:
+    quote = OutboundQuote(ts=1, author_id="someone")
+    return await deliverer.react(emoji="👍", row=None, quote=quote)  # type: ignore[arg-type]
+
+
+async def _poll(deliverer: Deliverer) -> Any:
+    return await deliverer.poll(question="Who comes?", options=("Me", "Not me"), multiple=False)
+
+
+@pytest.mark.parametrize("reserved", [False, True], ids=["recheck", "reservation"])
+@pytest.mark.parametrize("speak", [_say, _react, _poll])
+async def test_a_stopped_send_is_withheld_and_counts_as_no_failure(doctrine, speak, reserved):
+    store = FakeRecordStore()
+    if reserved:
+        store.delivery_acts = _Acts()  # type: ignore[attr-defined]
+    deliverer = _deliverer(doctrine, _Bridge(), store=store, permitted=reserved or _stopped)
+    assert await speak(deliverer) in (False, STOPPED)
+    assert deliverer.last_outcome == STOPPED and not deliverer.delivered
+    assert deliverer.held_texts == () and deliverer.send_unresolved == 0
+    rows = [row["delivery_status"] for row in store.rows]
+    assert rows == ([DeliveryStatus.WITHHELD] if reserved and speak is not _react else [])
+    counted = {key[0] for key in deliverer._metrics.snapshot()}
+    assert not counted & {"nora_silent_failures_total", "nora_replies_total"}
+
+
+async def test_a_vote_or_poll_of_a_stopped_matter_says_who_ended_it(doctrine):
+    deliverer = _deliverer(doctrine, _Bridge(), permitted=_stopped)
+    assert await deliverer.vote(poll="poll-1", options=("a",)) == STOPPED
+    answer = await _call(_tools(deliverer), "poll_create", question="Who comes?",
+                         options=["Me", "Not me"])
+    assert answer["status"] == "held_for_review" and "stopped the matter" in answer["note"]

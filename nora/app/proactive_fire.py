@@ -33,8 +33,10 @@ from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, invoke
 from nora.memory import (
     RECHECK_UNAVAILABLE,
+    STOPPED,
     ActAuthority,
     ActEnvelope,
+    ActRefused,
     PassContext,
     PassScope,
     ProactiveClaim,
@@ -130,8 +132,12 @@ class _ReplyAdmission:
         self._clock = clock
         self._occurrence = occurrence
         self.withheld = False
+        self._stopped = False
 
     async def allowed(self) -> bool:
+        """Whether a send may go now; raises `ActRefused` when a person stopped its matter."""
+        if self._stopped:
+            raise ActRefused(STOPPED)
         if self.withheld:
             return False
         intention = self._authority.intention
@@ -149,6 +155,9 @@ class _ReplyAdmission:
         else:
             await self._acts.record_silence(self._authority, reason=result.reason or result.status)
         self.withheld = True
+        self._stopped = result.reason == STOPPED
+        if self._stopped:
+            raise ActRefused(STOPPED)
         return False
 
 
@@ -362,7 +371,8 @@ class ProactiveFire:
                 if handle.deliverer.delivered:
                     agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
                 elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
-                        and not handle.deliverer.attempted):
+                        and (not handle.deliverer.attempted
+                             or handle.deliverer.last_outcome == STOPPED)):
                     await self._acts.record_silence(
                         authority, reason=handle.deliverer.last_outcome or None,
                     )

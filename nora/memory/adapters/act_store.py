@@ -31,6 +31,7 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.memory.adapters.admission_store import _stamp
 from nora.memory.adapters.thread_stops import withdrawn
+from nora.memory.app.act_scope import ActRefused
 from nora.memory.app.acts import PassItem
 from nora.memory.domain.acts import (
     Act,
@@ -44,6 +45,7 @@ from nora.memory.domain.acts import (
 )
 from nora.memory.domain.authored_output import without_reasoning
 from nora.memory.domain.deeds import DeedItem, FoldedDeed, fold_deed
+from nora.memory.domain.delivery_arbitration import STOPPED
 
 ACT = NORA_ACT
 OUTCOME = NORA_ACT_OUTCOME
@@ -103,8 +105,7 @@ class SqlActStore:
             if act.kind == "delivery" and authority.unit and authority.intention and (
                 await withdrawn(conn, authority.unit, authority.intention)
             ):
-                await attempt.rollback()
-                return False
+                raise ActRefused(STOPPED)
             at = self._registration.semantic_now()
             planes = await self._registration.planes(
                 conn, ACT, unit=authority.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,

@@ -5930,7 +5930,7 @@
    },
    "intake_operations.stop": {
     "additionalProperties": false,
-    "description": "Typed request body for `stop`: end what a thread is about, owed to the actor alone.\n`subject` is the thread's id.",
+    "description": "Typed request body for `stop`: end what a thread is about, owed to the actor alone or an\nalert about what they do. `subject` is the thread's id.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -10005,6 +10005,7 @@
       "schema": {
        "anyOf": [
         {
+         "description": "A shared room the caller may view. Any other, their own direct room included, is nothing found.",
          "maxLength": 128,
          "minLength": 1,
          "type": "string"
