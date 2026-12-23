@@ -4,7 +4,7 @@
 
 | class | document | subject |
 |---|---|---|
-| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes |
+| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes, and the event an intention is about |
 | design | [design/agent/README.md](design/agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion |
 | design | [design/agent/assembly.md](design/agent/assembly.md) | context assembly, how every model-facing prompt is built from declared blocks |
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
