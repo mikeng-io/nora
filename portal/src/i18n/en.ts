@@ -45,7 +45,7 @@ export const en = {
 
   "tag.guess": "Guess",
   "tag.settled": "Settled",
-  "tag.disputed": "You said this is wrong",
+  "tag.disputed": "Somebody says this is wrong",
   "act.refused": "That could not be done. Nothing changed.",
   "act.unreached": "Nora did not answer. Try again.",
   "act.unfinished": "Only part of this was done. Look at what stands now before you try again.",
@@ -629,6 +629,7 @@ export const en = {
   "you.guessesNote": "She checks these against what you do next, and drops the ones that fail.",
   "you.privately": "Said to Nora privately",
   "you.disputed": "You said this is wrong. Nora no longer relies on it.",
+  "you.questioned": "Somebody else says this is wrong. Nora has yet to weigh that.",
   "you.why": "Why?",
   "you.hideWhy": "Hide why",
   "you.askWhy": "Ask Nora about it",

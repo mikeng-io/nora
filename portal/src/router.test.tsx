@@ -10,7 +10,7 @@ let box: HTMLElement, root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   document.body.append((box = document.createElement("div")));
 });
@@ -18,18 +18,6 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
-});
-
-test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
-  vi.stubEnv("VITE_NORA_DATA", "api");
-  vi.resetModules();
-  const [real, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
-  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={real.router} /></QueryClientProvider>));
-  await act(async () => void (await real.router.navigate({ to: "/approve" })));
-  await vi.waitFor(() => act(async () => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")));
-  expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
-  vi.unstubAllEnvs();
-  vi.resetModules();
 });
 
 test("the tab follows the portal's own addresses, and an unknown one is not called after a place", async () => {
@@ -42,4 +30,17 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
   await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])));
+});
+
+// Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
+test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const [real, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={real.router} /></QueryClientProvider>));
+  await act(async () => void (await real.router.navigate({ to: "/approve" })));
+  await vi.waitFor(() => act(async () => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")));
+  expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
+  vi.unstubAllEnvs();
+  vi.resetModules();
 });
