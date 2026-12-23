@@ -85,6 +85,10 @@ REQUIRED: dict[str, tuple[str, ...]] = {
 
 #: Call sites that are NOT production raw clients, each with the reason.
 EXEMPT: dict[str, str] = {
+    "nora/agent/tool_begun.py": (
+        "Strands makes this call and keeps its retry, truncation and usage handling: the client "
+        "it is given forwards the request and only listens to the answer"
+    ),
 }
 
 

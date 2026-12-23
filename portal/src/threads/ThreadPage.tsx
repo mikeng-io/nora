@@ -69,7 +69,7 @@ export function ThreadPage({ id }: { id: string }) {
           <div className="meta" style={{ margin: "12px 0 28px" }}>
             <Avatars people={head.people} />
             <span>{names(head.people)}</span>
-            {head.room && <span className="tag">{head.room}</span>}
+            {head.room && <span className="tag">{head.room.name ?? t("room.unnamed")}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             {head.kind === "situation" && !over && <span>{aged(head)}</span>}
             <span ref={end} role="status" tabIndex={-1}>

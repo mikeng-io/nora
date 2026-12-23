@@ -10,12 +10,12 @@ import { known, useWeek, type Week } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
 import type { Track } from "../circle/movement";
-import { PlaceRow } from "../circle/Panel";
-import { knownUntil, placed, signal, whereNow } from "../circle/signal";
-import { legHow, legName, spanOf, useWhereNow, whereabouts } from "../circle/words";
+import { PlaceRow, Unread } from "../circle/Panel";
+import { goesOn, knownUntil, signal, whereNow } from "../circle/signal";
+import { legHow, legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { parts, t } from "../i18n";
-import { Avatar, hue, platformName } from "../shell/people";
+import { Avatar, hue, nameOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
 import { NotThere, Waiting } from "../shell/states";
@@ -29,7 +29,7 @@ export function PersonPage({ id }: { id: string }) {
   const rooms = useQuery(q.rooms);
   const me = useMe()?.person;
   const mine = id === me?.id;
-  const weekRead = useQuery(q.week);
+  const coming = useQuery(q.mapEvents), kept = useQuery(q.mapPlaces);
   const week = useWeek();
   const track = week?.tracks(0).find((tr) => tr.person.id === id);
   const threads = useThreads();
@@ -72,10 +72,10 @@ export function PersonPage({ id }: { id: string }) {
           <div className="top" style={{ alignItems: "center" }}>
             <Avatar person={person} large />
             <div>
-              <h1>{person.name}</h1>
+              <h1>{nameOf(person)}</h1>
               {!unserved && (week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />)}
             </div>
-            {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.name })}>
+            {refers && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}
@@ -84,10 +84,10 @@ export function PersonPage({ id }: { id: string }) {
             {about}
             {(threads.all || !!threads.error) && <p className="soft blk">{t("person.unserved")}</p>}
           </> : <>
-            <NotYet parts={[[weekRead.error, "circle.coming"], [weekRead.error, "circle.places"], [membersError, mine ? "circle.rooms" : "person.rooms"]]} />
+            <NotYet parts={[[coming.error, "circle.coming"], [kept.error, "circle.places"], [membersError, mine ? "circle.rooms" : "person.rooms"]]} />
             <div className="cols of-person">
               <div>
-                <ReadNotice error={failing(weekRead.error)} what={t("read.map")} />
+                <Unread week={week} days={[0]} />
                 {events.length > 0 && week && (
                   <section className="blk">
                     <h2>{t("circle.coming")}</h2>
@@ -135,7 +135,7 @@ function Whereabouts({ week, track }: { week: Week; track: Track }) {
   const now = useInstant();
   signal.use();
   const w = whereabouts(week, track, now, true);
-  return <p className="soft swap" key={w.line}>{[w.line, w.age].filter(Boolean).join(" · ")}</p>;
+  return <p className="soft swap" key={w.line}>{told(w)}</p>;
 }
 
 function NotOnMap({ id }: { id: string }) {
@@ -162,10 +162,10 @@ function Today({ week, track }: { week: Week; track: Track }) {
         <h2>{t("circle.today")}</h2>
         <ol className="line dayl" style={{ "--h": hue(id), "--k": "18px" } as CSSProperties}>
           {legs.map((l) => (
-            <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to) || undefined}>
+            <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to && goesOn(id, l)) || undefined}>
               <Link className="go" to="/circle" search={{ who: id, at: new Date(l.to > until ? until : (l.from + l.to) / 2).toISOString() }} viewTransition>
                 <div className={l.kind === "trip" ? "soft" : undefined}>{legName(week, l, until)}</div>
-                <div className="small soft">{parts([spanOf(l, until, placed(id)), legHow(l)])}</div>
+                <div className="small soft">{parts([spanOf(l, until, goesOn(id, l)), legHow(l)])}</div>
               </Link>
             </li>
           ))}

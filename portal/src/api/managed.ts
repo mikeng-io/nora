@@ -11,6 +11,9 @@ export type Action = Statement["action"];
 /** Somebody, or anyone, with every statement of theirs within a place that the one who asks may read. */
 export type Holder = Schemas["HoldingsItem"];
 
+/** One statement given to somebody or taken back, through one of its sources; another may still hold it. Who did it is not always recorded. */
+export type Change = Pick<Statement, "resource" | "subject" | "action" | "effect"> & { kind: "given" | "taken_back"; source: Statement["sources"][number]; changed_at: string; changed_by: { id: string; name: string | null } | null };
+
 export const stated = ({ subject, statements }: Holder): Statement[] => statements.map((s) => ({ ...s, subject }));
 
 /** Whether the one who asks may read there who may talk and look. */
@@ -28,7 +31,7 @@ export async function standing(resource: string): Promise<Statement[]> {
 /** Those who hold something within a place, some at a time, anyone first and then by name; or only those with some letters in their name. */
 export const holders = (within: string, named: string, cursor: string | null) =>
   // A name is never written into an address, for those are logged.
-  read(named ? api.POST("/v1/management/queries", { body: { collection: "subjects", within, q: named, cursor, person: null, ...most } }) : api.GET("/v1/management/subjects", { params: { query: { within, ...after(cursor) } } }));
+  read(named ? api.POST("/v1/management/queries", { body: { collection: "subjects", within, words: named, cursor, person: null, ...most } }) : api.GET("/v1/management/subjects", { params: { query: { within, ...after(cursor) } } }));
 
 /** Everybody who was given a management action within a place, with those statements alone. */
 export const keepers = (within: string) =>

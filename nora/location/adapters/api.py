@@ -25,7 +25,7 @@ from nora.location.app.positions import (
     PositionReads,
 )
 from nora.location.domain.positions import PersonPosition, SharingState
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, PersonRef
 
 
 def _now_utc() -> datetime:
@@ -59,8 +59,7 @@ class PositionItem(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    person_id: str
-    name: str
+    person: PersonRef
     sharing: SharingState
     position: PositionReading | None = None
 
@@ -83,8 +82,7 @@ def _to_item(entry: PersonPosition) -> PositionItem:
         else None
     )
     return PositionItem(
-        person_id=entry.person_id,
-        name=entry.name,
+        person=PersonRef(id=entry.person_id, name=entry.name),
         sharing=entry.sharing,
         position=reading,
     )

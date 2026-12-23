@@ -1,5 +1,5 @@
 import type { Schemas, ThreadDetail, ThreadRow } from "../client";
-import { ago, at, HOUR, nextWeekday, people, rooms, UNIT } from "./common";
+import { ago, at, HOUR, nextWeekday, people, roomRef, rooms, UNIT } from "./common";
 import { sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
@@ -19,8 +19,8 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
 /** A thread as Nora answers it, by an address that is not the id of the row it stands on. */
 function whole(thread: Open): ThreadDetail {
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
-  const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id])?.name ?? null;
-  return { ending: null, ended_at: null, stoppable: false, stopped: false, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room };
+  const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
+  return { ending: null, ended_at: null, stoppable: false, stopped: false, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {

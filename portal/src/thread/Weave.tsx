@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { hex } from "../map/gl";
 import { isDark, useDark } from "../shell/dark";
 import { DRIFT, onStill, still, watch, type Ease } from "./pace";
-import { poseFor, poseFromClasp, poseFromCord } from "./poses";
+import { poseFor, poseFromClasp, poseFromCord, poseUnder } from "./poses";
 import { between, far, weaver, type Inks, type Pose } from "./strands";
 
 const INKS: Record<"day" | "night", Inks> = {
@@ -15,6 +15,8 @@ const INKS: Record<"day" | "night", Inks> = {
 function wanted(path: string): Pose {
   const knot = path === "/sign-in" && document.querySelector(".story li:last-child")?.getBoundingClientRect();
   if (knot && knot.height) return poseFromCord([knot.left + 8, knot.top + 12], innerWidth, innerHeight);
+  const said = document.querySelector(".gate.split > .box, .prose")?.lastElementChild?.getBoundingClientRect();
+  if (said) return poseUnder(said.bottom + scrollY, innerWidth, innerHeight);
   const main = document.querySelector(".main")?.getBoundingClientRect();
   const box = { left: main?.left ?? 0, top: 0, width: main?.width ?? innerWidth, height: innerHeight };
   const clasp = path === "/nora" && document.querySelector(".hail .rosette img")?.getBoundingClientRect();

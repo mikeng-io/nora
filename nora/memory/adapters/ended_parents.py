@@ -93,6 +93,13 @@ def stopped_steps(unit: str | None = None, *, served: sa.CTE | None = None) -> s
     return sa.select(held.c.unit, held.c.parent, held.c.child).subquery("steps_of_stopped")
 
 
+def on_hold(intention: sa.FromClause, unit: str | None = None) -> sa.ColumnElement[bool]:
+    """Whether `intention` is an open step of a parent a person stopped, not yet reconsidered."""
+    steps = stopped_steps(unit)
+    return sa.exists().where(
+        steps.c.unit == intention.c.unit, steps.c.child == intention.c.id)
+
+
 def held_children(unit: str | None = None) -> sa.Subquery:
     """(unit, parent, child, room, owed_to, stop): open children of an ended parent, not yet
     reconsidered; of one a person stopped, at any depth and with that stop."""

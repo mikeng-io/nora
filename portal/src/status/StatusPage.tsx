@@ -1,13 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Refused, Unavailable, Unserved } from "../api/client";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { Rosette } from "../thread/Rosette";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { Status } from "./Status";
-
-/** She was asked properly and no answer came. */
-const silent = (error: unknown) => error instanceof Unavailable && !(error instanceof Refused || error instanceof Unserved);
+import { silent } from "./vitals";
 
 /** How each part of Nora is doing, for everyone signed in (docs/design/web/status.md). */
 export default function StatusPage() {

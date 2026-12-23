@@ -35,8 +35,7 @@ from nora.memory.domain.operations import (
 )
 from nora.web.v1 import FreshProofCheck, OperationKindSpec, OperationRoute
 
-SUBJECT_MAX_LENGTH = 256
-THREAD_MAX_LENGTH = 1024
+SUBJECT_MAX_LENGTH = 128
 
 
 def _now_utc() -> datetime:
@@ -84,7 +83,7 @@ class StopThreadOperation(BaseModel):
     id: UUID
     kind: Literal["stop"]
     unit: Annotated[str, Field(min_length=1, max_length=UNIT_MAX_LENGTH)]
-    subject: Annotated[str, Field(min_length=1, max_length=THREAD_MAX_LENGTH)]
+    subject: Annotated[str, Field(min_length=1, max_length=SUBJECT_MAX_LENGTH)]
 
 
 class IntakeOperationItem(BaseModel):

@@ -13,7 +13,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.source_health import SqlSourceHealthLog
-from nora.memory.adapters.ended_parents import stopped_steps
+from nora.memory.adapters.ended_parents import on_hold
 from nora.memory.app.watches import WatchAttempt, WatchKey
 from nora.memory.domain.admission_proposals import SourceReference
 
@@ -51,7 +51,6 @@ class SqlWatchResults:
     ) -> AsyncIterator[WatchAttempt | None]:
         e, i, target = EDGE.c, INTENTION.c, ENTITY.c
         order = (e.unit, e.id)
-        held = stopped_steps(unit)
         triggered = sa.func.coalesce(i.trigger["kind"].astext == "condition", False)
         stmt = (
             sa.select(
@@ -70,8 +69,6 @@ class SqlWatchResults:
                 i.state == "open",
                 i.form == "maintain",
                 target.state == "admitted",
-                # A step of a matter a person stopped looks at nothing until it is reconsidered.
-                ~sa.exists().where(held.c.unit == i.unit, held.c.child == i.id),
                 target.source_ref_kind.in_(self._kinds),
                 visible_to_reads(INTENTION), visible_to_reads(EDGE), visible_to_reads(ENTITY),
             )
@@ -79,6 +76,8 @@ class SqlWatchResults:
             .limit(1)
             .with_for_update(of=(INTENTION, EDGE), skip_locked=True)
         )
+        # A step of a matter a person stopped looks at nothing until it is reconsidered.
+        stmt = stmt.where(~on_hold(INTENTION, unit))
         async with self._engine.begin() as conn:
             row = None
             if after is not None:

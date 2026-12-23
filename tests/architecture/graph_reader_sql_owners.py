@@ -187,6 +187,11 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.ended_parents", "held_children"),
     ("nora.memory.adapters.ended_parents", "held_intentions"),
     ("nora.memory.adapters.ended_parents", "request_reconsideration"),
+    # The statements those are built from, and whether a person's stop reaches one intention:
+    # one boolean, read by the runner, the store and the watch sweep.
+    *(("nora.memory.adapters.ended_parents", name)
+      for name in ("_reconsidered", "_served", "stop_of", "stopped_steps", "on_hold",
+                   "stopped_by_person")),
     # Admission checks whether the cited outcome is a document write or a finished delegated
     # job, or a claim is nora-only.
     ("nora.memory.adapters.admission_rows", "_document_write"),
