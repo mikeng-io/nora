@@ -25,6 +25,7 @@ from nora.memory.domain.conditions import (
     condition_trigger_field,
     condition_value_field,
 )
+from nora.memory.domain.events import EventInput, parse_event
 from nora.memory.domain.graph import DeliveryMode
 from nora.memory.domain.operation_fields import (
     AboutInput,
@@ -250,12 +251,69 @@ class WakeReviseMaintain(_Maintain, _Revise, _About, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms."""
 
 
+class _Event(TypedDict):
+    event: NotRequired[EventInput | None]
+
+
+class OpenAchieveEvent(_Achieve, _Open, _Event, closed=True):
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
+
+
+class OpenMaintainEvent(_Maintain, _Open, _Event, closed=True):
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
+
+
+class ReviseAchieveEvent(_Achieve, _Revise, _Event, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+
+
+class ReviseMaintainEvent(_Maintain, _Revise, _Event, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+
+
+class WakeOpenAchieveEvent(_Achieve, _Open, _About, _Event, closed=True):
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
+
+
+class WakeOpenMaintainEvent(_Maintain, _Open, _About, _Event, closed=True):
+    """In event cite who said when or where. places names each place still open, a home with whose
+    it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
+    a cited message. A reminder of the event is a step that serves this one and carries no event."""
+
+
+class WakeReviseAchieveEvent(_Achieve, _Revise, _About, _Event, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+
+
+class WakeReviseMaintainEvent(_Maintain, _Revise, _About, _Event, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+
+
 IntentionOperation = (
     OpenAchieve | OpenMaintain | ReviseAchieve | ReviseMaintain | DropOperation | CloseOperation
 )
 WakeIntentionOperation = (
     WakeOpenAchieve | WakeOpenMaintain | WakeReviseAchieve | WakeReviseMaintain
     | DropOperation | CloseOperation | AnswerDeedOperation
+)
+#: The same operations where an intention may say when and where it takes place.
+EventIntentionOperation = (
+    OpenAchieveEvent | OpenMaintainEvent | ReviseAchieveEvent | ReviseMaintainEvent
+    | DropOperation | CloseOperation
+)
+WakeEventIntentionOperation = (
+    WakeOpenAchieveEvent | WakeOpenMaintainEvent | WakeReviseAchieveEvent
+    | WakeReviseMaintainEvent | DropOperation | CloseOperation | AnswerDeedOperation
 )
 IntentionProposal = CreateIntention | Revise | Retire | CloseIntention | AnswerDeed
 
@@ -269,8 +327,10 @@ _KEYS = {
 
 def parse_intention_operation(
     raw: object, context: PassContext, *, topics: Mapping[str, str] | None = None,
+    events: bool = False,
 ) -> IntentionProposal | Refusal:
-    """Return a proposal or the field the model needs to repair."""
+    """Return a proposal or the field the model needs to repair. An `event` is taken only where
+    `events` are."""
     if not isinstance(raw, Mapping):
         return Refusal("invalid_field", "op")
     op = raw.get("op")
@@ -281,6 +341,8 @@ def parse_intention_operation(
     keys = _KEYS[op]
     if context.occasion == "wake" and op in ("open", "revise"):
         keys |= {"about"}
+    if events and op in ("open", "revise"):
+        keys |= {"event"}
     unexpected = next((key for key in raw if key not in keys), None)
     if unexpected is not None:
         return Refusal("invalid_field", str(unexpected))
@@ -413,6 +475,7 @@ def _intention(
         delivery_mode=str(mode), trigger=trigger, citations=_ids(raw, "citations"),
         links=(*links, *about_links(raw, graph_id, topics)),
         rooms=rooms, replace_about="about" in raw,
+        event=parse_event(raw["event"]) if "event" in raw else None,
     )
 
 

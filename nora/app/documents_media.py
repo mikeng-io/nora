@@ -93,7 +93,8 @@ async def sightings(
             # Share the sandbox resolver's recent window and 90-day room history keyed by message
             # row.
             seen = await room_sightings(
-                records, conversation_id=cid, now_ms=now, window=window, media=media,
+                records, platform=platform, conversation_id=cid, now_ms=now, window=window,
+                media=media,
             )
             truncated = truncated or seen.truncated
             for sha, sighting in code_matches(seen.sightings, code).items():

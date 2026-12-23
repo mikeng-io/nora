@@ -6,12 +6,14 @@ from nora.memory.app.act_scope import act_event as act_event
 from nora.memory.app.act_scope import act_pass as act_pass
 from nora.memory.app.act_scope import active_act_authority as active_act_authority
 from nora.memory.app.act_scope import begin_pass_tool as begin_pass_tool
+from nora.memory.app.act_scope import corpus_kept_from as corpus_kept_from
 from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
 from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
+from nora.memory.app.act_scope import portal_corpus as portal_corpus
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
 from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
@@ -20,8 +22,12 @@ from nora.memory.app.act_scope import record_pass_lost_tools as record_pass_lost
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
 from nora.memory.app.act_scope import record_pass_started_by as record_pass_started_by
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
+from nora.memory.app.act_scope import remember_answered as remember_answered
 from nora.memory.app.act_scope import remember_deed_revision as remember_deed_revision
+from nora.memory.app.act_scope import remember_in_portal as remember_in_portal
 from nora.memory.app.act_scope import remember_internal as remember_internal
+from nora.memory.app.act_scope import remember_kept_here as remember_kept_here
+from nora.memory.app.act_scope import remember_tool_words as remember_tool_words
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
 from nora.memory.app.act_scope import settle_pass as settle_pass
@@ -53,6 +59,7 @@ from nora.memory.domain.authored_output import without_reasoning as without_reas
 from nora.memory.domain.clock_projection import (
     recording_clock_projection as recording_clock_projection,
 )
+from nora.memory.domain.delivery_arbitration import STOPPED as STOPPED
 from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES as MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.exchanges import clip_exchange_text as clip_exchange_text
@@ -80,6 +87,7 @@ from nora.memory.domain.operations import MemoryOperationIn as MemoryOperationIn
 from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperationRecord
 from nora.memory.domain.operations import MemoryOperations as MemoryOperations
 from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
+from nora.memory.domain.operations import ThreadStopping as ThreadStopping
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
@@ -153,6 +161,7 @@ from nora.memory.domain.retrieval import RetrievalUnavailableError as RetrievalU
 from nora.memory.domain.review_admission import grade_target as grade_target
 from nora.memory.domain.skill_admission import LEARNED_PARTS as LEARNED_PARTS
 from nora.memory.domain.skill_admission import SkillRules as SkillRules
+from nora.memory.domain.threads import thread_address as thread_address
 from nora.memory.domain.time_trigger import decode_time_trigger as decode_time_trigger
 from nora.memory.domain.wake import ReplayCoverage as ReplayCoverage
 from nora.memory.domain.wake import ReplayItem as ReplayItem
@@ -179,6 +188,12 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.threads_api", __name__), name)
     if name == "holdings_route":
         return getattr(import_module(".adapters.holdings_api", __name__), name)
+    if name == "offers_route":
+        return getattr(import_module(".adapters.offers_api", __name__), name)
+    if name in ("OfferReads", "OfferHolders"):
+        return getattr(import_module(".app.offers", __name__), name)
+    if name in ("SqlOfferHolders", "hold_open"):
+        return getattr(import_module(".adapters.offer_holder", __name__), name)
     if name in ("LearnedSkillReads", "ShownSkill"):
         return getattr(import_module(".app.skills_shown", __name__), name)
     if name == "HoldingChangeAudience":

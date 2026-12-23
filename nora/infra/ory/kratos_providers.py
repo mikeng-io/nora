@@ -8,11 +8,10 @@ No code, state, token or account enters a log, error, metric or trace.
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from nora.domain.authentication import (
     HELD_BY_ANOTHER,
@@ -33,7 +32,6 @@ log = logging.getLogger("nora.infra.ory.kratos_providers")
 _CLOSED = "Registration is not allowed because it was disabled."
 _FOREIGN_STATE = "Unable to complete OpenID Connect flow because the state parameter is invalid."
 _CODE_SPENT = 'oauth2: "invalid_grant"'
-_NEXT = re.compile(r'[?&]page_token=([^&>]+)[^>]*>;\s*rel="next"')
 _PAGE_SIZE = 250
 
 
@@ -194,8 +192,7 @@ class KratosProviderClient:
                     return unavailable("malformed-body"), None
                 if parsed[0] is not None:
                     everybody[parsed[0]] = ProviderIdentity(parsed[1], parsed[2].accounts)
-            following = _NEXT.search(result.link or "")
-            token = unquote(following.group(1)) if following else None
+            token = result.next_page
             if token is None or token == params.get("page_token"):
                 return complete(), everybody
             params = {**params, "page_token": token}

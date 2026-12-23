@@ -8,8 +8,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from nora.__main__ import main
+from nora.config_api import PublicDoorConfig
 
 MANAGED = """
 [identity]
@@ -42,7 +44,13 @@ def _listening(port: int) -> bool:
     ("[api.public]\nenabled = true\nport = {port}\nportal_origin = \"https://portal.example\"\n",
      "[identity] backend"),
     (MANAGED + "[api.public]\nenabled = true\nport = {port}\n", "[api.public] portal_origin"),
-], ids=["absent", "disabled", "file identity", "no portal origin"])
+    (MANAGED + "[api.public]\nenabled = true\nport = {port}\n"
+     "portal_origin = \"https://portal.example\"\nurl = \"https://nora.example\"\n",
+     "[identity.managed] hydra_admin_url"),
+    (MANAGED + "hydra_admin_url = \"http://127.0.0.1:9\"\n[api.public]\nenabled = true\n"
+     "port = {port}\nportal_origin = \"https://portal.example\"\n", "[api.public] url"),
+], ids=["absent", "disabled", "file identity", "no portal origin", "url without an issuer",
+        "issuer without a url"])
 def test_the_command_refuses_naming_the_setting_and_opens_no_port(
     example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], added: str, named: str,
@@ -62,3 +70,15 @@ def test_the_command_refuses_naming_the_setting_and_opens_no_port(
     assert code == 1
     assert named in said and "cannot listen" not in said
     assert not _listening(port)
+
+
+@pytest.mark.parametrize("settings", [
+    {"url": "https://nora.example/"}, {"url": "https://nora.example/api"},
+    {"url": "nora.example"}, {"url": "https://who:secret@nora.example"},
+    {"issuer_url": "https://nora.example"},
+    {"url": "https://nora.example", "issuer_url": "https://nora.example?x=1"},
+])
+def test_a_url_no_token_could_name_is_refused(settings: dict[str, str]) -> None:
+    with pytest.raises(ValidationError) as refused:
+        PublicDoorConfig(**settings)
+    assert "url" in str(refused.value)

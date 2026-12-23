@@ -294,7 +294,10 @@ async def _cost_of_one_check(hub: Any, services: Any, public: KratosPublicClient
     counted.calls.clear()
     counted.tuples = 0
     try:
-        assert await stream._session_and_views() is not None
+        assert await stream._session_holds()
+        by = hub.clock.time() + hub.timings.check_timeout
+        assert await stream._views(hub.audiences, by) is not None
     finally:
+        await stream.stop()
         hub.release(stream)
     return counted

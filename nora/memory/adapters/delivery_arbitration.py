@@ -17,7 +17,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.ended_parents import held_intentions
+from nora.memory.adapters.ended_parents import held_intentions, stopped_by_person
 from nora.memory.domain.delivery_arbitration import DeliveryEvidence, PriorDelivery
 from nora.memory.domain.delivery_identity import (
     DuplicateDeliveryError,
@@ -131,7 +131,8 @@ class SqlDeliveryHistory:
             if (raw["state"] != "open" or raw["delivery_mode"] != "choose_moment"
                     or successor is not None
                     or (unit, intention) in await held_intentions(conn, unit)):
-                return DeliveryEvidence(False, origin)
+                stopped = await stopped_by_person(conn, unit, intention)
+                return DeliveryEvidence(False, origin, stopped=stopped)
             schedule = decode_time_trigger(raw["trigger"])
             if occurrence is not None and schedule is not None and schedule.recurrence is not None:
                 separate = _other_occurrence(unit, intention, occurrence)

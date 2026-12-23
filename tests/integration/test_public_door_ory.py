@@ -3,6 +3,7 @@ the pinned Ory stack, serving a person with a real Kratos session."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -123,6 +124,35 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
                 sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
     finally:
         await engine.dispose()
+
+
+async def test_the_composed_door_tells_an_open_page_of_a_new_look_and_asks_access_once(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        grants = world.process.parts.shared.managed.grants
+        asked, ask = [], grants.ask
+
+        async def counted(questions: Any, registry: Any) -> Any:
+            asked.append(len(questions))
+            return await ask(questions, registry)
+
+        grants.ask = counted
+        async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
+            assert stream.status == 200
+            # One question for every part of the first check, beside the one about the own lines.
+            assert len(asked) == 2 and min(asked) == 1, asked
+            operation = {"id": str(uuid.uuid4()), "kind": "profile", "look": {
+                "hue": 101.5, "shape": "hexagon", "eyes": "wink", "mouth": None}}
+            async with world.http.post(f"{world.base}/v1/management/operations", json=operation,
+                                       headers=world.headers) as resp:
+                assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+            async with asyncio.timeout(9):  # before the next check could tell of anything
+                async for raw in stream.content:
+                    if raw.startswith(b"data:"):
+                        break
+            assert json.loads(raw[5:]) == {"contract": "management", "collection": "identities",
+                                           "kind": "content_changed"}
 
 
 async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choice(

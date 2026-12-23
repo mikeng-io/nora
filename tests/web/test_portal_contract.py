@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-from nora.app.api import public_blobs, public_operations, public_routes
+from nora.app.api import public_operations, public_routes
+from nora.app.blobs_api import public_blobs
 from nora.app.page_faults_api import page_faults_route
 from nora.people import proof_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps

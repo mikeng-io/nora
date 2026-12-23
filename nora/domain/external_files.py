@@ -490,7 +490,7 @@ class FileCodeLookup:
 
 
 async def resolve_file_code(
-    store: RecordStore, *, code: str, conversation_id: str, now_ms: int,
+    store: RecordStore, *, code: str, platform: str, conversation_id: str, now_ms: int,
     days: int = ROOM_MEDIA_DAYS,
 ) -> FileCodeLookup:
     """Search recent messages only in the caller's room because a model-supplied room could
@@ -504,7 +504,7 @@ async def resolve_file_code(
         # `now_ms` bounds the rows AND their edit folds — the resolver
         # answers as of its own instant, `room_sightings`' rule.
         rows = await store.external_file_rows(
-            conversation_id=conversation_id,
+            platform=platform, conversation_id=conversation_id,
             since_ts=now_ms - days * 86_400_000, limit=ROOM_MEDIA_ROWS + 1,
             as_of_ms=now_ms,
         )

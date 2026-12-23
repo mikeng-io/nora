@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from nora.config_api import ApiConfig
+from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import (
     GoogleCloudConfig,
@@ -1458,8 +1458,8 @@ class CognitionConfig(BaseModel):
     # Include room-bound time stimuli for upcoming open events at the floor wake.
     upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
-    #: Agenda items per session; a starting value.
-    max_items: int = Field(default=12, ge=1)
+    intention_events: bool = False  # An intention may say when and where it takes place.
+    max_items: int = Field(default=12, ge=1)  # Agenda items per session; a starting value.
     # The pass timeout must expire before this deadline. An expired wake releases its
     # unit and returns its stimuli to pending.
     session_timeout_seconds: float = Field(default=3900.0, gt=0)
@@ -1891,6 +1891,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
         check_geocoder(self.plugins, self.presence.geocode_provider)
         check_cards(self.cards, public_api=self.api.public.enabled)
+        check_notices(self.api, identity_backend=self.identity.backend)
         return self
 
     @model_validator(mode="before")
@@ -2021,11 +2022,9 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     cards: CardsConfig = CardsConfig()
     # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
-    # Optional and defaulted — see `LineageConfig`. Ships OFF.
+    # Optional and defaulted, each of these three — see its class. They ship OFF.
     lineage: LineageConfig = LineageConfig()
-    # Optional and defaulted — see `DocumentsConfig`. Ships OFF.
     documents: DocumentsConfig = DocumentsConfig()
-    # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
     external_files: ExternalFilesConfig = ExternalFilesConfig()
     google: GoogleConfig = GoogleConfig()
     google_cloud: GoogleCloudConfig = GoogleCloudConfig()
@@ -2176,11 +2175,14 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         return self
 
 
-def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:
+def load(
+    path: Path, *, require_secrets: bool = True, source: bytes | None = None,
+    starting: bool = False,
+) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
-    Schema-only callers pass require_secrets=False. Credential-source and restart
-    semantics are documented in docs/operations/configuration.md."""
+    Schema-only callers pass require_secrets=False, Nora's own start `starting`. Credential-source
+    and restart semantics are documented in docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
@@ -2208,7 +2210,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
             for endpoint in (default, *routed):
                 if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
                     require(cfg.credentials, endpoint.api_key_env)
-            cfg.api.check_secrets(cfg.credentials)
+            cfg.api.check_secrets(cfg.credentials, starting=starting)
     except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg

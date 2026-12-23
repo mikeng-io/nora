@@ -18,18 +18,24 @@ import pytest
 
 import nora.infra.ory.keto as keto
 from nora.analytics.composition import AnalyticsStartupError, open_rollup
+from nora.app.composition_notifications import device_loops
 from nora.app.composition_stores import managed_identity
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
 from nora.app.startup import StartupError
 from nora.config_identity import ManagedOryConfig
+from nora.conversation import SqlNotifiedDevices
 from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KetoClient, KratosClient, KratosProviderClient, RelationTuple
+from nora.infra.push_keys import new_key_pair
+from nora.infra.sql.engine import create_sql_engine
+from nora.obs.metrics import Metrics
 from nora.policy import load_policy
 from nora.presence.composition import PresenceStartupError, open_collector
 from tests.builders import override_config
 from tests.infra.signed_gateway import Gateway, listening, passed_on, signed_calls
 from tests.integration.provider_stand_in import provider_certificate
 from tests.integration.public_door_world import door_config, door_world, ory
+from tests.integration.test_device_notices_ory import ADDRESS, _add
 from tests.integration.test_provider_sign_in_ory import (
     _Kratos,
     _served,
@@ -118,6 +124,29 @@ async def test_the_public_door_serves_a_person_on_its_settings_alone(
         assert await world.process.parts.providers.provide()  # the accounts that sign people in
     assert region_gateway.refused == []
     assert region_gateway.doors() == {"kratos-public", "kratos-admin", "keto-read", "keto-write"}
+
+
+async def test_client_sign_ins_and_the_sweep_of_devices_are_asked_through_the_gateway(
+    example_config: Any, tmp_path: Path, ory: Any, region_gateway: Gateway, clean_pg_url: str,
+) -> None:
+    door = door_config(example_config, tmp_path, ory, url="https://nora.example")
+    cfg = override_config(door, {
+        "identity.managed": SETTINGS.model_copy(
+            update={"hydra_admin_url": f"https://{HOST}/hydra-admin"})})
+    async with door_world(cfg, clean_pg_url) as world:
+        status, _ = await world.get("/v1/management/client-sign-ins", headers=world.headers)
+        assert (status, "hydra-admin" in region_gateway.doors()) == (503, True)  # none is there
+        engine = create_sql_engine(clean_pg_url)
+        await _add(engine, world.person, "an-ended-session", ADDRESS, new_key_pair()[0])
+        managed = await managed_identity(cfg, None, load_policy(cfg.policy_file), engine=engine)
+        try:
+            [sweep] = device_loops(cfg, engine, None, None, managed, Metrics())
+            await sweep.sweep()
+            assert await SqlNotifiedDevices(engine).sessions() == {}
+        finally:
+            await managed.session.close()
+            await engine.dispose()
+    assert region_gateway.refused == []
 
 
 async def test_every_page_of_rights_is_read_through_the_gateway(

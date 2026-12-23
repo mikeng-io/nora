@@ -13,6 +13,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.memory.adapters.ended_parents import on_hold
 from nora.memory.app.watches import WatchAttempt, WatchKey
 from nora.memory.domain.admission_proposals import SourceReference
 
@@ -75,6 +76,8 @@ class SqlWatchResults:
             .limit(1)
             .with_for_update(of=(INTENTION, EDGE), skip_locked=True)
         )
+        # A step of a matter a person stopped looks at nothing until it is reconsidered.
+        stmt = stmt.where(~on_hold(INTENTION, unit))
         async with self._engine.begin() as conn:
             row = None
             if after is not None:

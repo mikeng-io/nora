@@ -5,7 +5,6 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -19,31 +18,35 @@ from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.queues_api import queues_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.computer import (
-    computer_exports_blob_route,
     computer_exports_route,
-    is_export_blob_key,
 )
 from nora.conversation import (
-    CardPictureReads,
+    DeviceNotifications,
     DirectAccess,
     DirectChangeAudience,
+    DraftChangeAudience,
+    Drafts,
+    LookedAt,
     OwedTurns,
+    Picks,
     PortalLines,
+    SentFiles,
     TranscriptRows,
+    approval_operations_route,
     bridge_event_operations_route,
-    card_pictures_blob_route,
+    drafts_route,
     message_operations_route,
     messages_route,
+    notified_device_operations_route,
+    notified_devices_route,
+    pick_operations_route,
 )
 from nora.documents import (
     DocumentChangeAudience,
-    documents_blob_route,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
-from nora.domain.blobs import CheckedBlobs
-from nora.domain.cards import is_card_key
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.changes import ChangeAudience, ChangeFeed
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
@@ -51,19 +54,30 @@ from nora.domain.managed_ports import BindingStore, StatementReads, TopologySour
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
-from nora.location import DaySources, map_routes
+from nora.location import (
+    DaySources,
+    DoorPlaces,
+    PlaceIds,
+    map_routes,
+    place_operations_route,
+    places_route,
+    told_place_ids,
+)
 from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
     LearnedSkillReads,
     MemoryOperations,
+    OfferReads,
     SubjectClaimsRead,
+    ThreadStopping,
     claims_route,
     holdings_route,
     intake_operations_route,
+    offers_route,
     threads_route,
 )
-from nora.music import DoorMusic, music_blob_route, music_operations_route, music_routes
+from nora.music import DoorMusic, music_operations_route, music_routes
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -73,7 +87,9 @@ from nora.people import (
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
+    DoorPeople,
     FreshProof,
+    GrantOperations,
     Issuer,
     OwnProofs,
     PortalLinks,
@@ -92,6 +108,7 @@ from nora.people import (
     manage_people_routes,
     management_operations_route,
     named_viewable_rooms,
+    one_question,
     proof_steps,
     proofs_route,
     provider_sign_in_steps,
@@ -100,7 +117,7 @@ from nora.people import (
     resource_metadata,
     resources_route,
     rooms_route,
-    sessions_route,
+    sign_in_routes,
     sign_in_steps,
     statements_route,
     subjects_route,
@@ -109,7 +126,6 @@ from nora.people import (
 )
 from nora.policy import Policy
 from nora.web.v1 import (
-    BlobPayload,
     BlobRoute,
     ChangeHub,
     ChangesRoute,
@@ -281,6 +297,8 @@ def build_public_door(
             and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
+            bindings=bindings, kinds=frozenset(f"{o.contract.value}.{spec.kind}"
+                                               for o in operations for spec in o.kinds),
             fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))
@@ -365,11 +383,20 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None,
-    herself: Herself | None = None,
-    links: PortalLinks | None = None,
+    places: DoorPlaces | None = None, issuer: Issuer | None = None,
+    people: DoorPeople | None = None, herself: Herself | None = None,
+    notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
+    drafts: Drafts | None = None,
+    offers: OfferReads | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
-    routes = _own_routes(bindings, sessions, recognition, links, social, proofs)
+    routes: list[CollectionRoute[Any]] = [
+        accounts_route(bindings=bindings, links=links),
+        *sign_in_routes(bindings=bindings, sessions=sessions, issuer=issuer),
+        *(() if proofs is None else (proofs_route(proofs),)),
+    ]
+    if links is not None:
+        routes.append(links_route(links=links))
     if documents is not None:
         if topology is None or authority is None:
             raise ValueError("documents, topology and authority must be provided together")
@@ -392,13 +419,8 @@ def public_routes(
                 named_viewable_rooms, topology=topology, authority=authority),
         ))
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
-        if (
-            presence is None
-            or presence_circles is None
-            or location_unit is None
-            or topology is None
-            or authority is None
-        ):
+        if (presence is None or presence_circles is None or location_unit is None
+                or topology is None or authority is None):
             raise ValueError(
                 "presence, presence_circles, location_unit, topology and authority "
                 "must be provided together"
@@ -414,16 +436,11 @@ def public_routes(
             raise ValueError(
                 "subject_claims, screen, topology and authority must be provided together"
             )
-        routes.append(
-            claims_route(
-                read=subject_claims,
-                bindings=bindings,
-                viewer_access=functools.partial(
-                    viewer_scopes, topology=topology, authority=authority,
-                ),
-                screen=screen, room_label=room_label, primary_room=primary_room,
-            )
-        )
+        routes.append(claims_route(
+            read=subject_claims, bindings=bindings, screen=screen, room_label=room_label,
+            viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority),
+            primary_room=primary_room,
+        ))
     graph = None
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
@@ -432,18 +449,27 @@ def public_routes(
         graph = thread_graph(access)
         routes += _member_graph_routes(
             graph=graph, access=access, bindings=bindings, screen=screen,
-            room_label=room_label, primary_room=primary_room, herself=herself)
+            room_label=room_label, primary_room=primary_room,
+            place_ids=None if places is None else told_place_ids(places.reads),
+            herself=herself, offers=offers)
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
         bindings=bindings, topology=topology, authority=authority,
     )
+    routes += _draft_routes(
+        drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
+        authority=authority, room_label=room_label, primary_room=primary_room,
+    )
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
+        people=people, recognition=recognition, social=social,
     )
-    routes.extend(music_routes(music.reads) if music is not None else ())
+    routes += _music_and_places(music, places, room_label, primary_room)
+    if notifications is not None:
+        routes.append(notified_devices_route(notifications))
     return tuple(routes)
 
 
@@ -468,35 +494,51 @@ def _message_routes(
     ),)
 
 
+def _draft_routes(
+    *, drafts: Drafts | None, direct_access: DirectAccess | None,
+    screen: Callable[[str], str | None] | None, topology: TopologySource | None,
+    authority: AuthorityService | None, room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """The drafts made for a person, or none where the door has no store of them."""
+    if drafts is None:
+        return ()
+    if direct_access is None or screen is None or topology is None or authority is None:
+        raise ValueError("drafts, direct_access, screen, topology and authority go together")
+    return (drafts_route(
+        drafts=drafts, access=direct_access, screen=screen, room_label=room_label,
+        primary_room=primary_room,
+        viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority)),)
+
+
+def _music_and_places(
+    music: DoorMusic | None, places: DoorPlaces | None,
+    room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None,
+) -> list[CollectionRoute[Any]]:
+    routes: list[CollectionRoute[Any]] = [*music_routes(music.reads)] if music else []
+    if places is not None:
+        routes.append(places_route(places.reads, room_label, primary_room))
+    return routes
+
+
 def _member_graph_routes(
     *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
     room_label: Callable[[str, str], str] | None,
-    primary_room: Callable[[str, str], str] | None, herself: Herself | None,
+    primary_room: Callable[[str, str], str] | None, place_ids: PlaceIds | None,
+    herself: Herself | None, offers: OfferReads | None,
 ) -> list[CollectionRoute[Any]]:
     """What is read of the graph under the member authority, the skills Nora learned included."""
     routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
                     room_label=room_label) for route in (
-                        functools.partial(threads_route, primary_room=primary_room),
+                        functools.partial(threads_route, primary_room=primary_room,
+                                          place_ids=place_ids, offers=offers),
                         holdings_route)]
     if herself is not None:
         routes += herself_routes(herself, LearnedSkillReads(
             graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
-    return routes
-
-
-def _own_routes(
-    bindings: BindingStore, sessions: SessionAuthority, recognition: RecognitionOperations | None,
-    links: PortalLinks | None, social: SocialChoiceOperations | None, proofs: OwnProofs | None,
-) -> list[CollectionRoute[Any]]:
-    """What a person reads of themselves: identity, accounts, sessions, proofs and open links."""
-    routes: list[CollectionRoute[Any]] = [
-        identities_route(bindings=bindings, recognition=recognition, social=social),
-        accounts_route(bindings=bindings, links=links),
-        sessions_route(bindings=bindings, sessions=sessions),
-        *(() if proofs is None else (proofs_route(proofs),)),
-    ]
-    if links is not None:
-        routes.append(links_route(links=links))
+    if offers is not None:
+        routes.append(offers_route(offers))
     return routes
 
 
@@ -512,12 +554,19 @@ def _management_routes(
     recorded_health: RecordedHealth | None,
     sessions: SessionAuthority,
     installation: InstallationItem | None,
+    people: DoorPeople | None,
+    recognition: RecognitionOperations | None,
+    social: SocialChoiceOperations | None,
 ) -> list[CollectionRoute[Any]]:
-    """Rooms a person may view, what they manage, who holds it, and Nora's own state and offer."""
-    routes: list[CollectionRoute[Any]] = []
+    """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
+    reach = None if people is None else people.reach
+    routes: list[CollectionRoute[Any]] = [
+        identities_route(
+            bindings=bindings, recognition=recognition, social=social, people=reach)]
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
             bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+            people=reach,
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))
@@ -554,6 +603,8 @@ def public_operations(
     authority: AuthorityService | None = None,
     memory_operations: MemoryOperations | None = None,
     claims: ClaimActing | None = None,
+    thread_stops: ThreadStopping | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
     statements: StatementRecord | None = None,
@@ -567,12 +618,19 @@ def public_operations(
     screen: Callable[[str], str | None] | None = None,
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
+    people: DoorPeople | None = None,
+    notifications: DeviceNotifications | None = None,
     links: PortalLinks | None = None,
+    grants: GrantOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
+    places: DoorPlaces | None = None,
+    issuer: Issuer | None = None, sent_files: SentFiles | None = None,
+    drafts: Drafts | None = None, cards_on: bool = False,
+    offers: OfferReads | None = None, picks: Picks | None = None,
 ) -> tuple[OperationRoute, ...]:
-    """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`, the
-    `statements` that say who manages and whether the door takes `codes`; a portal message is
-    unavailable until `portal_answered`, a reply without `transcript` and `screen` too."""
+    """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
+    `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
+    `transcript`, `screen`, one with files without `sent_files`, a pick until `cards_on`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if (bindings is None or sessions is None or statements is None
@@ -581,9 +639,17 @@ def public_operations(
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
-            links=links, social=social, proofs=proofs,
+            looks=None if people is None else people.looks, links=links, grants=grants,
+            social=social, proofs=proofs,
+            issuer=issuer,
         ))
-    intake = (memory_operations, claims)
+        if notifications is not None:
+            routes.append(notified_device_operations_route(notifications, fresh_proof=FreshProof(
+                bindings=bindings, sessions=sessions, statements=statements, codes=codes,
+                window=timedelta(seconds=fresh_proof_seconds)).missing_step))
+    elif notifications is not None:
+        raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
+    intake = (memory_operations, claims, thread_stops, thread_graph)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
         owner = documents is not None or any(dep is not None for dep in intake)
         if not owner or topology is None or authority is None:
@@ -591,8 +657,10 @@ def public_operations(
                 "documents or intake, with topology and authority, must be provided together"
             )
         if any(dep is not None for dep in intake):
-            if memory_operations is None or claims is None:
-                raise ValueError("memory_operations and claims must be provided together")
+            if (memory_operations is None or claims is None or thread_stops is None
+                    or thread_graph is None):
+                raise ValueError(
+                    "memory_operations, claims, thread_stops and thread_graph go together")
             if (bindings is None or sessions is None or statements is None
                     or fresh_proof_seconds is None):
                 raise ValueError(
@@ -602,14 +670,14 @@ def public_operations(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=codes,
             )
+            access = functools.partial(viewer_scopes, topology=topology, authority=authority)
             routes.append(
                 intake_operations_route(
                     store=memory_operations,
                     claims=claims,
-                    viewer_access=functools.partial(
-                        viewer_scopes, topology=topology, authority=authority,
-                    ),
+                    viewer_access=access,
                     fresh_proof=fresh_proof.missing_step,
+                    stopping=thread_stops, graph=thread_graph(access), bindings=bindings,
                 )
             )
     if any(dep is not None for dep in (portal_lines, direct_access, primary_unit)):
@@ -617,8 +685,19 @@ def public_operations(
             raise ValueError("portal_lines, direct_access and primary_unit go together")
         routes.append(message_operations_route(
             lines=portal_lines, access=direct_access, primary_unit=primary_unit,
-            answered=portal_answered, transcript=transcript, screen=screen,
+            answered=portal_answered, transcript=transcript, screen=screen, files=sent_files,
         ))
+    if drafts is not None:
+        if direct_access is None or screen is None:
+            raise ValueError("drafts, direct_access and screen go together")
+        routes.append(approval_operations_route(
+            drafts=drafts, access=direct_access, screen=screen, sent=cards_on))
+    if picks is not None:
+        if offers is None or direct_access is None:
+            raise ValueError("picks, offers and direct_access go together")
+        routes.append(pick_operations_route(
+            picks=picks, access=direct_access, taken=cards_on,
+            see=lambda viewer, offer: offers.get_offer(viewer, offer_id=offer)))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(
@@ -630,6 +709,8 @@ def public_operations(
         )
     if music is not None:
         routes.append(music_operations_route(music.operations, music.names))
+    if places is not None:
+        routes.append(place_operations_route(places.operations))
     return tuple(routes)
 
 
@@ -642,16 +723,18 @@ def live_changes(
     primary_unit: Callable[[], str | None] | None = None,
     music: ChangeAudience | None = None,
     people: Mapping[ChangeFeed, ChangeAudience] | None = None,
+    places: ChangeAudience | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
     timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
     clock: Clock | None = None,
+    looked_at: LookedAt | None = None,
     health_interval: float = 15.0,
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream: documents, and each other audience whose reads are given: direct lines
-    with the direct access, holdings with the member graph, `music` and `people`. Its one
-    listening connection opens and closes with the door."""
+    """The change stream: documents, direct lines and drafts with the direct access, holdings with
+    the member graph, and `music`, `people` and `places` when given. `looked_at` is told of each
+    browser holding a stream; its one listening connection lives as long as the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -659,68 +742,22 @@ def live_changes(
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
         audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
+        audiences[ChangeFeed.DRAFTS] = DraftChangeAudience(direct_access)
     if thread_graph is not None:
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
+    if places is not None:
+        audiences[ChangeFeed.PLACES] = places
     audiences.update(people or {})
-    hub = ChangeHub(audiences, timings, clock)
+    hub = ChangeHub(audiences, timings, clock, one_question)
     listener = ChangeListener(
         listen_dsn(database_url), hub, health_interval=health_interval,
         health_timeout=health_timeout, backoff=backoff,
     )
-    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
-
-
-def _files_blobs(
-    documents: BlobRoute, *others: tuple[Callable[[str], bool], BlobRoute],
-) -> BlobRoute:
-    """One `files` blob route for its owners, chosen by key shape; each checks access."""
-
-    async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        owner = next((route for is_its_key, route in others if is_its_key(key)), documents)
-        return await owner.handler(caller, key)
-
-    routes = (documents, *(route for _, route in others))
-    return replace(
-        documents,
-        media_types=tuple(dict.fromkeys(kind for route in routes for kind in route.media_types)),
-        handler=_get,
-    )
-
-
-def public_blobs(
-    *,
-    bindings: BindingStore,
-    documents: DocumentStore | None = None,
-    topology: TopologySource | None = None,
-    authority: AuthorityService | None = None,
-    blobs: CheckedBlobs | None = None,
-    exports: ComputerExportStore | None = None,
-    music: DoorMusic | None = None,
-    card_pictures: CardPictureReads | None = None,
-) -> tuple[BlobRoute, ...]:
-    """Every blob route the public door serves, gathered from its owners."""
-    sounds = (music_blob_route(music.reads),) if music is not None else ()
-    if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
-        return sounds
-    if documents is None or topology is None or authority is None:
-        raise ValueError("documents, topology and authority must be provided together")
-    named_rooms = functools.partial(
-        named_viewable_rooms, topology=topology, authority=authority,
-    )
-    route = documents_blob_route(
-        store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
-    )
-    others: list[tuple[Callable[[str], bool], BlobRoute]] = []
-    if exports is not None:
-        others.append((is_export_blob_key, computer_exports_blob_route(
-            store=exports, named_rooms=named_rooms, blobs=blobs)))
-    if card_pictures is not None:
-        others.append((is_card_key, card_pictures_blob_route(card_pictures)))
-    route = _files_blobs(route, *others) if others else route
-    return (route, *sounds)
+    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close,
+                        looked_at=looked_at)
 
 
 async def open_private_door(

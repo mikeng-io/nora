@@ -185,25 +185,21 @@ test("what a thread rests on and what happened stand in the order of time", asyn
   expect([...lines(1)].map((l) => l.textContent)).toEqual(["a deed", "a step"]);
 });
 
-test("how a thread came about is told of the row it stands on, and not offered where that row is not named", async () => {
+test("how a thread came about is told of the row it stands on", async () => {
   const way = () => box.querySelector<HTMLAnchorElement>("a[href*=tell]");
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect(way()).toBeTruthy());
   const told = new URL(way()!.href).searchParams.get("tell")!;
   expect([holding(told)?.thread, holding("thread-dinner")]).toEqual(["thread-dinner", null]);
-  await act(async () => root.unmount());
-  const { anchor: _, ...unnamed } = sample("thread-dinner");
-  one(unnamed);
-  await show(() => <ThreadPage id="thread-dinner" />);
-  await sees(() => expect(headings()).toContain("What it rests on"));
-  expect(way()).toBeNull();
 });
 
 test("a thread whose answers cannot be asked for says nothing about them", async () => {
   vi.spyOn(proposed, "threadExtra").mockResolvedValue({ outcome: "unavailable", when: "2026-12-20T09:00:00Z", payload: null });
   await show(() => <><ThreadsPage /><ThreadPage id="thread-passport" /></>);
   await sees(() => expect([titles().length, headings().includes("What it rests on")]).toEqual([6, true]));
-  expect([box.querySelector(".note"), button("Stop this")]).toEqual([null, undefined]);
+  expect(box.querySelector(".note")).toBeNull();
+  // Whether it may be stopped is the thread's own word, not theirs.
+  expect(button("Stop this")).toBeTruthy();
 });
 
 test("what comes next is parted where the group's day ends", async () => {

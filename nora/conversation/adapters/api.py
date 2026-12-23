@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nora.conversation.app.direct_transcript import (
     DEFAULT_READ_TIMEOUT_SECONDS,
+    Attachment,
     DirectTranscriptReads,
     ShownMessage,
     TextScreen,
@@ -22,6 +23,7 @@ from nora.conversation.domain.direct_transcript import (
     OwedTurns,
     TranscriptRows,
 )
+from nora.conversation.domain.line_files import FileKind
 from nora.documents import DocumentBlobRef
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -34,7 +36,7 @@ from nora.domain.api import (
 from nora.domain.asked_about import AboutKind, AboutNames
 from nora.domain.cards import Card, encode_card_key
 from nora.domain.turn_step import TurnStep
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import BlobRef, CollectionRoute
 
 
 class MessageListParams(BaseModel):
@@ -46,10 +48,16 @@ class MessageListParams(BaseModel):
 
 
 class MessageAttachment(BaseModel):
-    """A file held for a line, by content key; the bytes are the `media` contract's."""
+    """A file held for a line. Its bytes are read at `GET /v1/files/blobs/{key}`, by whoever the
+    line is shown to and nobody else, as the type they prove to be."""
 
-    key: str
-    media_type: str
+    id: str
+    name: str | None = Field(
+        None, description="As its sender named it; null when it has none that may be shown.")
+    kind: FileKind = Field(
+        description="`voice` was spoken as a voice note; a `file` is only ever a download.")
+    sent_at: datetime
+    blob: BlobRef
 
 
 class MessageReplyTo(BaseModel):
@@ -120,6 +128,13 @@ def _to_card(row_id: str, card: Card) -> MessageCard:
         DocumentBlobRef(key=encode_card_key(int(row_id), sha), hash=sha) for sha in card.media])
 
 
+def _to_attachment(file: Attachment, sent_at: datetime) -> MessageAttachment:
+    return MessageAttachment(
+        id=file.id, name=file.name, kind=file.kind, sent_at=sent_at,
+        blob=BlobRef(key=file.key, hash=file.sha256, media_type=file.media_type, size=file.size,
+                     width=file.width, height=file.height))
+
+
 def _to_item(shown: ShownMessage) -> MessageItem:
     return MessageItem(
         id=shown.id,
@@ -127,9 +142,7 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         sent_at=shown.said_at,
         author=shown.said_by,
         platform=shown.platform,
-        attachments=[
-            MessageAttachment(key=a.key, media_type=a.media_type) for a in shown.attachments
-        ],
+        attachments=[_to_attachment(a, shown.said_at) for a in shown.attachments],
         reply_to=None if shown.reply_to is None else MessageReplyTo(
             message_id=shown.reply_to.message_id, part=shown.reply_to.part),
         about=None if shown.about is None else MessageAbout(

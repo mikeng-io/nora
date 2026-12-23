@@ -13,7 +13,7 @@ const { you, theo, mei, ravi } = people;
 
 export function identities(): S["identities.list"] {
   const social_reading = { state: sampleState.socialReading ? "on" as const : "off" as const, since: null };
-  return ok(page([{ id: you.id, name: you.name, recognition: sampleState.recognition, social_reading }], "id"));
+  return ok(page([{ id: you.id, name: you.name, self: true, look: null, recognition: sampleState.recognition, social_reading }], "self,name,id"));
 }
 
 export function accounts(): S["accounts.list"] {

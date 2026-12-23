@@ -166,7 +166,7 @@ class PastDayReads:
         return await self._answer("presence.trips", work)
 
     async def staying(
-        self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str | None],
         targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
         placed: Sequence[PersonPosition],
     ) -> tuple[dict[str, StayingNow], frozenset[str]]:
@@ -260,7 +260,7 @@ class PastDayReads:
         return await self._sharing(admitted, names, targets, read)
 
     async def _sharing(
-        self, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
+        self, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str | None],
         targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
     ) -> tuple[dict[str, PastPerson], frozenset[str]]:
         people: dict[str, PastPerson] = {}

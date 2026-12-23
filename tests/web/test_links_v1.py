@@ -301,9 +301,11 @@ async def test_a_code_is_in_its_own_operations_answers_and_in_no_record_log_or_m
     op_id = str(uuid4())
     with caplog.at_level(logging.DEBUG):
         first = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
-        assert await world.do(world.ben, "link_code", world.ben_account, op_id=op_id) == first
+        resent = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
+        when = resent["recorded_at"]  # its record says when, and the first answer does not
+        assert when is not None and resent == {**first, "recorded_at": when}
         read_back = (await world.read(world.ben, f"{OPERATIONS}/{op_id}"))["payload"]
-        assert read_back == {**first, "code": None, "until": None}
+        assert read_back == {**resent, "code": None, "until": None}
         opened_id = str(uuid4())
         opened = await world.do(
             world.ada, "link", world.ada_account, op_id=opened_id, code=first["code"])
@@ -311,9 +313,9 @@ async def test_a_code_is_in_its_own_operations_answers_and_in_no_record_log_or_m
             world.ada, "link", world.ada_account, op_id=opened_id, code="0000-0000-0000")
     again = await world.do(world.ben, "link_code", world.ben_account, op_id=op_id)
     assert first["until"] is not None  # and used now, so it is not shown again
-    assert again == {**first, "code": None, "until": None}
+    assert again == {**resent, "code": None, "until": None}
     read_back = (await world.read(world.ada, f"{OPERATIONS}/{opened_id}"))["payload"]
-    assert read_back == opened and opened["link"]
+    assert read_back == {**opened, "recorded_at": when} and opened["link"]
     assert (other["outcome"], other["reason"]) == ("rejected", "operation_conflict")
     stored = repr(world.bindings.operations) + repr(world.links.requests)
     for written in (first["code"], first["code"].replace("-", "")):

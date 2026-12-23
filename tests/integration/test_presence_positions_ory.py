@@ -421,10 +421,9 @@ async def _assert_drift_and_outages(
         person_id="person_b_planted_404", scope=SCOPE_LOC, member=True, source="seed",
     )
 
+    stmt = Statement(Identity("person_a_viewer"), Action.VIEW, ADDR_LOC, Effect.ALLOW, authored())
+
     async def _retract_view() -> None:
-        stmt = Statement(
-            Identity("person_a_viewer"), Action.VIEW, ADDR_LOC, Effect.ALLOW, authored(),
-        )
         assert (await statements.change(
             release=(stmt,), operation_id="op-retract-loc-view",
         )).status is OutcomeStatus.COMPLETE
@@ -435,7 +434,10 @@ async def _assert_drift_and_outages(
         assert r_retract.status == 200
         assert (await r_retract.json())["payload"]["items"] == []
 
-    # 5. Sources down give 503, never an empty list:
+    # 5. Sources down give 503, never an empty list, to a viewer of a room that has location on:
+    assert (await statements.change(
+        add=(stmt,), operation_id="op-give-loc-view")).status is OutcomeStatus.COMPLETE
+    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     # 5a. Circle directory 503
     dir_state["fail"] = True
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_dir_503:

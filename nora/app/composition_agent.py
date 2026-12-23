@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -244,7 +245,7 @@ def _build_tool_registry(
             computer_settings=computer_settings,
         ),
         **_room_tool_args(
-            geocoder=geocoder,
+            engine=engine, geocoder=geocoder,
             mobility=mobility, presence_circles=presence_circles,
             presence_reader=presence_reader, presence_store=presence_store,
         ),
@@ -369,7 +370,7 @@ def _computer_tool_args(
 
 
 def _room_tool_args(
-    geocoder: Any, mobility: Any, presence_circles: Any,
+    engine: Any, geocoder: Any, mobility: Any, presence_circles: Any,
     presence_reader: Any, presence_store: Any,
 ) -> Any:
     """The room-aware tools: presence, where-been, online state."""
@@ -378,6 +379,7 @@ def _room_tool_args(
         "circles": presence_circles,
         # Share derived location reads with the dashboard's mobility store.
         "mobility": mobility,
+        "unit_places": importlib.import_module("nora.location").wire.unit_places(engine),
         # `room_list`/`transcript_read` read through the
         # SAME presence reader `<presence>` renders from: one model of which
         # rooms exist, not a second one for the tools.

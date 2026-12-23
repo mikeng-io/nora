@@ -29,10 +29,11 @@ import pytest
 
 from nora.app.file_store import files_client
 from nora.config import RustfsBlobConfig, load
-from nora.domain.blobs import HEAD_BYTES, PIECE_BYTES, CheckedBlobs
+from nora.domain.blobs import HEAD_BYTES, PIECE_BYTES, BlobBrokenError, CheckedBlobs
 from nora.domain.ports import BlobStore
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
+from nora.infra.blobs.rustfs import PART_BYTES
 from nora.testing import FakeBlobStore
 from tests.builders import copy_example_config, override_config
 from tests.conftest import RUSTFS_TEST_PASSWORD, RUSTFS_TEST_USER
@@ -256,3 +257,45 @@ async def test_a_file_that_is_not_held_or_was_deleted_is_not_opened(opening, clo
     clock.advance(_GAP)
     assert await opening.delete(key=key, idle_seconds=0) == "deleted"
     assert await opening.open(key=key) is None
+
+
+async def _in_pieces(data: bytes, *, then: Exception | None = None) -> Any:
+    for at in range(0, len(data), PIECE_BYTES):
+        yield data[at:at + PIECE_BYTES]
+    if then is not None:
+        raise then
+
+
+@pytest.mark.parametrize("size", [0, 5, PIECE_BYTES + 1, PART_BYTES - 28, 2 * PART_BYTES + 9])
+async def test_a_file_that_comes_in_pieces_is_held_as_one_that_was_put(opening, size):
+    data = hashlib.shake_256(b"coming").digest(size)
+    key = hashlib.sha256(data).hexdigest()
+    assert await opening.take(sha256=key, pieces=_in_pieces(data)) == size
+    assert await opening.get(key=key) == data
+    assert await opening.put(data=data) == key
+    assert await opening.take(sha256=key, pieces=_in_pieces(data)) == size
+    assert await opening.get(key=key) == data
+
+
+@pytest.mark.parametrize("size", [5, PART_BYTES + PIECE_BYTES])
+async def test_a_file_cut_short_or_other_than_promised_is_not_held(opening, size):
+    data = hashlib.shake_256(b"cut").digest(size)
+    key = hashlib.sha256(data).hexdigest()
+    with pytest.raises(ConnectionResetError):
+        await opening.take(sha256=key, pieces=_in_pieces(data, then=ConnectionResetError()))
+    with pytest.raises(BlobBrokenError):
+        await opening.take(sha256=key, pieces=_in_pieces(data[:-1]))
+    assert await opening.get(key=key) is None
+    if isinstance(opening, RustfsBlobStore):  # nor are its parts left behind
+        assert await opening.drop_unfinished(-60) == 0
+
+
+async def test_parts_a_stopped_process_left_are_dropped_once_they_are_old(rustfs_client, clock):
+    store = RustfsBlobStore(s3_client=rustfs_client, bucket="contract-parts",
+                            cipher=BlobCipher(bytes(range(32))), clock=clock.now)
+    store.ensure_bucket()
+    rustfs_client.create_multipart_upload(Bucket="contract-parts", Key="a" * 64)
+    assert await store.drop_unfinished(3_600) == 0
+    clock.advance(7_200)
+    assert await store.drop_unfinished(3_600) == 1
+    assert await store.drop_unfinished(3_600) == 0

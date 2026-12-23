@@ -272,11 +272,19 @@ class MemberGraphRead(Protocol):
         self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]: ...
 
-    async def anchor_candidates(self) -> GraphReadResult[GraphRow]: ...
+    async def anchor_candidates(
+        self, room: str | None = None, *, with_event: bool = False,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def stopped(self, intentions: tuple[str, ...]) -> GraphReadResult[str]: ...
 
     async def deed_accounts(
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[DeedAccount]: ...
+
+    async def changed_by(
+        self, intentions: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]: ...
 
     async def current(
         self, graph_ids: tuple[str, ...],

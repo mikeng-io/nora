@@ -137,7 +137,7 @@
 | eval scope | a disposable computer scope reserved for one evaluation run |  | [design/computer/README.md](design/computer/README.md) |
 | evaluation adapter | the one task that restores the subject, sends case inputs through the front door, waits for positive settlement and returns the trace projection with outcomes |  | [engineering/evaluation.md](engineering/evaluation.md) |
 | evaluation settlement | the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| event | a thread with a place and a time, as the map shows it: when, where, who made it and what each person answered |  | [design/web/map.md](design/web/map.md) |
+| event | when and where what an intention is about takes place, as Nora was told it: part of the intention's own revision, and never a schedule or a condition |  | [design/agenda/README.md](design/agenda/README.md) |
 | exchange | a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | expectation | a check or judgement bound to a stimulus |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |
@@ -192,7 +192,7 @@
 | linkedin reader | the read-only reader for a person's profile, experience and recent posts and for a company page, plus a people search |  | [design/social/linkedin.md](design/social/linkedin.md) |
 | list limit | the largest member list registered as a whole, one number for every platform |  | [design/identity/registration.md](design/identity/registration.md) |
 | live movement | a moving person drawn from received positions, always between two that arrived and never past the last |  | [design/web/map.md](design/web/map.md) |
-| live policy change |  |  | [design/identity/access.md](design/identity/access.md) |
+| live policy change |  |  | [design/identity/resources.md](design/identity/resources.md) |
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
@@ -222,6 +222,7 @@
 | Nora's API | the one interface through which every caller, the portal and the command line included, reads Nora or tells her something |  | [design/api/README.md](design/api/README.md) |
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
+| notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -299,7 +300,7 @@
 | room directory |  |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room id | the stable key for room lookup, admission and delivery |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room resolution and relay |  |  | [design/identity/rooms.md](design/identity/rooms.md) |
-| roster synchronisation |  |  | [design/identity/access.md](design/identity/access.md) |
+| roster synchronisation |  |  | [design/identity/registration.md](design/identity/registration.md) |
 | row renderer | the one renderer per row kind that turns a record into the same line in every block and occasion, with escaping always on |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | row style | how a row renderer writes one row: its fields in a fixed order, escaped, with no prose of its own |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | rubric family | a related set of judge rubrics calibrated and gated together |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -389,6 +390,7 @@
 | ways to read | the views the portal gives of one document: page, slides, paper, an older version and its list of contents, none of them another format |  | [design/documents/README.md](design/documents/README.md) |
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
+| who sees whom | whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves |  | [design/identity/access.md](design/identity/access.md) |
 | woken utterance |  |  | [design/voice/README.md](design/voice/README.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |

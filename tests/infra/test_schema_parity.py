@@ -60,6 +60,8 @@ BASELINE = Path(__file__).resolve().parent / "pg_schema_baseline.sql"
 # `METADATA`.
 EXPECTED_DESC_INDEXES = {
     "idx_messages_conv_ts": {"conversation_id": False, "ts": True},
+    # drafts: what one person was shown, newest first.
+    "idx_drafts_asker": {"asker": False, "made_at": True, "id": True},
     # music_songs: what a unit played, newest first.
     "idx_music_songs_played": {"unit": False, "played_at": True, "id": True},
     # presence_fixes: the alembic-check-blind `(circle_id, person_id, ts DESC)`

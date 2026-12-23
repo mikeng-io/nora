@@ -104,11 +104,6 @@
   },
   "internal_docstrings": 1
  },
- "nora/agent/relay.py": {
-  "functions": {
-   "Relay.send": 142
-  }
- },
  "nora/agent/shared_state.py": {
   "functions": {
    "read_shared": 232
@@ -247,11 +242,6 @@
  "nora/infra/sql/stimuli.py": {
   "functions": {
    "SqlStimulusStore.view": 124
-  }
- },
- "nora/ingest/stages/media.py": {
-  "functions": {
-   "run": 137
   }
  },
  "nora/obs/metric_specs.py": {

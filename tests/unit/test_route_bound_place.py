@@ -5,13 +5,14 @@ coordinate never reaches the model, the reply or a link."""
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime
 
 import pytest
 
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
 from nora.domain.mobility import DerivedPlace
+from nora.location.domain.saved_places import UnitPlace
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from tests.test_location_query import GRANT, IDENTITY, MILES, _circle, _room
@@ -47,14 +48,14 @@ class _Routes:
                 "distance_meters": 9000, "legs": [], "note": "Say the time."}
 
 
-def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT)):
+def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT), **more):
     """One turn's tools, built once, so a read's names reach `route_search`."""
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=members),
         presence_circles=circles or (_circle(persons),), location_trusted=False,
-        mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
+        mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC), **more,
     )
     by = {s.name: s.call for s in specs}
     return by["routine_read"], by["route_search"]
@@ -74,6 +75,20 @@ async def test_a_place_the_routine_named_is_routable_by_that_name(persons):
     assert out["origin"] == "a home of theirs"
     assert "maps_url" not in out  # a link is built from spoken names only
     assert str(_AT[SECOND][0]) not in str(out)
+
+
+async def test_a_place_saved_for_the_unit_does_not_take_over_a_name_a_read_gave(persons):
+    async def unit_places(unit):
+        return (UnitPlace("place:1", unit, "a home of theirs", 1.0, 1.0, 75.0, None, "grant",
+                          datetime(2026, 1, 1, tzinfo=UTC), 1),)
+
+    routes = _Routes()
+    read, route = _turn(persons, routes, _Mobility(), unit_places=unit_places,
+                        unit_for=lambda _p, _c: "family")
+    await read(TUESDAY, 19, 23, name="Chi")
+    assert (await route(origin="a home of theirs", destination="Olympian City"))["status"] == "ok"
+    local = routes.calls[0]["local_places"]["a home of theirs"]
+    assert (local.lat, local.lng) == _AT[SECOND]
 
 
 async def test_a_name_no_read_gave_this_turn_is_not_resolved(persons):

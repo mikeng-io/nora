@@ -28,7 +28,7 @@ name has no route to it, whatever network it is on.
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections and for [naming](../media/recognition.md#where-references-come-from) |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `files` | documents, their revisions, exports and media | the app | people, MCP |
-| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
+| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/registration.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
 | `system` | a process's health, tools and skills; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
@@ -50,19 +50,21 @@ of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | `threads`, `claims`, `situations`, `holdings` | none | memory |
+| `graph` | `threads`, `claims`, `situations`, `holdings`, [`offers`](../web/cards.md#offers) | none | memory |
 | | `lessons`, read by the operator | none | memory |
-| | `messages`, `rooms` as a reader sees them | none | conversation |
+| | `messages`, `rooms` as a reader sees them, [`drafts`](../web/cards.md#drafts) | none | conversation |
 | `intake` | | `message`, `pick`, `approval` | conversation |
 | | | `stop`, `dispute`, `forget`, `correction` | memory |
 | | | `name_reference`, `refuse_reference` and `remove_reference`, of a face or thing in a [reference](../media/recognition.md#where-references-come-from) | media |
+| | | `save_place`, `rename_place`, `remove_place`: a [saved place](../location/README.md#place-resolution) of a unit | location |
 | | `unplaced-events` | `event`, `woken_utterance`, `roster_observation`, `reading` from a source | the source's area |
 | `presence` | `positions`, `stays`, `trips`, `places`, `times-together` | none | location |
 | | `activity` | none | people |
 | `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
 | | `exports`, what the computer made | none | computer |
-| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
+| | `media`, with the `marks` on a picture as its sub-collection, what was sent, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
+| `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
+| | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
@@ -97,7 +99,12 @@ document](conventions.md#versions) holds each one's shape.
   whose words stay in that room, and the answer says so, apart from words not sent.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
-- A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
+- A person's position is returned by one read only, the
+  [map read](../location/README.md#the-map-read). A saved place's own point is returned with it.
+- *Places* are those people saved for the units the caller belongs to, and the provider's of
+  the circles the caller shares now. Any other does not exist for them: not in the list, not by
+  its id, and not in what an operation on it answers. An operation changes a unit's place alone;
+  the provider's is no such place to it.
 - In `system`, a person's *health* is what Nora [recorded of each of her
   parts](../web/status.md) that is switched on: whether it works, since when it does not, and
   what was interrupted before. It is told from readings of the source itself and never from
@@ -112,15 +119,21 @@ document](conventions.md#versions) holds each one's shape.
   the authored skills, the same for every person signed in, and with a unit the skills she learned
   there that this person may see.
 - *Installations* has one item, the same for every person signed in: what this installation
-  offers and allows, such as the zone its days are in and how far back the map goes. What is
-  switched off is empty. It names no setting, host or version, and never says whether a
-  credential is there. Ways to sign in are read before anybody is signed in, so they are a
+  offers and allows, such as the zone its days are in, how far back the map goes and what
+  may be [sent in](../web/chat.md#pictures-files-and-voice). What is switched off is empty.
+  It names no setting, host or version, and never says whether a credential is there. Ways to
+  sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
   to the error service her own errors go to only where the operator switched that on, without who
   sent them or from where.
-- In `management`, *rooms* are the group rooms the caller may view. *Resources* are
+- In `management`, *identities* are the caller and [whom they
+  see](../identity/access.md#who-sees-whom), each with how that person chose to be drawn, which
+  *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, all of them
+  or those where they see one person, and a room's *members* the people on its member list, told with the time that list was last seen
+  whole. Where no such time is known the page is not complete, so nobody is taken to have left.
+  *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
   standing on one of them, read as [access](../identity/access.md#reading-access) says,
@@ -134,6 +147,13 @@ document](conventions.md#versions) holds each one's shape.
   *Links* are the link requests still open between an account of the caller's and
   another: each holder sees both accounts as they are [shown](../identity/linking.md#in-the-portal),
   what the link would do, who has approved and until when. Nobody else is told there is one.
+- *Grant* writes one statement, an allow or a deny, for one subject on one resource, and
+  *retract* takes back what somebody wrote of it, a management action included. Once an
+  allow was taken back, the answer names each asked action that something still allows, and
+  not what or where. That, and the revision for the next change, is told once: sent again or
+  read back, an operation answers its outcome and reason alone. The [notice](conventions.md#live-changes) of
+  a changed statement goes only to those who may read such a statement there, when it is
+  written and when it is in force.
 
 ## Telling Nora something
 
@@ -148,6 +168,9 @@ where it lands, never from the operation.
 - **One way in, not one handler.** The door establishes the caller and hands the
   operation to the area that owns its kind. That area recognises a repeat, records it and
   carries it out; `intake` keeps [no record of its own](conventions.md#operations).
+- **Files go before the message.** Their bytes are sent to `files`, and the `message`
+  operation names them by key ([pictures, files and
+  voice](../web/chat.md#pictures-files-and-voice)).
 - A bridge and a collector use the same contract. An event may also reach it over the
   durable queue; the route changes how surely it arrives, never what it means.
 - What another system sent is translated into Nora's own typed event before it is

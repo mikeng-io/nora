@@ -72,8 +72,10 @@ from nora.people.app.managed_ops import (
     _ReplayOp,
     _revisions_fresh,
     _step_done,
+    _steps_for,
     _unrecorded,
 )
+from nora.people.app.one_question import asked_together
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 
@@ -152,6 +154,11 @@ class AuthorityService:
         `GrantStore.ask`. Missing live answers stay unavailable."""
         if not questions:
             return ()
+        if (together := asked_together()) is not None:
+            return await together.answer(questions, self._topology, self._answered)
+        return await self._answered(questions)
+
+    async def _answered(self, questions: Sequence[AccessQuestion]) -> tuple[CheckResult, ...]:
         try:
             return await self._check_many(questions)
         except ManagedError:
@@ -160,9 +167,7 @@ class AuthorityService:
             log.error("authority check failed: error=%s", type(exc).__name__)
             return tuple(check_unavailable("store-failure") for _ in questions)
 
-    async def _check_many(
-        self, questions: Sequence[AccessQuestion]
-    ) -> tuple[CheckResult, ...]:
+    async def _check_many(self, questions: Sequence[AccessQuestion]) -> tuple[CheckResult, ...]:
         blocked = await self._statements.blocked_subjects()
         if ANYONE in blocked:  # it may reach every asker
             return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
@@ -260,14 +265,25 @@ class AuthorityService:
         room = scope is not None and scope.kind is ScopeKind.ROOM
         return (await self._rooms_unknown() if room else None) or denied("unknown-scope")
 
+    async def _still_open(self) -> list[OperationRecord]:
+        """Replay every unrecorded earlier change; those that may yet be written."""
+        still = []
+        for record, outcome in await self._replay_open(unrecorded_only=True):
+            if outcome.status not in (OutcomeStatus.COMPLETE, OutcomeStatus.DENIED):
+                current = await self._bindings.operation(record.operation_id) or record
+                if _unrecorded(current):
+                    still.append(current)
+        return still
+
+    async def statements_settled(self) -> bool:
+        """Finish earlier changes, then whether the record holds every one a person made. The
+        caller holds `bindings.mutation()`. A roster takes back only what its own list gave."""
+        return not any(_pending(record, "record") for record in await self._still_open()
+                       if record.kind != "sync_membership")
+
     async def _finish_earlier(self, op: Operation) -> Outcome | None:
         """Finish every unrecorded earlier change first: replayed after `op`, it would undo it."""
-        for record, outcome in await self._replay_open(unrecorded_only=True):
-            if outcome.status in (OutcomeStatus.COMPLETE, OutcomeStatus.DENIED):
-                continue
-            current = await self._bindings.operation(record.operation_id)
-            if current is not None and not _unrecorded(current):
-                continue
+        for record in await self._still_open():
             earlier = _rebuild(record)
             if (
                 earlier is not None
@@ -464,9 +480,11 @@ class AuthorityService:
         return None
 
     async def _self_promotion(self, op: Operation) -> Outcome | None:
-        """Fold aliases before checking self-delegation. None means no refusal."""
+        """Nobody writes a management action for themselves or lifts a deny of one, by any alias."""
+        lifts = (op.kind == "revoke_delegation" and isinstance(op.payload, Delegation)
+                 and op.payload.effect is Effect.DENY)
         if (
-            op.kind != "delegate"
+            not (op.kind == "delegate" or lifts)
             or op.actor.kind is not ActorKind.OPERATOR
             or op.actor.person_id is None
             or not isinstance(op.payload, Delegation)
@@ -492,7 +510,7 @@ class AuthorityService:
         else:
             if op is None or op.target.scope is None:
                 raise ManagedError("an authority operation names a scope target")
-            recorded = await _record(self._bindings, op, self._steps_for(op))
+            recorded = await _record(self._bindings, op, _steps_for(op))
             if isinstance(recorded, Outcome):
                 return recorded
             record = recorded
@@ -511,13 +529,29 @@ class AuthorityService:
             outcome = await self._sync_effects(effect, record)
         else:
             outcome = await self._statement_effects(effect, record)
+            if outcome.status is OutcomeStatus.DENIED and _pending(record, "record"):
+                # Refused with nothing applied: left open, it would hold up every later change.
+                await _finish(self._bindings, record, OperationJournalState.COMPLETE,
+                              outcome.status.value, outcome.detail)
+                return outcome
 
         if outcome.status is not OutcomeStatus.COMPLETE:
             return await _fail(self._bindings, record, outcome)
         await _finish(
             self._bindings, record, OperationJournalState.COMPLETE, "complete"
         )
+        if isinstance(effect.payload, (AccessChange, Delegation)):
+            await self._tell_in_force(effect.scope, effect.payload.actions)
         return complete()
+
+    async def _tell_in_force(self, scope: Scope, actions: frozenset[Action]) -> None:
+        """The change is whole without it: a notice that is lost is covered by the next read."""
+        try:
+            address = await self._topology.address_of(scope)
+            if address is not None:
+                await self._statements.tell_in_force(address, actions)
+        except Exception as exc:  # noqa: BLE001 — never undo or misname a finished change
+            log.warning("statements in force, notice not sent: %s", type(exc).__name__)
 
     async def _run_step(
         self, record: OperationRecord, step: str, effect: StepEffect
@@ -541,11 +575,6 @@ class AuthorityService:
                 return outcome
         await _step_done(self._bindings, record, step)
         return complete()
-
-    def _steps_for(self, op: Operation) -> tuple[str, ...]:
-        if op.kind in ("delegate", "revoke_delegation"):
-            return ("record", "publish")
-        return ("record", "binding", "publish")
 
     async def _statement_effects(
         self, effect: _ReplayOp, record: OperationRecord
@@ -609,18 +638,11 @@ class AuthorityService:
             for action in sorted(payload.actions, key=lambda a: a.value)
         )
         adding = effect.kind in ("grant_access", "delegate")
-        add = stmts if adding else ()
-        release = () if adding else stmts
-        narrow: tuple[Subject, ...] = (
-            (subject,)
-            if (adding and payload.effect is Effect.DENY)
-            or (not adding and payload.effect is Effect.ALLOW)
-            else ()
-        )
+        narrows = (payload.effect is Effect.DENY) is adding
         return await self._statements.change(
-            add=add,
-            release=release,
-            narrow=narrow,
+            add=stmts if adding else (),
+            release=() if adding else stmts,
+            narrow=(subject,) if narrows else (),
             operation_id=effect.operation_id,
         )
 

@@ -71,6 +71,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "expired_coverage": ("id",),
     "forget_request": ("id",),
     "dispute": ("id",),
+    "intention_stop": ("id",),
     "claim_support": ("claim_id", "unit"),
     "lesson_tally": ("claim_id", "unit"),
     "intention_verdict": ("intention_id", "unit"),
@@ -126,6 +127,8 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # Keep build versions because a historical read needs the Rollup that was current at that
     # instant.
     "presence_places": ("circle_id", "place_id", "unit"),
+    # A place a person saved for their unit: renamed in place, deleted when it is removed.
+    "unit_place": ("id",),
     "presence_stays": ("id",),
     "activity_event": ("id",),
     "activity_session": ("id",),
@@ -186,8 +189,11 @@ APPEND_ONLY: dict[str, str] = {
     # 0174_document_operation: append-only per-actor operation records for document changes.
     "document_operation": "recorded_at",
     "music_operations": "recorded_at",
+    "notified_device_operation": "recorded_at",
     # 0178_memory_operation: append-only per-actor records of `intake` disputes and forgets.
     "memory_operation": "recorded_at",
+    # 0198_saved_places: append-only per-actor records of saved, renamed and removed places.
+    "place_operation": "recorded_at",
     # 0097_otp, 0184_otp_claim: a request for a one-time code, the sender's claim that made
     # its code, and the attempts against it; making, spending, failing and superseding a
     # code are all rows, so nothing is updated.
@@ -271,12 +277,15 @@ DEFERRED: dict[str, str] = {}
 
 #: Not copied into a restore, each with why.
 NOT_RESTORED: dict[str, str] = {
+    "drafts": "words waiting for their asker's approval in the portal; no turn reads them",
+    "file_uploads": "files no message has taken yet, let go within a day; no turn reads them",
     "music_lists": "a group's live music, played from the portal; no turn reads it",
     "music_songs": "the songs a group's music found and played; no turn reads them",
     "music_sounds": "fetched again when a list wants the song; let go once it was played",
     "music_work": "fetching for a group's music, claimed and redone from the list",
     "activity_head": "live state and debounce only, rebuilt by the next poll",
     "activity_admission": "intake deduplication only, no collector runs during replay",
+    "resource_channel_listing": "how fresh the running Nora's listing is; an old one says nothing",
     "row_history": "the chain itself; the snapshot copies it up to T on its own terms",
     "tag_trace": "a per-turn trace record; no turn reads it",
     "turn_verdict": "the verdict's table, its code deleted 2026-09-24",
@@ -332,8 +341,11 @@ NOT_RESTORED: dict[str, str] = {
     # every removal and every choice to be off made since. So none of these has a history
     # trigger or is copied as of T: a restore keeps the live rows, a deleted face stays deleted.
     "person_consent": "live consent; a restore keeps the current choice, never one as of T",
+    "person_look": "the live choice of how to be drawn; a restore keeps the current one",
     "face_reference": "references keep no history; a deleted face is never copied anywhere",
     "face_refusal": "live refusals; a restore keeps the current ones, never those as of T",
+    "notified_device": "live browsers of live sessions; one from T could ring a removed device",
+    "portal_open": "which portals are looked at now; a row lapses within seconds",
 
 }
 

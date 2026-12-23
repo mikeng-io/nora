@@ -1,8 +1,8 @@
-"""Route declaration for the `management` operations on Nora's API: ending a session, recognition
-or social reading off or on, linking and unlinking one's accounts, and one's strong proofs.
-
-Every `management` kind a person makes needs fresh proof, except ending their own session and
-turning their own recognition or social reading off, which only take away."""
+"""The `management` operations on Nora's API: ending a session or a client sign-in, turning
+recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
+own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
+Every kind a person makes needs fresh proof, except ending their own session or client sign-in and
+turning recognition or social reading off, which only take away, and a look, which gives nothing."""
 
 from __future__ import annotations
 
@@ -22,11 +22,22 @@ from nora.domain.api import (
     OperationOutcome,
     OperationRequest,
     Read,
+    ReadOutcome,
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.adapters.grants_api import (
+    GRANT_MODELS,
+    GrantOperation,
+    RetractOperation,
+    statement_asked,
+)
+from nora.people.adapters.management_api import LookItem
+from nora.people.adapters.management_reach_api import _ActionName
 from nora.people.adapters.proofs_api import AppCode, Ceremony, PasskeyCreation
 from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.grant_operations import GrantOperations
+from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.portal_links import (
     APPROVE_LINK,
     LINK_CODE,
@@ -55,17 +66,19 @@ from nora.people.app.social_choice import (
     TURN_ON_SOCIAL_READING,
     SocialChoiceOperations,
 )
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.people_in_reach import Look
+from nora.people.domain.sessions import Issuer, SessionAuthority
 from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 ManagementOperationOutcome = Literal[
-    "complete", "rejected", "incomplete", "unavailable", "uncertain"]
+    "complete", "denied", "rejected", "incomplete", "unavailable", "uncertain",
+]
 
 
 class EndSessionOperation(BaseModel):
     """Typed request body for `end_session`: the subject is one of the asking person's
-    session ids, the one they are using included."""
+    session ids or client sign-in ids, the one they are using included."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -92,6 +105,17 @@ class TurnOnRecognitionOperation(_OwnChoice):
     """Typed request body for `turn_on_recognition`."""
 
     kind: Literal["turn_on_recognition"]
+
+
+class ProfileOperation(BaseModel):
+    """Typed request body for `profile`: how the asking person is drawn, always their own. The
+    look given is the whole of it, so what is null is left open again."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["profile"]
+    look: LookItem
 
 
 class _OwnAccount(BaseModel):
@@ -191,14 +215,15 @@ class RemoveProofOperation(_OwnChoice):
 
 ManagementKind = Literal[
     "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
-    "turn_on_social_reading", "link_code", "link", "approve_link", "refuse_link", "unlink",
-    "add_proof", "remove_proof",
+    "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
+    "unlink", "add_proof", "remove_proof", "grant", "retract",
 ]
 
 
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason only. A choice
-    has no subject."""
+    """One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and
+    a profile have no subject. An incomplete change of access is finished by Nora, never sent
+    again; one refused as `no_second_factor` is not recorded, so its id may be."""
 
     id: str
     kind: ManagementKind
@@ -214,6 +239,14 @@ class ManagementOperationItem(BaseModel):
         "was used, and none when the operation is read back."))] = None
     until: Annotated[datetime | None, Field(
         description="When `code` lapses; with the code only.")] = None
+    #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
+    recorded_at: datetime | None = None
+    #: Once an allow was taken back: the asked actions something allows even so, not what or
+    #: where. Null when none was, before it is in force, and in a record read back.
+    still: list[_ActionName] | None = None
+    #: What stands for the subject there now, for the next change. Null in a record read back,
+    #: before it is in force, and after changing what the caller manages themselves.
+    revision: str | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -227,6 +260,9 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "state": record.state,
         "code": record.code,
         "until": record.until,
+        "recorded_at": record.recorded_at,
+        "still": None if record.still is None else list(record.still),
+        "revision": record.revision,
     })
 
 
@@ -237,18 +273,28 @@ def _command(body: BaseModel) -> LinkCommand | None:
     return LinkCommand(**body.model_dump(exclude={"id"}))
 
 
+def _answered(
+    answer: OperationAnswer[ManagementOperation],
+) -> OperationAnswer[ManagementOperationItem]:
+    payload = _to_item(answer.payload) if answer.payload is not None else None
+    return cast("OperationAnswer[ManagementOperationItem]",
+                replace(cast("Any", answer), payload=payload))
+
+
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
-_NO_FRESH_PROOF = frozenset({END_SESSION, TURN_OFF_RECOGNITION, TURN_OFF_SOCIAL_READING})
+_NO_FRESH_PROOF = frozenset({
+    END_SESSION, TURN_OFF_RECOGNITION, TURN_OFF_SOCIAL_READING, PROFILE})
 _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
     (TURN_OFF_SOCIAL_READING, TurnOffSocialReadingOperation),
     (TURN_ON_SOCIAL_READING, TurnOnSocialReadingOperation),
+    (PROFILE, ProfileOperation),
     (LINK_CODE, LinkCodeOperation),
     (LINK, LinkOperation),
     (APPROVE_LINK, ApproveLinkOperation),
@@ -256,8 +302,9 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (UNLINK, UnlinkOperation),
     (ADD_PROOF, AddProofOperation),
     (REMOVE_PROOF, RemoveProofOperation),
+    *GRANT_MODELS,
 )
-_ALL_KINDS = frozenset(kind for kind, _ in _KINDS)
+_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {kind for kind, _ in GRANT_MODELS}
 
 
 def management_operations_route(
@@ -269,14 +316,17 @@ def management_operations_route(
     codes: bool = True,
     recognition: RecognitionOperations | None = None,
     social: SocialChoiceOperations | None = None,
+    looks: LookOperations | None = None,
     links: PortalLinks | None = None,
     proofs: OwnProofs | None = None,
+    grants: GrantOperations | None = None,
+    issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition`, `social`, `links` or `proofs` their kinds answer unavailable. `codes`
-    is whether the door takes a sign-in code."""
-    ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
+    Without `recognition`, `social`, `looks`, `links`, `proofs` or `grants` their kinds answer
+    unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
+    ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
         codes=codes, clock=clock,
@@ -310,16 +360,32 @@ def management_operations_route(
             else:
                 answer = await recognition.submit(
                     request.caller, kind=body.kind, operation_id=body.id)
+        elif isinstance(body, ProfileOperation):
+            if looks is None:
+                answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
+            else:
+                answer = await looks.submit(
+                    request.caller, operation_id=body.id, look=Look(**body.look.model_dump()))
         elif (command := _command(body)) is not None:
             if links is None:
                 answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
             else:
                 answer = await links.submit(request.caller, operation_id=body.id, command=command)
+        elif isinstance(body, (GrantOperation, RetractOperation)):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
+                      else await grants.submit(request.caller, statement_asked(body)))
         else:
             answer = await _own(request.caller, body)
-        payload = _to_item(answer.payload) if answer.payload is not None else None
-        return cast("OperationAnswer[ManagementOperationItem]",
-                    replace(cast("Any", answer), payload=payload))
+        return _answered(answer)
+
+    async def _refused_first(
+        request: OperationRequest,
+    ) -> OperationAnswer[ManagementOperationItem] | None:
+        body = request.payload
+        if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
+            return None
+        refused = await grants.refused_first(request.caller, statement_asked(body))
+        return None if refused is None else _answered(refused)
 
     async def _get(request: ReadRequest) -> Read[ManagementOperationItem]:
         if request.item_id is None:
@@ -327,6 +393,9 @@ def management_operations_route(
         read = await ops.get(request.caller, operation_id=request.item_id, kinds=_ALL_KINDS)
         if links is not None:
             read = await links.settled_read(request.caller, read)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
+            # The same journal: an id is held by one kind, whichever reads it.
+            read = await grants.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 
@@ -335,7 +404,8 @@ def management_operations_route(
         stable_name="management_operations",
         callers=frozenset({CallerKind.PERSON}),
         kinds=tuple(
-            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF)
+            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF,
+                              refused_first=_refused_first)
             for kind, model in _KINDS
         ),
         result_type=ManagementOperationItem,

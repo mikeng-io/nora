@@ -12,7 +12,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Generic, TypeVar, Union
 
 from aiohttp import web
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+)
 
 from nora.domain.api import (
     OPERATION_OUTCOMES,
@@ -29,7 +36,14 @@ from nora.domain.api import (
     ReadRequest,
 )
 
-from .body import CALLER_KEY, COOKIE_AUTH_KEY, SIGN_IN_MAX_BODY_BYTES, read_bounded_body
+from .body import (
+    CALLER_KEY,
+    COOKIE_AUTH_KEY,
+    PERSON_PARAMETER,
+    SIGN_IN_MAX_BODY_BYTES,
+    read_bounded_body,
+    refused_sender,
+)
 from .envelope import (
     ReadEnvelope,
     ReadSourcePayload,
@@ -44,18 +58,11 @@ log = logging.getLogger("nora.web.v1.operations")
 
 PayloadT = TypeVar("PayloadT")
 
+_KIND_MARK = "x-nora-operation-kind"
+OperationKindName = Annotated[str, WithJsonSchema({"type": "string", _KIND_MARK: True})]
+"""A `contract.kind` name; the contract document closes it to the kinds its door serves."""
+
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-_PERSON_HEADER = "Nora-Person"
-_PERSON_PARAMETER: dict[str, Any] = {
-    "name": _PERSON_HEADER,
-    "in": "header",
-    "required": False,
-    "description": (
-        "The person the client acts for. The operation is refused when somebody else is "
-        "signed in. It never sets the actor."
-    ),
-    "schema": {"type": "string"},
-}
 _REF_TEMPLATE = "#/components/schemas/{model}"
 _UNIDENTIFIED: dict[str, Any] = {
     "type": "object",
@@ -85,6 +92,8 @@ _SHARED_PATH = (
 OperationHandler = Callable[[OperationRequest], Awaitable[OperationAnswer[Any]]]
 FreshProofCheck = Callable[[Caller], Awaitable[MissingProof | None]]
 """`None` when the caller holds fresh proof, else what is missing; raises when unreadable."""
+RefusedFirst = Callable[[OperationRequest], Awaitable[OperationAnswer[Any] | None]]
+"""The answer no fresh proof would change, given before one is asked for; else `None`."""
 RecordOperation = Callable[[str, str, str], None]
 RecordReadFn = Callable[[str, str, str], None]
 TraceIdFn = Callable[[], str | None]
@@ -106,13 +115,14 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 @dataclass(frozen=True)
 class OperationKindSpec:
     """One closed operation kind and its strict Pydantic request model; `callers`, when set,
-    replaces its route's for this kind. A `fresh_proof` kind without a recent proof is refused
-    with 403 `fresh_proof_required` and the `steps` that would do, before its handler is asked."""
+    replaces its route's. After `refused_first`, a `fresh_proof` kind without a recent proof is
+    refused with 403 `fresh_proof_required` and the `steps` that would do."""
 
     kind: str
     request_type: type[BaseModel]
     fresh_proof: bool = False
     callers: frozenset[CallerKind] | None = None
+    refused_first: RefusedFirst | None = None
 
     def __post_init__(self) -> None:
         if not _KIND_RE.fullmatch(self.kind):
@@ -402,7 +412,8 @@ def _make_submit_view(
     adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
     owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
     kind_callers, path_callers = _kind_callers(owners), _path_callers(owners)
-    needs_fresh_proof = frozenset(spec.kind for o in owners for spec in o.kinds if spec.fresh_proof)
+    needs_fresh_proof = {
+        spec.kind: spec.refused_first for o in owners for spec in o.kinds if spec.fresh_proof}
     name = _path_name(owners)
     body_limit = max(owner.max_body_bytes for owner in owners)
 
@@ -410,12 +421,8 @@ def _make_submit_view(
         caller: Caller = request[CALLER_KEY]
         if caller.kind not in path_callers:
             return web.json_response({"error": "not_found"}, status=404)
-        if request.get(COOKIE_AUTH_KEY, False):
-            origins = request.headers.getall("Origin", [])
-            if portal_origin is None or len(origins) != 1 or origins[0] != portal_origin:
-                return web.json_response({"error": "forbidden"}, status=403)
-        if any(named != caller.person_id for named in request.headers.getall(_PERSON_HEADER, [])):
-            return web.json_response({"error": "different_person"}, status=403)
+        if (refused := refused_sender(request, caller, portal_origin)) is not None:
+            return refused
         if request.query:
             return web.json_response({"error": "bad_request"}, status=400)
         raw = await read_bounded_body(request, limit=body_limit)
@@ -427,21 +434,27 @@ def _make_submit_view(
             return web.json_response({"error": "bad_request"}, status=400)
 
         kind: str = payload.kind
-        if caller.kind not in kind_callers[kind] or (
-            caller.service is not None and not caller.service.submits(route.contract, kind)
-        ):
+        allowed = caller.may_submit(route.contract, kind)
+        if caller.kind not in kind_callers[kind] or (caller.service is not None and not allowed):
             return web.json_response({"error": "not_found"}, status=404)
+        if not allowed:  # the person approved this client for other kinds
+            return web.json_response({"error": "forbidden"}, status=403)
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         signed_out = False
         try:
+            settled = None
             if kind in needs_fresh_proof and owner.fresh_proof is not None:
-                missing = await owner.fresh_proof(caller)
+                ask_first = needs_fresh_proof[kind]
+                settled = None if ask_first is None else await ask_first(op_request)
+                missing = None if settled is not None else await owner.fresh_proof(caller)
                 if missing is not None:
                     if record_operation is not None:
                         record_operation(route.contract.value, kind, OperationOutcome.DENIED.value)
                     return web.json_response(missing.refusal(), status=403)
-            if len(owners) == 1:
+            if settled is not None:
+                answer = settled
+            elif len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
                 identity = (route.contract, caller.actor, str(payload.id))
@@ -601,7 +614,7 @@ def add_operation_paths(
                 "x-nora-operation-kinds": [spec.kind for _, spec in kinds],
                 "x-nora-fresh-proof": [spec.kind for _, spec in kinds if spec.fresh_proof],
                 "x-nora-outcomes": list(OPERATION_OUTCOMES),
-                "parameters": [_PERSON_PARAMETER],
+                "parameters": [PERSON_PARAMETER],
                 "requestBody": {
                     "required": True,
                     "content": {"application/json": {"schema": body_schema}},
@@ -618,7 +631,8 @@ def add_operation_paths(
                     "401": _UNAUTHORIZED,
                     "403": {
                         "description": (
-                            "Request origin refused for a browser session; `different_person` when "
+                            "Request origin refused for a browser session, or a kind the "
+                            "client sign-in's approval does not name; `different_person` when "
                             "`Nora-Person` names somebody else; or a kind needing fresh proof "
                             "without it: `steps` names each that would do. Such an operation is "
                             "not recorded: the same id is sent again after the proof."
@@ -680,3 +694,15 @@ def add_operation_paths(
                 },
             },
         }
+
+
+def close_operation_kind_names(schema: Any, operations: Sequence[OperationRoute]) -> Any:
+    """`schema`, every `OperationKindName` in it closed in place to `operations`' kinds."""
+    if isinstance(schema, dict) and schema.pop(_KIND_MARK, None):
+        schema["enum"] = sorted(
+            f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds)
+    parts = schema.values() if isinstance(schema, dict) else schema
+    if isinstance(schema, (dict, list)):
+        for part in parts:
+            close_operation_kind_names(part, operations)
+    return schema

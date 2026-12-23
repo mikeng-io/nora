@@ -103,8 +103,10 @@ class _Journal(FakeBindingStore):
         return await super().record_operation(record)
 
     async def operation(self, operation_id: str) -> OperationRecord | None:
-        # Not the record of who opened the session: without it nobody is identified.
-        if self.read_raises is not None and not operation_id.startswith("authentication:"):
+        # Not the records of what opened the session: without them nobody is identified.
+        if operation_id.startswith(("authentication:", "passkey-session:")):
+            return await super().operation(operation_id)
+        if self.read_raises is not None:
             raise RuntimeError(self.read_raises)
         if self.miss_once:
             self.miss_once = False
@@ -168,8 +170,8 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
     contract = await (await client.get("/v1/contract", headers=_bearer(TOKEN_A1))).json()
     assert contract["paths"][OPERATIONS]["post"]["x-nora-operation-kinds"] == [
         "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
-        "turn_on_social_reading", "link_code", "link", "approve_link", "refuse_link", "unlink",
-        "add_proof", "remove_proof"]
+        "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
+        "unlink", "add_proof", "remove_proof", "grant", "retract"]
 
     op_id = str(uuid4())
     resp = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
@@ -177,8 +179,9 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
     assert resp.status == 200 and body["outcome"] == "complete"
     record = {"id": op_id, "kind": "end_session", "subject": "sess-a2",
               "outcome": "complete", "reason": None, "link": None, "state": None,
-              "code": None, "until": None}
-    assert body["payload"] == record
+              "code": None, "until": None, "still": None, "revision": None,
+              "recorded_at": body["payload"]["recorded_at"]}
+    assert body["payload"] == record and record["recorded_at"] is not None
 
     assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 401
     assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A1))).status == 200

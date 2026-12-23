@@ -17,7 +17,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.app.api import build_public_door, public_blobs, public_routes
+from nora.app.api import build_public_door, public_routes
+from nora.app.blobs_api import public_blobs
 from nora.app.documents_service import DocumentService
 from nora.conversation import CardPictureReads
 from nora.domain.cards import encode_card_key

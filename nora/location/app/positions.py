@@ -44,7 +44,7 @@ LocationUnit = Callable[[str, str], str | None]
 
 class Staying(Protocol):
     async def __call__(
-        self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str],
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson], names: Mapping[str, str | None],
         targets: Sequence[PositionTarget], read: Mapping[str, MemberPositionData],
         placed: Sequence[PersonPosition],
     ) -> tuple[Mapping[str, StayingNow], frozenset[str]]:
@@ -88,6 +88,8 @@ class PositionReads:
         rooms = await self._named_rooms(viewer)
         if isinstance(rooms, CheckResult):
             raise _Unsettled
+        if not any(self._location_unit(*room) for room in rooms):
+            return {}  # Nobody can be shown, so the collector is asked nothing.
         circles = await self._current_circles()
         room_rosters: dict[RoomKey, tuple[str, frozenset[str]]] = {}
         for platform, conv_id in sorted(rooms):
@@ -109,9 +111,9 @@ class PositionReads:
         self,
         ordered_ids: list[str],
         admitted: Mapping[str, AdmittedPerson],
-    ) -> tuple[dict[str, str], list[PositionTarget]]:
+    ) -> tuple[dict[str, str | None], list[PositionTarget]]:
         """The name and identity family of each of `ordered_ids` who is active and not held."""
-        names: dict[str, str] = {}
+        names: dict[str, str | None] = {}
         targets: list[PositionTarget] = []
         for person_id in ordered_ids:
             person = await self._bindings.person(person_id)
@@ -122,7 +124,7 @@ class PositionReads:
             family = await self._bindings.identity_ids(person_id)
             if not family:
                 continue
-            names[person_id] = person.display_name or person_id
+            names[person_id] = person.display_name or None
             entry = admitted[person_id]
             targets.append(
                 PositionTarget(
@@ -135,7 +137,7 @@ class PositionReads:
         return names, targets
 
     async def _stays_now(
-        self, viewer: str, admitted: dict[str, AdmittedPerson], names: dict[str, str],
+        self, viewer: str, admitted: dict[str, AdmittedPerson], names: dict[str, str | None],
         targets: list[PositionTarget], fetched: Mapping[str, MemberPositionData],
         observed_at: datetime,
     ) -> tuple[Mapping[str, StayingNow], frozenset[str]]:

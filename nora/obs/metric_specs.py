@@ -314,28 +314,21 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # An unreadable roster cannot justify an empty membership answer.
     _CounterSpec(
         "nora_room_lookups_total",
-        "Room-scoped tool calls, by tool and how the tool answered. FIVE values, "
-        "and two pairs of them are easy to conflate: "
-        "`ok`; "
-        "`not_found` — a NAME resolved to nobody in this room (member_search, "
-        "location_read, place_list), and it deliberately cannot be told apart from "
-        "«that person was never written down», because a behaviour difference "
-        "would disclose membership (docs/design/agent/doctrine.md §3); "
-        "`nothing_found` — a SEARCH over what was said matched nothing "
-        "(graph_search). A different question from `not_found`, hence a "
-        "different label; it was recorded as `ok` until 2026-08-11, which made "
-        "hit-rate unreadable on the one series that would show her searching "
-        "constantly and finding nothing; "
-        "`ambiguous`; "
-        "`withheld` — it FOUND things the egress guard will not let her repeat, "
-        "which is emphatically not the same as finding nothing; "
-        "`unavailable` — it could not be checked at all. "
-        "NEVER sum `not_found`/`nothing_found` with `unavailable`: the first two "
-        "are answers and the third is a failure to answer, and averaging them "
-        "hides an outage inside a normal-looking miss rate. Worth alerting on: a "
-        "sustained `unavailable` is a store or signal-cli rather than the model, "
-        "and a climbing `withheld` is the DEC-30 shape — she is being asked "
-        "things she can see and cannot say.",
+        "Room-scoped tool calls, by tool and how the tool answered. FIVE values, and two pairs of "
+        "them are easy to conflate: `ok`; `not_found` — a NAME resolved to nobody in this room "
+        "(member_search, location_read, place_list), and it deliberately cannot be told apart "
+        "from «that person was never written down», because a behaviour difference would disclose "
+        "membership (docs/design/agent/doctrine.md §3); `nothing_found` — a SEARCH over what was "
+        "said matched nothing (graph_search). A different question from `not_found`, hence a "
+        "different label; it was recorded as `ok` until 2026-08-11, which made hit-rate "
+        "unreadable on the one series that would show her searching constantly and finding "
+        "nothing; `ambiguous`; `withheld` — it FOUND things the egress guard will not let her "
+        "repeat, which is emphatically not the same as finding nothing; `unavailable` — it could "
+        "not be checked at all. NEVER sum `not_found`/`nothing_found` with `unavailable`: the "
+        "first two are answers and the third is a failure to answer, and averaging them hides an "
+        "outage inside a normal-looking miss rate. Worth alerting on: a sustained `unavailable` "
+        "is a store or signal-cli rather than the model, and a climbing `withheld` is the DEC-30 "
+        "shape — she is being asked things she can see and cannot say.",
         ("tool", "status"),
     ),
     # Capture the SDK stop reason because a budget cutoff can return without an
@@ -1177,6 +1170,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         + "/".join(OPERATION_OUTCOMES)
         + ").",
         ("contract", "kind", "outcome"),
+    ),
+    _CounterSpec(
+        "nora_device_notices_total",
+        "Tries to tell a device that Nora wrote to the portal, by how each ended: told (the push "
+        "service took it), gone (the registration ended), away (it took nothing), refused, or "
+        "uncertain.",
+        ("outcome",),
     ),
 )
 

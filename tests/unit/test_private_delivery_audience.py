@@ -32,3 +32,29 @@ async def test_only_the_holders_own_play_is_delivered_in_a_private_chat(subject,
                    lineage=Lineage.of({ROW: (LineageEntry(PLAY, subject),)}))
     chat = RoomReference("signal:generated-chat", "generated-unit", is_dm=True)
     assert await admission.delivery_permits(row, chat) is delivered
+
+
+@pytest.mark.parametrize(("private", "location", "circles"), [
+    (False, True, ("whole",)), (True, True, ("partial", "whole")), (False, False, ()),
+])
+async def test_a_saved_place_is_looked_for_only_in_circles_that_hold_everyone_there(
+    private, location, circles,
+):
+    class _Circles(_Access):
+        async def direct_addresses(self, _platform):
+            return frozenset({"generated-chat"} if private else ())
+
+        async def current_circles(self):
+            return {"whole": frozenset({HOLDER, OTHER, "third"}), "partial": frozenset({HOLDER})}
+
+        async def identity_ids(self, person):
+            return (person, f"former-{person}")
+
+    policy = Policy((Conversation(
+        "signal", frozenset({"generated-chat"}), None, primary_id="generated-chat",
+        unit="generated-unit", location=location),))
+    admission = AdmissionIdentity(None, policy, access=_Circles())
+    around = await admission.circles_around("generated-unit", "signal:generated-chat")
+    assert tuple(around) == circles
+    if private:
+        assert around["partial"] == {HOLDER, f"former-{HOLDER}"}

@@ -44,8 +44,9 @@ from nora.memory.app.act_scope import act_pass
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.admission_proposals import PassContext
+from nora.memory.domain.operations import MemoryOperationIn
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES, ITEM_SOURCES
-from nora.memory.wire import memory_intake
+from nora.memory.wire import memory_intake, thread_stops
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from tests.contract.test_computer_event_store_contract import _event
@@ -98,7 +99,7 @@ _ROOM_SOURCES = frozenset({
 _FANOUT_SOURCES = tuple(source for source in BACKFILL_ITEM_SOURCES if source not in _ROOM_SOURCES)
 _NON_PASS_SOURCES = (
     *BACKFILL_ITEM_SOURCES, "media_item", "watch_result", "forget_request", "dispute",
-    "presence_event", "activity_event",
+    "intention_stop", "presence_event", "activity_event",
 )
 _FORWARD_SOURCES = tuple(source for source in ITEM_SOURCES if source not in _NON_PASS_SOURCES)
 _PASS = PassContext(
@@ -303,6 +304,18 @@ class _Writer:
                     "writer": "generated", "exposure": "internal",
                 })
                 await intake.dispute(unit=_UNIT, author=_PERSON, claim_id="generated-claim", at=_AT)
+        elif table == "intention_stop":
+            await SqlCognitiveGraph(self.engine).create(METADATA.tables["intention"], {
+                "id": "generated-intention", "unit": _UNIT, "kind": "intention",
+                "basis": "committed", "state": "open", "writer": "generated",
+                "exposure": "internal", "owner": "nora", "owed_to": _PERSON, "form": "achieve",
+                "done_when_form": "act_event", "done_when": {"own_delivery": True},
+                "delivery_mode": "when_it_comes_up",
+            })
+            await thread_stops(self.engine, self.registration).stop(
+                MemoryOperationIn(_PERSON, uuid4(), "stop", _UNIT, "generated-thread", "0" * 64,
+                                  "complete"),
+                intention="generated-intention", owed_to=_PERSON, at=_AT)
         elif table in _FORWARD_SOURCES:
             await self._executor_evidence(table)
         else:
@@ -427,6 +440,7 @@ async def test_item_writer_rolls_back_after_registry_insert(
         "message_edit": 9, "message_reaction": 9, "message_delete": 9,
         "social_item_count": 3, "social_item_state": 3,
         "nora_act_outcome": 5, "watch_result": 3, "dispute": 1,
+        "intention_stop": 1,
     }
     assert count == 0
     assert registered == prerequisites.get(name, 0)
@@ -440,9 +454,12 @@ async def test_item_insert_with_unit_and_no_registry_is_refused(
     table = METADATA.tables[name]
     async with engine.begin() as conn:
         row = dict((await conn.execute(sa.select(table))).mappings().one())
-        if name in _FORWARD_SOURCES or name in {"watch_result", "forget_request", "dispute"}:
-            if name in {"nora_act_outcome", "watch_result", "forget_request", "dispute"}:
+        asked = {"watch_result", "forget_request", "dispute", "intention_stop"}
+        if name in _FORWARD_SOURCES or name in asked:
+            if name in asked | {"nora_act_outcome"}:
                 row.pop("id")
+                if name == "intention_stop":  # one for each intention, so the copy takes its place
+                    await conn.execute(sa.delete(table))
             elif name in {"computer_events", "tool_call_log"}:
                 row["id"] = uuid4()
             else:

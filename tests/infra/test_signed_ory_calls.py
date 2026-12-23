@@ -117,6 +117,10 @@ CALLS: dict[str, Callable[[Any, str], Awaitable[Any]]] = {
     "rights changed": lambda s, at: KetoClient(s, at, at).patch_tuples(inserts=[ROW]),
     "rights read": lambda s, at: KetoClient(s, at, at).all_tuples(),
     "a token read": lambda s, at: HydraClient(s, at).introspect(SESSION),
+    "a person's client sign-ins": lambda s, at: HydraClient(s, at).client_sign_ins(subject=ODD),
+    "a client sign-in ended": lambda s, at: HydraClient(s, at).end_client_sign_in(sign_in_id=ODD),
+    "a client's request read": lambda s, at: HydraClient(s, at).consent_request(challenge=SESSION),
+    "a client refused": lambda s, at: HydraClient(s, at).refuse_consent(challenge=SESSION),
 }
 
 

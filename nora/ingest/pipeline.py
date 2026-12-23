@@ -169,6 +169,23 @@ class IngestPipeline:
             return await self._run(message=message, tx_hook=tx_hook,
                                    durable=durable, waited=waited)
 
+    async def read_held(self, *, message: NormalizedMessage, person: PersonRef) -> None:
+        """Read the files of a portal line, which was recorded with them already in custody; the
+        same transcription and comprehension as `run` gives an arriving message. Never raises."""
+        if not message.media:
+            return
+        try:
+            with span("ingest.media", **{TRACE_KIND: "plumbing",
+                                         "nora.platform": message.platform,
+                                         "nora.attachments": len(message.media)}):
+                await media_stage.read_held(
+                    message=message, blobs=self._blobs, media_store=self._media_store,
+                    metrics=self._metrics, transcriber=self._transcriber,
+                    comprehension=self._comprehension, person=person, language=self._language)
+        except Exception as error:  # noqa: BLE001 — the turn is owed whatever its files hold
+            log.warning("a portal line's files were not read (%s)", type(error).__name__)
+            self._metrics.inc("nora_errors_total", stage="portal_files")
+
     async def _access_is_out(
         self, message: NormalizedMessage, person: PersonRef | None,
     ) -> bool:

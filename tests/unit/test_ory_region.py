@@ -14,7 +14,7 @@ REGION = "ap-southeast-1"
 GATEWAY = f"https://a1b2c3.execute-api.{REGION}.amazonaws.com"
 WHOLE = {"region": REGION, "kratos_admin_url": f"{GATEWAY}/kratos-admin",
          "kratos_public_url": f"{GATEWAY}/kratos-public", "keto_read_url": f"{GATEWAY}/keto-read",
-         "keto_write_url": f"{GATEWAY}/keto-write"}
+         "keto_write_url": f"{GATEWAY}/keto-write", "hydra_admin_url": f"{GATEWAY}/hydra-admin"}
 
 
 def test_the_gateways_own_addresses_are_taken():

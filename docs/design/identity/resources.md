@@ -9,6 +9,7 @@ owns:
   - space: "one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary"
   - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
   - workspace: "a group of units under one operator, an authority scope only and never a read boundary"
+  - live policy change
 area: identity
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -98,6 +99,12 @@ channel id.
   A read that is stale, partial or failed removes nothing and leaves an unseen room
   unavailable, never empty. Only a complete, fresh read that no longer shows a
   channel retires it.
+- **A process without the platform's adapter goes by what Nora stored.** With a space's
+  channels she records when she last read them whole. A process that shares only her
+  database, as the public door does, answers for the space's rooms while that read is
+  fresh. After that, access to them is unavailable, even to those it still remembers, and
+  so is every read that needs them. It never asks the adapter, whose credential is
+  [not its own](../api/callers.md#her-services).
 - **A retired resource keeps its statements, inert**, except that a room an administrator
   removes loses its allow for *anyone*, and one registered from a chat
   [starts clean](administration.md#registering-a-room). They match
@@ -152,4 +159,24 @@ tree; it never creates a resource or a parent of its own.
   from the old parent.
 
 Workspace structure, a unit's workspace and the primary unit change only at a
-restart ([access](access.md#live-policy-change)).
+restart ([live policy change](#live-policy-change)).
+
+## Live policy change
+
+Room registrations, admission, account bindings, tools and trust flags change
+without recreating any process. Each resident process keeps its last validated
+snapshot. Platform names refresh through the
+[display name cache](identity.md#display-name-cache).
+
+- A candidate runs the same loaders and cross-file checks as startup and replaces
+  the snapshot whole, so no reader sees a half-applied file. A broken edit leaves a
+  working process unchanged and reports why.
+- Content, not a timestamp, defines a change. A refused file is reconsidered only
+  when its content changes again.
+- A turn in flight keeps the context it captured; later admissions read the new
+  snapshot.
+- Workspace structure, a unit's workspace and which unit is primary change only at
+  a restart. A candidate that touches them is refused in full, because applying it
+  partly could send one person's speech or understanding to the wrong tenant.
+- Missing, malformed or allow-nothing policy refuses startup. Health reads stale
+  while the visible file differs from the applied snapshot.

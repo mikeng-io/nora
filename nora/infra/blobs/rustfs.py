@@ -8,8 +8,9 @@ import asyncio
 import contextlib
 import contextvars
 import hashlib
+import os
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
 LAST_MODIFIED_RESOLUTION = timedelta(seconds=1)
 #: How many checked objects are remembered, each by its key, its ETag and a digest per piece.
 _REMEMBERED = 64
+#: What is held of a file on its way in: S3 takes no smaller part of an object but the last.
+PART_BYTES = 5 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +65,7 @@ class RustfsBlobStore:
         self, *, s3_client: S3Client, bucket: str, cipher: BlobCipher,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         run: RunBlocking = asyncio.to_thread, run_check: RunBlocking = asyncio.to_thread,
+        run_take: RunBlocking = asyncio.to_thread,
     ) -> None:
         self._s3 = s3_client
         self._bucket = bucket
@@ -69,6 +73,7 @@ class RustfsBlobStore:
         self._clock = clock
         self._run = run
         self._run_check = run_check
+        self._run_take = run_take
         self._checked: OrderedDict[str, _Checked] = OrderedDict()
         self._checking: dict[str, _Checking] = {}
 
@@ -92,9 +97,78 @@ class RustfsBlobStore:
 
     def _put_object(self, data: bytes) -> str:
         key = hashlib.sha256(data).hexdigest()
-        sealed = self._cipher.seal(data)
-        self._s3.put_object(Bucket=self._bucket, Key=key, Body=sealed)
+        self._put_sealed(key, self._cipher.seal(data))
         return key
+
+    async def take(self, *, sha256: str, pieces: AsyncIterator[bytes]) -> int:
+        """Satisfies `nora.domain.blobs.IncomingBlobs`. The object appears whole or not at all:
+        its parts are joined only once every byte came and is the one promised."""
+        _validate_key(sha256)
+        nonce = os.urandom(NONCE_BYTES)
+        sealing, whole, size = self._cipher.sealing(nonce), hashlib.sha256(), 0
+        part, upload, tags = bytearray(nonce), "", list[str]()
+        try:
+            async for piece in pieces:
+                whole.update(piece)
+                size += len(piece)
+                part += sealing.update(piece)
+                while len(part) >= PART_BYTES:
+                    upload = upload or await self._run_take(self._begin, sha256)
+                    tags.append(await self._run_take(
+                        self._add, sha256, upload, len(tags) + 1, bytes(part[:PART_BYTES])))
+                    del part[:PART_BYTES]
+            if whole.hexdigest() != sha256:
+                raise BlobBrokenError
+            part += sealing.finalize() + sealing.tag
+            if not upload:
+                await self._run_take(self._put_sealed, sha256, bytes(part))
+                return size
+            tags.append(await self._run_take(
+                self._add, sha256, upload, len(tags) + 1, bytes(part)))
+            await self._run_take(self._join, sha256, upload, tags)
+        except BaseException:
+            if upload:
+                # The sender may be gone, and their parts must go all the same.
+                context = contextvars.copy_context()
+                context.run(asker_is_there.set, lambda: True)
+                dropping = asyncio.create_task(
+                    self._run_take(self._abort, sha256, upload), context=context)
+                with contextlib.suppress(Exception):  # `drop_unfinished` clears what stays
+                    await asyncio.shield(dropping)
+            raise
+        return size
+
+    def _put_sealed(self, key: str, sealed: bytes) -> None:
+        self._s3.put_object(Bucket=self._bucket, Key=key, Body=sealed)
+
+    def _begin(self, key: str) -> str:
+        return self._s3.create_multipart_upload(Bucket=self._bucket, Key=key)["UploadId"]
+
+    def _add(self, key: str, upload: str, number: int, part: bytes) -> str:
+        return self._s3.upload_part(
+            Bucket=self._bucket, Key=key, UploadId=upload, PartNumber=number, Body=part)["ETag"]
+
+    def _join(self, key: str, upload: str, tags: list[str]) -> None:
+        self._s3.complete_multipart_upload(
+            Bucket=self._bucket, Key=key, UploadId=upload, MultipartUpload={"Parts": [
+                {"ETag": tag, "PartNumber": number} for number, tag in enumerate(tags, start=1)]})
+
+    def _abort(self, key: str, upload: str) -> None:
+        self._s3.abort_multipart_upload(Bucket=self._bucket, Key=key, UploadId=upload)
+
+    async def drop_unfinished(self, idle_seconds: float) -> int:
+        """Drop the parts of files that began to come in longer ago than this and never came
+        whole, because the process that took them stopped; how many files that were."""
+        return await self._run(self._drop_unfinished, idle_seconds)
+
+    def _drop_unfinished(self, idle_seconds: float) -> int:
+        before = self._clock() - timedelta(seconds=idle_seconds)
+        left = [found for page in self._s3.get_paginator("list_multipart_uploads").paginate(
+                    Bucket=self._bucket)
+                for found in page.get("Uploads", ()) if found["Initiated"] < before]
+        for found in left:
+            self._abort(found["Key"], found["UploadId"])
+        return len(left)
 
     async def get(self, *, key: str) -> bytes | None:
         """Only a missing object yields None. Propagate transport and authentication errors

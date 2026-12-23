@@ -17,7 +17,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.agent.catalog.entries import CORE_TOOL_NAMES, NATIVE_TOOLS
-from nora.agent.catalog.groups import COMPUTER_TOOLS, DOCUMENT_TOOLS, SUBAGENT_TOOLS, VIDEO_TOOLS
+from nora.agent.catalog.groups import (
+    CARD_TOOLS,
+    COMPUTER_TOOLS,
+    DOCUMENT_TOOLS,
+    SUBAGENT_TOOLS,
+    VIDEO_TOOLS,
+)
 from nora.agent.catalog.model import NativeTool, ToolGroup
 from nora.agent.egress import LeakGuard
 from nora.agent.surface import MUSIC_TOOLS
@@ -55,6 +61,7 @@ _SCOPED_COMPUTER = frozenset({"computer_capture", "computer_cancel"})
 #: What `[section] enabled` turns on. A tool in no row here is on in every installation.
 _SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
     (DOCUMENT_TOOLS, lambda c: c.documents.enabled),
+    (CARD_TOOLS, lambda c: c.cards.enabled),
     (COMPUTER_TOOLS, lambda c: c.computer.enabled),
     (_SCOPED_COMPUTER, lambda c: c.computer.scoped.enabled),
     (frozenset({"web_browse"}),

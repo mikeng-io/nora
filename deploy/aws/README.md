@@ -7,7 +7,7 @@ template that asks for one thing, the address of a PostgreSQL. Its stack makes:
 - **a private S3 bucket**, set up as [Files in Amazon S3](../../docs/operations/configuration.md#files-in-amazon-s3)
   asks, which also explains why. AWS chooses its name.
 - **two sets of rights** (IAM policies) on that bucket: one for Nora, which reads, writes and
-  deletes, and one that only reads, for her public door.
+  deletes, and one for her public door, which reads and writes but deletes nothing.
 - **the sign-in service**: Ory Kratos and Keto in one small Fargate task, at the versions and with
   the settings of [`deploy/ory/`](../ory/README.md). What Nora uses them for is in
   [Ory pinned surface](../../docs/operations/ory.md).
@@ -74,7 +74,7 @@ whose first try failed before you make it again: CloudFormation cannot update it
 
 The stack's outputs say what is left to do:
 
-1. Attach `WritePolicy` to the role Nora runs as, and `ReadPolicy` to the public door's role if it
+1. Attach `WritePolicy` to the role Nora runs as, and `DoorPolicy` to the public door's role if it
    has its own.
 2. Put the four lines of `ConfigToml` into `config.toml`, in place of any `[media.rustfs]` table
    that is there. [The guide](../../docs/operations/configuration.md#files-in-amazon-s3) shows them,

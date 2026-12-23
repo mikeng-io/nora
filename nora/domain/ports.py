@@ -182,8 +182,7 @@ class LinkPreview:
 
 @dataclass(frozen=True)
 class AdapterHealth:
-    """Transport health. A degraded adapter may still be connected, so include the
-    reason operators can act on."""
+    """Transport health; a degraded adapter may still be connected, so it says why."""
 
     platform: str
     connected: bool
@@ -234,25 +233,26 @@ class Roster:
 
 @dataclass(frozen=True)
 class RoomActivity:
-    """Human activity since the cutoff. Nora cannot make a room busy. None means
-    nobody spoke, distinct from the epoch."""
+    """Human activity since the cutoff, never Nora's own. None: nobody spoke, not the epoch."""
 
     count: int
     last_ts: int | None = None
-    # Count distinct people over the same window, falling back to the sender ID for
-    # unresolved speakers.
+    # Distinct people over the same window, by sender ID where a speaker is unresolved.
     speakers: int = 0
 
 
 @runtime_checkable
 class ChannelDirectory(Protocol):
-    """Synchronous live guild directory for policy expansion. Deny access when the
-    guild cannot be enumerated."""
+    """Live guild directory for policy expansion; no access when a guild cannot be listed."""
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         """Map text, announcement and forum room IDs to names. Threads belong to
         their parent. Return None if enumeration fails."""
         ...
+
+    def listing_age(self, *, guild_id: str) -> float:
+        """At least how many seconds ago the listing `guild_channels` gives now was read from
+        its source, counted from before that read; asked only when it gives one."""
 
     def parent_channel(self, *, channel_id: str) -> str | None:
         """The channel `channel_id` is a thread OF, or `None` when it is not a thread (or is
@@ -333,15 +333,15 @@ class RecordStore(Protocol):
     ) -> list[TranscriptRow]: ...
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Visible non-Nora media in the caller's room since the cutoff, newest first, independent
-        of the transcript window. Bound rows and folds by as_of_ms. Raise on read failure."""
+        """Visible non-Nora media in this platform's room since the cutoff, newest first, beyond
+        the transcript window too. Bound rows and folds by as_of_ms. Raise on read failure."""
         ...
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Apply media_rows visibility and replay bounds to shared file links."""

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, get_args
 
+from nora.domain.cues import Cue
 from nora.domain.source_coverage import CoverageReference
 
 StimulusKind = Literal[
@@ -53,10 +54,17 @@ DEFAULT_EMISSION: Mapping[str, EmissionDisposition] = {
 }
 #: The event kind of a watch result whose intention has a condition delivery trigger.
 WATCH_TRIGGERED = "triggered"
+#: The event kind of a person's pick of an offer's option; the offer itself is an `offer`.
+PICK_EVENT = "pick"
 #: Fixed by what the event is, before any configuration: the trigger decides whether the change
-#: makes its intention due, so it never also wakes reflection alone.
+#: makes its intention due, so it never also wakes reflection alone; an offer is Nora's own act.
 FIXED_EMISSION: Mapping[tuple[str, str], EmissionDisposition] = {
     ("watch_result", WATCH_TRIGGERED): "ride_along",
+    ("platform_observation", "offer"): "record_only",
+}
+#: Cues an event carries by what it is, whatever its words: a pick names the intention it answers.
+EVENT_CUES: Mapping[tuple[str, str], tuple[Cue, ...]] = {
+    ("platform_observation", PICK_EVENT): ("answers_offer",),
 }
 
 

@@ -41,6 +41,8 @@ def test_every_declared_tool_is_built(wiring):
         "transcript_read",
         "message_send",
         "poll_create",
+        # Built here like every closure; offered only while `[cards]` is on.
+        "draft_create", "offer_create",
         "gif_search",
         # The room tools.
         "room_list",

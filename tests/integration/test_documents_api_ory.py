@@ -16,7 +16,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from nora.app.api import build_public_door, public_blobs, public_routes
+from nora.app.api import build_public_door, public_routes
+from nora.app.blobs_api import public_blobs
 from nora.documents import encode_blob_key
 from nora.domain.access_contract import (
     ANYONE,

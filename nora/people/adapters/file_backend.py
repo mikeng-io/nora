@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.domain.access_contract import (
+    Action,
     Question,
     ResourceAddress,
     ResourceRegistry,
@@ -195,6 +196,15 @@ class FileBindingStore(BindingStore):
     async def revoke_binding(self, *, account: Identifier) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        return denied(_OPERATOR_MAINTAINED)
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        return None  # file mode has no client sign-in
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        """File mode has no page to tell."""
+
     async def set_membership(
         self, *, person_id: str, scope: Scope,
         member: bool, source: str,
@@ -286,12 +296,22 @@ class FileTopologySource(TopologySource):
         return self._policy.registry
 
     async def address_of(self, scope: Scope) -> ResourceAddress | None:
+        self._refuse_unknown(scope)
         return self._policy.registry.address_of(scope)
+
+    def _refuse_unknown(self, scope: Scope) -> None:
+        """Raise for a room in a space whose rooms are not known now: it is not absent."""
+        registry = self._policy.registry
+        platform, _, cid = scope.id.partition("/")
+        if (scope.kind is ScopeKind.ROOM and isinstance(registry, PolicyRegistry)
+                and registry.room_unknown(platform, cid)):
+            raise RuntimeError("room discovery is incomplete")
 
     async def scope_exists(self, scope: Scope) -> bool:
         return await self.address_of(scope) is not None
 
     async def parent_of(self, scope: Scope) -> Scope | None:
+        self._refuse_unknown(scope)
         if scope.kind is ScopeKind.ROOM:
             platform, sep, conversation_id = scope.id.partition("/")
             if not sep or not platform.strip() or not conversation_id.strip():
@@ -391,6 +411,9 @@ class FileStatementRecord(StatementRecord):
         operation_id: str,
     ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
+
+    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
+        """Nothing is written here, so nothing comes in force."""
 
     async def blocked_subjects(self) -> frozenset[Subject]:
         return frozenset()

@@ -14,6 +14,7 @@ from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
     OutboundQuote,
 )
+from nora.memory import STOPPED
 from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
@@ -338,6 +339,8 @@ def _make_message_send(deps):
                 note_text = cleaned
         result = await dispatch(
             text, room, reply_to, media, reaction, caption, heads_up, record)
+        if result.get("status") == HELD and deps.deliverer.last_outcome == STOPPED:
+            result = {"status": HELD, "note": _STOPPED_NOTE}
         if result.get("status") == "ok" and note_text is not None:
             from nora.memory import record_pass_handoff_note
 
@@ -380,6 +383,12 @@ def _make_message_send(deps):
 
     carded = with_cards(deps, message_send, act)
     return message_send if carded is None else carded
+
+
+_STOPPED_NOTE = (
+    "A person stopped the matter this message is for, so nothing was sent. "
+    "Do not send it again or in other words."
+)
 
 
 def _text_result(status: str) -> dict:

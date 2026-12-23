@@ -32,7 +32,6 @@ from nora.domain.api import Caller, CallerKind, ContractName
 from nora.domain.changes import (
     CHANGES_CHANNEL,
     Change,
-    ChangeFeed,
     ChangeKind,
     decode_change,
     line_change,
@@ -444,7 +443,7 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     assert isinstance(audiences[ContractName.GRAPH], DirectChangeAudience)
     alone = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                          authority=None)  # type: ignore[arg-type]
-    assert set(alone.hub.audiences) == {ChangeFeed.FILES}
+    assert set(alone.hub.audiences) == {ContractName.FILES}
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]

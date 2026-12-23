@@ -1,4 +1,5 @@
 from nora.people import wire as wire
+from nora.people.adapters.client_sign_ins_api import ClientSignInItem as ClientSignInItem
 from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
 )
@@ -39,6 +40,7 @@ from nora.people.adapters.operator_auth import (
 from nora.people.adapters.operator_auth import (
     operator_token as operator_token,
 )
+from nora.people.adapters.people_in_reach import SqlPeopleInReach as SqlPeopleInReach
 from nora.people.adapters.proofs_api import proof_steps as proof_steps
 from nora.people.adapters.proofs_api import proofs_route as proofs_route
 from nora.people.adapters.provider_sign_in_api import (
@@ -64,13 +66,17 @@ from nora.people.app.authentication import (
 )
 from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
+from nora.people.app.authentication import live_session_ids as live_session_ids
+from nora.people.app.change_audiences import ManagedChangeAudience as ManagedChangeAudience
 from nora.people.app.change_audiences import OwnChangeAudience as OwnChangeAudience
+from nora.people.app.change_audiences import PeopleChangeAudience as PeopleChangeAudience
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
 from nora.people.app.fresh_proof import FreshProof as FreshProof
 from nora.people.app.fresh_proof import (
     FreshProofUnavailableError as FreshProofUnavailableError,
 )
+from nora.people.app.grant_operations import GrantOperations as GrantOperations
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
 )
@@ -89,6 +95,9 @@ from nora.people.app.management_invocation import HumanManagement as HumanManage
 from nora.people.app.management_reach import read_by_management as read_by_management
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
 from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
+from nora.people.app.one_question import one_question as one_question
+from nora.people.app.own_look import LookOperations as LookOperations
+from nora.people.app.people_in_reach import PeopleInReach as PeopleInReach
 from nora.people.app.portal_access import PortalScopes as PortalScopes
 from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
@@ -123,7 +132,9 @@ from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
+from nora.people.wire import DoorPeople as DoorPeople
 from nora.people.wire import link_notices as link_notices
 from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services
 from nora.people.wire import ory_session as ory_session
+from nora.people.wire import sign_in_routes as sign_in_routes

@@ -521,7 +521,7 @@ def _sent_specs() -> dict[str, str]:
     }
 
 
-def _wake_specs() -> dict:
+def _wake_specs(admission: object = None) -> dict:
     from nora.agent.room import Room
     from nora.memory import PassScope, ReadingRoom
     from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES, WakeToolSurface
@@ -529,7 +529,7 @@ def _wake_specs() -> dict:
     from tests.infra.test_pass_anchors import NOW
 
     surface = WakeToolSurface(
-        None, None, lambda platform, id_: Room(
+        admission, None, lambda platform, id_: Room(
             platform=platform, conversation_id=id_, roster_source=None,
         ), Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=(),
     )

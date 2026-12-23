@@ -3,9 +3,10 @@ them (`docs/design/identity/access.md#reading-access`): statements, never verdic
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
@@ -23,6 +24,7 @@ from nora.domain.access_contract import (
     ResourceKind,
     Source,
     SourceKind,
+    Statement,
     Subject,
 )
 from nora.domain.api import Caller, CallerKind
@@ -34,6 +36,7 @@ from nora.domain.managed import (
     Verdict,
     complete,
     room_scope_id,
+    split_room_scope_id,
     unavailable,
 )
 from nora.domain.managed_ports import (
@@ -44,7 +47,14 @@ from nora.domain.managed_ports import (
 )
 from nora.domain.management import OperationError, Scope, ScopeKind
 from nora.domain.observations import object_handle
-from nora.domain.resource_registry import Conversation, PolicyRegistry
+from nora.domain.resource_registry import (
+    Conversation,
+    PolicyRegistry,
+    room_address,
+    space_address,
+    unit_address,
+    workspace_address,
+)
 from nora.domain.rollup import room_key
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.domain.statement_record import StatementRecord
@@ -136,6 +146,22 @@ class ShownStatement:
     sources: tuple[ShownSource, ...]
     since: datetime
     in_force: bool
+    #: What the reader may read for this holder on this resource, as `revision_of` names it.
+    revision: str
+
+
+#: The revision where nothing the reader may read stands for a subject on a resource.
+NOTHING_STANDS = "nothing"
+
+
+def revision_of(statements: Iterable[Statement]) -> str:
+    """Names what `statements` say, one subject's readable ones on one resource: a change to any
+    action, effect or kind of source there is another revision."""
+    lines = sorted({
+        f"{item.action.value}|{item.effect.value}|{item.source.kind.value}"
+        for item in statements
+    })
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:32] if lines else NOTHING_STANDS
 
 
 def _parts(address: ResourceAddress) -> tuple[str, str]:
@@ -150,7 +176,7 @@ def resource_id(address: ResourceAddress) -> str:
     return object_handle(_KIND_NAMES[address.kind], address.key)
 
 
-def _scope_of(address: ResourceAddress) -> Scope | None:
+def scope_of(address: ResourceAddress) -> Scope | None:
     try:
         if address.kind is ResourceKind.WORKSPACE:
             return Scope(ScopeKind.WORKSPACE, unquote(address.key))
@@ -165,11 +191,22 @@ def _scope_of(address: ResourceAddress) -> Scope | None:
 
 
 def _scopes_of(address: ResourceAddress, entry: Conversation | None) -> frozenset[Scope]:
-    own = _scope_of(address)
+    own = scope_of(address)
     scopes = set() if own is None else {own}
     if address.kind is ResourceKind.GROUP_ROOM and entry is not None:
         scopes |= {Scope(ScopeKind.ROOM, room_scope_id(entry.platform, cid)) for cid in entry.ids}
     return frozenset(scopes)
+
+
+def id_named(scope: Scope) -> str:
+    """The id of the resource `scope_of` made `scope` from, also once it is gone."""
+    if scope.kind is ScopeKind.WORKSPACE:
+        return resource_id(workspace_address(scope.id))
+    if scope.kind is ScopeKind.UNIT:
+        return resource_id(unit_address(scope.id))
+    named = split_room_scope_id(scope.id)
+    return resource_id(
+        space_address(*named) if scope.kind is ScopeKind.SPACE else room_address(*named))
 
 
 def _settings(entry: Conversation | None) -> RoomSettings | None:
@@ -229,7 +266,7 @@ async def read_reach(
     live: dict[ResourceAddress, Scope] = {}
     for held, _ in described:
         if not held.retired:
-            scope = _scope_of(held.address)
+            scope = scope_of(held.address)
             if scope is None:
                 return unavailable("invalid-resource-address"), None
             live[held.address] = scope
@@ -256,6 +293,8 @@ async def read_reach(
         if held.retired and held.parent in reached:
             reached[held.address] = reached[held.parent]
     unlisted |= registry.unlisted_spaces
+    if unlisted and registry.live_only:
+        return unavailable("room-discovery-unavailable"), None
     primary = registry.primary_unit()
     resources = sorted(
         (
@@ -418,10 +457,13 @@ def shown_on(
     holder with all of its sources."""
     readable = readable_actions(asked, reach)
     grouped: dict[tuple[Subject, Action, Effect], list[HeldStatement]] = {}
+    own: dict[Subject, list[Statement]] = {}
     for row in rows:
         statement = row.statement
         if statement.resource == asked.address and statement.action in readable:
             grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
+            own.setdefault(row.holder, []).append(statement)
+    revisions = {holder: revision_of(held) for holder, held in own.items()}
     shown = []
     for (holder, action, effect), held in grouped.items():
         sources = {shown_source(row.statement.source, reach, services) for row in held}
@@ -431,6 +473,7 @@ def shown_on(
             since=min(row.since for row in held),
             in_force=not asked.retired and not any(
                 {row.statement.subject, row.holder} & pending for row in held),
+            revision=revisions[holder],
         ))
     return shown
 

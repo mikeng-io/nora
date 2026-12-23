@@ -28,7 +28,7 @@ const places: Place[] = [
 
 const TALK: Action[] = ["view", "speak"], AUTHORED: Statement["sources"][number] = { kind: "authored", resource: null };
 const state = (subject: Person | "anyone", actions: Action[], at: string, days: number, { effect = "allow", sources = [AUTHORED], in_force = true }: Partial<Statement> = {}): Statement[] =>
-  actions.map((action) => ({ subject, resource: at, action, effect, sources, since: ago(24 * days), in_force }));
+  actions.map((action) => ({ subject, resource: at, action, effect, sources, since: ago(24 * days), in_force, revision: "sample" }));
 const list = (resource: string): Partial<Statement> => ({ sources: [{ kind: "member_list", resource }] }), deny: Partial<Statement> = { effect: "deny" };
 
 let statements: Statement[] = [

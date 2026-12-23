@@ -68,7 +68,7 @@ _HANDLED_ITEM_SOURCES = frozenset({
     "watch_result", "nora_act_outcome",
 })
 _NON_STIMULATING_SOURCES = frozenset({
-    "nora_act", "nora_pass_output", "computer_events", "tool_call_log",
+    "nora_act", "nora_pass_output", "computer_events", "tool_call_log", "intention_stop",
 })
 _KNOWN_ITEM_SOURCES = _HANDLED_ITEM_SOURCES | _NON_STIMULATING_SOURCES
 #: Arrivals that already have a stimulus, of whatever kind, by graph id and occurrence.

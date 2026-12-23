@@ -232,6 +232,7 @@ async def _store(*bodies: tuple[str, str, int]) -> FakeRecordStore:
     return store
 
 
+ROOM = {"platform": "signal", "conversation_id": "g1"}
 NOW = 10 * 86_400_000
 
 
@@ -241,7 +242,7 @@ async def test_a_code_resolves_to_one_file_in_this_room():
         ("g1", f"https://drive.google.com/open?id={ID}", NOW - 500),
     )
     found = await resolve_file_code(
-        store, code=f"[Google Doc link {HANDLE}]", conversation_id="g1", now_ms=NOW,
+        store, code=f"[Google Doc link {HANDLE}]", **ROOM, now_ms=NOW,
     )
     assert found.status == "ok"
     assert [r.file_id for r in found.refs] == [ID]
@@ -252,7 +253,7 @@ async def test_a_code_resolves_to_one_file_in_this_room():
 async def test_a_code_from_another_room_or_nowhere_is_nothing_found():
     store = await _store(("g2", f"https://docs.google.com/document/d/{ID}/edit", NOW - 1))
     for code in (HANDLE, "abcdef", "ab"):
-        found = await resolve_file_code(store, code=code, conversation_id="g1", now_ms=NOW)
+        found = await resolve_file_code(store, code=code, **ROOM, now_ms=NOW)
         assert found.status == "nothing_found" and found.refs == ()
 
 
@@ -278,7 +279,7 @@ async def test_two_files_sharing_a_code_are_ambiguous_never_picked():
     store = FakeRecordStore()
     await store.append(message=dataclasses.replace(_msg("y", ts=NOW - 2), external_files=(a,)))
     await store.append(message=dataclasses.replace(_msg("z", ts=NOW - 3), external_files=(b,)))
-    found = await resolve_file_code(store, code=a.handle, conversation_id="g1", now_ms=NOW)
+    found = await resolve_file_code(store, code=a.handle, **ROOM, now_ms=NOW)
     assert found.status == "ambiguous"
     assert {r.file_id for r in found.refs} == {a_id, b_id}
 
@@ -286,7 +287,7 @@ async def test_two_files_sharing_a_code_are_ambiguous_never_picked():
 async def test_an_unreadable_record_is_unavailable_not_nothing_found():
     store = await _store(("g1", f"https://docs.google.com/document/d/{ID}/edit", NOW - 1))
     store.fail_on_recent = True
-    found = await resolve_file_code(store, code=HANDLE, conversation_id="g1", now_ms=NOW)
+    found = await resolve_file_code(store, code=HANDLE, **ROOM, now_ms=NOW)
     assert found.status == "unavailable"
 
 

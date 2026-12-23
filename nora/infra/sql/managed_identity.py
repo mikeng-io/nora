@@ -48,6 +48,7 @@ from nora.infra.sql.identity_views import (
     stored_identity_family,
     stored_latest_profile_operation,
 )
+from nora.infra.sql.managed_client_sign_ins import SignInsEnded, SqlClientSignIns
 from nora.infra.sql.managed_publication import (
     consolidate_people,
     drop_membership_support,
@@ -87,14 +88,15 @@ MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
 Linked = Callable[[AsyncConnection, str], Awaitable[None]]
 
 
-class SqlBindingStore:
+class SqlBindingStore(SqlClientSignIns):
     """PostgreSQL `BindingStore` — see the module docstring for the rules it
     enforces. `nora.testing.managed.FakeBindingStore` is the second
     implementation; `tests/contract/` is the one suite both pass."""
 
     def __init__(
         self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
-        linked: Linked | None = None, lock_engine: AsyncEngine | None = None,
+        linked: Linked | None = None, sign_ins_ended: SignInsEnded | None = None,
+        lock_engine: AsyncEngine | None = None,
     ) -> None:
         self._engine = engine
         # Holds the locks while the reads and writes under them use `engine`: a store whose engine
@@ -105,6 +107,7 @@ class SqlBindingStore:
         self._person_slots = asyncio.Semaphore(PERSON_LOCKS)
         self._membership_left = membership_left
         self._linked = linked
+        self._sign_ins_ended = sign_ins_ended
 
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
@@ -432,6 +435,8 @@ class SqlBindingStore:
                     updated_at=sa.func.now(),
                 )
             )
+            if result.rowcount and lifecycle is PersonLifecycle.SUSPENDED:
+                await self._end_client_sign_ins(conn, person_id)
             return complete() if result.rowcount else denied("absent-person")
 
     async def set_display_name(
@@ -501,6 +506,7 @@ class SqlBindingStore:
                 return denied("already-revoked")
             await publish(conn, management_notice(
                 "accounts", "links", person=holder))
+            await self._end_client_sign_ins(conn, holder)
             return complete()
 
     # ------------------------------------------------------------------
@@ -637,6 +643,8 @@ class SqlBindingStore:
             outcome = await consolidate_people(conn, survivor=survivor, former=former)
             if outcome.status is OutcomeStatus.COMPLETE and self._linked is not None:
                 await self._linked(conn, survivor)
+            if outcome.status is OutcomeStatus.COMPLETE:
+                await self._end_client_sign_ins(conn, former)
             return outcome
 
     async def add_alias(self, *, former_id: str, person_id: str) -> Outcome:
@@ -700,6 +708,7 @@ class SqlBindingStore:
                     snapshot=dict(record.snapshot),
                     outcome=record.outcome,
                     detail=record.detail,
+                    actor=record.actor,
                 )
                 .on_conflict_do_nothing(index_elements=["operation_id"])
             )

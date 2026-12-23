@@ -12,25 +12,40 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
     from nora.config_identity import ManagedOryConfig
+    from nora.domain.changes import ChangeAudience
     from nora.domain.managed import ObservationFreshness
-    from nora.domain.managed_ports import LinkChallengeDelivery, StatementReads, TopologySource
-    from nora.infra.ory import KratosClient, OrySession
+    from nora.domain.managed_ports import (
+        BindingStore,
+        LinkChallengeDelivery,
+        StatementReads,
+        TopologySource,
+    )
+    from nora.infra.ory import HydraClient, KratosClient, OrySession
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
     from nora.people.app.managed_authority import AuthorityService
+    from nora.people.app.management_reads import RoomLabel
+    from nora.people.app.own_look import LookOperations
+    from nora.people.app.people_in_reach import PeopleInReach
     from nora.people.app.portal_links import PortalLinks
     from nora.people.app.proofs import OwnProofs
     from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.app.social_choice import SocialChoiceOperations
     from nora.people.domain.proofs import ProofAuthority
     from nora.people.domain.recognition import LearnedErasure
-    from nora.people.domain.sessions import SessionAuthority, SessionOpener
+    from nora.people.domain.sessions import (
+        Issuer,
+        SessionAuthority,
+        SessionOpener,
+        SessionsEnded,
+    )
     from nora.policy import Policy
     from nora.web.v1 import CollectionRoute
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
+from nora.domain.changes import ChangeFeed
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.ports import SteamPresenceProvider
 from nora.domain.presence_circles import CircleObservations, CircleRecord
@@ -156,6 +171,26 @@ async def ory_session(managed: ManagedOryConfig, session: ClientSession) -> OryS
             f'[identity.managed] region "{managed.region}" cannot be used: {exc}') from None
 
 
+def issuer(managed: ManagedOryConfig, session: OrySession) -> HydraClient | None:
+    """The issuer of client sign-ins, or None while `hydra_admin_url` is unset."""
+    from nora.infra.ory import HydraClient
+
+    if not managed.hydra_admin_url:
+        return None
+    return HydraClient(session, managed.hydra_admin_url, timeout_seconds=managed.timeout_seconds)
+
+
+def sign_in_routes(
+    *, bindings: BindingStore, sessions: SessionAuthority, issuer: Issuer | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """What the asking person is signed in with: their sessions and their client sign-ins."""
+    from nora.people.adapters.client_sign_ins_api import client_sign_ins_route
+    from nora.people.adapters.sessions_api import sessions_route
+
+    return (sessions_route(bindings=bindings, sessions=sessions, issuer=issuer),
+            client_sign_ins_route(bindings=bindings, sessions=sessions, issuer=issuer))
+
+
 def managed_services(
     *, managed: ManagedOryConfig, session: OrySession, policy: Policy,
     engine: AsyncEngine, credentials: Mapping[str, str],
@@ -163,22 +198,25 @@ def managed_services(
     circle_observations: CircleObservations | None = None,
     record_circles: CircleRecord | None = None,
     recognition_erasers: Sequence[LearnedErasure] = (),
-    lock_engine: AsyncEngine | None = None, keeps_rooms: bool = False,
+    lock_engine: AsyncEngine | None = None, sessions_ended: SessionsEnded | None = None,
+    keeps_rooms: bool = False,
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials,
-    environment overrides included. Leaving a unit, or a link to an id that is off, erases what
-    `recognition_erasers` learned. A small `engine` needs a `lock_engine` of four connections."""
+    """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials.
+    Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned.
+    A small `engine` needs a `lock_engine` of four connections beside."""
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
     from nora.infra.sql.statement_record import SqlStatementRecord
+    from nora.people.adapters.client_sign_in_endings import client_sign_ins_ended
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
+    from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
     from nora.people.app.managed import ManagedServices
 
     def key(name):
@@ -203,22 +241,61 @@ def managed_services(
         api_key=key(managed.kratos_admin_key_env),
     )
     topology = FileTopologySource(policy, keeps_rooms=keeps_rooms)
+    hydra = issuer(managed, session)
+    bindings = SqlBindingStore(
+        engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
+        linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
+        sign_ins_ended=None if hydra is None else client_sign_ins_ended,
+        lock_engine=lock_engine,
+    )
     return ManagedServices(
-        bindings=SqlBindingStore(
-            engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
-            linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
-            lock_engine=lock_engine,
-        ),
+        bindings=bindings,
         statements=SqlStatementRecord(engine=engine),
         grants=KetoGrantStore(keto_client),
         topology=topology,
-        registry=KratosIdentityRegistry(kratos_client),
+        registry=KratosIdentityRegistry(kratos_client, sessions_ended=sessions_ended),
         proofs=_proof_authority(managed, session, kratos_client,
                                 admin_key=key(managed.kratos_admin_key_env)),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
+        client_sign_ins=None if hydra is None else ClientSignInCleanup(bindings, hydra),
     )
+
+
+@dataclass(frozen=True)
+class DoorPeople:
+    """What the public door serves of people who see each other: whom somebody may see, how
+    each is drawn, and who is told of a change in `management`, by feed."""
+
+    reach: PeopleInReach
+    looks: LookOperations
+    audiences: Mapping[ChangeFeed, ChangeAudience]
+
+
+def door_people(
+    engine: AsyncEngine, services: ManagedServices, *, room_label: RoomLabel,
+) -> DoorPeople:
+    """Built over the door's own engine, so no read waits for a running Nora."""
+    from nora.people.adapters.people_in_reach import SqlPeopleInReach
+    from nora.people.app.change_audiences import (
+        ManagedChangeAudience,
+        OwnChangeAudience,
+        PeopleChangeAudience,
+    )
+    from nora.people.app.own_look import LookOperations
+    from nora.people.app.people_in_reach import PeopleInReach
+
+    store = SqlPeopleInReach(engine)
+    reach = PeopleInReach(
+        topology=services.topology, authority=services.authority, reads=store,
+        room_label=room_label)
+    return DoorPeople(reach, LookOperations(store), {
+        ChangeFeed.PEOPLE: PeopleChangeAudience(reach),
+        ChangeFeed.OWN: OwnChangeAudience(),
+        ChangeFeed.MANAGED: ManagedChangeAudience(
+            topology=services.topology, authority=services.authority),
+    })
 
 
 def portal_links(
@@ -313,6 +390,7 @@ def own_proofs(
         code_platforms=tuple(
             name for name, platform in cfg.platforms
             if platform.enabled and name in DIRECT_PLATFORMS) if codes else (),
+        providers=tuple(cfg.identity.managed.sign_in_providers),
     )
 
 

@@ -178,9 +178,11 @@ account. It goes once it is used.
 ## Fresh proof
 
 Some acts must not be possible on a phone left on a table. Every management operation a
-person makes needs fresh proof, except ending their own session or client sign-in and
+person makes needs fresh proof, except ending their own session or client sign-in,
 turning their own [recognition](../media/recognition.md#boundaries) or
-[social reading](../identity/identity.md#social-consent) off.
+[social reading](../identity/identity.md#social-consent) off, choosing how they are
+drawn, and removing a [notified device](chat.md#notifications) or storing the new address its own
+browser was given.
 Approving a client sign-in, forgetting, unlinking, and adding or removing a strong proof also
 need it. A management operation asked for in a chat is proved by its own message instead, and
 is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
@@ -188,7 +190,9 @@ Fresh proof is a proof made moments ago. A person who has set up a second factor
 passkey proves themselves again with it; for one who has not, a
 [sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
 that would do for this person at this door; it is never waived because the check could not be made. What was
-asked is not recorded until then, so the same request is sent again after the proof.
+asked is not recorded until then, so the same request is sent again after the proof. Whoever wants
+to change somebody's access and has neither a passkey nor a second factor is told so before any
+proof is asked for.
 
 The page asks over what the person was doing, offers each step that was named and no other, and then
 goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the
@@ -215,7 +219,8 @@ the phone receives it.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition or social reading
-off is the same: it only takes something from Nora, and turning it on again needs the proof.
+off is the same: it only takes something from Nora, and turning it on again needs the proof. How
+somebody is drawn takes nothing and gives nothing, and their next choice undoes it.
 
 ## When it is down
 

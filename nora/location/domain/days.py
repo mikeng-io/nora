@@ -47,7 +47,7 @@ class PastPerson:
     roster may list them under."""
 
     person_id: str
-    name: str
+    name: str | None
     subject_ids: tuple[str, ...]
     circles: frozenset[str]
     rooms: tuple[tuple[RoomKey, str], ...]

@@ -37,6 +37,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
+from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
 from nora.infra.sql.schema_group_music import MUSIC_SONGS, MUSIC_SOUNDS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.obs.metrics import Metrics
@@ -536,6 +537,17 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     }),
     "music_sounds.blob_key": lambda sha: (MUSIC_SOUNDS, _sound(sha, blob_key=sha)),
     "music_sounds.sha256": lambda sha: (MUSIC_SOUNDS, _sound(sha, sha256=sha)),
+    "file_uploads.sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": sha,
+    }),
+    "file_uploads.read_sha256": lambda sha: (FILE_UPLOADS, {
+        "person_id": "p1", "key": uuid4(), "sha256": "0" * 64, "media_type": "image/png",
+        "size": 1, "read_sha256": sha, "read_size": 1,
+    }),
+    "messages.raw_json": lambda sha: (MESSAGES, {
+        **_row("messages"), "platform": "portal",
+        "raw_json": json.dumps({"files": [{"sha256": sha}]}),
+    }),
 }
 
 

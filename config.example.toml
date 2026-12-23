@@ -162,6 +162,7 @@ time_floors = ["07:00", "00:00"]
 timezone = "Asia/Hong_Kong"
 floor_grace_seconds = 3600
 upcoming_days = 3
+intention_events = false              # true: Nora may note when and where what she holds takes place, as she was told; a thread then shows it
 store_timeout_seconds = 5
 max_items = 12                        # items per session
 # session_timeout_seconds = 3900
@@ -252,7 +253,7 @@ store_timeout_seconds = 5
 [media]
 enabled = true
 encryption_key_env = "MEDIA_ENCRYPTION_KEY"
-max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling
+max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling; also the largest file the portal takes
 timeout_seconds = 8.0     # ingest-path timeout
 vision_model = "ollamacloud/glm-5.3-flash"
 vision_max_tokens = 16384
@@ -675,7 +676,7 @@ learned_per_unit = 8                  # learned skills one unit's catalogue list
 learned_min_deeds = 3                 # achieved deeds from distinct passes that ground a learned skill
 
 [cards]
-enabled = false                        # true: Nora may put a card beside her words in the portal; needs [api.public]
+enabled = false                        # true: in the portal, Nora may put a card beside her words, words for another room to whoever asked, to approve, and choices to people, to pick from; needs [api.public]
 
 [presence]
 # Managed backend polls only these provider circles; bindings stay in managed identity.
@@ -803,10 +804,12 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
 # keto_key_env = ""
 
-# region = ""   # e.g. "ap-southeast-1" when the four addresses are an AWS API Gateway of that region:
+# region = ""   # e.g. "ap-southeast-1" when the addresses here are an AWS API Gateway's of that region:
 # each call is signed as this machine's role, and neither key above may be set beside it.
 
 # timeout_seconds = 5.0
+
+# hydra_admin_url = "http://hydra:4445"   # the issuer of client sign-ins; unset: there are none
 
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
 
@@ -853,8 +856,20 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # port = 9111
 
 # portal_origin = "https://portal.example"   # the portal's exact origin
+
+# url = "https://nora.example"        # her own public URL; with [identity.managed] hydra_admin_url
+# issuer_url = "https://nora.example"   # as Hydra's metadata states it; unset: the same as url
+
 # pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
+
+# [api.notifications] — tell a device a person let be notified that Nora wrote to the portal, never
+# what. Off by default. Needs [api.public] with an https portal_origin. The push service of the
+# browser's maker learns that the device got a notice. `nora auth notifications` makes the pair.
+
+# enabled = false
+# public_key = ""                                # what browsers register for
+# private_key_env = "NORA_NOTIFICATIONS_KEY"     # names its private half in secret.toml
 
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the

@@ -89,6 +89,13 @@ class ActPass:
     created_intentions: set[str] = field(default_factory=set)
     wake_writes: WakeWrites | None = None
     internal: set[str] = field(default_factory=set)
+    #: What may be said in this pass's room and not in every other: true where only a room
+    #: without location is closed to it.
+    kept_here: dict[str, bool] = field(default_factory=dict)
+    #: Every word a portal pass was shown: another room hears none of it as written.
+    portal_words: set[str] = field(default_factory=set)
+    #: The line of Nora's that the message calling a portal pass answers.
+    answered: str | None = None
     commit_refused: bool = False
     vetoed: bool = False
     running_tools: dict[str, tuple[dict[str, Any], bool]] = field(default_factory=dict)
@@ -113,11 +120,39 @@ class ActRefused(RuntimeError):  # noqa: N818
     """A declaration that cannot enter the act envelope."""
 
 
+def pass_started_by() -> str | None:
+    """The graph ID of the message that called this pass."""
+    active = _active_pass.get()
+    return active.started_by if active is not None else None
+
+
 def remember_internal(text: str) -> None:
     active = _active_pass.get()
     if active is not None and text:
         active.internal.add(text)
         active.saw_do_not_share = True
+
+
+def remember_kept_here(text: str, *, location: bool) -> None:
+    """Note words this room may hear. `location`: so may any room with location enabled."""
+    active = _active_pass.get()
+    if active is not None and text:
+        active.kept_here[text] = location and active.kept_here.get(text, True)
+
+
+def remember_in_portal(text: str) -> None:
+    """Note words a portal pass was shown."""
+    active = _active_pass.get()
+    if active is not None and text:
+        active.portal_words.add(text)
+
+
+def remember_tool_words(*texts: str | None) -> None:
+    """Note what a tool shows of lines, files and rows, where the pass is a portal's."""
+    active = _active_pass.get()
+    context = active.authority.pass_context if active is not None else None
+    if active is not None and context is not None and context.portal_room is not None:
+        active.portal_words.update(filter(None, texts))
 
 
 def mark_pass_do_not_share() -> None:
@@ -186,6 +221,35 @@ async def record_pass_handoff_note(text: str) -> bool:
 def internal_corpus() -> frozenset[str]:
     active = _active_pass.get()
     return frozenset(active.internal) if active is not None else frozenset()
+
+
+def corpus_kept_from(*, location: bool) -> frozenset[str]:
+    """What this pass's room may hear and another group room, with location enabled or not, may
+    not. What no room may hear is the `internal_corpus`."""
+    active = _active_pass.get()
+    if active is None:
+        return frozenset()
+    return frozenset(
+        text for text, by_location in active.kept_here.items() if not (by_location and location))
+
+
+def remember_answered(text: str | None) -> None:
+    """Note the line of Nora's that the message calling this portal pass answers."""
+    active = _active_pass.get()
+    if active is not None:
+        active.answered = text
+
+
+def pass_answered() -> str | None:
+    """The line of Nora's that the message calling this portal pass answers."""
+    active = _active_pass.get()
+    return active.answered if active is not None else None
+
+
+def portal_corpus() -> frozenset[str]:
+    """Every word this portal pass was shown."""
+    active = _active_pass.get()
+    return frozenset(active.portal_words | active.internal) if active is not None else frozenset()
 
 
 @contextmanager

@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 COPY = ROOT / "portal" / "contract" / "v1.json"
 DESIGN = ROOT / "docs" / "design" / "api"
 
-#: Every name that departs from the vocabulary, with the reason it must. One that nothing needs
-#: any more is a fault as well. `field Shape.field` covers its name, its shape and its choices,
-#: `shape Shape` the shape itself, and `id Shape.field` the length of an id inside a body.
+#: Every name that departs from the vocabulary, with the reason it must; one nothing needs any more
+#: is a fault. `field Shape.field` covers its name, shape and choices, `shape Shape` the shape, and
+#: `length contract/kind.field` and `id Shape.field` how long an id in a body and in its shape is.
 EXCEPTIONS: dict[str, str] = {
     "id About.id": "a thread's address holds its unit and its row: it is as long as a cursor",
     "id PasskeyCreation.id": "the browser's own id for a passkey: WebAuthn lets it take 1023 bytes",
@@ -27,7 +27,11 @@ EXCEPTIONS: dict[str, str] = {
     "field Holding.by": "the design's one exception: it points into the row's own `people`",
     "field HoldingDetail.by": "the design's one exception: it points into the row's own `people`",
     "field ThreadClosed.closed_by": "a row of the graph closes a matter, and its `by` is a person",
+    "length intake/stop.subject": "a thread's address holds its unit and its anchor",
     "subject intake/message": "what is said is new: its line gets its id from this operation",
+    "subject intake/save_place": "the place is new: it gets its id from this operation",
+    "subject management/profile": "it is always about the caller",
+    "subject management/add_notified_device": "the browser that asks: its device gets its id here",
     "subject management/turn_off_recognition": "it is always about the caller",
     "subject management/turn_on_recognition": "it is always about the caller",
     "subject management/turn_off_social_reading": "it is always about the caller",
@@ -37,7 +41,6 @@ EXCEPTIONS: dict[str, str] = {
     "field page_faults.report.kind": "JavaScript's own names of its errors",
     "field page_faults.report.language": "the web app's languages, by their standard tags",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
-    "read-back ManagementOperationItem.recorded_at": "its journal gives no time: a migration",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
 }
 
@@ -57,16 +60,15 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection files/marks", "collection files/media", "collection files/references",
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
-    "collection management/admission-projections", "collection management/client-sign-ins",
-    "collection presence/activity", "collection presence/places",
+    "collection management/admission-projections",
+    "collection presence/activity",
     "collection system/queues",
-    "kind intake/approval", "kind intake/correction", "kind intake/event",
-    "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
+    "kind intake/correction", "kind intake/event",
+    "kind intake/name_reference", "kind intake/reading",
     "kind intake/refuse_reference", "kind intake/remove_reference",
-    "kind intake/roster_observation", "kind intake/stop", "kind intake/woken_utterance",
-    "kind management/grant", "kind management/profile",
+    "kind intake/roster_observation", "kind intake/woken_utterance",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
-    "kind management/rename_room", "kind management/retract", "kind management/suspend",
+    "kind management/rename_room", "kind management/suspend",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
 })
@@ -331,7 +333,9 @@ class _Reading:
         if "subject" not in fields and not self._excepted(f"subject {contract}/{kind}"):
             self._fault(where, f"what `{kind}` is about is its `subject`")
         for name, schema in fields.items():
+            before = len(self.faults)
             self._short_id(f"{where} {kind}", name, schema)
+            self._unless_excepted(f"length {contract}/{kind}.{name}", before)
             for shape in filter(None, self._refs(schema.get("items", schema))):
                 for inner, value in self._schemas[shape].get("properties", {}).items():
                     before = len(self.faults)

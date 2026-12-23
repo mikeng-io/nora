@@ -4,7 +4,7 @@
 
 | class | document | subject |
 |---|---|---|
-| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes |
+| design | [design/agenda/README.md](design/agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes, and the event an intention is about |
 | design | [design/agent/README.md](design/agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion |
 | design | [design/agent/assembly.md](design/agent/assembly.md) | context assembly, how every model-facing prompt is built from declared blocks |
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
@@ -92,7 +92,7 @@
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
-| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
+| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
 | design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it |

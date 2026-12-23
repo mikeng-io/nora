@@ -158,7 +158,7 @@ function Bring({ account, opened }: { account: Account; opened: (link: string) =
     const made = said.payload;
     if (said.outcome !== "complete") return said;
     // Told without a code, it lapsed before the answer came.
-    if (!made?.code || !made.until) return { outcome: "rejected", reason: "link_code_lapsed" };
+    if (!made || !("code" in made) || !made.code || !made.until) return { outcome: "rejected", reason: "link_code_lapsed" };
     showCode({ person: who, account: account.id, platform: account.platform, code: made.code, until: made.until, beside: client.getQueryData(q.links.queryKey)?.payload?.items.map((l) => l.id) ?? [] });
     return said;
   };
@@ -166,7 +166,7 @@ function Bring({ account, opened }: { account: Account; opened: (link: string) =
     let link: string | null | undefined;
     if (!(await giving.act(async (who) => {
       const said = await withProof(() => submit(DOOR, who, { kind: "link", subject: account.id, code: code.trim() }));
-      link = said.payload?.link;
+      if (said.payload && "link" in said.payload) link = said.payload.link;
       return said;
     }))) return;
     setCode("");
@@ -213,7 +213,7 @@ function Request({ link, next, linked }: { link: Link; next: boolean; linked: (o
     let state: string | null | undefined;
     await act(async (person) => {
       const said = await withProof(() => submit(DOOR, person, { kind, subject: id, revision }));
-      state = said.payload?.state;
+      if (said.payload && "state" in said.payload) state = said.payload.state;
       // Their yes is written down, and Nora goes on by herself.
       return kind === "approve_link" && said.outcome === "incomplete" ? { outcome: "incomplete", reason: "carried_on" } : said;
     });

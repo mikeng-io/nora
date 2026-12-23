@@ -69,7 +69,7 @@ chooses or widens its authority.
   without waiting on a writer ([cost](../api/conventions.md#what-a-request-may-cost)).
   A room with no recorded roster leaves the row out; a roster that is stale, partial
   or could not be read makes the read unavailable
-  ([roster synchronisation](../identity/access.md#roster-synchronisation),
+  ([roster synchronisation](../identity/registration.md#roster-synchronisation),
   [answers](../api/conventions.md#answers)).
 - A fact, trait or guess about a person other than the viewer never passes for a
   member, even when it is also about them; one about no person, any situation, a

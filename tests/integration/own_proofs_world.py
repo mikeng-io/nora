@@ -202,7 +202,8 @@ async def served(
         told: list[Change] = []
         at = proofs_at or (public_url, admin_url)
         cfg = SimpleNamespace(
-            identity=SimpleNamespace(managed=SimpleNamespace(fresh_proof_seconds=300)),
+            identity=SimpleNamespace(managed=SimpleNamespace(
+                fresh_proof_seconds=300, sign_in_providers=())),
             api=SimpleNamespace(public=SimpleNamespace(portal_origin=ORIGIN)),
             platforms=(("signal", SimpleNamespace(enabled=True)),
                        ("whatsapp", SimpleNamespace(enabled=False)),

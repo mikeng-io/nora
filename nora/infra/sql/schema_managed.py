@@ -25,6 +25,9 @@ MANAGED_PERSON = sa.Table(
               server_default=sa.func.now()),
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
+    # How often all of the person's client sign-ins were ended. An approval carries the count
+    # it was given at, and only one that carries the present count is accepted.
+    sa.Column("client_sign_ins_ended", sa.BigInteger, nullable=False, server_default="0"),
     sa.CheckConstraint(
         "lifecycle IN ('active','suspended')",
         name="ck_managed_person_lifecycle"),
@@ -170,6 +173,9 @@ MANAGED_OPERATION = sa.Table(
               server_default=sa.func.now()),
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
+    # The person who asked, NULL for a service or where nobody recorded it. No foreign key: the
+    # operator at the host may be nobody Nora knows.
+    sa.Column("actor", sa.Text, nullable=True),
     sa.CheckConstraint(
         "state IN ('pending','incomplete','complete','blocked')",
         name="ck_managed_operation_state"),
@@ -338,6 +344,20 @@ MANAGED_SCOPED_NAME = sa.Table(
 )
 
 
+# How a person chose to be drawn; what they left open is NULL. It is read only with a live
+# person's record, so a merge keeps the survivor's own.
+PERSON_LOOK = sa.Table(
+    "person_look", METADATA,
+    sa.Column("person_id", sa.Text, primary_key=True),
+    sa.Column("hue", sa.Double),
+    sa.Column("shape", sa.Text),
+    sa.Column("eyes", sa.Text),
+    sa.Column("mouth", sa.Text),
+    sa.Column("chosen_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.text("clock_timestamp()")),
+)
+
+
 RESOURCE_CHANNEL_OBSERVATION = sa.Table(
     "resource_channel_observation", METADATA,
     sa.Column("guild_id", sa.Text, primary_key=True),
@@ -345,4 +365,12 @@ RESOURCE_CHANNEL_OBSERVATION = sa.Table(
     sa.Column("name", sa.Text, nullable=False),
     sa.Column("retired", sa.Boolean, nullable=False),
     sa.Column("registered", sa.Boolean, nullable=False),
+)
+
+# When a server's channels were last listed whole: what makes its observations above
+# current for a process that has no listing of its own.
+RESOURCE_CHANNEL_LISTING = sa.Table(
+    "resource_channel_listing", METADATA,
+    sa.Column("guild_id", sa.Text, primary_key=True),
+    sa.Column("listed_at", sa.DateTime(timezone=True), nullable=False),
 )

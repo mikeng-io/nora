@@ -238,10 +238,10 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # Binding adapters and holder services share these verbs; this AST gate
         # cannot attribute them to one implementation and reports them unchecked.
         "account_for", "account_record", "accounts_for", "accounts_on",
-        "add_alias", "all_statements", "begin_commit",
+        "add_alias", "all_statements", "announce_client_sign_ins", "begin_commit",
         "bind_identifiers", "blocked_subjects", "bound_accounts", "canonical_person",
-        "challenge", "change", "clear_blocks", "consolidate",
-        "correlate_kratos", "decide", "drop_membership_support",
+        "challenge", "change", "clear_blocks", "client_sign_ins_ended", "consolidate",
+        "correlate_kratos", "decide", "drop_membership_support", "end_client_sign_ins",
         "expire", "former_persons", "hold_identity",
         "identifiers_of", "identity_held", "incomplete_operations", "latest_profile_operation",
         "mark_committed", "members_of", "memberships_for",
@@ -250,12 +250,13 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "record_for", "record_observation", "record_operation",
         "release_identity_hold", "revoke_binding", "scoped_name_for",
         "set_display_name", "set_lifecycle", "set_membership",
-        "set_scoped_name", "that_brought", "update_operation",
+        "set_scoped_name", "tell_in_force", "that_brought", "update_operation",
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
+        "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # A group's music's list change and its store share these with other stores.
@@ -279,9 +280,13 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SubagentBackend.cancel` is a `ComputeBackend` method, not a store's, and
         # shares its name with a store's.
         "cancel",
-        "revisions",
+        # The portal's record store answers a room's files by owner, and the cleaning of unsent
+        # files shares its sweep and its question with the message record's and the stories'.
+        "external_file_rows", "media_rows", "held_elsewhere", "revisions",
         # The graph embedding tick shares its name with other workers.
         "run_once",
+        # The stored channel directory answers the port the Discord directories answer.
+        "guild_channels", "listing_age", "parent_channel", "refresh",
         # `SqlObservationStore.current` shares the name with
         # `VersionManifest.current`, `WeatherSource.current` and the two
         # config watchers (`nora/config_reload.py`,
@@ -321,7 +326,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
 # own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
-        "account_links.py", "managed_identity.py", "statement_record.py",
+        "account_links.py", "managed_client_sign_ins.py", "managed_identity.py",
+        "statement_record.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",

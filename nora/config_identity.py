@@ -25,6 +25,8 @@ class ManagedOryConfig(BaseModel):
     deploy_ory: bool = Field(default=False, strict=True)
     kratos_admin_url: str = ""
     kratos_public_url: str = ""
+    # Hydra's private admin listener, the issuer of client sign-ins; empty: there are none.
+    hydra_admin_url: str = ""
     keto_read_url: str = ""
     keto_write_url: str = ""
     # Env-var names for optional bearer keys on the Ory listeners — never
@@ -51,7 +53,8 @@ class ManagedOryConfig(BaseModel):
                 raise ValueError(
                     f"[identity.managed] region and {name} are two ways to be let in: set one")
         host = rf"[a-z0-9]+\.execute-api\.{self.region}\.amazonaws\.com"
-        for name in ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url"):
+        for name in ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url",
+                     "hydra_admin_url"):
             address = getattr(self, name)
             if address and not address.startswith("https://"):
                 raise ValueError(f"[identity.managed] {name} must be https when region is set")
@@ -215,7 +218,9 @@ class IdentityBackendConfig(BaseModel):
                 f"[identity.managed] {missing} must name the private Ory "
                 "listeners when backend = \"managed\""
             )
-        for name, url in required.items():
+        given = required | ({"hydra_admin_url": self.managed.hydra_admin_url}
+                            if self.managed.hydra_admin_url else {})
+        for name, url in given.items():
             parsed = urlsplit(url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError(

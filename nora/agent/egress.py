@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr
-from ..memory import internal_corpus
+from ..memory import corpus_kept_from, internal_corpus, portal_corpus
 from .markdown import strip_markdown
 from .punctuation import undash
 
@@ -101,6 +101,7 @@ _COORD_PATTERNS = (
 _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PATTERNS))
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
+_EDGE_MARKS = " .,:;!?'\"\u2018\u2019\u201c\u201d\u2026"
 
 #: Variation selectors (U+FE00..U+FE0F and U+E0100..U+E01EF): they change how a
 #: glyph is drawn, never what it says.
@@ -208,17 +209,32 @@ def text_fragments(value: object) -> Iterator[str]:
 def internal_span(text: str, *, drawn: str | None = None) -> str | None:
     """Recognize a verbatim span of internal graph content from this pass. `drawn` is what a
     reader sees of `text`, where that is more than its Markdown removed."""
-    if not text:
-        return None
-    corpus = internal_corpus()
-    if not corpus:
+    return _exposed(text, internal_corpus(), drawn=drawn)
+
+
+def kept_from(text: str, *, location: bool, asked: str) -> str | None:
+    """Recognize a verbatim span of what this pass read and another group room, with location
+    enabled or not, may not hear. Words of the message that `asked` are the asker's to pass on."""
+    return _exposed(text, corpus_kept_from(location=location), own=asked)
+
+
+def kept_in_portal(text: str, *, but: str) -> str | None:
+    """Recognize a verbatim span of what this portal pass was shown, the words of `but` aside."""
+    return _exposed(text, portal_corpus(), own=but)
+
+
+def _exposed(
+    text: str, corpus: frozenset[str], *, drawn: str | None = None, own: str = "",
+) -> str | None:
+    if not text or not corpus:
         return None
     spans = _Spans((
         _normalize(_canonical(undash(form), split=True))
         for row in corpus for form in (row, strip_markdown(row))
     ), _MIN_SPAN)
+    theirs = _normalize(_canonical(undash(own), split=True))
     for form in (text, strip_markdown(text) if drawn is None else drawn):
-        if spans.first(_normalize(_canonical(undash(form), split=True))) is not None:
+        if spans.first(_normalize(_canonical(undash(form), split=True)), but=theirs) is not None:
             return "internal_exposure"
     return None
 
@@ -289,8 +305,9 @@ class _Spans:
             h[at:at + self._size] for h in self._haystacks
             for at in range(0, len(h) - self._size + 1, self._size))
 
-    def first(self, candidate: str) -> str | None:
-        """The first `min_span` window of `candidate` that a haystack holds verbatim."""
+    def first(self, candidate: str, *, but: str = "") -> str | None:
+        """The first `min_span` window of `candidate` that a haystack holds verbatim and `but` does
+        not, marks at its ends aside."""
         last, size = len(candidate) - self._min_span, self._size
         if last < 0 or not self._blocks:
             return None
@@ -301,7 +318,8 @@ class _Spans:
         for start in sorted(starts):
             span = candidate[start:start + self._min_span]
             if span not in refused:
-                if any(span in haystack for haystack in self._haystacks):
+                if span.strip(_EDGE_MARKS) not in but and any(
+                        span in haystack for haystack in self._haystacks):
                     return span
                 refused.add(span)
         return None

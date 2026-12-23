@@ -103,9 +103,9 @@ keto_read_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-read"
 keto_write_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-write"
 ```
 
-With `region`, every call Nora, her public door, `presence` and `analytics` make to Kratos and Keto
-carries the AWS signature of the role the process runs as, over its method, path, query, body and
-the headers Nora sets. She finds that role as she does
+With `region`, every call Nora, her public door, `presence` and `analytics` make to Kratos, Keto
+and Hydra carries the AWS signature of the role the process runs as, over its method, path, query,
+body and the headers Nora sets. She finds that role as she does
 [for files in S3](configuration.md#files-in-amazon-s3), and renews its keys before they end.
 
 - **What is refused.** `region` beside `kratos_admin_key_env` or `keto_key_env`, and an address
@@ -114,6 +114,7 @@ the headers Nora sets. She finds that role as she does
 - **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
   answer is unavailable, never that a person is signed out or unknown.
 - **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
+- **What is missing.** The stack runs no Hydra, so there are no client sign-ins.
 - **The first admin.** The two commands that
   [hand people over and make the first admin](../engineering/managed-identity-handoff.md) sign the
   same way when they are given `--region`, with a role that has `SignInAdminPolicy`.

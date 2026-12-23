@@ -84,9 +84,10 @@ async def _write(conn: Any, table: str, i: int) -> None:
             id=claim["id"], unit=claim["unit"], kind="claim", table_name="claim",
         ))
         await conn.execute(sa.insert(_table("claim")).values(claim))
-    if table == "intention_verdict":
+    if table in ("intention_verdict", "intention_stop"):
+        ended = {**ROWS["intention_verdict"](i), "ending": "dropped", **row}
         intention = dict(ROWS["intention"](i), id=row["intention_id"], state="ended",
-                         ending=row["ending"], ended_at=row["ended_at"])
+                         ending=ended["ending"], ended_at=ended["ended_at"])
         await conn.execute(sa.insert(_table("registry")).values(
             id=intention["id"], unit=intention["unit"], kind="intention", table_name="intention",
         ))
@@ -105,7 +106,8 @@ async def _write(conn: Any, table: str, i: int) -> None:
         "claim_support", "intention_verdict", "lesson_tally", "graph_exchange", "activity_session",
         "graph_deed",
     }
-    if table in aggregates | {"forget_request", "dispute", "watch_result", "activity_event"}:
+    if table in aggregates | {"forget_request", "dispute", "intention_stop", "watch_result",
+                              "activity_event"}:
         await conn.execute(sa.insert(_table("registry")).values(
             id=row["graph_id"], unit=row["unit"],
             kind="aggregate" if table in aggregates else "item", table_name=table,

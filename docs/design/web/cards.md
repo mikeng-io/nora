@@ -87,24 +87,32 @@ leads to a record and to nothing else.
 ## Offers
 
 An offer puts a fixed set of options to named people about one open intention. It
-is fixed when it is sent: changing an option is a new offer, which replaces it.
+is fixed when it is sent: changing an option is a new offer, which replaces it, and
+the old one names the new. A **choice** is between options of its own. An
+**invitation** asks who comes, and its options are always going, maybe and no.
 
 A **pick** is the person's own explicit item: they chose this option, of this
 offer, then. It needs no reading, because the option was settled before they
 chose it.
 
+- The question and the options pass the guards a [draft](#drafts) passes, for the room
+  of the matter, before the offer is made.
 - The picks of one offer fold into a current head, as the votes of a poll do
   ([observation](../cognition/observation.md#aggregates)). The intention's
   condition is a predicate over that head, such as *everyone asked has picked*, so
   code closes it with the head as witness. A pass interprets nothing.
 - A pick may be changed while the offer is open. The latest stands, and the
   earlier one is kept.
+- An offer is open while the intention that waits for it is, and until the time it was
+  given, if any. The thread of its matter carries it while it is open, however deep the
+  step it is about lies. A pick after that changes
+  nothing, and a person who may see the matter still reads what was picked.
 - A pick belongs to the room of the matter. The portal says who will see it before
   it is made. Only a person the offer is put to, who may speak there, can pick.
 - The portal shows a pick as recorded, which it is. What Nora does about it
   follows: a pick on an open intention is an
   [urgent](../cognition/observation.md#stimuli) stimulus, and a due intention
-  fires as any does.
+  fires as any does. The offer itself is Nora's own act and wakes nobody.
 - An answer given in chat, *let's do Harbour*, counts as that person's and nobody
   else's. The pass that reads it proposes the item as their choice of one option;
   code admits it only if they wrote it in the matter's room after the offer was
@@ -114,15 +122,36 @@ chose it.
 ## Drafts
 
 When someone asks Nora to tell a room something, she can show the words first. A
-draft is the exact text and the room it is for.
+draft is the exact text and the room it is for. Only the person who asked reads it.
+One asked for in the portal names the line that asked, so it is shown in its place.
+They see which room it is for, by name and network; a room without a name gets none.
 
 - Approving it is that person's instruction to send those words. The fire path
   delivers them unchanged, as a [relay](../identity/rooms.md#addressing-and-relay)
   attributed to the asker, after the guards run against the room as it then is.
 - No model runs between the approval and the send, so what was approved is what is
-  said. Any change makes a new draft.
-- An approval is used once and lapses with its draft. A refusal by a guard is
-  reported to the asker, never worked around.
+  said. Any change makes a new draft, and the one it replaces can no longer be
+  approved. One person has at most one draft waiting for a room, wherever they asked.
+- What Nora read to write the words is known only to the pass that wrote them. So
+  when the draft is made, the words are held against the rows of memory that pass
+  read, quoted as written, by what the room they go to may hear: nothing internal,
+  nothing from a direct room, and nothing of a location where the room has none.
+  The asker reads the rest before approving it. What the asker wrote in the
+  message that asked is theirs to pass on. Before they leave only what
+  the words show by themselves is asked again: doctrine, identifiers and the room.
+- Saying the same words there another way, as when the asker tells Nora in chat to
+  send them, ends the draft. When it is not known whether they were said that way, the
+  draft reads as not known too, so that approving it later cannot say them twice.
+- An approval is used once and lapses with its draft. A draft lapses when it was not
+  approved in time. An approved one that could not leave soon after is reported as not
+  sent: words are never said long after they were meant.
+- The asker's right to speak in the room is asked when they approve and again before
+  the words leave.
+- A refusal by a guard is reported to the asker, never worked around. Once a send has
+  begun, only proof that nothing left makes it a refusal. Any other end is reported as
+  not known, and is not tried again.
+- A draft rests on the message that asked for it. Forgetting that message removes a
+  draft that still waits. One that has ended is kept for 30 days.
 - The card shows the words as the room hears them, with the asker's name, and what
   became of them. One that may have arrived is never offered again.
 

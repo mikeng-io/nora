@@ -1,5 +1,5 @@
-"""`[cards]`: whether Nora may put a card beside her words in the portal, where the public API
-serves it (docs/design/web/cards.md)."""
+"""`[cards]`: whether Nora may put a card beside her words in the portal, and words to approve and
+choices to answer to people there, where the public API serves them (docs/design/web/cards.md)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ class CardsConfig(BaseModel):
 
 
 def check_cards(cards: CardsConfig, *, public_api: bool) -> None:
-    """Refuse cards nobody could see: the public API alone serves them."""
+    """Refuse cards nobody could see or answer: the public API alone serves them."""
     if cards.enabled and not public_api:
-        raise ValueError("[cards] enabled needs [api.public] enabled: nobody could see a card")
+        raise ValueError(
+            "[cards] enabled needs [api.public] enabled: no card would be seen, no draft approved")

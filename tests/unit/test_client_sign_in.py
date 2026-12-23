@@ -24,19 +24,19 @@ from aiohttp.test_utils import TestClient, TestServer
 from nora.app.api import build_public_door
 from nora.clients.login import _file_for, _save, run_logout, signed_in_token
 from nora.domain.api import Caller, CallerKind
-from nora.domain.authentication import ConsentRequest
-from nora.domain.managed import Outcome, complete
+from nora.domain.authentication import Approval, ConsentRequest
+from nora.domain.managed import ManagedPerson, Outcome, PersonLifecycle, complete
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, register_issuer_hand_offs
-from nora.people.app.client_sign_in import DEVICE_GRANT, approvable
+from nora.people.app.client_sign_in import DEVICE_GRANT, approvable, decide_consent
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
 
 COMMAND_LINE = ConsentRequest(
-    subject="person_alpha", client_id="cli-1", client_name="nora command line",
-    scopes=("offline_access",), audience=("https://nora.example",),
+    request_id="consent-1", subject="person_alpha", client_id="cli-1",
+    client_name="nora command line", scopes=("offline_access",), audience=("https://nora.example",),
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
 
 
@@ -208,12 +208,15 @@ async def test_an_approval_whose_fresh_proof_cannot_be_checked_is_unavailable_an
         return await handler(request)
 
     # Nobody has a session here, so whether the proof is fresh is unknown.
-    fresh_proof = FreshProof(bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+    bindings = FakeBindingStore()
+    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
+    fresh_proof = FreshProof(bindings=bindings, sessions=FakeSessionAuthority(),
                              statements=FakeStatementRecord(),
                              window=timedelta(minutes=5))
     app = web.Application(middlewares=[signed_in])
     register_issuer_hand_offs(app, issuer=issuer, fresh_proof=fresh_proof,  # type: ignore[arg-type]
-                              portal_origin=portal, audience="https://nora.example")
+                              portal_origin=portal, audience="https://nora.example",
+                              bindings=bindings)
     async with TestClient(TestServer(app)) as client:
         answer = await client.post(
             "/v1/sign-in/issuer/decision", headers={"Origin": portal},
@@ -229,3 +232,24 @@ def test_a_public_door_with_an_issuer_needs_a_fresh_proof_window() -> None:
             sessions=FakeSessionAuthority(), portal_origin="https://portal.example",
             issuer=_Waiting(), issuer_url="https://issuer.example",  # type: ignore[arg-type]
             resource_url="https://nora.example")
+
+
+async def test_an_ending_while_the_proof_is_checked_outdates_the_approval() -> None:
+    bindings, given = FakeBindingStore(), []
+    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
+
+    class Recording(_Waiting):
+        async def accept_consent(self, *, approval: Approval, **_: object) -> tuple[Outcome, str]:
+            given.append(approval)
+            return complete(), "https://issuer.example/next"
+
+    async def ended_meanwhile(_caller: Caller) -> None:
+        await bindings.end_client_sign_ins("person_alpha")
+
+    await decide_consent(
+        Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1"),
+        challenge="c", client_id=COMMAND_LINE.client_id, approve=True,
+        issuer=Recording(),  # type: ignore[arg-type]
+        audience="https://nora.example", missing_step=ended_meanwhile, bindings=bindings)
+    assert [a.ended for a in given] == [0]
+    assert await bindings.client_sign_ins_ended("person_alpha") == 1

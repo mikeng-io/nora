@@ -89,6 +89,10 @@ statements.
 - Moving along the choices with the keyboard changes nothing. Only choosing one does.
 - On the way to what was chosen nothing is allowed that was not before and will not be after:
   denies are written first and lifted last.
+- What is chosen is changed only if it still stands as the page showed it. Where somebody else
+  changed it meanwhile, the page says so and shows how it is now.
+- [Nobody is locked out](../identity/access.md#nobody-is-locked-out): the page says why it cannot be
+  done, and asks again before somebody gives up their own last management action.
 - Where somebody cannot be given a management action yet, because they have no
   [proof](sign-in.md#fresh-proof) strong enough for one, the page says what they lack. What they
   already hold can still be taken back.

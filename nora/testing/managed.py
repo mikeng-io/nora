@@ -58,6 +58,9 @@ from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
 
+#: When every operation here was recorded.
+RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
 
 class FakeBindingStore(BindingStore):
     """In-memory bindings with switchable outages."""
@@ -75,6 +78,8 @@ class FakeBindingStore(BindingStore):
         self.operations: dict[str, OperationRecord] = {}
         self.scoped_names: dict[tuple[str, Scope], tuple[str, str]] = {}
         self.observations: dict[tuple[str, str, Scope], SourceObservation] = {}
+        self.sign_ins_ended: dict[str, int] = {}
+        self.announced: list[str] = []
         self.down = False
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
@@ -345,7 +350,22 @@ class FakeBindingStore(BindingStore):
             display_name=person.display_name,
             revision=person.revision + 1, registered_at=person.registered_at,
         )
+        if lifecycle is PersonLifecycle.SUSPENDED:
+            await self.end_client_sign_ins(person_id)
         return complete()
+
+    async def end_client_sign_ins(self, person_id: str) -> Outcome:
+        self._up()
+        self.sign_ins_ended[person_id] = self.sign_ins_ended.get(person_id, 0) + 1
+        return complete()
+
+    async def client_sign_ins_ended(self, person_id: str) -> int | None:
+        self._up()
+        return self.sign_ins_ended.get(person_id, 0) if person_id in self.people else None
+
+    async def announce_client_sign_ins(self, person_id: str) -> None:
+        self._up()
+        self.announced.append(person_id)
 
     async def set_display_name(
         self, *, person_id: str, display_name: str
@@ -398,7 +418,7 @@ class FakeBindingStore(BindingStore):
             state=AccountState.REVOKED, label=held.label,
             revision=held.revision + 1,
         )
-        return complete()
+        return await self.end_client_sign_ins(held.person_id)
 
     async def set_membership(
         self, *, person_id: str, scope: Scope,
@@ -538,7 +558,7 @@ class FakeBindingStore(BindingStore):
         self._up()
         existing = self.operations.get(record.operation_id)
         if existing is None:
-            self.operations[record.operation_id] = record
+            self.operations[record.operation_id] = replace(record, recorded_at=RECORDED_AT)
             return complete()
         if existing.kind != record.kind or existing.snapshot != record.snapshot:
             raise OperationConflictError(
@@ -554,7 +574,10 @@ class FakeBindingStore(BindingStore):
         self._up()
         if record.operation_id not in self.operations:
             return denied("absent")
-        self.operations[record.operation_id] = record
+        # As the table does: who asked, and when, are written once.
+        held = self.operations[record.operation_id]
+        self.operations[record.operation_id] = replace(
+            record, actor=held.actor, recorded_at=held.recorded_at)
         return complete()
 
     async def incomplete_operations(self) -> tuple[OperationRecord, ...]:

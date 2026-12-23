@@ -1,14 +1,16 @@
 ---
 class: design
-subject: "the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications"
+subject: "the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications"
 owns:
   - asked about: "the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text"
   - answer: "where the answer a person's portal message is owed stands: waiting, working, answered, ended, or unknown when it cannot be read"
   - progress: "which step a running pass is at, named in plain words and never with its content"
+  - notified device: "a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it"
 area: web
 links:
   - {to: docs/design/identity/direct-messages.md, rel: uses}
   - {to: docs/design/conversation/README.md, rel: uses}
+  - {to: docs/design/media/custody.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
 ---
 
@@ -54,6 +56,30 @@ appears in it, and nothing said in it is sent there.
   wrote.
 - The portal opens no group conversation. Nora reaches a group from here only by a
   relay or an approved [draft](cards.md#drafts).
+
+## Pictures, files and voice
+
+A message may carry files: pictures, videos, sounds, documents and voice notes, in the
+order they were chosen, with words or without. Each is [sent
+in](../media/custody.md#sent-in-through-the-portal) first, under a key its sender makes,
+and the message names those keys.
+
+- **One write.** The line, its files and the turn it is owed are recorded together, so a
+  line never names a file that did not come. A file goes with one line; its key is then
+  spent.
+- **A key is its sender's own.** One that somebody else sent is an unknown key, and a
+  message that names it is *rejected* and records nothing.
+- **She reads them as from any chat.** Once the turn has the room's slot, the files go through the
+  one [reading](../media/comprehension.md) every platform's media goes through, and a voice
+  note's words are there before she answers. Of a photo she has a [copy without its
+  place](../media/custody.md#sent-in-through-the-portal). A turn taken up again reads nothing twice. A
+  file she cannot read is a file she says she cannot read: the message keeps its answer.
+- **She answers the same way.** A picture or a clip of hers is taken into custody and named
+  by her line, which is its delivery. One that cannot be kept is not written.
+- **The holder alone sees them.** A line is read with its files, each with its kind, name,
+  type, size and measures. The bytes are asked for apart, and whose room it is and whether
+  the line is still shown are asked again before they go out. Nobody else learns that there
+  is a file.
 
 ## Where it is open
 
@@ -169,3 +195,29 @@ A person may let a device be notified when Nora writes to the portal and they ar
 not looking. The notice says that she wrote, never what. It leads to the open
 conversation, where the message is read through the ordinary path. A notice is not a delivery and settles
 nothing; a device that cannot be notified loses no message.
+
+- **A device is one browser of one session**, and is told only while that session
+  lives. Its person alone reads it, adds it with [fresh proof](sign-in.md#fresh-proof)
+  and removes it. The same browser added again is the same device. A browser that changes hands
+  is told for whoever added it last. Where Nora ends a session she forgets its device with it, and
+  a regular look forgets the others.
+- **A browser may renew its address by itself**, with nobody there to prove anything. It may do so
+  only for the device of its own session, which gives nobody more than adding it did.
+- **Looking is an open connection.** The portal holds its [live
+  connection](../api/conventions.md#live-changes) only while its page is looked at. The
+  door stores that a person holds one while notifications are on. A line written meanwhile owes
+  their devices nothing, and Nora asks once more before she notifies.
+- **Nora sends it, not the door**, as a [deterministic
+  notification](../cognition/acts.md): no model takes part. What is owed is found from the
+  line she recorded, so a restart in between loses nothing. Several lines at once are one notice,
+  and a line older than an hour is not told any more.
+- **A line is never told twice on one device.** A try is recorded before it is made. It is
+  made again, a few times at most, only when the push service certainly took nothing.
+- **What leaves is that a device got a notice** from this portal's address, and when. The maker of the browser runs its push
+  service and learns that much. The notice is empty: no word, name, room or count, so
+  there is nothing in it to seal.
+- **She calls only the address a browser registered**, under the rules for any address from
+  outside: no private network, and no redirect followed.
+- **It is off until the installation turns it on**, with a key pair of its own made at the
+  host. What the [installation offers](../api/contracts.md#reading) gives the public half, which
+  a browser registers for, and none while it is off.

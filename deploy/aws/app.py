@@ -44,19 +44,23 @@ files.policy.apply_removal_policy(  # the rule that asks for TLS
 in_this_account = {"StringEquals": {"aws:ResourceAccount": stack.account}}
 
 
-def rights(name: str, *on_a_file: str) -> iam.ManagedPolicy:
-    """List the bucket, and do `on_a_file` to what is in it. CDK's own grants give more."""
+def rights(name: str, on_the_bucket: list[str], on_a_file: list[str]) -> iam.ManagedPolicy:
+    """`on_the_bucket`, and `on_a_file` to what is in it. CDK's own grants give more."""
     return iam.ManagedPolicy(stack, name, statements=[
         iam.PolicyStatement(
-            actions=["s3:ListBucket"], resources=[files.bucket_arn], conditions=in_this_account),
+            actions=on_the_bucket, resources=[files.bucket_arn], conditions=in_this_account),
         iam.PolicyStatement(
-            actions=list(on_a_file), resources=[files.arn_for_objects("*")],
+            actions=on_a_file, resources=[files.arn_for_objects("*")],
             conditions=in_this_account),
     ])
 
 
-write = rights("FilesWrite", "s3:GetObject", "s3:PutObject", "s3:DeleteObject")
-read = rights("FilesRead", "s3:GetObject")
+write = rights(
+    "FilesWrite", ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
+    ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"])
+door = rights(
+    "FilesDoor", ["s3:ListBucket"],
+    ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"])
 
 CfnOutput(stack, "ConfigToml", value=f"""\
 [media.rustfs]
@@ -66,7 +70,7 @@ bucket = "{files.bucket_name}"
 """, description="What goes into config.toml, in place of any [media.rustfs] already there.")
 CfnOutput(stack, "WritePolicy", value=write.managed_policy_arn,
           description="Attach it to the role Nora runs as.")
-CfnOutput(stack, "ReadPolicy", value=read.managed_policy_arn,
+CfnOutput(stack, "DoorPolicy", value=door.managed_policy_arn,
           description="Attach it to the role of the public door, if it has its own.")
 
 # --- Sign-in: Ory Kratos and Keto, in one task that only signed calls reach.

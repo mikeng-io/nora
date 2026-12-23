@@ -302,6 +302,8 @@ _INPUT_EXEMPT = {
         "an index node's searchable text (60 §2), stored, never a model input",
     ("nora/infra/sql/memory_index.py", "_project_character", "text"):
         "an index node's searchable text (60 §2), stored, never a model input",
+    ("nora/conversation/adapters/drafts_store.py", "_draft", "text"):
+        "a draft read from its table, for its asker and the send they approve",
 }
 
 

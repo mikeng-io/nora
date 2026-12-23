@@ -100,6 +100,173 @@
     "title": "AccountItem",
     "type": "object"
    },
+   "ApprovalOperationItem": {
+    "description": "One approval of the draft `subject`, or why it changed nothing. `state` is how the draft\nstands now, null where there is no such draft of the caller's.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "approval",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_draft",
+         "draft_not_waiting",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "waiting",
+         "approved",
+         "sent",
+         "lapsed",
+         "refused",
+         "uncertain"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "State"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "ApprovalOperationItem",
+    "type": "object"
+   },
+   "Attached": {
+    "additionalProperties": false,
+    "description": "A file sent with a message, by the key it was put under at `PUT /v1/files/blobs/{key}`.\n`voice` says it was spoken into the client as a voice note, not picked as a file.",
+    "properties": {
+     "key": {
+      "format": "uuid",
+      "title": "Key",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "voice": {
+      "default": false,
+      "title": "Voice",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "title": "Attached",
+    "type": "object"
+   },
+   "BlobRef": {
+    "description": "The bytes of a file: the key they are read or sent under, their SHA-256 in hex, their type\nand size, and how large a picture is as it is seen.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In pixels; null when it is no picture, or unknown.",
+      "title": "Height"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In pixels; null when it is no picture, or unknown.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "BlobRef",
+    "type": "object"
+   },
    "ChangeItem": {
     "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
     "properties": {
@@ -365,6 +532,112 @@
      "sent_at"
     ],
     "title": "ClaimSource",
+    "type": "object"
+   },
+   "ClientSignInItem": {
+    "description": "One client the asking person let call Nora for them: no token and nothing of the device.",
+    "properties": {
+     "approved_at": {
+      "format": "date-time",
+      "title": "Approved At",
+      "type": "string"
+     },
+     "claimed_name": {
+      "description": "What the client called itself when it was approved: its own claim.",
+      "title": "Claimed Name",
+      "type": "string"
+     },
+     "current": {
+      "description": "Whether this answer was asked for through it.",
+      "title": "Current",
+      "type": "boolean"
+     },
+     "id": {
+      "description": "Names it in `end_session`, which ends it.",
+      "title": "Id",
+      "type": "string"
+     },
+     "kinds": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "files.archive",
+          "files.delete",
+          "files.publish",
+          "files.restore",
+          "files.revise",
+          "intake.approval",
+          "intake.dispute",
+          "intake.forget",
+          "intake.message",
+          "intake.pick",
+          "intake.remove_place",
+          "intake.rename_place",
+          "intake.save_place",
+          "intake.stop",
+          "management.add_notified_device",
+          "management.add_proof",
+          "management.approve_link",
+          "management.end_session",
+          "management.grant",
+          "management.link",
+          "management.link_code",
+          "management.profile",
+          "management.refuse_link",
+          "management.remove_notified_device",
+          "management.remove_proof",
+          "management.renew_notified_device",
+          "management.retract",
+          "management.turn_off_recognition",
+          "management.turn_off_social_reading",
+          "management.turn_on_recognition",
+          "management.turn_on_social_reading",
+          "management.unlink",
+          "music.add",
+          "music.go_past",
+          "music.pause",
+          "music.play_on",
+          "music.put_next",
+          "music.remove",
+          "music.report",
+          "music.resume",
+          "music.stop_on"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The `contract.kind` operations it may submit. Null: every one the person may.",
+      "title": "Kinds"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Not recorded by the issuer: always null.",
+      "title": "Last Used At"
+     }
+    },
+    "required": [
+     "id",
+     "claimed_name",
+     "kinds",
+     "approved_at",
+     "current"
+    ],
+    "title": "ClientSignInItem",
     "type": "object"
    },
    "Coordinate": {
@@ -854,6 +1127,143 @@
      "author"
     ],
     "title": "DocumentRevisionItem",
+    "type": "object"
+   },
+   "DraftItem": {
+    "description": "Words Nora proposes to say in a room for the caller. The room hears `said_as: text`.\n`text` is null where Nora may not say it, `room` where the caller may not view the room.",
+    "properties": {
+     "approved_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Approved At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "made_at": {
+      "format": "date-time",
+      "title": "Made At",
+      "type": "string"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message"
+     },
+     "platform": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Platform"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "expired",
+         "replaced",
+         "said",
+         "not_allowed",
+         "guard",
+         "unreachable"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "said_as": {
+      "title": "Said As",
+      "type": "string"
+     },
+     "settled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Settled At"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "approved",
+       "sent",
+       "lapsed",
+       "refused",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "text",
+     "said_as",
+     "room",
+     "platform",
+     "state",
+     "made_at",
+     "until"
+    ],
+    "title": "DraftItem",
     "type": "object"
    },
    "ExportBlobRef": {
@@ -1493,15 +1903,32 @@
     "type": "object"
    },
    "IdentityItem": {
-    "description": "The asking person's canonical identity record. `recognition` and `social_reading` are the\nholder's alone: on their own record each is present, null when it could not be read;\nelsewhere it is absent.",
+    "description": "One person the caller may see; `self` marks the caller, and `look` is null until that\nperson chose one. `recognition` and `social_reading` are the holder's alone: on their own\nrecord each is present, null when it could not be read; elsewhere it is absent.",
     "properties": {
      "id": {
       "title": "Id",
       "type": "string"
      },
+     "look": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LookItem"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "name": {
-      "title": "Name",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
      },
      "recognition": {
       "anyOf": [
@@ -1513,6 +1940,10 @@
        }
       ],
       "default": null
+     },
+     "self": {
+      "title": "Self",
+      "type": "boolean"
      },
      "social_reading": {
       "anyOf": [
@@ -1529,7 +1960,9 @@
     },
     "required": [
      "id",
-     "name"
+     "name",
+     "self",
+     "look"
     ],
     "title": "IdentityItem",
     "type": "object"
@@ -1554,22 +1987,47 @@
       "description": "How far back the map goes: a position is kept for so long. Null while no positions are read.",
       "title": "Map Seconds"
      },
+     "notification_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What a browser registers for, as its `applicationServerKey`, to be told that Nora wrote: base64url without padding. Null while devices are not told.",
+      "title": "Notification Key"
+     },
      "timezone": {
       "description": "The IANA name of the zone that Nora's days are in.",
       "title": "Timezone",
       "type": "string"
+     },
+     "uploads": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Uploads"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while no files are taken in."
      }
     },
     "required": [
      "id",
      "timezone",
-     "map_seconds"
+     "map_seconds",
+     "notification_key",
+     "uploads"
     ],
     "title": "InstallationItem",
     "type": "object"
    },
    "IntakeOperationItem": {
-    "description": "One recorded dispute or forget: echoed ids, its outcome and why it applied nothing.",
+    "description": "One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing.",
     "properties": {
      "id": {
       "title": "Id",
@@ -1578,7 +2036,8 @@
      "kind": {
       "enum": [
        "dispute",
-       "forget"
+       "forget",
+       "stop"
       ],
       "title": "Kind",
       "type": "string"
@@ -1597,6 +2056,16 @@
         "enum": [
          "no_such_claim",
          "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "enum": [
+         "no_such_thread",
+         "already_ended",
+         "owed_to_someone_else",
+         "owed_to_no_one_person",
+         "being_delivered"
         ],
         "type": "string"
        },
@@ -1820,8 +2289,103 @@
     "title": "LinkSideItem",
     "type": "object"
    },
+   "LookItem": {
+    "additionalProperties": false,
+    "description": "How a person chose to be drawn, `hue` in degrees. What is null they left open.",
+    "properties": {
+     "eyes": {
+      "anyOf": [
+       {
+        "enum": [
+         "pupils",
+         "small",
+         "big_pupils",
+         "sparkle",
+         "happy",
+         "calm",
+         "sleepy",
+         "wink",
+         "look_up",
+         "tall_pupils"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Eyes"
+     },
+     "hue": {
+      "anyOf": [
+       {
+        "exclusiveMaximum": 360,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hue"
+     },
+     "mouth": {
+      "anyOf": [
+       {
+        "enum": [
+         "smile",
+         "smile_open",
+         "grin",
+         "line",
+         "smirk",
+         "cat",
+         "open",
+         "tongue",
+         "teeth",
+         "big_smile"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mouth"
+     },
+     "shape": {
+      "anyOf": [
+       {
+        "enum": [
+         "circle",
+         "squircle",
+         "soft_square",
+         "blob",
+         "pebble",
+         "bean",
+         "hexagon",
+         "wide",
+         "tall"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shape"
+     }
+    },
+    "required": [
+     "hue",
+     "shape",
+     "eyes",
+     "mouth"
+    ],
+    "title": "LookItem",
+    "type": "object"
+   },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason only. A choice\nhas no subject.",
+    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and\na profile have no subject. An incomplete change of access is finished by Nora, never sent\nagain; one refused as `no_second_factor` is not recorded, so its id may be.",
     "properties": {
      "code": {
       "anyOf": [
@@ -1847,13 +2411,16 @@
        "turn_on_recognition",
        "turn_off_social_reading",
        "turn_on_social_reading",
+       "profile",
        "link_code",
        "link",
        "approve_link",
        "refuse_link",
        "unlink",
        "add_proof",
-       "remove_proof"
+       "remove_proof",
+       "grant",
+       "retract"
       ],
       "title": "Kind",
       "type": "string"
@@ -1874,6 +2441,7 @@
      "outcome": {
       "enum": [
        "complete",
+       "denied",
        "rejected",
        "incomplete",
        "unavailable",
@@ -1901,7 +2469,15 @@
          "account_brought_in",
          "no_such_proof",
          "last_proof",
-         "proof_refused"
+         "proof_refused",
+         "not_allowed",
+         "no_second_factor",
+         "own_management",
+         "no_such_subject",
+         "invalid_statement",
+         "subject_without_second_factor",
+         "last_administrator",
+         "own_last_management_action"
         ],
         "type": "string"
        },
@@ -1911,6 +2487,31 @@
       ],
       "default": null,
       "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
      },
      "state": {
       "anyOf": [
@@ -1928,6 +2529,29 @@
       "default": null,
       "description": "`approve_link`: `waiting` for the other side, or `linked`.",
       "title": "State"
+     },
+     "still": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "speak",
+          "view",
+          "direct",
+          "manage_members",
+          "manage_grants",
+          "delegate"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Still"
      },
      "subject": {
       "anyOf": [
@@ -2044,20 +2668,51 @@
     "type": "object"
    },
    "MessageAttachment": {
-    "description": "A file held for a line, by content key; the bytes are the `media` contract's.",
+    "description": "A file held for a line. Its bytes are read at `GET /v1/files/blobs/{key}`, by whoever the\nline is shown to and nobody else, as the type they prove to be.",
     "properties": {
-     "key": {
-      "title": "Key",
+     "blob": {
+      "$ref": "#/components/schemas/BlobRef"
+     },
+     "id": {
+      "title": "Id",
       "type": "string"
      },
-     "media_type": {
-      "title": "Media Type",
+     "kind": {
+      "description": "`voice` was spoken as a voice note; a `file` is only ever a download.",
+      "enum": [
+       "image",
+       "video",
+       "audio",
+       "voice",
+       "file"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As its sender named it; null when it has none that may be shown.",
+      "title": "Name"
+     },
+     "sent_at": {
+      "format": "date-time",
+      "title": "Sent At",
       "type": "string"
      }
     },
     "required": [
-     "key",
-     "media_type"
+     "id",
+     "kind",
+     "sent_at",
+     "blob"
     ],
     "title": "MessageAttachment",
     "type": "object"
@@ -2662,6 +3317,254 @@
     "title": "MusicSongItem",
     "type": "object"
    },
+   "NotifiedDeviceItem": {
+    "description": "One of the asking person's browsers that is told when Nora writes to the portal and\nnobody looks at it, while its `session` lives. `current` is the one that asks.",
+    "properties": {
+     "added_at": {
+      "format": "date-time",
+      "title": "Added At",
+      "type": "string"
+     },
+     "current": {
+      "title": "Current",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "session": {
+      "title": "Session",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "label",
+     "session",
+     "added_at",
+     "current"
+    ],
+    "title": "NotifiedDeviceItem",
+    "type": "object"
+   },
+   "NotifiedDeviceOperationItem": {
+    "description": "One recorded change of the person's devices; `subject` is the device's id.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "add_notified_device",
+       "renew_notified_device",
+       "remove_notified_device"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_device",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "NotifiedDeviceOperationItem",
+    "type": "object"
+   },
+   "OfferItem": {
+    "description": "A fixed set of options Nora put to `people` about one matter. Those of them who may speak\nin `room` pick one until it closes, and may change it until then: `mine` is the caller's.",
+    "properties": {
+     "can_pick": {
+      "title": "Can Pick",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "intention": {
+      "title": "Intention",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "choice",
+       "invitation"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "mine": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Mine"
+     },
+     "options": {
+      "items": {
+       "$ref": "#/components/schemas/OfferOption"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     },
+     "replacement": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Replacement"
+     },
+     "room": {
+      "$ref": "#/components/schemas/RoomRef"
+     },
+     "state": {
+      "enum": [
+       "open",
+       "closed",
+       "replaced"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Until"
+     }
+    },
+    "required": [
+     "id",
+     "intention",
+     "question",
+     "options",
+     "people",
+     "room",
+     "kind",
+     "state",
+     "can_pick"
+    ],
+    "title": "OfferItem",
+    "type": "object"
+   },
+   "OfferOption": {
+    "description": "One option and the `people` who picked it. `label` is null where Nora may not say it.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "label",
+     "people"
+    ],
+    "title": "OfferOption",
+    "type": "object"
+   },
    "OperationOutcome": {
     "description": "Closed set of outcomes for every API operation.",
     "enum": [
@@ -2824,6 +3727,45 @@
     "title": "PagePayload[ClaimItem]",
     "type": "object"
    },
+   "PagePayload_ClientSignInItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ClientSignInItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ClientSignInItem]",
+    "type": "object"
+   },
    "PagePayload_DocumentItem_": {
     "properties": {
      "complete": {
@@ -2900,6 +3842,45 @@
      "complete"
     ],
     "title": "PagePayload[DocumentRevisionItem]",
+    "type": "object"
+   },
+   "PagePayload_DraftItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DraftItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[DraftItem]",
     "type": "object"
    },
    "PagePayload_ExportItem_": {
@@ -3253,6 +4234,84 @@
     "title": "PagePayload[MusicSongItem]",
     "type": "object"
    },
+   "PagePayload_NotifiedDeviceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/NotifiedDeviceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[NotifiedDeviceItem]",
+    "type": "object"
+   },
+   "PagePayload_OfferItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OfferItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OfferItem]",
+    "type": "object"
+   },
    "PagePayload_PersonItem_": {
     "properties": {
      "complete": {
@@ -3290,6 +4349,84 @@
      "complete"
     ],
     "title": "PagePayload[PersonItem]",
+    "type": "object"
+   },
+   "PagePayload_PersonRef_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PersonRef]",
+    "type": "object"
+   },
+   "PagePayload_PlaceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PlaceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PlaceItem]",
     "type": "object"
    },
    "PagePayload_PositionItem_": {
@@ -3976,6 +5113,301 @@
     "title": "PersonRef",
     "type": "object"
    },
+   "PickOperationItem": {
+    "description": "One pick of the offer `subject`, or why it changed nothing.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pick",
+      "title": "Kind",
+      "type": "string"
+     },
+     "option": {
+      "title": "Option",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_offer",
+         "not_asked",
+         "offer_closed",
+         "no_such_option",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "option",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "PickOperationItem",
+    "type": "object"
+   },
+   "PlaceCoordinate": {
+    "additionalProperties": false,
+    "description": "Where a saved place is: the place's own point, never a person's position.",
+    "properties": {
+     "latitude": {
+      "maximum": 90,
+      "minimum": -90,
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "maximum": 180,
+      "minimum": -180,
+      "title": "Longitude",
+      "type": "number"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude"
+    ],
+    "title": "PlaceCoordinate",
+    "type": "object"
+   },
+   "PlaceItem": {
+    "description": "A place somebody saved lies in `unit`; one the provider holds has a `room` that stands for\nits location circle, and `people` whose home it is. `saved_by` is null for the provider's and\nonce whoever saved it left the unit. `revision` is there for whoever may remove it.",
+    "properties": {
+     "coordinate": {
+      "$ref": "#/components/schemas/PlaceCoordinate"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "home",
+       "saved"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "radius_m": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Radius M"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "saved_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Saved At"
+     },
+     "saved_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "people",
+     "coordinate"
+    ],
+    "title": "PlaceItem",
+    "type": "object"
+   },
+   "PlaceOperationItem": {
+    "description": "How an operation on a place ended. `subject` is the place, the new one after a save, and\n`revision` the place's own as it stands, for a caller who may change it.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "save_place",
+       "rename_place",
+       "remove_place"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "denied",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_unit",
+         "no_such_place",
+         "name_taken",
+         "not_yours",
+         "stale_revision",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Revision"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "PlaceOperationItem",
+    "type": "object"
+   },
    "PlaceRef": {
     "additionalProperties": false,
     "description": "A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora\nknows only the street.",
@@ -4050,6 +5482,10 @@
       "title": "Resource",
       "type": "string"
      },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -4069,7 +5505,8 @@
      "effect",
      "sources",
      "since",
-     "in_force"
+     "in_force",
+     "revision"
     ],
     "title": "PlacedStatementItem",
     "type": "object"
@@ -4944,6 +6381,10 @@
       "title": "In Force",
       "type": "boolean"
      },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -4975,7 +6416,8 @@
      "effect",
      "sources",
      "since",
-     "in_force"
+     "in_force",
+     "revision"
     ],
     "title": "StatementItem",
     "type": "object"
@@ -5312,6 +6754,10 @@
    "ThreadDetail": {
     "description": "A thread with what it rests on and what happened.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "asserted_at": {
       "anyOf": [
        {
@@ -5329,6 +6775,17 @@
       "format": "date-time",
       "title": "Changed At",
       "type": "string"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "ended_at": {
       "anyOf": [
@@ -5354,6 +6811,17 @@
       ],
       "default": null,
       "title": "Ending"
+     },
+     "event": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadEvent"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "happened": {
       "items": {
@@ -5413,6 +6881,17 @@
       "default": null,
       "title": "Next Delivery At"
      },
+     "offer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/OfferItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -5458,6 +6937,14 @@
       "title": "State",
       "type": "string"
      },
+     "stoppable": {
+      "title": "Stoppable",
+      "type": "boolean"
+     },
+     "stopped": {
+      "title": "Stopped",
+      "type": "boolean"
+     },
      "text": {
       "anyOf": [
        {
@@ -5478,20 +6965,117 @@
     "required": [
      "id",
      "unit",
+     "anchor",
      "kind",
      "state",
      "people",
      "next",
      "changed_at",
+     "stoppable",
+     "stopped",
      "rests_on",
      "happened"
     ],
     "title": "ThreadDetail",
     "type": "object"
    },
+   "ThreadEvent": {
+    "description": "When and where it takes place, only as Nora was told: what nobody said is null. It has\n`since`, or `date` when no hour is known, or neither when only the place is.",
+    "properties": {
+     "created_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The person who asked for it."
+     },
+     "date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The day, when no hour is known.",
+      "title": "Date"
+     },
+     "part_of_day": {
+      "anyOf": [
+       {
+        "enum": [
+         "morning",
+         "afternoon",
+         "evening",
+         "night"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part Of Day"
+     },
+     "places": {
+      "description": "Where; several while the choice is open, none when nobody said.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPlace"
+      },
+      "title": "Places",
+      "type": "array"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it begins.",
+      "title": "Since"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it ends; null when nobody said.",
+      "title": "Until"
+     }
+    },
+    "required": [
+     "places"
+    ],
+    "title": "ThreadEvent",
+    "type": "object"
+   },
    "ThreadItem": {
     "description": "One matter going on in a unit, as the signed-in person may see it.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "asserted_at": {
       "anyOf": [
        {
@@ -5509,6 +7093,17 @@
       "format": "date-time",
       "title": "Changed At",
       "type": "string"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "ended_at": {
       "anyOf": [
@@ -5534,6 +7129,17 @@
       ],
       "default": null,
       "title": "Ending"
+     },
+     "event": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadEvent"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "id": {
       "title": "Id",
@@ -5579,6 +7185,17 @@
       "default": null,
       "title": "Next Delivery At"
      },
+     "offer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/OfferItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -5617,6 +7234,14 @@
       "title": "State",
       "type": "string"
      },
+     "stoppable": {
+      "title": "Stoppable",
+      "type": "boolean"
+     },
+     "stopped": {
+      "title": "Stopped",
+      "type": "boolean"
+     },
      "text": {
       "anyOf": [
        {
@@ -5637,11 +7262,14 @@
     "required": [
      "id",
      "unit",
+     "anchor",
      "kind",
      "state",
      "people",
      "next",
-     "changed_at"
+     "changed_at",
+     "stoppable",
+     "stopped"
     ],
     "title": "ThreadItem",
     "type": "object"
@@ -5691,6 +7319,39 @@
      "people"
     ],
     "title": "ThreadNext",
+    "type": "object"
+   },
+   "ThreadPlace": {
+    "description": "A place of an event, by the name it was given.",
+    "properties": {
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The saved place it is, as `presence` `places` names it; null when it is none, or none this person may be told of, or when that could not be read just now.",
+      "title": "Id"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when it cannot be told.",
+      "title": "Name"
+     }
+    },
+    "title": "ThreadPlace",
     "type": "object"
    },
    "ThreadRow": {
@@ -5960,6 +7621,56 @@
     "title": "TripPoint",
     "type": "object"
    },
+   "Uploads": {
+    "description": "What may be sent to Nora with a message.",
+    "properties": {
+     "count": {
+      "description": "The most files one message may carry.",
+      "title": "Count",
+      "type": "integer"
+     },
+     "media_types": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The types taken; null for every type.",
+      "title": "Media Types"
+     },
+     "size": {
+      "description": "The most bytes one file may have.",
+      "title": "Size",
+      "type": "integer"
+     },
+     "voice_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The longest a voice note may be; null when only its size counts.",
+      "title": "Voice Seconds"
+     }
+    },
+    "required": [
+     "size",
+     "count",
+     "media_types",
+     "voice_seconds"
+    ],
+    "title": "Uploads",
+    "type": "object"
+   },
    "access_changes.list": {
     "properties": {
      "from": {
@@ -6128,6 +7839,34 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "approval_operations.approval": {
+    "additionalProperties": false,
+    "description": "Typed request body for `approval`: the caller tells Nora to say a draft of theirs, as it\nstands and once. A draft never changes, so its id names its exact words and room.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "approval",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "ApproveDraftOperation",
+    "type": "object"
+   },
    "changes.files_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `files` changed.",
@@ -6164,6 +7903,7 @@
     "properties": {
      "collection": {
       "enum": [
+       "drafts",
        "holdings",
        "messages",
        "threads"
@@ -6196,8 +7936,16 @@
      "collection": {
       "enum": [
        "accounts",
+       "client-sign-ins",
+       "identities",
        "links",
-       "proofs"
+       "notified-devices",
+       "people",
+       "proofs",
+       "resources",
+       "rooms",
+       "statements",
+       "subjects"
       ],
       "type": "string"
      },
@@ -6233,6 +7981,35 @@
      },
      "contract": {
       "const": "music",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "content_changed",
+       "access_changed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "changes.presence_notice": {
+    "additionalProperties": false,
+    "description": "One `data:` line of the stream: something in `presence` changed.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "places"
+      ],
+      "type": "string"
+     },
+     "contract": {
+      "const": "presence",
       "type": "string"
      },
      "kind": {
@@ -6304,6 +8081,118 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[ClaimItem]]",
+    "type": "object"
+   },
+   "client_sign_ins.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ClientSignInItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ClientSignInItem]",
+    "type": "object"
+   },
+   "client_sign_ins.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ClientSignInItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ClientSignInItem]]",
     "type": "object"
    },
    "computer_exports.item": {
@@ -7039,6 +8928,174 @@
     ],
     "type": "object"
    },
+   "drafts.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DraftItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[DraftItem]",
+    "type": "object"
+   },
+   "drafts.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_DraftItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[DraftItem]]",
+    "type": "object"
+   },
+   "file_uploads.envelope": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BlobRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[BlobRef]",
+    "type": "object"
+   },
    "health.item": {
     "properties": {
      "from": {
@@ -7576,6 +9633,15 @@
         "$ref": "#/components/schemas/MessageOperationItem"
        },
        {
+        "$ref": "#/components/schemas/ApprovalOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/PickOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/PlaceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -7616,7 +9682,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
+    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -7636,6 +9702,15 @@
         "$ref": "#/components/schemas/MessageOperationItem"
        },
        {
+        "$ref": "#/components/schemas/ApprovalOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/PickOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/PlaceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -7676,7 +9751,43 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
+    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem]]",
+    "type": "object"
+   },
+   "intake_operations.stop": {
+    "additionalProperties": false,
+    "description": "Typed request body for `stop`: end what a thread is about, owed to the actor alone or an\nalert about what they do. `subject` is the thread's id.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "stop",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "subject"
+    ],
+    "title": "StopThreadOperation",
     "type": "object"
    },
    "links.item": {
@@ -7896,7 +10007,7 @@
    },
    "management_operations.end_session": {
     "additionalProperties": false,
-    "description": "Typed request body for `end_session`: the subject is one of the asking person's\nsession ids, the one they are using included.",
+    "description": "Typed request body for `end_session`: the subject is one of the asking person's\nsession ids or client sign-in ids, the one they are using included.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -7920,6 +10031,80 @@
      "subject"
     ],
     "title": "EndSessionOperation",
+    "type": "object"
+   },
+   "management_operations.grant": {
+    "additionalProperties": false,
+    "description": "Writes a statement that allows or denies. Only a subject with a passkey or a second\nfactor is given a management action.",
+    "properties": {
+     "actions": {
+      "description": "All of speak, view and direct, or all management actions, which need `delegate`.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "grant",
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale_revision`.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "An identity id, or `anyone`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "subject",
+     "actions",
+     "resource",
+     "revision",
+     "kind"
+    ],
+    "title": "GrantOperation",
     "type": "object"
    },
    "management_operations.link": {
@@ -7987,6 +10172,32 @@
     "title": "LinkCodeOperation",
     "type": "object"
    },
+   "management_operations.profile": {
+    "additionalProperties": false,
+    "description": "Typed request body for `profile`: how the asking person is drawn, always their own. The\nlook given is the whole of it, so what is null is left open again.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "profile",
+      "title": "Kind",
+      "type": "string"
+     },
+     "look": {
+      "$ref": "#/components/schemas/LookItem"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "look"
+    ],
+    "title": "ProfileOperation",
+    "type": "object"
+   },
    "management_operations.record": {
     "properties": {
      "from": {
@@ -8001,10 +10212,14 @@
         "$ref": "#/components/schemas/ManagementOperationItem"
        },
        {
+        "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "title": "Payload"
      },
      "scope": {
       "anyOf": [
@@ -8040,7 +10255,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[ManagementOperationItem]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -8122,10 +10337,14 @@
         "$ref": "#/components/schemas/ManagementOperationItem"
        },
        {
+        "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "title": "Payload"
      },
      "scope": {
       "anyOf": [
@@ -8161,7 +10380,86 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[ManagementOperationItem]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "type": "object"
+   },
+   "management_operations.retract": {
+    "additionalProperties": false,
+    "description": "Takes back what somebody wrote. What a member list holds stays, and `still` names each\nasked action that something allows even so, not what or where. `confirmed` says again that\nthe caller gives up their own last management action there.",
+    "properties": {
+     "actions": {
+      "description": "All of speak, view and direct, or all management actions, which need `delegate`.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+     },
+     "confirmed": {
+      "default": false,
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "retract",
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that this subject's statements on this resource showed, or `nothing` where none was shown. Another one there now refuses the change as `stale_revision`.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "An identity id, or `anyone`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "subject",
+     "actions",
+     "resource",
+     "revision",
+     "kind"
+    ],
+    "title": "RetractOperation",
     "type": "object"
    },
    "management_operations.turn_off_recognition": {
@@ -8283,7 +10581,7 @@
    },
    "message_operations.message": {
     "additionalProperties": false,
-    "description": "Typed request body for `message`: what the signed-in person says to Nora. The room, the\nsender and the time are Nora's to stamp, never the request's.",
+    "description": "Typed request body for `message`: what the signed-in person says to Nora, with files or\nwithout. The room, the sender and the time are Nora's to stamp, never the request's.",
     "properties": {
      "about": {
       "anyOf": [
@@ -8295,6 +10593,15 @@
        }
       ],
       "default": null
+     },
+     "attachments": {
+      "description": "The files it carries, in the order they are shown. A file goes with one message; a key that names none of the sender's own is rejected.",
+      "items": {
+       "$ref": "#/components/schemas/Attached"
+      },
+      "maxItems": 10,
+      "title": "Attachments",
+      "type": "array"
      },
      "id": {
       "format": "uuid",
@@ -8318,6 +10625,7 @@
       "default": null
      },
      "text": {
+      "description": "Empty only when the message carries a file.",
       "title": "Text",
       "type": "string"
      }
@@ -9127,6 +11435,326 @@
     "title": "ReadEnvelope[NoneType]",
     "type": "object"
    },
+   "notified_device_operations.add_notified_device": {
+    "additionalProperties": false,
+    "description": "Typed request body for `add_notified_device`: the browser that asks. `endpoint` is what its\npush subscription gives; its keys are not sent, because a notice carries nothing to seal.",
+    "properties": {
+     "endpoint": {
+      "maxLength": 2048,
+      "title": "Endpoint",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "add_notified_device",
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "maxLength": 80,
+      "title": "Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "endpoint",
+     "label"
+    ],
+    "title": "AddNotifiedDeviceOperation",
+    "type": "object"
+   },
+   "notified_device_operations.remove_notified_device": {
+    "additionalProperties": false,
+    "description": "Typed request body for `remove_notified_device`: one of the asking person's devices.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove_notified_device",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "RemoveNotifiedDeviceOperation",
+    "type": "object"
+   },
+   "notified_device_operations.renew_notified_device": {
+    "additionalProperties": false,
+    "description": "Typed request body for `renew_notified_device`: the `endpoint` a browser was given in place\nof its last one, for the device of the very session that asks.",
+    "properties": {
+     "endpoint": {
+      "maxLength": 2048,
+      "title": "Endpoint",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "renew_notified_device",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "endpoint"
+    ],
+    "title": "RenewNotifiedDeviceOperation",
+    "type": "object"
+   },
+   "notified_devices.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NotifiedDeviceItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[NotifiedDeviceItem]",
+    "type": "object"
+   },
+   "notified_devices.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_NotifiedDeviceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[NotifiedDeviceItem]]",
+    "type": "object"
+   },
+   "offers.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/OfferItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[OfferItem]",
+    "type": "object"
+   },
+   "offers.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OfferItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OfferItem]]",
+    "type": "object"
+   },
    "page_faults.report": {
     "additionalProperties": false,
     "description": "That a page broke, and where in the program. It has no room for an error's own words, an\naddress, a record's id or a person.",
@@ -9342,6 +11970,301 @@
      "within",
      "words"
     ],
+    "type": "object"
+   },
+   "pick_operations.pick": {
+    "additionalProperties": false,
+    "description": "Typed request body for `pick`: the caller chooses `option` of the offer `subject`. A later\npick takes the place of an earlier one while the offer is open.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pick",
+      "title": "Kind",
+      "type": "string"
+     },
+     "option": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Option",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "option"
+    ],
+    "title": "PickOptionOperation",
+    "type": "object"
+   },
+   "place_operations.remove_place": {
+    "additionalProperties": false,
+    "description": "Removes a place, for everyone and for Nora: one the caller saved, or one of their unit\nwhose saver no longer belongs to it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove_place",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "revision"
+    ],
+    "title": "RemovePlaceOperation",
+    "type": "object"
+   },
+   "place_operations.rename_place": {
+    "additionalProperties": false,
+    "description": "Gives a place the caller saved another name. One the provider holds is no such place here,\nas it is for `remove_place`: it is changed at the provider.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "rename_place",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
+      "title": "Name",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "integer"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z]+:[0-9a-f]{12}$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "revision",
+     "name"
+    ],
+    "title": "RenamePlaceOperation",
+    "type": "object"
+   },
+   "place_operations.save_place": {
+    "additionalProperties": false,
+    "description": "Saves a place for `unit`, one the caller belongs to; everybody in it sees the place.",
+    "properties": {
+     "coordinate": {
+      "$ref": "#/components/schemas/PlaceCoordinate"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "save_place",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
+      "title": "Name",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "minLength": 1,
+        "pattern": "^[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}](?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]*[^\\s\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}])?$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Note"
+     },
+     "radius_m": {
+      "anyOf": [
+       {
+        "maximum": 500.0,
+        "minimum": 30.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Radius M"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\s\\x00](?:[^\\x00]*[^\\s\\x00])?$",
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "name",
+     "coordinate"
+    ],
+    "title": "SavePlaceOperation",
+    "type": "object"
+   },
+   "places.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PlaceItem]",
+    "type": "object"
+   },
+   "places.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PlaceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PlaceItem]]",
     "type": "object"
    },
    "positions.list": {
@@ -9622,6 +12545,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[ResourceItem]]",
+    "type": "object"
+   },
+   "room_members.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PersonRef_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PersonRef]]",
     "type": "object"
    },
    "rooms.item": {
@@ -10886,6 +13865,9 @@
            "$ref": "#/components/schemas/changes.music_notice"
           },
           {
+           "$ref": "#/components/schemas/changes.presence_notice"
+          },
+          {
            "$ref": "#/components/schemas/changes.management_notice"
           }
          ]
@@ -11106,6 +14088,12 @@
          "type": "string"
         }
        },
+       "audio/aac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "audio/flac": {
         "schema": {
          "format": "binary",
@@ -11136,7 +14124,31 @@
          "type": "string"
         }
        },
+       "audio/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/x-m4a": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/avif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "image/gif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/heic": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -11155,6 +14167,12 @@
         }
        },
        "image/svg+xml": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/tiff": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -11185,6 +14203,12 @@
         }
        },
        "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/quicktime": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -11257,6 +14281,12 @@
          "type": "string"
         }
        },
+       "audio/aac": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "audio/flac": {
         "schema": {
          "format": "binary",
@@ -11287,7 +14317,31 @@
          "type": "string"
         }
        },
+       "audio/webm": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "audio/x-m4a": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/avif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
        "image/gif": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/heic": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -11306,6 +14360,12 @@
         }
        },
        "image/svg+xml": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "image/tiff": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -11336,6 +14396,12 @@
         }
        },
        "video/mp4": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       },
+       "video/quicktime": {
         "schema": {
          "format": "binary",
          "type": "string"
@@ -11483,6 +14549,202 @@
     "x-nora-contract": "files",
     "x-nora-kind": "blob",
     "x-nora-name": "document_blobs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   },
+   "put": {
+    "description": "An upload that is cut off gets no answer and holds nothing; there is no going on from the middle. Send the whole file again under the same key. That is also what to do when an answer was lost: a file already held answers 200 at once, with what it said the first time.",
+    "operationId": "put_file_uploads",
+    "parameters": [
+     {
+      "description": "Made by the client: a new UUID for each file picked. It is what a message names the file by, and it means nothing to anybody else.",
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The SHA-256 of the whole file, worked out by the client before it sends: `sha-256=:base64:` (RFC 9530).",
+      "in": "header",
+      "name": "Content-Digest",
+      "required": true,
+      "schema": {
+       "pattern": "^sha-256=:([A-Za-z0-9+/]{43}=):$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "format": "binary",
+        "type": "string"
+       }
+      }
+     },
+     "description": "The bytes. Their type is told from them, never from a header.",
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/file_uploads.envelope"
+        }
+       }
+      },
+      "description": "The file is held under the key."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request, or `digest_mismatch`: other bytes came than the digest names."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or `different_person` when `Nora-Person` names somebody else."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/file_uploads.envelope"
+        }
+       }
+      },
+      "description": "The caller may not send a file here (outcome is nothing_found)."
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`key_taken`: the caller's key already names another file."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`payload_too_large`: larger than this Nora takes."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/file_uploads.envelope"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the store, the check of who is calling, or a file that stopped coming. Send it again under the same key."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "blobs",
+    "x-nora-contract": "files",
+    "x-nora-kind": "upload",
+    "x-nora-name": "file_uploads",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -12299,7 +15561,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -12687,6 +15949,218 @@
     "x-nora-contract": "graph",
     "x-nora-kind": "list",
     "x-nora-name": "claims",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/drafts": {
+   "get": {
+    "description": "The caller's own drafts, newest first. `approved` is on its way; `sent`, `lapsed`, `refused` and `uncertain` are how a draft ended.",
+    "operationId": "list_drafts",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/drafts.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/drafts.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "drafts",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-name": "drafts",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/drafts/{id}": {
+   "get": {
+    "operationId": "get_drafts",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/drafts.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/drafts.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "drafts",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "item",
+    "x-nora-name": "drafts",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -13111,8 +16585,232 @@
     ]
    }
   },
+  "/v1/graph/offers": {
+   "get": {
+    "description": "A unit's open offers, for whoever may see the matter each is about. One that has closed stays readable by its id.",
+    "operationId": "list_offers",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/offers.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/offers.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "offers",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-name": "offers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/offers/{id}": {
+   "get": {
+    "operationId": "get_offers",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/offers.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/offers.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "offers",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "item",
+    "x-nora-name": "offers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/graph/threads": {
    "get": {
+    "description": "The matters going on in a unit, as the signed-in person may see them, in the order they are owed. With `since` or `until`, only the open threads whose `event` lies in that span, in the order the events begin: `since` as now is what is coming. A thread without an event, or whose event has no time, is not among them.",
     "operationId": "list_threads",
     "parameters": [
      {
@@ -13124,6 +16822,62 @@
        "minLength": 1,
        "title": "Unit",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "description": "A shared room the caller may view. Any other, their own direct room included, is nothing found.",
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
       }
      },
      {
@@ -13354,9 +17108,15 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "approval": "#/components/schemas/approval_operations.approval",
           "dispute": "#/components/schemas/intake_operations.dispute",
           "forget": "#/components/schemas/intake_operations.forget",
-          "message": "#/components/schemas/message_operations.message"
+          "message": "#/components/schemas/message_operations.message",
+          "pick": "#/components/schemas/pick_operations.pick",
+          "remove_place": "#/components/schemas/place_operations.remove_place",
+          "rename_place": "#/components/schemas/place_operations.rename_place",
+          "save_place": "#/components/schemas/place_operations.save_place",
+          "stop": "#/components/schemas/intake_operations.stop"
          },
          "propertyName": "kind"
         },
@@ -13368,7 +17128,25 @@
           "$ref": "#/components/schemas/intake_operations.forget"
          },
          {
+          "$ref": "#/components/schemas/intake_operations.stop"
+         },
+         {
           "$ref": "#/components/schemas/message_operations.message"
+         },
+         {
+          "$ref": "#/components/schemas/approval_operations.approval"
+         },
+         {
+          "$ref": "#/components/schemas/pick_operations.pick"
+         },
+         {
+          "$ref": "#/components/schemas/place_operations.save_place"
+         },
+         {
+          "$ref": "#/components/schemas/place_operations.rename_place"
+         },
+         {
+          "$ref": "#/components/schemas/place_operations.remove_place"
          }
         ]
        }
@@ -13470,7 +17248,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -13528,7 +17306,13 @@
     "x-nora-operation-kinds": [
      "dispute",
      "forget",
-     "message"
+     "stop",
+     "message",
+     "approval",
+     "pick",
+     "save_place",
+     "rename_place",
+     "remove_place"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -14002,9 +17786,240 @@
     ]
    }
   },
+  "/v1/management/client-sign-ins": {
+   "get": {
+    "operationId": "list_client_sign_ins",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/client_sign_ins.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/client_sign_ins.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "client-sign-ins",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "client_sign_ins",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/client-sign-ins/{id}": {
+   "get": {
+    "operationId": "get_client_sign_ins",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/client_sign_ins.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/client_sign_ins.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "client-sign-ins",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "client_sign_ins",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/identities": {
    "get": {
+    "description": "The caller first, then by name the active people on the member list of a room the caller may view now. In a room that anyone may view, only for a caller who is on its list. Not `complete` while who is seen cannot be told: the caller is then given alone. The first page of one is the caller and asks nothing else; the page after it may be empty. With `room`, the people of that one room as its `members` are, the caller first if on its list. Somebody renamed between two pages may be shown twice or missed: begin again for a list that holds everybody.",
     "operationId": "list_identities",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -14382,8 +18397,199 @@
     ]
    }
   },
+  "/v1/management/notified-devices": {
+   "get": {
+    "operationId": "list_notified_devices",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/notified_devices.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/notified_devices.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "notified-devices",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "notified_devices",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/notified-devices/{id}": {
+   "get": {
+    "operationId": "get_notified_devices",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/notified_devices.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/notified_devices.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "notified-devices",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "notified_devices",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/operations": {
    "post": {
+    "description": "An identity another owner of this contract already holds is `rejected` with no payload and changes nothing; its record reads back by id.",
     "operationId": "submit_management_operations",
     "parameters": [
      {
@@ -14402,13 +18608,19 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "add_proof": "#/components/schemas/management_operations.add_proof",
           "approve_link": "#/components/schemas/management_operations.approve_link",
           "end_session": "#/components/schemas/management_operations.end_session",
+          "grant": "#/components/schemas/management_operations.grant",
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
+          "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
+          "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
+          "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
+          "retract": "#/components/schemas/management_operations.retract",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_off_social_reading": "#/components/schemas/management_operations.turn_off_social_reading",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
@@ -14434,6 +18646,9 @@
           "$ref": "#/components/schemas/management_operations.turn_on_social_reading"
          },
          {
+          "$ref": "#/components/schemas/management_operations.profile"
+         },
+         {
           "$ref": "#/components/schemas/management_operations.link_code"
          },
          {
@@ -14453,6 +18668,21 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.remove_proof"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.grant"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.retract"
+         },
+         {
+          "$ref": "#/components/schemas/notified_device_operations.add_notified_device"
+         },
+         {
+          "$ref": "#/components/schemas/notified_device_operations.renew_notified_device"
+         },
+         {
+          "$ref": "#/components/schemas/notified_device_operations.remove_notified_device"
          }
         ]
        }
@@ -14554,7 +18784,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -14613,7 +18843,10 @@
      "refuse_link",
      "unlink",
      "add_proof",
-     "remove_proof"
+     "remove_proof",
+     "grant",
+     "retract",
+     "add_notified_device"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -14623,13 +18856,19 @@
      "turn_on_recognition",
      "turn_off_social_reading",
      "turn_on_social_reading",
+     "profile",
      "link_code",
      "link",
      "approve_link",
      "refuse_link",
      "unlink",
      "add_proof",
-     "remove_proof"
+     "remove_proof",
+     "grant",
+     "retract",
+     "add_notified_device",
+     "renew_notified_device",
+     "remove_notified_device"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -15411,7 +19650,29 @@
   },
   "/v1/management/rooms": {
    "get": {
+    "description": "A room's `members` are the active people on its member list, by name. Their answer's `when` is the time that list was last seen whole; where no such time is known the page is not `complete`.",
     "operationId": "list_rooms",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {
@@ -15597,6 +19858,126 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/management/rooms/{id}/members": {
+   "get": {
+    "operationId": "list_room_members",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/room_members.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/room_members.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "members",
+    "x-nora-contract": "management",
+    "x-nora-kind": "sub_list",
+    "x-nora-name": "room_members",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "x-nora-parent": "rooms"
    }
   },
   "/v1/management/sessions": {
@@ -16572,7 +20953,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
      },
      "413": {
       "content": {
@@ -17084,6 +21465,218 @@
     "x-nora-contract": "music",
     "x-nora-kind": "item",
     "x-nora-name": "music_songs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/places": {
+   "get": {
+    "description": "The places people saved for the units the caller belongs to, and the provider's in the location circles they share now, by id. A home is a provider's place where somebody who shares with the caller lives. Any other place is nothing found.",
+    "operationId": "list_places",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/places.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/places.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "places",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "places",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/places/{id}": {
+   "get": {
+    "operationId": "get_places",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/places.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/places.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "places",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "item",
+    "x-nora-name": "places",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

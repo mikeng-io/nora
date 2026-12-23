@@ -10,6 +10,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
+from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
@@ -20,7 +21,7 @@ from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.presence_circles import CircleRecord
 from nora.domain.tool_call_log import ToolCallLogStore
-from nora.infra.ory import OrySignInError
+from nora.infra.ory import OrySession, OrySignInError
 from nora.infra.sql import SqlRecordStore, start_database
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
@@ -137,7 +138,7 @@ def build_audit(
         metrics=metrics,
         mention_persons=access.resolve_ref,
         direct_owner=access.direct_owner,
-        registration=registration,
+        registration=registration, device_notices=cfg.api.notifications.enabled,
         on_evidence_revoked=memory.wire.claim_support(
             engine, timezone=cfg.cognition.timezone,
         ).rebuild_revoked,
@@ -312,11 +313,12 @@ def build_otp(
 
 @dataclass(frozen=True)
 class ManagedIdentityWiring:
-    # `services`: the backend's ManagedServices — file reads the TOML pair
-    # and refuses managed mutators; `session`: the owned Ory HTTP session
-    # (managed only), closed at App shutdown.
+    # `services`: the backend's ManagedServices — file reads the TOML pair and refuses managed
+    # mutators. Managed only: `session`, the owned Ory HTTP session, closed at App shutdown, and
+    # `ory`, what Ory's clients call with: that session, or one that signs each call.
     services: Any
     session: Any = None
+    ory: OrySession | None = None
 
 
 @dataclass(frozen=True)
@@ -350,7 +352,8 @@ async def identity_backend(
         # Rosters' rule: only a process booted with a config records, and never on a past clock.
         record_circles=RecordingCircles(
             SqlRevisionStore(stores_database.engine), metrics=metrics,
-        ) if record and semantic_clock is None else None)
+        ) if record and semantic_clock is None else None,
+        keeps_rooms=record)
     access = managed.services.access
     await access.refresh_aliases(ttl_seconds=0)
     if not access.is_file_backend:
@@ -370,10 +373,11 @@ async def identity_backend(
 
 async def managed_identity(
     cfg: Any, persons: Any, policy: Any, engine: Any, owner: Any = None,
-    record_circles: CircleRecord | None = None,
+    record_circles: CircleRecord | None = None, keeps_rooms: bool = False,
 ) -> ManagedIdentityWiring:
-    """Choose one backend at boot so file and managed grants cannot mix. Require both managed
-    listeners before startup because file fallback could silently serve stale permissions."""
+    """Choose one backend at boot so file and managed grants cannot mix. Both managed listeners
+    must answer: a file fallback could silently serve stale permissions. Only Nora herself
+    `keeps_rooms`; a command-line tool has seen none."""
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
@@ -387,12 +391,13 @@ async def managed_identity(
     if owner is not None:
         owner.own_managed(session)
     try:
+        ory = await _people_wire.ory_session(cfg.identity.managed, session)
         services = _people_wire.managed_services(
-            managed=cfg.identity.managed,
-            session=await _people_wire.ory_session(cfg.identity.managed, session),
+            managed=cfg.identity.managed, session=ory,
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
-            recognition_erasers=recognition_erasers(), keeps_rooms=True,
+            recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
+            keeps_rooms=keeps_rooms,
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),
@@ -419,7 +424,7 @@ async def managed_identity(
             "managed identity: Keto read listener unreachable — refusing to "
             "run half-wired"
         )
-    return ManagedIdentityWiring(services=services, session=session)
+    return ManagedIdentityWiring(services=services, session=session, ory=ory)
 
 
 def circle_observations(cfg: Any) -> Any:

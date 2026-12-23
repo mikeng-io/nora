@@ -154,7 +154,7 @@ def test_a_kind_needing_fresh_proof_cannot_be_declared_without_the_check() -> No
         probe_route(None, [])
 
 
-def test_every_management_kind_needs_fresh_proof_but_those_that_only_take_away(
+def test_every_management_kind_needs_fresh_proof_but_those_that_give_nothing(
 ) -> None:
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     doc = build_contract_document(
@@ -163,7 +163,8 @@ def test_every_management_kind_needs_fresh_proof_but_those_that_only_take_away(
             fresh_proof_seconds=300))
     submit = doc["paths"][OPERATIONS]["post"]
     exempt = set(submit["x-nora-operation-kinds"]) - set(submit["x-nora-fresh-proof"])
-    assert exempt == {"end_session", "turn_off_recognition", "turn_off_social_reading"}
+    assert exempt == {"end_session", "turn_off_recognition", "turn_off_social_reading",
+                      "profile"}
     assert {"turn_on_recognition", "turn_on_social_reading", "add_proof", "remove_proof"} <= set(
         submit["x-nora-fresh-proof"])
     refused = submit["responses"]["403"]["content"]["application/json"]["schema"]

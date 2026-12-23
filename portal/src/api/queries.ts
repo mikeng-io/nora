@@ -14,19 +14,25 @@ export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   return answer;
 }
 
+/** The asker, marked by Nora: they come first, so one is enough and she works out nobody else. */
+async function asker() {
+  const { outcome, when, payload } = await read(api.GET("/v1/management/identities", { params: { query: { limit: 1 } } }));
+  return { outcome, when, person: payload?.items.find((p) => p.self) };
+}
+
 /** Whether Nora recognises the one who asks in pictures. She leaves it out when she could not read it, which is never "off". */
 async function recognised(): Promise<Read<Schemas["RecognitionItem"]>> {
-  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
-  const recognition = payload?.items.length === 1 ? payload.items[0]!.recognition : null;
+  const { outcome, when, person } = await asker();
+  const recognition = person?.recognition;
   if (!recognition) throw new Unavailable(when);
   return { outcome, when, payload: recognition };
 }
 
 /** Whether she reads what the one who asks posts in public. Null where she could not tell, which is never "off". */
 async function socialReading(): Promise<Read<{ state: "on" | "off" | null }>> {
-  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
-  if (payload?.items.length !== 1) throw new Unavailable(when);
-  return { outcome, when, payload: { state: payload.items[0]!.social_reading?.state ?? null } };
+  const { outcome, when, person } = await asker();
+  if (!person) throw new Unavailable(when);
+  return { outcome, when, payload: { state: person.social_reading?.state ?? null } };
 }
 
 /** Which ways in there are here, the same for everybody. */
@@ -42,13 +48,12 @@ function lapses(links: Schemas["links.list"] | undefined): number | false {
   return until.length > 0 && Math.min(Math.max((Math.min(...until) - nowMs()) / pace(), 5_000), 60 * 60_000);
 }
 
-/** Who is signed in. Nora names one person, the one who asks; anything else says nobody. */
+/** Who is signed in. Nora marks the one who asks; an answer without the mark says nobody. */
 export async function own(): Promise<Read<Me>> {
-  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
-  const [person, ...others] = payload?.items ?? [];
-  if (!person || others.length) throw new Unavailable(when);
+  const { outcome, when, person } = await asker();
+  if (!person) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.name }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? person.id }, operator: sampled } };
 }
 
 /** Many parts of a page watch what is on the map. One that appears because a read failed must not set it off again, or the two go round without end. */

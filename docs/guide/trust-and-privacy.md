@@ -7,6 +7,7 @@ links:
   - {to: docs/design/cognition/claims.md, rel: derives}
   - {to: docs/design/identity/direct-messages.md, rel: derives}
   - {to: docs/design/media/recognition.md, rel: derives}
+  - {to: docs/design/media/custody.md, rel: derives}
 ---
 
 # Trust and privacy
@@ -56,6 +57,17 @@ Your private conversation with Nora belongs to her home circle, and is yours.
   something code can guarantee**: code limits what the model is shown, never how
   it might paraphrase.
 - Other circles never see any of it.
+- **A photo you send her in the portal is kept as you took it, for you alone.** She works
+  with a copy without what your camera wrote into it, such as the place. A video keeps
+  what the camera wrote, so whoever she passes it on to could read where it was taken.
+
+## Notices on your devices
+
+You can let a browser tell you that Nora wrote in the portal, where the operator turned that on.
+The notice says only that she wrote. It passes through the push service of the browser's maker,
+which learns that your device got a notice from your portal's address and when, and never what she
+said. You see your own devices and can remove each. Signing out ends the notices of that sign-in; if you signed in twice in
+one browser, the older sign-in's notices can go on until you remove its device or it ends too.
 
 ## What she believes about you
 

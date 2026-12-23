@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any
@@ -133,6 +134,8 @@ def build_graph_admission(
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
+        event_places=(importlib.import_module("nora.location").wire.saved_place_names(engine)
+                      if cfg.cognition.intention_events else None),
     )
 
 
