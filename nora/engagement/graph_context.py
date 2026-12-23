@@ -88,7 +88,11 @@ class EngagementGraph:
             if stimulus.name != "message_to_consider":
                 raise ValueError("Engagement must end with the addressing message")
             prefix = replace(assembled, blocks=tuple(context)).render()
-            return engagement_prefill(header, context=prefix), stimulus.render(), assembled.shown
+            shown = assembled.shown
+            # Its own block shows it, whatever room it is from: she may cite it or revise it.
+            if ctx.asked_about is not None and ctx.asked_about.graph_id is not None:
+                shown |= {ctx.asked_about.graph_id}
+            return engagement_prefill(header, context=prefix), stimulus.render(), shown
 
     async def _assemble(
         self, pass_name: EngagementPass, ctx: TagContext, floor: Sequence[ContextBlock],
@@ -101,7 +105,10 @@ class EngagementGraph:
         try:
             async with self._timeout(self._timeout_seconds):
                 try:
-                    if scope.unit and not ctx.room_members and room is not None:
+                    # What a message was asked about was often said in another room: only who is
+                    # here now lets the pass show it.
+                    if scope.unit and room is not None and (
+                            not ctx.room_members or ctx.asked_about is not None):
                         view = await room.scope()
                         live = LiveRoom(frozenset(person.person_id for person in view.people),
                                         view.unnamed, view.available, view.degraded)

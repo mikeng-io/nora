@@ -9,7 +9,7 @@ from typing import TypeVar
 
 from nora.domain.api import Read, ReadOutcome
 from nora.domain.asked_about import AboutReference, AskedAbout, short_name
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, LiveRoom
 from nora.memory.app.api_reads import now_utc
 from nora.memory.app.holdings import HoldingReads, ShownHolding
 from nora.memory.app.threads import ThreadReads
@@ -63,7 +63,7 @@ class AskedAboutRows:
         unit = self._unit()
         found = await (self._thread if about.kind == "thread" else self._row)(
             viewer, unit, about.id)
-        if found is None or not await self._room_shows(room, unit, found.graph_id):
+        if found is None or not await self._room_shows(viewer, room, unit, found.graph_id):
             return None
         return found
 
@@ -87,11 +87,15 @@ class AskedAboutRows:
         return AskedAbout(text=row.text, graph_id=row.id, at=row.at, by=row.by, form=form,
                           state=row.state, due_at=row.due_at)
 
-    async def _room_shows(self, room: str, unit: str, graph_id: str | None) -> bool:
+    async def _room_shows(
+        self, viewer: str, room: str, unit: str, graph_id: str | None,
+    ) -> bool:
+        # Who is in a portal room is its person alone, so what they were party to may show there.
+        alone = LiveRoom(frozenset({viewer}))
         if graph_id is None:
             return False
         async with self._graph.open_audience(
-            ReadingRoom(PORTAL, room, expected_unit=unit), frozenset(),
+            ReadingRoom(PORTAL, room, live=alone, expected_unit=unit), frozenset(),
             GraphReadTime(self._clock()), _ROOM_BUDGET,
         ) as read:
             opened = await read.open_rows((graph_id,))

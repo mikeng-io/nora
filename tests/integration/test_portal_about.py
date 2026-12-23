@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 import pytest
@@ -21,6 +21,8 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.prefill import engagement_floor
+from nora.agent.room import Room
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_asked_about import turn_reader
@@ -36,8 +38,9 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.documents import RevisionIn
+from nora.domain.framing import TAG_HEADER
 from nora.domain.identity import Identifier
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, ROW, Lineage, message
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -45,10 +48,12 @@ from nora.domain.managed import (
     PersonLifecycle,
     room_scope_id,
 )
+from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.memory import wire as memory_wire
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import graph_query_engine
 from nora.obs.metrics import Metrics
@@ -57,6 +62,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_graph_holdings import claim, intention
@@ -97,6 +103,11 @@ def _policy() -> Policy:
                   _by_id={("signal", room.primary_id): room for room in rooms})
 
 
+class Reads(NamedTuple):
+    access: IdentityAccess
+    lineage: LineagePolicy
+
+
 @dataclass
 class About:
     """The door, the turn's reader and what they stand on."""
@@ -107,6 +118,7 @@ class About:
     documents: SqlDocumentStore
     topology: FakeTopologySource
     reader: Any
+    reads: Reads
 
     async def send(self, about: Any = None, *, op_id: str | None = None,
                    text: str = "Fixture why?") -> tuple[int, dict[str, Any]]:
@@ -143,7 +155,7 @@ class About:
         await self.scenario.item(
             key, body, unit=unit, room=room, person=person, dm=room in DM.values(),
             at=datetime.now(UTC) - timedelta(hours=1), origin_room=f"signal:{room}",
-            exposure="external", delivery_status="sent")
+            exposure="external", delivery_status="sent", lineage=_from(room))
         return key
 
     async def document(self, title: str, *, platform: str, room: str) -> str:
@@ -166,7 +178,7 @@ async def _authority(bindings: FakeBindingStore) -> tuple[AuthorityService, Fake
     topology = FakeTopologySource(
         rooms={scope(GROUP): (UNIT, False), scope(HIDDEN): (UNIT, False),
                scope(AWAY): (AFFILIATE, False), scope(OPEN): (UNIT, True)},
-        units={UNIT: "home", AFFILIATE: "home"}, workspaces={"home"})
+        units={UNIT: "home", AFFILIATE: "home"}, workspaces={"home"}, primary_unit=UNIT)
     statements = FakeStatementRecord()
     authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
     room = ResourceKind.GROUP_ROOM
@@ -233,7 +245,8 @@ async def about(world, aiohttp_client) -> About:
         managed=SimpleNamespace(bindings=bindings, topology=topology, authority=authority),
         documents=documents, screen=screen)
     built = About(world, await aiohttp_client(app), Scenario(
-        world.engine, world.persons, world.policy), documents, topology, reader)
+        world.engine, world.persons, world.policy), documents, topology, reader,
+        Reads(access, lineage))
     for room, person, unit in ((GROUP, OTHER, UNIT), (HIDDEN, OTHER, UNIT),
                                (AWAY, OTHER, AFFILIATE), (OPEN, OTHER, UNIT),
                                (DM[PERSON], PERSON, UNIT), (DM[OTHER], OTHER, UNIT)):
@@ -263,15 +276,28 @@ def _head(prompt: str) -> str:
     return _block(prompt).split(">", 1)[0]
 
 
+def _from(room: str) -> Any:
+    """The lineage a live writer gives a row that rests on what was said in `room`."""
+    return Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json()
+
+
 async def _matter(about: About, key: str = "intention:about", **fields: Any) -> str:
     return await intention(about.scenario, key, **{
         "unit": UNIT, "room": GROUP, "identities": [PERSON], "owed_to": PERSON,
-        "content": SAID, **fields})
+        "content": SAID, "lineage": _from(fields.get("room", GROUP)), **fields})
+
+
+async def _edge(about: About, source: str, target: str, kind: str) -> None:
+    await about.scenario.graph.create(EDGE, {
+        "id": "edge:about", "unit": UNIT, "kind": "edge", "basis": "computed", "state": "live",
+        "exposure": "external", "writer": "fixture", "type": kind, "src_id": source,
+        "dst_id": target, "asserted_at": datetime.now(UTC) - timedelta(hours=1)})
 
 
 async def _belief(about: About, key: str = "claim:about", **fields: Any) -> str:
     return await claim(about.scenario, key, **{
-        "unit": UNIT, "room": GROUP, "content": {"text": SAID}, **fields})
+        "unit": UNIT, "room": GROUP, "content": {"text": SAID},
+        "lineage": _from(fields.get("room", GROUP)), **fields})
 
 
 # --- what resolves -----------------------------------------------------------
@@ -323,6 +349,39 @@ async def test_a_row_revised_since_is_read_at_its_current_revision(about):
     assert name == "Quayside supper on Sunday" and name in _block(prompt) and SAID not in prompt
 
 
+@pytest.mark.parametrize("asked", [True, False])
+async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, asked):
+    """The real pass assembler: a matter of a room Ada is in, and what it rests on, are shown to
+    her pass, so that Nora can cite and revise it, only when it is asked about."""
+    anchor = await _matter(about, content="Unrelated generated words")
+    basis = await _belief(about, "claim:about-basis", content={"text": "Another generated line"})
+    await _edge(about, anchor, basis, "rests_on")
+    await about.send({"kind": "thread", "id": thread_address(UNIT, anchor)} if asked else None)
+    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
+    now, reads = datetime.now(UTC), about.reads
+    floor = engagement_floor(ctx, display_name="Nora", tagger_name="", context_window=40, now=now,
+                             catalogue="")
+
+    _, _, shown = await EngagementGraph(
+        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads),
+        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None),
+    ).prompt("called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
+             header=TAG_HEADER, room=Room(
+                 platform=PORTAL, conversation_id=PERSON, roster_source=None,
+                 access=reads.access, tagger=ctx.tagger, self_ids=frozenset(),
+                 trigger_message_ids=()))
+
+    assert ({anchor, basis} <= shown) is asked and ({anchor, basis} & shown != set()) is asked
+
+
+async def test_a_belief_from_ones_own_direct_room_is_shown(about):
+    await about.send({"kind": "row", "id": await _belief(about, room=DM[PERSON])})
+
+    name, prompt = await about.name(), await about.prompt()
+
+    assert name == SAID and SAID in _block(prompt)
+
+
 async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):
     key = await about.document(SAID, platform=PORTAL, room=PERSON)
 
@@ -366,10 +425,7 @@ async def _out_of_reach(about: About, case: str) -> dict[str, str]:
             return row(await _belief(about, content={"text": f"Screened {SAID}"}))
         case "a child, no thread":
             parent, child = await _matter(about, "intention:about-parent"), await _matter(about)
-            await about.scenario.graph.create(EDGE, {
-                "id": "edge:about", "unit": UNIT, "kind": "edge", "basis": "computed",
-                "state": "live", "exposure": "external", "writer": "fixture", "type": "serves",
-                "src_id": child, "dst_id": parent, "asserted_at": datetime.now(UTC)})
+            await _edge(about, child, parent, "serves")
             return thread(child)
         case "a person":
             return {"kind": "person", "id": OTHER}
