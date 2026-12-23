@@ -1,8 +1,35 @@
-// A reader's ticks, kept in this browser by what each line says. So a list that gains a line,
-// or has one reworded, keeps every other tick.
-import { checklistKey, hashText, readTicks } from "../../../app/src/components/documents/checklist-state";
+// A reader's ticks, kept in this browser by where the list stands and what each line says. So a
+// list that gains a line, or has one reworded, keeps every other tick.
+import { hashText, readTicks } from "../../../app/src/components/documents/checklist-state";
+import type { Node, Root } from "./blocks";
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Which list of its document or card this is, and whether no other one there has its title and lines. */
+export type Kept = { at: string; alone: boolean };
+
+/** Gives each list that can be ticked its place: the headings over it, its title, and which of several alike it is. */
+export function placed(root: Root): Root {
+  const lists: { props: { kept?: Kept }; at: string; alike: string }[] = [];
+  const walk = (nodes: Node[], over: string[]) => {
+    let heading = "";
+    for (const node of nodes) {
+      if (node.type === "Section") heading = node.props.title ?? "";
+      const under = [...over, heading].filter(Boolean);
+      if (node.type === "List") {
+        const rows = "groups" in node.props ? node.props.groups.flatMap((g) => g.rows) : node.props.rows;
+        const texts = rows.filter((r) => r.tick).map((r) => r.title);
+        const title = node.props.title ?? "";
+        if (texts.length) lists.push({ props: node.props as { kept?: Kept }, at: JSON.stringify([under, title]), alike: JSON.stringify([title, texts]) });
+      }
+      walk(node.children ?? [], under);
+    }
+  };
+  walk(root.children, []);
+  const at = lineKeys(lists.map((l) => l.at));
+  lists.forEach((l, i) => { l.props.kept = { at: at[i]!, alone: lists.filter((o) => o.alike === l.alike).length === 1 }; });
+  return root;
+}
 
 /** What each line is kept as. The same words a second time are another line. */
 export function lineKeys(texts: string[]): string[] {
@@ -14,36 +41,37 @@ export function lineKeys(texts: string[]): string[] {
   });
 }
 
-/** The ticked lines of the list with this title, also those it no longer has. */
-export function readLines(store: Store | null | undefined, id: string | null, title: string | undefined, texts: string[]): Set<string> {
+/** Where one list's ticks are kept, under the document or the message it came in. */
+export const tickKey = (of: string, at: string) => `nora:ticks:${of}:${at}`;
+
+export function readLines(store: Store | null | undefined, key: string | null): Set<string> {
   try {
-    const raw = store?.getItem(keyOf(id, title));
-    const kept: unknown = raw ? JSON.parse(raw) : [];
-    const ticked = new Set(Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : []);
-    // Ticks were once kept by position, apart for each list. Each takes its own over once.
-    const before = checklistKey(id, title, texts);
-    const old = readTicks(store, before, texts.length);
-    if (old.length) {
-      const keys = lineKeys(texts);
-      for (const i of old) ticked.add(keys[i]!);
-      if (writeLines(store, id, title, ticked)) store!.removeItem(before);
-    }
-    return ticked;
+    const kept: unknown = JSON.parse((key && store?.getItem(key)) || "[]");
+    return new Set(Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : []);
   } catch {
     return new Set();
   }
 }
 
 /** False when the device refused to keep them. */
-export function writeLines(store: Store | null | undefined, id: string | null, title: string | undefined, ticked: Set<string>): boolean {
+export function writeLines(store: Store | null | undefined, key: string | null, ticked: Set<string>): boolean {
   try {
-    if (!store) return false;
-    if (ticked.size) store.setItem(keyOf(id, title), JSON.stringify([...ticked]));
-    else store.removeItem(keyOf(id, title));
+    if (!store || !key) return false;
+    if (ticked.size) store.setItem(key, JSON.stringify([...ticked]));
+    else store.removeItem(key);
     return true;
   } catch {
     return false;
   }
 }
 
-const keyOf = (id: string | null, title: string | undefined) => `nora:ticks:${id ?? ""}:${hashText(title ?? "")}`;
+/** Ticks were once kept by position, under a list's title and lines. The list that is alone with
+ * those takes them over, once. Where two have them nobody can say whose they were, so neither does. */
+export function takeOver(store: Store | null | undefined, before: string, key: string, lines: string[], alone: boolean) {
+  const old = readTicks(store, before, lines.length);
+  if (!old.length) return;
+  try {
+    if (alone && !writeLines(store, key, new Set([...readLines(store, key), ...old.map((i) => lines[i]!)]))) return;
+    store!.removeItem(before);
+  } catch { /* they are taken over another time */ }
+}

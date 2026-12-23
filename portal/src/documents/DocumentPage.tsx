@@ -13,6 +13,7 @@ import { clock } from "../time";
 import type { Reading } from "./address";
 import { Contents, contentsOf } from "./Contents";
 import { preparing, print, usePaper } from "./paper";
+import { Past } from "../blocks/shared";
 import { DocumentView, readDocument } from "./render";
 import { sheetName } from "./sheet";
 import { slidesOf } from "./slides";
@@ -68,6 +69,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
               {refers && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
             </span>
           </div>
+          <Past value={old}>
           <div className={long ? "reading long" : "reading"}>
             {root && <Contents root={root} sheet={sheet} />}
             <div>
@@ -118,6 +120,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
           {slide !== undefined && slides.length > 0 && (
             <Suspense><Deck id={id} blobs={shown.blobs} name={shown.title} note={since} slides={slides} at={Math.min(slide, slides.length) - 1} go={(to) => at(to + 1, true)} leave={leave} /></Suspense>
           )}
+          </Past>
         </>
       )}
     </div>

@@ -452,10 +452,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 /* It fades where there is more of it. */
 @property --more-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --more-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
-.steps {
-  mask: linear-gradient(#000 0 0) bottom / 100% 18px no-repeat,
-    linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent) top / 100% calc(100% - 18px) no-repeat;
-  animation: more linear both; animation-timeline: scroll(self x);
+@supports (animation-timeline: scroll()) {
+  .steps {
+    mask: linear-gradient(#000 0 0) bottom / 100% 18px no-repeat,
+      linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent) top / 100% calc(100% - 18px) no-repeat;
+    animation: more linear both; animation-timeline: scroll(self x);
+  }
 }
 @keyframes more { from { --more-l: 0px; --more-r: 56px; } 8%, 92% { --more-l: 56px; --more-r: 56px; } to { --more-l: 56px; --more-r: 0px; } }
 .steps li { position: relative; scroll-snap-align: start; display: grid; grid-template-rows: 20px 28px 1fr; }
@@ -796,6 +798,8 @@ b > .bk-mark { margin-inline: 7px 0; }
 .bk-figure > .soft { font-size: 14px; line-height: 1.45; }
 .bk-figure > b { justify-self: start; max-width: 100%; font: 600 20px/1.4 var(--display); letter-spacing: calc(-.02em * var(--tight)); font-variant-numeric: tabular-nums; }
 .bk-figure > b[data-whole] { font-size: clamp(18px, 14cqi, 27px); line-height: 1.25; white-space: nowrap; } .bk-figure > b[data-whole] .digits > span:last-child { flex-wrap: nowrap; }
+/* The runs of a figure keep their spaces and may wrap at them; a whole one may not, since Firefox breaks "HK$" before its sign. */
+.bk-figure > b[data-whole] :is(.digits > span:last-child, [dir]) { white-space: pre; }
 .bk-meter { height: 7px; margin: 5px 0 3px; border-radius: 99px; background: var(--p5); overflow: hidden; }
 .bk-meter i { display: block; height: 100%; border-radius: 99px; background: var(--hue); transform-origin: 0 0; animation: grown .9s .15s var(--in) backwards; }
 
@@ -906,8 +910,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-table { overflow-x: auto; min-width: 0; }
 .bk-captioned { min-width: 0; } .bk-captioned > p { padding-bottom: 6px; font-size: 14px; line-height: 1.45; color: var(--soft); }
 /* Chinese may break between any two characters, so a column would be squeezed to one: short cells stay whole, and long ones keep a width to be read in. */
-.bk-table :is(th, td) { word-break: keep-all; }
-.bk-table :is(th, td).long { min-width: 11em; word-break: normal; overflow-wrap: anywhere; }
+.bk-table :is(th, td) { white-space: nowrap; }
+.bk-table :is(th, td).long { min-width: 11em; white-space: normal; overflow-wrap: anywhere; }
 .bk-table table, .bk-chart table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .bk-table :is(th, td), .bk-chart :is(th, td) { text-align: start; vertical-align: top; padding: 9px 0; padding-inline-end: 16px; border-bottom: 1px solid var(--p6); font-weight: 400; }
 .bk-table thead th { color: var(--soft); font-weight: 500; } .bk-table tbody td:first-child, .bk-table tfoot td { font-weight: 600; } .bk-table tbody tr:last-child td { border-bottom-color: var(--p7); }
@@ -923,8 +927,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 
 .bk-chart > b { font-weight: 600; } .bk-chart > b + figcaption { margin-top: -8px; }
 .bk-chart summary { display: inline-flex; align-items: center; min-height: 32px; font-size: 13px; color: var(--soft); cursor: pointer; }
-.bk-bars { display: grid; gap: 10px; } .bk-bars li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 2px 12px; font-size: 14px; } .bk-bars span, .bk-chart th, .bk-plot .xs span { min-width: 0; overflow-wrap: anywhere; }
-.bk-bars i { grid-column: 1 / -1; height: 8px; margin-left: var(--from); width: max(2px, var(--long)); border-radius: 0 4px 4px 0; background: var(--indigo); transform-origin: 0 50%; animation: grown .8s calc(sibling-index() * 90ms) var(--in) backwards; }
+.bk-bars { display: grid; gap: 10px; } .bk-bars li { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px 12px; font-size: 14px; } .bk-bars span, .bk-chart th, .bk-plot .xs span { min-width: 0; overflow-wrap: anywhere; }
+/* A number is never broken: where it has no room beside its label it goes under it. The bar is always on a line of its own. */
+.bk-bars li > span:first-child { flex: 1 1 7em; } .bk-bars li > .right { white-space: nowrap; } .bk-bars li::before { content: ""; order: 1; flex-basis: 100%; }
+.bk-bars i { order: 2; flex: none; margin-right: auto; height: 8px; margin-left: var(--from); width: max(2px, var(--long)); border-radius: 0 4px 4px 0; background: var(--indigo); transform-origin: 0 50%; animation: grown .8s calc(sibling-index() * 90ms) var(--in) backwards; }
 @keyframes enters { from { opacity: 0; } }
 @keyframes grown { from { transform: scaleX(0); } }
 .bk-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 10px; }
@@ -941,10 +947,12 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @keyframes along { from { clip-path: inset(-10px 100% -10px -10px); } to { clip-path: inset(-10px -10px -10px -10px); } }
 .bk-drawn { overflow-x: auto; min-height: 60px; }
 /* What is wider than its place fades where there is more of it. */
-:is(.bk-table, .bk-drawn) { mask: linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent); animation: more linear both; animation-timeline: scroll(self x); }
-/* The times of a schedule stay at its left edge, so only the right fades. */
-.bk-schedule > div { mask: linear-gradient(90deg, #000 calc(100% - var(--more-r)), transparent); animation: more linear both; animation-timeline: scroll(self x); }
-:is(.bk-table, .bk-drawn, .bk-schedule > div):focus-visible { mask: none; }
+@supports (animation-timeline: scroll()) {
+  :is(.bk-table, .bk-drawn) { mask: linear-gradient(90deg, transparent, #000 var(--more-l) calc(100% - var(--more-r)), transparent); animation: more linear both; animation-timeline: scroll(self x); }
+  /* The times of a schedule stay at its left edge, so only the right fades. */
+  .bk-schedule > div { mask: linear-gradient(90deg, #000 calc(100% - var(--more-r)), transparent); animation: more linear both; animation-timeline: scroll(self x); }
+  :is(.bk-table, .bk-drawn, .bk-schedule > div):focus-visible { mask: none; }
+}
 
 .bk-note { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 14px 16px; border-radius: 16px; background: var(--p4); overflow-wrap: anywhere; }
 .bk-note[data-mark] { background: color-mix(in oklab, var(--hue) 10%, var(--raised)); } .bk-note:is([data-mark=care], [data-mark=late]) { background: var(--copper-w); } .bk-note[data-mark=risk] { background: var(--bad-w); }
@@ -1016,8 +1024,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .bk-section > :is(h2, h3, h4, h5, h6) + p.soft { margin-top: 4px; }
   .digit i { transform: translateY(calc(var(--d) * -1.3em)); }
   .bk-panel, .bk-plan.mapped, .bk-compare, .bk-compare > li, .bk-row, .bk-facts > div, .bk-plan li, .bk-lane, .bk-span, .bk-note, .bk-figure, .bk-map, .bk-gallery, .bk-diagram, .bk-chart, .bk-more summary, tr { break-inside: avoid; }
-  :is(h1, h2, h3, h4, h5, h6), .bk-top, figcaption, summary { break-after: avoid; } thead { display: table-header-group; }
-  .bk-table, .bk-drawn, .bk-code pre, .bk-schedule > div { overflow: visible; } .bk-code pre, .bk-diagram pre { white-space: pre-wrap; overflow-wrap: anywhere; } .bk-table :is(th, td) { font-size: 9.5pt; } .bk-table .long { min-width: 0; }
+  :is(h1, h2, h3, h4, h5, h6), .bk-top, .bk-captioned > p, figcaption, summary { break-after: avoid; } thead { display: table-header-group; }
+  .bk-table, .bk-drawn, .bk-code pre, .bk-schedule > div { overflow: visible; } .bk-code pre, .bk-diagram pre { white-space: pre-wrap; overflow-wrap: anywhere; } .bk-table :is(th, td) { font-size: 9.5pt; white-space: normal; word-break: keep-all; } .bk-table :is(th, td).long { min-width: 0; word-break: normal; }
   /* Paper does not scroll: nothing fades, and a table of many columns breaks its words to fit. */
   .bk-table, .bk-drawn, .bk-schedule > div { mask: none; }
   .bk-table table:has(tr > :nth-child(7)) :is(th, td) { word-break: normal; }

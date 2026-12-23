@@ -1,13 +1,14 @@
 import { ArrowUpRight, Check, CircleDashed, Clock, Phone, X } from "lucide-react";
 import { use, useEffect, useMemo, useState } from "react";
+import { checklistKey } from "../../../app/src/components/documents/checklist-state";
 import { telHref } from "../../../app/src/components/documents/contact-phone";
 import { ownStorage } from "../conversation/unsent";
 import { parts as together, t, tn } from "../i18n";
 import { store } from "../shell/store";
 import { writtenDay } from "../time";
 import { ANSWERS, type Answer, type Props } from "./blocks";
-import { Inside, Out, Photo, Reading } from "./shared";
-import { lineKeys, readLines, writeLines } from "./ticks";
+import { Inside, Out, Past, Photo, Reading } from "./shared";
+import { lineKeys, readLines, takeOver, tickKey, writeLines, type Kept } from "./ticks";
 
 type Row = Extract<Props<"List">, { rows: unknown }>["rows"][number];
 
@@ -15,21 +16,31 @@ type Row = Extract<Props<"List">, { rows: unknown }>["rows"][number];
 const made = store(0);
 
 /** Ticks are the reader's own, kept in this browser under who they are and nowhere else. */
-function useTicks(title: string | undefined, all: Row[]) {
-  const { id } = use(Reading);
-  const said = JSON.stringify(all.filter((r) => r.tick).map((r) => r.title));
-  const texts = useMemo(() => JSON.parse(said) as string[], [said]);
-  const lines = useMemo(() => lineKeys(texts), [texts]);
-  const read = () => readLines(ownStorage, id, title, texts);
+function useTicks(title: string | undefined, kept: Kept | undefined, groups: { title: string; rows: Row[] }[]) {
+  const { id, ticks } = use(Reading);
+  const past = use(Past);
+  const said = JSON.stringify(groups.flatMap((g) => g.rows.filter((r) => r.tick).map((r) => [g.title, r.title])));
+  const pairs = useMemo(() => JSON.parse(said) as [string, string][], [said]);
+  const lines = useMemo(() => lineKeys(pairs.map(([group, text]) => (group ? `${group}\u0001${text}` : text))), [pairs]);
+  // A card's ticks are its message's. It gets no document id: that one also says when its charts are drawn.
+  const of = ticks ?? id;
+  const key = of && kept ? tickKey(of, kept.at) : null;
+  const read = () => {
+    // What a card kept by position had no message's name on it, so it is not known which card it was.
+    if (id && key) takeOver(ownStorage, checklistKey(id, title, pairs.map(([, text]) => text)), key, lines, kept!.alone);
+    return readLines(ownStorage, key);
+  };
   const [ticked, setTicked] = useState(read);
   const turn = made.use();
-  useEffect(() => { setTicked(read()); }, [id, title, texts, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (key) setTicked(read()); }, [key, lines, turn]); // eslint-disable-line react-hooks/exhaustive-deps
   const flip = (i: number) => {
-    const next = new Set(ticked);
-    if (!next.delete(lines[i]!)) next.add(lines[i]!);
+    const line = lines[i]!;
+    // A tick in the document as it is now forgets those of lines it no longer has.
+    const next = new Set(past ? ticked : lines.filter((l) => ticked.has(l)));
+    if (!next.delete(line)) next.add(line);
     setTicked(next);
     // A device that keeps nothing still shows the tick while the page is open.
-    if (writeLines(ownStorage, id, title, next) && readLines(ownStorage, id, title, texts).size === next.size) made.set(turn + 1);
+    if (writeLines(ownStorage, key, next) && readLines(ownStorage, key).size === next.size) made.set(turn + 1);
   };
   return { done: lines.filter((l) => ticked.has(l)).length, count: lines.length, ticked: (i: number) => ticked.has(lines[i]!), flip };
 }
@@ -42,7 +53,7 @@ export function List({ props }: { props: Props<"List"> }) {
   const groups = "groups" in props ? props.groups : [{ title: "", note: undefined, rows: props.rows }];
   const seats = "groups" in props ? props.seats : undefined;
   const all = groups.flatMap((g) => g.rows);
-  const { done, count, ticked, flip } = useTicks(props.title, all);
+  const { done, count, ticked, flip } = useTicks(props.title, (props as { kept?: Kept }).kept, groups);
   const nth = new Map(all.filter((r) => r.tick).map((r, i) => [r, i]));
   const answered = (a: Answer) => all.filter((r) => r.answer === a).length;
   // Who is not coming takes no seat.

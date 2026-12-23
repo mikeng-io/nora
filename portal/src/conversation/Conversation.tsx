@@ -79,7 +79,10 @@ function Hers({ text }: { text: string }) {
   const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}>{text}</div>;
 }
-const Attached = ({ data }: { data: NonNullable<PortalLine["card"]> }) => <CardView {...data} />;
+function Attached({ data }: { data: NonNullable<PortalLine["card"]> }) {
+  const message = useAuiState((s) => s.message.id);
+  return <CardView {...data} message={message} />;
+}
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */
 function Answered({ text, messageId }: { text: string; messageId: string }) {

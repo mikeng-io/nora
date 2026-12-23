@@ -2,25 +2,40 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { checklistKey } from "../../../app/src/components/documents/checklist-state";
+import { CardView } from "../cards/CardView";
 import { writtenBy } from "../conversation/unsent";
-import type { Node } from "./blocks";
+import { parseBlocks, type Node } from "./blocks";
 import { Drawn } from "./registry";
-import { Reading } from "./shared";
+import { Past, Reading } from "./shared";
 
 let box: HTMLElement, root: Root;
 const show = async (...parts: [string, object][]) => {
   await act(async () => root.render(<Reading value={{ id: "doc-1", blobs: [] }}>{parts.map(([type, props], i) => <Drawn key={i} of={{ type, props } as Node} />)}</Reading>));
   await act(async () => { await new Promise((r) => setTimeout(r)); });
 };
+/** A whole document as it is read: what is ticked stands where its list does. */
+const read = async (children: object[], past = false) => {
+  const page = parseBlocks({ blocks: 1, root: { type: "Page", props: { title: "T" }, children } }, "document")!;
+  await act(async () => root.render(<Past value={past}><Reading value={{ id: "doc-1", blobs: [] }}><Drawn of={page} /></Reading></Past>));
+};
+const cards = async (...messages: [string, object[]][]) => {
+  await act(async () => root.render(<>{messages.map(([message, children]) => <CardView key={message} message={message} blobs={[]} spec={{ blocks: 1, root: { type: "Card", props: {}, children } }} />)}</>));
+};
 const open = async () => { await act(async () => root?.unmount()); root = createRoot(box); };
 const line = (title: string) => ({ title, tick: true });
-const list = (...lines: string[]): [string, object] => ["List", { title: "Pack", rows: lines.map(line) }];
+const list = (lines: string[], title?: string) => ({ type: "List", props: { ...(title && { title }), rows: lines.map(line) } });
+const under = (title: string) => ({ type: "Section", props: { title } });
 const boxes = () => [...box.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
 const ticked = () => boxes().map((b) => b.checked);
+const tick = (at: number) => act(async () => boxes()[at]!.click());
+/** As a list's ticks were once kept: by position. */
+const byPosition = (lines: string[], title: string | undefined, ticks: string) => localStorage.setItem(`nora/p/${checklistKey("doc-1", title, lines)}`, ticks);
+const oldKeys = () => Object.keys(localStorage).filter((k) => k.includes("nora:check:"));
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   writtenBy("p");
   document.body.append((box = document.createElement("div")));
   await open();
@@ -34,23 +49,74 @@ afterEach(async () => {
 });
 
 test("a list that gains a line keeps what was ticked, and the new line is not", async () => {
-  await show(list("Towel", "Water", "Water"));
-  await act(async () => boxes()[2]!.click());
+  await read([list(["Towel", "Water", "Water"], "Pack")]);
+  await tick(2);
   await open();
-  await show(list("Hat", "Towel", "Water", "Water"));
+  await read([list(["Hat", "Towel", "Water", "Water"], "Pack")]);
   expect(ticked()).toEqual([false, false, false, true]);
 });
 
-test("ticks kept by position are taken over, also where two lists have one title", async () => {
-  localStorage.setItem(`nora/p/${checklistKey("doc-1", "Pack", ["A", "B"])}`, "[1]");
-  localStorage.setItem(`nora/p/${checklistKey("doc-1", "Pack", ["C", "D"])}`, "[0]");
-  await show(list("A", "B"), list("C", "D"));
-  expect(ticked()).toEqual([false, true, true, false]);
-  expect(Object.keys(localStorage).filter((k) => k.includes("nora:check:"))).toEqual([]);
-  await act(async () => boxes()[0]!.click());
+test.each([
+  ["two cards without a title", () => cards(["m1", [list(["Passport"])]], ["m2", [list(["Passport"])]])],
+  ["two cards with one title", () => cards(["m1", [list(["Passport"], "Pack")]], ["m2", [list(["Passport"], "Pack")]])],
+  ["two lists of one card", () => cards(["m1", [list(["Passport"]), list(["Passport"])]])],
+  ["untitled lists under two headings", () => read([under("Ann"), list(["Passport"]), under("Ben"), list(["Passport"])])],
+  ["two lists of one title", () => read([list(["Passport"], "Pack"), list(["Passport"], "Pack")])],
+  ["two groups of one list", () => read([{ type: "List", props: { groups: ["Ann", "Ben"].map((title) => ({ title, rows: [line("Passport")] })) } }])],
+])("a tick is that list's alone: %s", async (_, show) => {
+  await show();
+  await tick(0);
+  expect(ticked()).toEqual([true, false]);
   await open();
-  await show(list("A", "B"), list("C", "D"));
+  await show();
+  expect(ticked()).toEqual([true, false]);
+});
+
+test.each([
+  ["list", [under("Ann"), list(["Passport"]), under("Ben"), list(["Passport"])], [under("Ben"), list(["Passport"])]],
+  ["group", [{ type: "List", props: { groups: ["Ann", "Ben"].map((title) => ({ title, rows: [line("Passport")] })) } }], [{ type: "List", props: { groups: [{ title: "Ben", rows: [line("Passport")] }] } }]],
+])("a %s that is taken away leaves its tick to no other", async (_, before, after) => {
+  await read(before);
+  await tick(0);
+  await open();
+  await read(after);
+  expect(ticked()).toEqual([false]);
+});
+
+test("ticks kept by position are taken over by the list they were made in", async () => {
+  byPosition(["A", "B"], "Pack", "[1]");
+  byPosition(["C", "D"], "Pack", "[0]");
+  const lists = [list(["A", "B"], "Pack"), list(["C", "D"], "Pack")];
+  await read(lists);
+  expect([ticked(), oldKeys()]).toEqual([[false, true, true, false], []]);
+  await tick(0);
+  await open();
+  await read(lists);
   expect(ticked()).toEqual([true, true, true, false]);
+});
+
+test("ticks that two lists had between them are taken over by neither", async () => {
+  byPosition(["Passport"], undefined, "[0]");
+  await read([under("Ann"), list(["Passport"]), under("Ben"), list(["Passport"])]);
+  expect([ticked(), oldKeys()]).toEqual([[false, false], []]);
+});
+
+test("a tick forgets the lines the document no longer has, but not one made in an earlier version", async () => {
+  const both = [list(["Milk", "Eggs"], "Buy")], eggs = [list(["Eggs"], "Buy")];
+  await read(both);
+  await tick(0);
+  await open();
+  await read(eggs, true);
+  await tick(0);
+  await open();
+  await read(both);
+  expect(ticked()).toEqual([true, true]);
+  await open();
+  await read(eggs);
+  await tick(0);
+  await open();
+  await read(both);
+  expect(ticked()).toEqual([false, false]);
 });
 
 test("who is not coming takes no seat", async () => {

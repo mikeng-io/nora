@@ -7,6 +7,7 @@ import { newCache } from "../api/cache";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { ANSWERS, demo } from "../api/demo";
 import { people, rooms } from "../api/sample/common";
+import { documents } from "../api/sample/merged";
 import { CityMap } from "../circle/CityMap";
 import { NowMap } from "../circle/Now";
 import { Panel } from "../circle/Panel";
@@ -59,7 +60,7 @@ afterEach(async () => {
 });
 
 const YOURS = ["What Nora believes about you", "Your choices", "Your accounts", "Your devices", "Your passkeys", "Your apps"];
-const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = ["The Peak on Sunday", "Boiler repair: what the plumber said", "Kyoto in March"], PAST = Array<string>(14).fill("What happened before");
+const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
 type Say = { late: string[][]; nothing: string[]; unread: string[] };
@@ -217,11 +218,11 @@ test("a search that cannot be made says so, and is not shown as one that found n
 
 test("a small sheet whose document is not there or cannot be read shows a cut thread, not an empty page", async () => {
   await show(() => <DocumentsPage tab="documents" />);
-  await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([3, 0])));
+  await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([SHEETS.length, 0])));
   for (const how of ["nothing", "unread"] as const) {
     demo.answers.set(how);
     await act(async () => void client.resetQueries({ predicate: (q) => /^documents,doc/.test(q.queryKey.join()) }));
-    await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([0, 3])));
+    await vi.waitFor(() => act(async () => expect([count(".paper .swap"), count(".nocopy")]).toEqual([0, SHEETS.length])));
   }
 });
 
