@@ -24,7 +24,10 @@ export function Seen({ lines }: { lines: PortalLine[] | undefined }) {
       if (id === null || key !== `nora/${unsent.get().who}/${SEEN}`) return;
       const here = read.current;
       if (id === here.newest) talk.wrote.set(false);
-      else if (id !== NONE && !here.lines?.some((l) => l.id === id)) ahead.current = { id, newest: here.newest };
+      else if (id !== NONE && !here.lines?.some((l) => l.id === id)) {
+        ahead.current = { id, newest: here.newest };
+        talk.wrote.set(false);
+      }
     };
     addEventListener("storage", told);
     return () => { removeEventListener("storage", told); talk.wrote.set(false); };
@@ -33,7 +36,7 @@ export function Seen({ lines }: { lines: PortalLine[] | undefined }) {
   useEffect(() => {
     if (newest === undefined) return;
     const kept = ownStorage.getItem(SEEN) ?? held.current;
-    const settled = kept === newest || (kept !== null && ahead.current?.id === kept && ahead.current.newest === newest);
+    const settled = held.current === newest || kept === newest || (kept !== null && ahead.current?.id === kept && ahead.current.newest === newest);
     // What she said before this device first showed the conversation is not called new.
     if ((looking || kept === null) && !settled) ownStorage.setItem(SEEN, (held.current = newest));
     talk.wrote.set(!looking && newest !== NONE && kept !== null && !settled);

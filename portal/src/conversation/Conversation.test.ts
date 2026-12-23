@@ -199,6 +199,12 @@ test("the mark goes when her newest line was looked at in another window, and no
   expect(c.talk.wrote.get()).toBe(true);
   await lookedElsewhere("2");
   expect(c.talk.wrote.get()).toBe(false);
+  room.push({ id: "3", said_by: "nora", text: "With the form." });
+  await c.reread();
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
+  // The other window has read further than this one has.
+  await lookedElsewhere("4");
+  expect(c.talk.wrote.get()).toBe(false);
 });
 
 test("in the open conversation her line is marked while its person has gone back in it, or looks at something else", async () => {
@@ -231,6 +237,19 @@ test("a device that keeps nothing still marks what she wrote while the page was 
   await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
   await act(async () => c.talk.open.set(true));
   await c.settled(() => expect(c.talk.wrote.get()).toBe(false));
+});
+
+test("a device that is full does not call her line new again after it was looked at", async () => {
+  const room: Item[] = [{ id: "1", said_by: "nora", text: "Monday." }], c = await page(room);
+  await c.settled(() => expect(localStorage.getItem(SEEN)).toBe("1"));
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+  room.push({ id: "2", said_by: "nora", text: "At nine." });
+  await c.reread();
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(true));
+  await act(async () => c.talk.open.set(true));
+  await c.settled(() => expect(c.talk.wrote.get()).toBe(false));
+  await act(async () => c.talk.open.set(false));
+  expect([c.talk.wrote.get(), localStorage.getItem(SEEN)]).toEqual([false, "1"]);
 });
 
 test("after a reload the words in the box still answer the words of hers that were picked, though her line is read later", async () => {

@@ -100,7 +100,7 @@ test("over a page Back closes it and the page stays, and so does its own button 
 
 test("a step that a reload left behind goes, so the next Back is not lost on it", async () => {
   history.pushState(null, "", "/settings");
-  history.pushState({ talk: true, __TSR_index: 1 }, "", "/settings");
+  history.pushState({ talk: true, __TSR_index: 1, __TSR_key: "k", key: "k" }, "", "/settings");
   const p = await portal(390, null);
   await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.talk]).toEqual([false, undefined]));
 });
