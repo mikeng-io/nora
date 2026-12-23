@@ -102,6 +102,7 @@ export function CodeSteps({ done, leave, go, other, stays = false }: {
       {sampled && <p className="small soft">{t("sample.codeHint")}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
       <button className="b pri" disabled={busy}>{go}</button>
+      {stays && <p className="small soft">{t("signin.stays")}</p>}
       <button type="button" className="b q" onClick={() => turn(null)}>{t("signin.again")}</button>
     </form>
   );

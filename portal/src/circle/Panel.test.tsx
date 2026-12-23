@@ -336,7 +336,7 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   // Somebody changed it meanwhile: what was seen is not what would be removed.
   page.sampleState.renamed.set("place-coffee", { name: "Tide Tea", revision: 9 });
   await press(button("Remove"));
-  expect(words()).toContain("Remove Tide Tea for everyone in Sunday hikers? Nora forgets it too.");
+  expect(words()).toContain("Remove Tide Tea for everyone in Sunday hikers? Nora stops using it too.");
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")).not.toBeNull()), 3_000);
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
