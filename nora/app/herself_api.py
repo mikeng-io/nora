@@ -72,7 +72,8 @@ _SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
      lambda c: c.presence.enabled),
     (frozenset({"activity_read", "activity_query"}),
      lambda c: c.online.enabled or c.platforms.discord.enabled),
-    (frozenset({"social_fetch", "social_search"}),
+    # Nora offers `social_read` everywhere, but with social reading off it finds nothing.
+    (frozenset({"social_fetch", "social_search", "social_read"}),
      lambda c: c.social.enabled or c.social.instagram.enabled),
     (frozenset({"social_engage"}), lambda c: _acts_socially(c) and c.social.actions.tier1_enabled),
     (frozenset({"social_relation"}),
@@ -281,8 +282,9 @@ def system_tools_route(
         item_type=SystemTool, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="Every tool this installation's settings switch on, whole and in one page. "
         "Whether a tool has the key it needs is never said, so a listed one may still not work "
-        "here. Not listed: her own plumbing, `gif_search`, which has no setting, and the tools of "
-        "an outside tool server.",
+        "here. `social_read` is listed only where social reading is on, since elsewhere there is "
+        "nothing for it to read. Not listed: her own plumbing, `gif_search`, which has no setting, "
+        "and the tools of an outside tool server.",
     )
 
 

@@ -14168,7 +14168,7 @@
   },
   "/v1/system/tools": {
    "get": {
-    "description": "Every tool this installation's settings switch on, whole and in one page. Whether a tool has the key it needs is never said, so a listed one may still not work here. Not listed: her own plumbing, `gif_search`, which has no setting, and the tools of an outside tool server.",
+    "description": "Every tool this installation's settings switch on, whole and in one page. Whether a tool has the key it needs is never said, so a listed one may still not work here. `social_read` is listed only where social reading is on, since elsewhere there is nothing for it to read. Not listed: her own plumbing, `gif_search`, which has no setting, and the tools of an outside tool server.",
     "operationId": "list_tools",
     "responses": {
      "200": {

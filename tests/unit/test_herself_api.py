@@ -71,7 +71,8 @@ SWITCHES: list[tuple[dict[str, Any], set[str]]] = [
     ({"presence.enabled": True}, {"location_read", "location_query", "routine_read",
                                   "place_list", "place_read"}),
     ({"online.enabled": True}, {"activity_read", "activity_query"}),
-    ({"social.enabled": True}, {"social_fetch", "social_search"}),
+    ({"social.enabled": True}, {"social_fetch", "social_search", "social_read"}),
+    ({"social.instagram.enabled": True}, {"social_fetch", "social_search", "social_read"}),
     ({**SOCIAL_ACTS, "social.actions.tier1_enabled": True}, {"social_engage"}),
     ({**SOCIAL_ACTS, "social.actions.tier2_enabled": True}, {"social_relation"}),
     ({"music.enabled": True}, set()),
@@ -103,7 +104,7 @@ def test_a_tool_no_setting_switches_is_named_here(quiet):
     has a row in `_SWITCHES` or, wired in every installation, is named here."""
     assert set(tools_switched_on(quiet)) == {
         "graph_search", "graph_read", "graph_commit", "graph_dispute", "observation_query",
-        "poll_create", "poll_list", "poll_read", "poll_vote", "social_read", "message_send",
+        "poll_create", "poll_list", "poll_read", "poll_vote", "message_send",
         "math_run", "member_list", "member_search", "member_update", "room_list",
         "transcript_read", "transcript_search", *PLUMBING}
 
