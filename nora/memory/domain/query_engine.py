@@ -263,6 +263,10 @@ class MemberGraphRead(Protocol):
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[DeedAccount]: ...
 
+    async def sighted(
+        self, posts: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, tuple[str, ...]]]: ...
+
     async def current(
         self, graph_ids: tuple[str, ...],
     ) -> GraphReadResult[tuple[str, GraphRow]]: ...

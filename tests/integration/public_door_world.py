@@ -135,7 +135,7 @@ async def _person(
     ory = cfg.identity.managed
     admin = KratosClient(http, ory.kratos_admin_url)
     created, identity = await admin.create_identity(
-        external_id=person, traits={"display_name": "Door Person"})
+        external_id=person, traits={"display_name": "Door Person", "social": True})
     assert identity is not None, created
     registered = await managed.bindings.register(
         person=ManagedPerson(person_id=person, lifecycle=PersonLifecycle.ACTIVE,

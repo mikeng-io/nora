@@ -180,6 +180,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.holdings_api", __name__), name)
     if name == "HoldingChangeAudience":
         return getattr(import_module(".app.holding_notices", __name__), name)
+    if name in ("MemberPosts", "PostChangeAudience"):
+        return getattr(import_module(".app.member_posts", __name__), name)
     if name == "intake_operations_route":
         return getattr(import_module(".adapters.intake_api", __name__), name)
     if name == "SubjectClaimsRead":

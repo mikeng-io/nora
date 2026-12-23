@@ -1508,6 +1508,325 @@
     "title": "ManagementOperationItem",
     "type": "object"
    },
+   "MediaCopy": {
+    "description": "The small copy: a WebP still, upright, at most 640 pixels on its long side.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "title": "Height",
+      "type": "integer"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "width": {
+      "title": "Width",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "width",
+     "height"
+    ],
+    "title": "MediaCopy",
+    "type": "object"
+   },
+   "MediaDetail": {
+    "description": "A picture or video with its own bytes, its post's caption and what Nora says it shows.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Caption"
+     },
+     "full": {
+      "$ref": "#/components/schemas/MediaFile"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Height"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "picture",
+       "video"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "people": {
+      "description": "The people Nora is sure are in it and who may be named.",
+      "items": {
+       "$ref": "#/components/schemas/MediaPerson"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "reading": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reading"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A video's length; null for a picture or when unknown.",
+      "title": "Seconds"
+     },
+     "shared_at": {
+      "description": "When it was posted, never when it was taken, which Nora does not know.",
+      "format": "date-time",
+      "title": "Shared At",
+      "type": "string"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while there is none, or when none can be made."
+     },
+     "source": {
+      "$ref": "#/components/schemas/PostSource",
+      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know."
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "shared_at",
+     "source",
+     "people",
+     "full"
+    ],
+    "title": "MediaDetail",
+    "type": "object"
+   },
+   "MediaFile": {
+    "description": "The picture or video itself; its measures are the item's own.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Height"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Width"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "MediaFile",
+    "type": "object"
+   },
+   "MediaItem": {
+    "description": "One picture or video, as the signed-in person may see it.",
+    "properties": {
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Height"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "picture",
+       "video"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "people": {
+      "description": "The people Nora is sure are in it and who may be named.",
+      "items": {
+       "$ref": "#/components/schemas/MediaPerson"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A video's length; null for a picture or when unknown.",
+      "title": "Seconds"
+     },
+     "shared_at": {
+      "description": "When it was posted, never when it was taken, which Nora does not know.",
+      "format": "date-time",
+      "title": "Shared At",
+      "type": "string"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while there is none, or when none can be made."
+     },
+     "source": {
+      "$ref": "#/components/schemas/PostSource",
+      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know."
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "shared_at",
+     "source",
+     "people"
+    ],
+    "title": "MediaItem",
+    "type": "object"
+   },
+   "MediaPerson": {
+    "description": "Somebody who may be named now, by Nora's own id.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "MediaPerson",
+    "type": "object"
+   },
    "MessageAnswer": {
     "description": "Where the answer a person's portal line is owed stands; never why it ended.",
     "properties": {
@@ -2439,6 +2758,45 @@
     "title": "PagePayload[IdentityItem]",
     "type": "object"
    },
+   "PagePayload_MediaItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MediaItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MediaItem]",
+    "type": "object"
+   },
    "PagePayload_MessageItem_": {
     "properties": {
      "complete": {
@@ -2926,6 +3284,38 @@
      "stale"
     ],
     "title": "PositionReading",
+    "type": "object"
+   },
+   "PostSource": {
+    "description": "The post a picture or video came with.",
+    "properties": {
+     "kind": {
+      "const": "post",
+      "title": "Kind",
+      "type": "string"
+     },
+     "network": {
+      "title": "Network",
+      "type": "string"
+     },
+     "poster": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaPerson"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who posted it; null when they can no longer be named."
+     }
+    },
+    "required": [
+     "kind",
+     "network"
+    ],
+    "title": "PostSource",
     "type": "object"
    },
    "ReadOutcome": {
@@ -5646,6 +6036,203 @@
      "kind"
     ],
     "title": "TurnOnRecognitionOperation",
+    "type": "object"
+   },
+   "media.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[MediaDetail]",
+    "type": "object"
+   },
+   "media.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MediaItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MediaItem]]",
+    "type": "object"
+   },
+   "media.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "media",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Nora's own id of somebody named in the picture.",
+      "title": "Person"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Since"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Until"
+     },
+     "words": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Words",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection",
+     "unit",
+     "words"
+    ],
     "type": "object"
    },
    "message_operations.message": {
@@ -8546,6 +9133,285 @@
     ]
    }
   },
+  "/v1/files/media": {
+   "get": {
+    "description": "The pictures and videos of the posts Nora holds in a unit, newest first by when each was posted, one row for each picture or video; those of one post keep its order. With `person`, only those that name them; somebody nobody may name answers like somebody who is in none.",
+    "operationId": "list_media",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Nora's own id of somebody named in the picture.",
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/media.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/media.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "media",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "media",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/media/{id}": {
+   "get": {
+    "operationId": "get_media",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/media.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/media.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "media",
+    "x-nora-contract": "files",
+    "x-nora-kind": "item",
+    "x-nora-name": "media",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/files/operations": {
    "post": {
     "operationId": "submit_document_operations",
@@ -8851,7 +9717,14 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/documents.query"
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/documents.query"
+         },
+         {
+          "$ref": "#/components/schemas/media.query"
+         }
+        ]
        }
       }
      },
@@ -8862,7 +9735,14 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/documents.list"
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/documents.list"
+          },
+          {
+           "$ref": "#/components/schemas/media.list"
+          }
+         ]
         }
        }
       },
@@ -8928,7 +9808,14 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/documents.list"
+           "oneOf": [
+            {
+             "$ref": "#/components/schemas/documents.list"
+            },
+            {
+             "$ref": "#/components/schemas/media.list"
+            }
+           ]
           },
           {
            "properties": {
@@ -8952,7 +9839,8 @@
      "person"
     ],
     "x-nora-collections": [
-     "documents"
+     "documents",
+     "media"
     ],
     "x-nora-contract": "files",
     "x-nora-kind": "query",

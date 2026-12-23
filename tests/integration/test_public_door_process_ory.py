@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,18 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from nora.app.public_door_process import PublicDoorProcess
-from nora.infra.sql.changes import LISTENER_NAME
+from nora.domain.changes import copies_made
+from nora.domain.media import SOCIAL_MEDIA_SOURCE
+from nora.infra.sql.changes import LISTENER_NAME, publish
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
+from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
+from nora.infra.sql.schema_gallery import SMALL_COPY
 from tests.integration.managed_ory import _docker
 from tests.integration.public_door_world import (
     POLICY,
+    UNIT,
     door_config,
     door_world,
     ory,
@@ -204,6 +211,45 @@ async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
             assert await _ready_answer(process) == (503, {"ready": False})
     finally:
         await engine.dispose()
+
+
+async def _post(conn: Any, person: str) -> None:
+    """A held picture post of `person` in the unit, as the poller leaves it."""
+    now, sha = datetime.now(UTC), "c" * 64
+    scope = {"graph_id": "social_item:door", "unit": UNIT}
+    await conn.execute(sa.insert(REGISTRY).values(id="social_item:door", unit=UNIT, kind="item"))
+    await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+        sha256=sha, size=9, media_type="image/jpeg", source=SOCIAL_MEDIA_SOURCE, provenance={},
+        description="", created_at_ms=0))
+    await conn.execute(sa.insert(SOCIAL_ITEM).values(
+        **scope, network="instagram", item_id="door-post", person=person,
+        account="generated-account", source_kind="post", taken_at=now, seen_at=now, origin="poll",
+        media_ref=sha))
+
+
+async def test_the_door_shows_a_units_posts_and_tells_of_their_copies_and_makes_none(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as stream:
+                async with engine.begin() as conn:
+                    await _post(conn, world.person)
+                    await publish(conn, copies_made(UNIT))
+                async with asyncio.timeout(15):
+                    while b'"collection":"media"' not in await stream.content.readline():
+                        pass
+            status, body = await world.get(
+                f"/v1/files/media?unit={UNIT}", headers=world.headers)
+            async with engine.connect() as conn:
+                made = await conn.scalar(sa.select(sa.func.count()).select_from(SMALL_COPY))
+        finally:
+            await engine.dispose()
+    assert (status, body["outcome"]) == (200, "ok"), body
+    [item] = body["payload"]["items"]
+    assert (item["kind"], item["small"], item["people"]) == ("picture", None, [])
+    assert made == 0
 
 
 async def test_a_policy_change_is_seen_without_a_restart(

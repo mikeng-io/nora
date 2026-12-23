@@ -10,12 +10,18 @@ from typing import Any
 from nora.domain.live import LiveSet
 
 
+def _sighting_erasure() -> Any:
+    """Memory's erasure, telling the gallery's viewers when it takes a name from them."""
+    return importlib.import_module("nora.memory").wire.SightingErasure(
+        importlib.import_module("nora.media").tell_names_lost)
+
+
 def recognition_erasers() -> tuple[Any, ...]:
     """Everything learned of a person that an off or a leave erases with it. The areas are
     reached by name: media's root imports this module's importers."""
     return (
         importlib.import_module("nora.media").FaceReferenceErasure(),
-        importlib.import_module("nora.memory").wire.SightingErasure(),
+        _sighting_erasure(),
     )
 
 
@@ -27,7 +33,7 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
     return importlib.import_module("nora.media").SqlFaceReferences(
         engine, choices=people.SqlRecognitionChoice(engine),
         identity_ids=access.identity_ids, member_units=access.member_units,
-        sightings=importlib.import_module("nora.memory").wire.SightingErasure(),
+        sightings=_sighting_erasure(),
     )
 
 

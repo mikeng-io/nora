@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
@@ -48,6 +49,7 @@ from nora.memory import (
     ClaimActing,
     HoldingChangeAudience,
     MemoryOperations,
+    PostChangeAudience,
     SubjectClaimsRead,
     claims_route,
     holdings_route,
@@ -330,6 +332,7 @@ def public_routes(
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
     music: DoorMusic | None = None,
+    gallery: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -339,9 +342,7 @@ def public_routes(
     ]
     if documents is not None:
         if topology is None or authority is None:
-            raise ValueError(
-                "documents, topology and authority must be provided together"
-            )
+            raise ValueError("documents, topology and authority must be provided together")
         routes.append(
             documents_route(
                 store=documents,
@@ -425,6 +426,7 @@ def public_routes(
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
     )
     routes.extend(music_routes(music.reads) if music is not None else ())
+    routes.extend((_media().media_route(gallery),) if gallery is not None else ())
     return tuple(routes)
 
 
@@ -554,8 +556,8 @@ def live_changes(
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
     """The change stream, its documents audience, its direct-line audience when the direct access
-    is given, its holdings audience when the member graph is, its music audience when `music`
-    is, and its one listening connection, which opens and closes with the door."""
+    is given, its holdings and posts audiences when the member graph is, its music audience when
+    `music` is, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -565,7 +567,9 @@ def live_changes(
         audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
     if thread_graph is not None:
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)
+        holdings = HoldingChangeAudience(thread_graph(access), access)
+        audiences[ChangeFeed.HOLDINGS] = holdings
+        audiences[ChangeFeed.POSTS] = PostChangeAudience(holdings)
     if music is not None:
         audiences[ChangeFeed.MUSIC] = music
     hub = ChangeHub(audiences, timings, clock)
@@ -576,16 +580,24 @@ def live_changes(
     return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
 
 
-def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `files` blob route for two owners, chosen by key shape; each checks access."""
+def _media() -> Any:
+    """The media area, reached by name: its root imports what imports this module."""
+    return importlib.import_module("nora.media")
+
+
+def _files_blobs(
+    documents: BlobRoute, *others: tuple[Callable[[str], bool], BlobRoute],
+) -> BlobRoute:
+    """One `files` blob route for its owners, chosen by key shape; each checks access."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        owner = exports if is_export_blob_key(key) else documents
+        owner = next((route for is_its_key, route in others if is_its_key(key)), documents)
         return await owner.handler(caller, key)
 
+    routes = (documents, *(route for _, route in others))
     return replace(
         documents,
-        media_types=tuple(dict.fromkeys((*documents.media_types, *exports.media_types))),
+        media_types=tuple(dict.fromkeys(kind for route in routes for kind in route.media_types)),
         handler=_get,
     )
 
@@ -599,10 +611,12 @@ def public_blobs(
     blobs: CheckedBlobs | None = None,
     exports: ComputerExportStore | None = None,
     music: DoorMusic | None = None,
+    gallery: Any = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
-    if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
+    owners = (documents, topology, authority, blobs, exports, gallery)
+    if not any(dep is not None for dep in owners):
         return sounds
     if documents is None or topology is None or authority is None:
         raise ValueError("documents, topology and authority must be provided together")
@@ -612,12 +626,14 @@ def public_blobs(
     route = documents_blob_route(
         store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
     )
+    others: list[tuple[Callable[[str], bool], BlobRoute]] = []
     if exports is not None:
-        route = _documents_blobs(
-            route,
-            computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
-        )
-    return (route, *sounds)
+        others.append((is_export_blob_key, computer_exports_blob_route(
+            store=exports, named_rooms=named_rooms, blobs=blobs)))
+    if gallery is not None:
+        media = _media()
+        others.append((media.is_media_blob_key, media.media_blob_route(gallery)))
+    return (_files_blobs(route, *others) if others else route, *sounds)
 
 
 async def open_private_door(

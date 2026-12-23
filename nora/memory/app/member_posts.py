@@ -1,0 +1,166 @@
+"""Whom a unit's posts show, for one member: which of the posts may be shown to them at all, and
+the people named in each. A name needs a live sighting and somebody who may be named now. Access
+is asked first, and again after everything the answer rests on was read."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Generic, Protocol, TypeVar
+
+from nora.domain.changes import Change, ChangeView
+from nora.domain.managed import CheckResult
+from nora.domain.managed_ports import BindingStore
+from nora.memory.app.api_reads import (
+    DEFAULT_READ_TIMEOUT_SECONDS,
+    ActivePerson,
+    ReleaseGuard,
+    TextScreen,
+    Unsettled,
+    now_utc,
+)
+from nora.memory.app.holding_notices import HoldingChangeAudience
+from nora.memory.app.member_reads import MemberAccess, MemberGraph, access_key
+from nora.memory.domain.member_scope import shows_roomless
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
+
+T = TypeVar("T")
+
+# ponytail: a page's posts with some 40 people named in each; past that, names are left out.
+_BUDGET = GraphReadBudget(
+    anchors=2000, candidates=2000, revision_hops=1, edges=1, rows=2000, seconds=5.0)
+
+
+class _Standing(Protocol):
+    @property
+    def ids(self) -> tuple[str, ...]: ...
+
+    @property
+    def standing(self) -> str: ...
+
+
+#: How each person stands in a unit now: `nameable`, `unreadable`, or anything else for never.
+Standings = Callable[[str, Collection[str]], Awaitable[Mapping[str, _Standing]]]
+
+
+@dataclass(frozen=True)
+class PostPeople:
+    """Who posted, or None when they can no longer be named, and who is named in it."""
+
+    poster: ActivePerson | None
+    named: tuple[ActivePerson, ...]
+
+
+@dataclass(frozen=True)
+class SeenPosts(Generic[T]):
+    """What was loaded, and by graph id the posts of it the member may see. `complete` is false
+    when somebody's standing could not be read, so a name may be missing."""
+
+    loaded: T
+    posts: Mapping[str, PostPeople]
+    complete: bool
+
+
+class MemberPosts:
+    """`standings` says who may be named; None while recognition is off, and nobody is."""
+
+    def __init__(
+        self, *, graph: MemberGraph, viewer_access: MemberAccess, bindings: BindingStore,
+        screen: TextScreen, standings: Standings | None,
+        clock: Callable[[], datetime] = now_utc,
+        read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+    ) -> None:
+        self._graph = graph
+        self._viewer_access = viewer_access
+        self._standings = standings
+        self._clock = clock
+        self._timeout = read_timeout
+        self._guard = ReleaseGuard(
+            source="files.media", bindings=bindings, screen=screen, clock=clock)
+
+    async def nameable_ids(self, unit: str, person_id: str) -> tuple[str, ...]:
+        """Every id of a person who may be named in `unit` now, else none: off, away and
+        unknown are alike. Raises when it cannot be read."""
+        if self._standings is None:
+            return ()
+        found = (await self._standings(unit, (person_id,)))[person_id]
+        if found.standing == "unreadable":
+            raise Unsettled
+        if found.standing != "nameable" or not await self._guard.active_people((person_id,)):
+            return ()
+        return found.ids
+
+    async def read(
+        self, viewer: str, unit: str, load: Callable[[], Awaitable[T]],
+        posters: Callable[[T], Mapping[str, str]],
+    ) -> SeenPosts[T] | None:
+        """`load` once the viewer is found to read `unit`, then say which of the posts it names
+        (graph id to poster) they may see. None when the unit's posts are not theirs to see;
+        raises when that could not be settled."""
+        async with asyncio.timeout(self._timeout):
+            before = await self._viewer_access(viewer)
+        if isinstance(before, CheckResult):
+            raise Unsettled
+        if unit not in before.units:
+            return None
+        loaded = await load()
+        by = posters(loaded)
+        async with asyncio.timeout(self._timeout):
+            time = GraphReadTime(self._clock())
+            async with self._graph.open_member(unit, viewer, time, _BUDGET) as read:
+                if not shows_roomless(read.scope):
+                    return None
+                opened = await read.open_rows(tuple(by), projection="structure")
+                shown = [row.graph_id for row in opened.values if not row.deleted_source]
+                sighted = (await read.sighted(tuple(shown))
+                           if self._standings is not None and shown else None)
+            if opened.status != "ok" or (sighted is not None and sighted.status != "ok"):
+                raise Unsettled
+            named = dict(sighted.values) if sighted is not None else {}
+            standing = await self._standing(unit, {p for ids in named.values() for p in ids})
+            nameable = {p for p, s in standing.items() if s.standing == "nameable"}
+            people = await self._guard.active_people(
+                sorted({by[post] for post in shown} | nameable))
+            after = await self._viewer_access(viewer)
+        if isinstance(after, CheckResult) or access_key(after) != access_key(read.snapshot):
+            raise Unsettled
+        return SeenPosts(loaded, {
+            post: PostPeople(people.get(by[post]), tuple({
+                people[p].id: people[p] for p in named.get(post, ())
+                if p in nameable and p in people}.values()))
+            for post in shown
+        }, complete=all(s.standing != "unreadable" for s in standing.values()))
+
+    async def _standing(self, unit: str, people: Collection[str]) -> Mapping[str, _Standing]:
+        return await self._standings(unit, people) if self._standings and people else {}
+
+
+@dataclass(frozen=True)
+class PostsView:
+    """The units whose posts one person may see."""
+
+    units: frozenset[str]
+
+    def sees(self, change: Change) -> bool:
+        return change.scope[0] in self.units
+
+    def lost_since(self, earlier: ChangeView) -> bool:
+        return not isinstance(earlier, PostsView) or not earlier.units <= self.units
+
+    def gained_since(self, earlier: ChangeView) -> bool:
+        return isinstance(earlier, PostsView) and not self.units <= earlier.units
+
+
+class PostChangeAudience:
+    """Satisfies `nora.domain.changes.ChangeAudience` for a unit's posts, from the same scopes
+    the holdings audience asks for."""
+
+    def __init__(self, scopes: HoldingChangeAudience) -> None:
+        self._scopes = scopes
+
+    async def reach(self, person_id: str) -> PostsView | None:
+        view = await self._scopes.reach(person_id)
+        return None if view is None else PostsView(frozenset(
+            unit for unit, scope in view.scopes.items() if shows_roomless(scope)))

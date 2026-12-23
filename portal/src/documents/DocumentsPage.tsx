@@ -34,7 +34,7 @@ function Documents() {
   const all = useQuery(q.documents);
   const found = useQuery({ ...q.documentSearch(query), enabled: query.length > 1, placeholderData: (prev) => prev });
   const list = query.length > 1 ? found : all;
-  const items = list.data?.payload?.items ?? [];
+  const items = (list.data?.payload?.items ?? []).filter((d) => "title" in d);
   return (
     <>
       <div className="search">

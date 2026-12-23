@@ -32,7 +32,7 @@ from nora.app.api import (
 )
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.app.composition_recognition import recognition_erasers
+from nora.app.composition_recognition import face_references, recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
@@ -55,6 +55,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.memory import MemberPosts
 from nora.obs.metrics import Metrics
 from nora.people import (
     AccountSessions,
@@ -64,6 +65,7 @@ from nora.people import (
     RecognitionOperations,
     SqlStatementReads,
     managed_services,
+    viewer_scopes,
 )
 
 if TYPE_CHECKING:
@@ -135,6 +137,8 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     music: Any = None
+    #: The gallery's reads, given the portal's member access.
+    gallery: Callable[[Any], Any] | None = None
     owned: tuple[Close, ...] = ()
 
     def primary_unit(self) -> str | None:
@@ -293,7 +297,7 @@ def _parts(
     owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "memory", "music", "people")}
+             for name in ("documents", "location", "media", "memory", "music", "people")}
     searches = BlockingPool("door-search", threads=SEARCH_THREADS, longest_wait=LONGEST_WAIT)
     owned.append(searches.aclose)
     access = shared.managed.access
@@ -311,6 +315,24 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
+    screen = wires["documents"].context_screen(
+        content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
+        canary=cfg.doctrine.canary)
+
+    def _thread_graph(viewer: Any) -> Any:
+        return memory.graph_query_engine(engine, access, lineage, viewer_access=viewer)
+
+    references = face_references(cfg, engine, access)
+
+    def _gallery(viewer: Any) -> Any:
+        return wires["media"].gallery(
+            engine, blobs=shared.blobs, social_off=access.social_off_ids, screen=screen,
+            names_person=memory.names_person,
+            posts=MemberPosts(
+                graph=_thread_graph(viewer), viewer_access=viewer, screen=screen,
+                bindings=shared.managed.bindings,
+                standings=references.standings if references is not None else None))
+
     return DoorParts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
@@ -323,13 +345,10 @@ def _parts(
         claims=memory.subject_claims(engine, access=access),
         memory_operations=memory.memory_intake(engine, registration,
                                                timezone=cfg.cognition.timezone),
-        thread_graph=lambda viewer: memory.graph_query_engine(
-            engine, access, lineage, viewer_access=viewer),
+        thread_graph=_thread_graph,
         presence=wires["location"].positions_store(cfg, engine, shared.metrics, access),
         presence_circles=access.current_circles,
-        screen=wires["documents"].context_screen(
-            content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
-            canary=cfg.doctrine.canary),
+        screen=screen,
         transcript=SqlTranscriptHistory(engine),
         owed_turns=SqlOwedTurns(engine),
         statement_reads=SqlStatementReads(engine),
@@ -351,6 +370,7 @@ def _parts(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
             blobs=shared.blobs, session=shared.session, run=searches.run),
+        gallery=_gallery,
         owned=tuple(owned),
     )
 
@@ -370,6 +390,8 @@ def public_door(parts: DoorParts) -> web.Application:
     a code's request and a portal message; a Nora on the same database sends and answers."""
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
+    gallery = None if parts.gallery is None else parts.gallery(functools.partial(
+        viewer_scopes, topology=topology, authority=authority))
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
@@ -381,6 +403,7 @@ def public_door(parts: DoorParts) -> web.Application:
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
+        gallery=gallery,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -396,7 +419,7 @@ def public_door(parts: DoorParts) -> web.Application:
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
-                         music=parts.music)
+                         music=parts.music, gallery=gallery)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph,

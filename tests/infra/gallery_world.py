@@ -1,0 +1,235 @@
+"""The gallery over the recognition world: its routes on the public door, read by members whose
+managed access the test sets, with every picture generated."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from types import MappingProxyType
+from typing import Any
+
+import sqlalchemy as sa
+from PIL import Image
+
+from nora.agent.lineage import LineagePolicy
+from nora.app.api import build_public_door
+from nora.domain.authentication import PersonSession
+from nora.domain.managed import ManagedPerson, PersonLifecycle
+from nora.domain.sightings import Sighting
+from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema_gallery import SMALL_COPY
+from nora.media import media_blob_route, media_route
+from nora.media import wire as media_wire
+from nora.media.adapters.small_copy_maker import SmallCopyThreads
+from nora.media.adapters.small_copy_store import SqlSmallCopies
+from nora.media.app.small_copies import SmallCopies
+from nora.media.domain.face_references import LearnedFace
+from nora.memory import MemberPosts, wire
+from nora.people import ViewerScopes
+from nora.testing.session_authority import FakeSessionAuthority
+from tests.infra.managed_member_access import managed_member_access
+from tests.infra.recognition_world import FAMILY, FRIENDS, MEMBERS, World
+
+__all__ = ["FAMILY", "FRIENDS", "GalleryWorld", "gallery_world", "still"]
+
+PEOPLE = ("ada", "bea", "cy", "dee", "eve")
+CAPTION, READING = "Generated caption words", "a generated reading"
+
+
+def still(
+    width: int = 90, height: int = 60, *, colour: Any = "teal", kind: str = "JPEG", **saved: Any,
+) -> bytes:
+    """A generated picture; a new `colour` gives other bytes."""
+    out = BytesIO()
+    Image.new("RGB", (width, height), colour).save(out, format=kind, **saved)
+    return out.getvalue()
+
+
+def scopes(*units: str) -> ViewerScopes:
+    """Access to the one room of each unit."""
+    rooms = {("signal", f"room-{unit}"): unit for unit in units}
+    return ViewerScopes(units=frozenset(units), rooms=frozenset(rooms),
+                        room_units=MappingProxyType(rooms))
+
+
+async def run_here(work: Any, /, *args: Any, **kwargs: Any) -> Any:
+    return work(*args, **kwargs)
+
+
+class GalleryWorld:
+    def __init__(self, world: World) -> None:
+        self.world = world
+        self.engine, self.blobs = world.engine, world.blobs
+        self.bindings, self.access = managed_member_access(world.persons)
+        self.registry = self.access._registry
+        for person in PEOPLE[:4]:
+            self.bindings.people[person] = replace(
+                self.bindings.people[person], display_name=f"Name of {person}")
+        self.bindings.people["eve"] = ManagedPerson("eve", PersonLifecycle.ACTIVE)
+        self.scopes = {person: scopes(*(u for u, people in MEMBERS.items() if person in people))
+                       for person in PEOPLE}
+        self.asked = 0
+        #: Run at each question about access, given how many were asked before it.
+        self.on_ask: Any = None
+        self.recognition = True
+        self.client: Any = None
+        self._posts = 0
+
+    async def start(self, aiohttp_client: Any) -> None:
+        for person in PEOPLE:
+            await self.registry.ensure_identity(external_id=person, traits={"social": True})
+        async with self.engine.begin() as conn:
+            for unit in MEMBERS:  # A recorded line is what tells a shared room from a direct one.
+                key, at = f"line:{unit}", self.world.now - timedelta(days=400)
+                await conn.execute(sa.insert(REGISTRY).values(id=key, unit=unit, kind="item"))
+                await conn.execute(sa.insert(MESSAGES).values(
+                    graph_id=key, unit=unit, platform="signal", conversation_id=f"room-{unit}",
+                    conversation_type="group", origin_room=f"signal:room-{unit}", sender_id=key,
+                    ts=int(at.timestamp() * 1000), occurred_at=at, asserted_at=at, valid_from=at,
+                    person_id="ada", identities=["ada"], body="hello", created_at=at.isoformat()))
+        self.sessions = FakeSessionAuthority()
+        now = datetime.now(UTC)
+        for person in PEOPLE:
+            self.sessions.mint(f"token-{person}", PersonSession(
+                session_id=f"sess-{person}", external_id=person, authenticated_at=now,
+                expires_at=now + timedelta(days=1), methods=("code",)))
+        self.client = aiohttp_client
+        await self.door()
+
+    async def door(self) -> None:
+        """(Re)open the door, as a deployment with recognition on or off builds it."""
+        lineage = LineagePolicy.from_policy(self.world.policy, access=self.access)
+        self.graph = wire.graph_query_engine(
+            self.engine, self.access, lineage, viewer_access=self.ask)
+        reads = media_wire.gallery(
+            self.engine, blobs=self.blobs, social_off=self.access.social_off_ids,
+            screen=lambda text: "withheld" if "withheld" in text else None,
+            names_person=wire.names_person,
+            posts=MemberPosts(
+                graph=self.graph, viewer_access=self.ask, bindings=self.bindings,
+                screen=lambda text: None,
+                standings=self._standings if self.recognition else None))
+        self.http = await self.client(build_public_door(
+            routes=(media_route(reads),), blobs=(media_blob_route(reads),),
+            metrics=self.world.metrics, bindings=self.bindings, sessions=self.sessions))
+
+    async def _standings(self, unit: str, people: Any) -> Any:
+        return await self.world.references.standings(unit, people)
+
+    async def ask(self, viewer: str) -> Any:
+        if self.on_ask is not None:
+            await self.on_ask(self.asked)
+        self.asked += 1
+        return self.scopes[viewer]
+
+    # -- what is held ---------------------------------------------------------------------
+
+    async def post(
+        self, item: str, poster: str = "ada", *media: bytes, ago: float = 1, kind: str = "post",
+        shows: Iterable[str] = (), unit: str = FRIENDS,
+    ) -> str:
+        """A held post of generated pictures, in each unit of its poster, naming `shows` in
+        `unit`; its first picture's hash."""
+        self._posts += 1
+        media = media or (still(colour=(self._posts * 9 % 256, 40, self._posts % 9 * 25)),)
+        sha = await self.world.post(item, poster, *media, ago=timedelta(hours=ago), kind=kind)
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE social_item SET caption = :caption WHERE item_id = :item"),
+                {"caption": CAPTION, "item": item})
+        for person in shows:
+            await self.name(item, person, unit)
+        return sha
+
+    async def video(self, item: str, data: bytes, **post: Any) -> str:
+        self.world.frames.frames[data] = ()
+        return await self.post(item, "ada", data, **post)
+
+    async def name(self, item: str, person: str, unit: str = FRIENDS) -> None:
+        """Nora recognised `person` in the post, near a reference she holds of them."""
+        picture = f"{PEOPLE.index(person) + 1:064x}"
+        await self.world.references.replace(unit, person, [LearnedFace(
+            vector=(0.1,) * 128, matcher="generated", picture_sha256=picture, source="old",
+            source_at=self.world.now, quality={"width": 96})])
+        assert await self.world.sightings.record(unit, [Sighting(
+            await self.world.graph_id(item, unit), person, picture, "generated")]) == 1
+
+    async def copies(self, *, times: int = 1, **changes: Any) -> SmallCopies:
+        """Nora's own process makes and deletes what is due."""
+        loop = SmallCopies(**{
+            "store": SqlSmallCopies(self.engine, social_off=self.access.social_off_ids),
+            "maker": SmallCopyThreads(run_here), "blobs": self.blobs,
+            "metrics": self.world.metrics, **changes})
+        for _ in range(times):
+            await loop.tick()
+        return loop
+
+    async def small(self) -> dict[str, Any]:
+        async with self.engine.connect() as conn:
+            return {r.original_sha256: r for r in await conn.execute(sa.select(SMALL_COPY))}
+
+    async def hours_later(self, hours: float = 2) -> None:
+        """Let the time a copy or a failure must rest go by."""
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.update(SMALL_COPY).values(
+                tried_at=SMALL_COPY.c.tried_at - timedelta(hours=hours)))
+        for key in self.blobs.put_at:
+            self.blobs.put_at[key] -= hours * 3600
+
+    async def sighting(self) -> str:
+        async with self.engine.connect() as conn:
+            return (await conn.execute(
+                sa.select(CLAIM.c.id).where(CLAIM.c.part == "sighting"))).scalar_one()
+
+    # -- what a member reads --------------------------------------------------------------
+
+    def _as(self, viewer: str) -> dict[str, Any]:
+        return {"headers": {"Authorization": f"Bearer token-{viewer}"}}
+
+    async def list(self, viewer: str = "cy", unit: str = FRIENDS, **query: Any) -> Any:
+        response = await self.http.get(
+            "/v1/files/media", params={"unit": unit, **query}, **self._as(viewer))
+        return await response.json()
+
+    async def search(self, viewer: str = "cy", **body: Any) -> Any:
+        response = await self.http.post("/v1/files/queries", json={
+            "collection": "media", "unit": FRIENDS, **body}, **self._as(viewer))
+        return await response.json()
+
+    async def items(self, viewer: str = "cy", unit: str = FRIENDS, **query: Any) -> list[Any]:
+        body = await self.list(viewer, unit, **query)
+        assert body["outcome"] == "ok", body
+        return body["payload"]["items"]
+
+    async def one(self, key: str, viewer: str = "cy") -> Any:
+        return await (await self.http.get(f"/v1/files/media/{key}", **self._as(viewer))).json()
+
+    async def bytes(self, key: str, viewer: str = "cy") -> tuple[int, bytes, Any]:
+        response = await self.http.get(f"/v1/files/blobs/{key}", **self._as(viewer))
+        return response.status, await response.read(), response.headers
+
+
+def told(body: Any) -> str:
+    """The whole answer but when it was given and its trace."""
+    return json.dumps({k: v for k, v in body.items() if k not in ("when", "trace")})
+
+
+def names(item: Any) -> list[str]:
+    return [person["name"] for person in item["people"]]
+
+
+@asynccontextmanager
+async def gallery_world(url: str, aiohttp_client: Any) -> AsyncIterator[GalleryWorld]:
+    engine = create_sql_engine(url)
+    try:
+        world = GalleryWorld(World(engine))
+        await world.start(aiohttp_client)
+        yield world
+    finally:
+        await engine.dispose()

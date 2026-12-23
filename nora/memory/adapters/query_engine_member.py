@@ -36,6 +36,7 @@ from nora.memory.adapters.query_engine_ranges import (
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.holdings import Window, is_open_holding, sent_as
@@ -49,6 +50,7 @@ from nora.memory.domain.member_scope import (
     member_permits,
     place_room,
     room_refs,
+    sighting_permits,
     stored_room_refs,
 )
 from nora.memory.domain.query_engine import (
@@ -166,6 +168,7 @@ class _MemberSession(SqlGraphRead):
         self._unplaced: set[str] = set()
         self._unsent: set[str] = set()
         self._accounts = False
+        self._sightings = False
 
     def from_direct_room(self, row: GraphRow) -> bool:
         """Whether an admitted row was said in a direct room (its holder's own)."""
@@ -207,6 +210,8 @@ class _MemberSession(SqlGraphRead):
                 self.scope, image=image, places=self._places, removed=removed,
                 social_blocked=social_blocked,
             )
+        if self._sightings and route.source == "claim":
+            return sighting_permits(image, removed=removed, social_blocked=social_blocked)
         return member_permits(
             self.scope, source=route.source, image=image, places=self._places,
             removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
@@ -262,6 +267,27 @@ class _MemberSession(SqlGraphRead):
         return _capped(
             GraphReadResult(opened.status, accounts, opened.stop), len(ids) > cap, "range",
         )
+
+    async def sighted(
+        self, posts: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, tuple[str, ...]]]:
+        """Of each of `posts` the member may see, the ids of the people its live sightings name;
+        the sighting rows themselves never leave this read."""
+        opened = await self.open_rows(posts, projection="structure")
+        if opened.status != "ok":
+            return GraphReadResult("unavailable", cause=opened.cause or "posts_unread")
+        self._sightings = True
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                people = await sighted_people(self, {row.graph_id: row for row in opened.values})
+        except RetrievalUnavailableError as exc:
+            return GraphReadResult("unavailable", cause=str(exc))
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        finally:
+            self._sightings = False
+        return GraphReadResult("ok", tuple(
+            (post, found["sighted"]) for post, found in people.items()))
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         """Each visible id's current revision, ended ones included: (asked id, current row)."""
@@ -376,6 +402,11 @@ class SqlMemberRead:
         self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[DeedAccount]:
         return await self._session.deed_accounts(intentions, projection=projection)
+
+    async def sighted(
+        self, posts: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, tuple[str, ...]]]:
+        return await self._session.sighted(posts)
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         return await self._session.current(graph_ids)

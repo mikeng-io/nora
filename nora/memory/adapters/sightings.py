@@ -3,7 +3,7 @@ a reference. A sighting is hidden, never deleted, as any claim a person withdraw
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import Any
 
 import sqlalchemy as sa
@@ -25,6 +25,8 @@ from nora.memory.domain.sightings import (
 )
 
 _C = CLAIM.c
+#: Told which items (unit, graph id) are about to lose a name, on the writer's transaction.
+LosingNames = Callable[[AsyncConnection, Collection[tuple[str, str]]], Awaitable[None]]
 _STANDING = ("live", "awaiting_weighing")
 
 
@@ -67,7 +69,11 @@ async def hold_nameable(
 
 
 class SightingErasure:
-    """People's erase port for sightings: hides every one of a person, in one unit or all."""
+    """People's erase port for sightings: hides every one of a person, in one unit or all.
+    `losing` is told, in the same transaction, which items (unit, graph id) lose a live name."""
+
+    def __init__(self, losing: LosingNames | None = None) -> None:
+        self._losing = losing
 
     async def erase(
         self, conn: AsyncConnection, person_ids: tuple[str, ...], *, unit: str | None,
@@ -82,14 +88,18 @@ class SightingErasure:
             sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture)
         await self._hide(conn, person_ids, sa.or_(_C.trace == nearest_key(picture), shown))
 
-    @staticmethod
     async def _hide(
-        conn: AsyncConnection, person_ids: tuple[str, ...], *which: sa.ColumnElement[bool],
+        self, conn: AsyncConnection, person_ids: tuple[str, ...], *which: sa.ColumnElement[bool],
     ) -> None:
         held = (_C.part == SIGHTING_PART, _C.identities.overlap(list(person_ids)),
                 _C.state.not_in(("superseded", "tombstoned", "hidden")), *which)
         for unit in sorted(await conn.scalars(sa.select(_C.unit).distinct().where(*held))):
             await lock_claim_unit(conn, unit)
+        if self._losing is not None:
+            cited = await conn.execute(sa.select(EDGE.c.unit, EDGE.c.dst_id).distinct().join_from(
+                CLAIM, EDGE, sa.and_(EDGE.c.unit == _C.unit, EDGE.c.src_id == _C.id,
+                                     EDGE.c.type == "cites")).where(*held, _C.state == "live"))
+            await self._losing(conn, tuple(cited.tuples()))
         await conn.execute(sa.update(CLAIM).where(*held).values(state="hidden"))
 
 
