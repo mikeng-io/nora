@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import boto3
 from openai import AsyncOpenAI
 
+from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
+from nora.app.startup import StartupError
 from nora.config import Config
 from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
@@ -304,30 +305,13 @@ async def _build_media_custody(
     media = cfg.media
     if not media.enabled:
         return None, None
-    if not media.encryption_key_env:
-        log.warning(
-            "media.enabled is true but media.encryption_key_env is unset — media "
-            "custody is OFF (attachments recorded without custody). Set it to the "
-            "name of an env var holding a base64 32-byte key to turn custody on."
-        )
-        return None, None
-    raw = cfg.credentials.get(media.encryption_key_env, "")
-    if not raw:
-        log.warning(
-            "media custody is OFF: %s (media.encryption_key_env) is not set in the "
-            "environment. Attachments are recorded without custody until it is.",
-            media.encryption_key_env,
-        )
-        return None, None
     try:
-        cipher = BlobCipher.from_base64(raw)
-    except ValueError as exc:
+        cipher = media_cipher(cfg)
+    except StartupError as exc:
+        if media.rustfs.enabled and media.rustfs.region:
+            raise
         log.warning(
-            "media custody is OFF: the key in %s is not a valid base64 32-byte "
-            "AES-256 key (%s). Attachments are recorded without custody until it is.",
-            media.encryption_key_env,
-            exc,
-        )
+            "media custody is OFF: %s. Attachments are recorded without custody until it is.", exc)
         return None, None
     bridge_token = cfg.credentials.get(cfg.bridges.token_env, "")
     sources = MediaSourceRegistry(
@@ -377,45 +361,33 @@ async def _build_media_custody(
 
 
 async def _build_blob_store(cfg: Config, *, cipher: BlobCipher) -> BlobStore:
-    """Default to filesystem storage unless RustFS is enabled and usable."""
+    """The store in use. Only one named by its region raises, rather than use the filesystem."""
     rustfs = cfg.media.rustfs
     fallback = FilesystemBlobStore(cfg.store.data_dir / "media", cipher=cipher)
     if not rustfs.enabled:
         return fallback
-    if not rustfs.endpoint:
-        log.warning(
-            "media.rustfs.enabled is true but media.rustfs.endpoint is unset — "
-            "falling back to the filesystem blob store."
-        )
+    try:
+        s3 = files_client(cfg)
+    except StartupError as exc:
+        if rustfs.region:
+            raise
+        log.warning("%s — falling back to the filesystem blob store.", exc)
         return fallback
-    access_key = cfg.credentials.get(rustfs.access_key_env, "")
-    secret_key = cfg.credentials.get(rustfs.secret_key_env, "")
-    if not access_key or not secret_key:
-        log.warning(
-            "media.rustfs is on but the variables its access_key_env and "
-            "secret_key_env name did not both resolve in the environment — falling "
-            "back to the filesystem blob store.",
-        )
-        return fallback
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=rustfs.endpoint,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-    )
     store = RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher)
     try:
-        await asyncio.to_thread(store.ensure_bucket)
-    except Exception:
-        # Handle RustFS startup failures here because per-message protection is not yet active.
+        if rustfs.region:
+            await asyncio.to_thread(
+                check_bucket, s3, bucket=rustfs.bucket, region=rustfs.region)
+        else:
+            await asyncio.to_thread(store.ensure_bucket)
+    except BaseException as exc:
+        # A cancellation too must not strand the pool.
         s3.close()
+        if rustfs.region or not isinstance(exc, Exception):
+            raise
         log.exception(
             "media.rustfs is configured but the bucket could not be reached "
             "or created — falling back to the filesystem blob store."
         )
         return fallback
-    except BaseException:
-        # Cancellation inside `ensure_bucket` must not strand the pool.
-        s3.close()
-        raise
     return store

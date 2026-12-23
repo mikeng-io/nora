@@ -8,6 +8,7 @@ at the boto3 boundary; no RustFS is dialed.
 import asyncio
 from typing import Any
 
+import boto3
 import pytest
 
 from nora.app import composition_media
@@ -37,7 +38,7 @@ def closed_s3(monkeypatch):
             closed.append(self)
 
     monkeypatch.setattr(
-        composition_media.boto3, "client", lambda *a, **kw: FakeS3())
+        boto3, "client", lambda *a, **kw: FakeS3())
     return closed
 
 
