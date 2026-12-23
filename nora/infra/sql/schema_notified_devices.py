@@ -8,8 +8,8 @@ from sqlalchemy.dialects import postgresql as pg
 
 from nora.infra.sql.metadata import METADATA
 
-# `owed_line` is her newest line the device was not told of. It is tried at `due_at`; NULL there
-# with a line owed means a try is being made, which no other sender repeats.
+# `owed_line` is her newest line the device was not told of, since `owed_at`. It is tried at
+# `due_at`; NULL there with a line owed means a try is being made, which no other sender repeats.
 NOTIFIED_DEVICE = sa.Table(
     "notified_device",
     METADATA,
@@ -22,6 +22,7 @@ NOTIFIED_DEVICE = sa.Table(
     sa.Column("added_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.text("clock_timestamp()")),
     sa.Column("owed_line", sa.BigInteger),
+    sa.Column("owed_at", sa.DateTime(timezone=True)),
     sa.Column("tries", sa.Integer, nullable=False, server_default="0"),
     sa.Column("due_at", sa.DateTime(timezone=True)),
     sa.UniqueConstraint("session_id", name="uq_notified_device_session"),
@@ -29,6 +30,7 @@ NOTIFIED_DEVICE = sa.Table(
     sa.CheckConstraint("length(person_id) > 0 AND length(session_id) > 0",
                        name="ck_notified_device_ids"),
     sa.CheckConstraint("due_at IS NULL OR owed_line IS NOT NULL", name="ck_notified_device_due"),
+    sa.CheckConstraint("(owed_line IS NULL) = (owed_at IS NULL)", name="ck_notified_device_owed"),
 )
 IDX_NOTIFIED_DEVICE_PERSON = sa.Index("idx_notified_device_person", NOTIFIED_DEVICE.c.person_id)
 

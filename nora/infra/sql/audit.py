@@ -350,7 +350,7 @@ class SqlRecordStore:
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
-        on_evidence_revoked: EvidenceRevoked | None = None,
+        on_evidence_revoked: EvidenceRevoked | None = None, device_notices: bool = False,
     ) -> None:
         self._engine = engine
         self._max_per_conversation = max_per_conversation
@@ -363,6 +363,7 @@ class SqlRecordStore:
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
         self._on_evidence_revoked = on_evidence_revoked
+        self._device_notices = device_notices
 
     async def append(
         self,
@@ -402,8 +403,8 @@ class SqlRecordStore:
                     linked=owner_required and not is_nora,
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
-            await publish_portal_line(
-                conn, message, owner, nora_line=row_id if is_nora else None)
+            tells = is_nora and self._device_notices
+            await publish_portal_line(conn, message, owner, nora_line=row_id if tells else None)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)

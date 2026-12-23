@@ -3,6 +3,8 @@ its answers is read, and that no private address and no redirect is followed."""
 
 from __future__ import annotations
 
+import asyncio
+import re
 import socket
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -15,7 +17,8 @@ from aiohttp import web
 from aiohttp.abc import AbstractResolver
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from nora.conversation import WebPush, load_private_key, new_key_pair
+from nora.conversation import WebPush
+from nora.infra.push_keys import load_private_key, new_key_pair
 from tests.integration.tls import server_and_trust
 
 CONTACT = "https://portal.example"
@@ -29,6 +32,7 @@ class _Service:
     status: int = 201
     location: str | None = None
     drop: bool = False
+    silent: asyncio.Event | None = None
     seen: list[tuple[str, dict[str, str], bytes]] = field(default_factory=list)
 
     @property
@@ -37,6 +41,8 @@ class _Service:
 
     async def answer(self, request: web.Request) -> web.Response:
         self.seen.append((request.path, dict(request.headers), await request.read()))
+        if self.silent is not None:
+            await self.silent.wait()
         if self.drop and request.transport is not None:
             request.transport.abort()
         headers = {} if self.location is None else {"Location": self.location}
@@ -69,10 +75,11 @@ async def service(tmp_path: Any) -> AsyncIterator[_Service]:
     await runner.cleanup()
 
 
-def _push(service: _Service) -> tuple[WebPush, str]:
+def _push(service: _Service, **timeouts: float) -> tuple[WebPush, str]:
     public, private = new_key_pair()
     return WebPush(
-        key=load_private_key(private, public=public), contact=CONTACT, timeout_seconds=5.0,
+        key=load_private_key(private, public=public), contact=CONTACT,
+        **{"timeout_seconds": 5.0, **timeouts},
         connector=lambda: aiohttp.TCPConnector(resolver=_Here(), ssl=service.trust)), public
 
 
@@ -81,7 +88,8 @@ async def test_a_notice_is_empty_signed_for_its_service_and_names_nobody(service
     assert await push.ring(service.address) == "told"
     (path, headers, body), = service.seen
     assert path == "/send/device" and body == b"" and headers["Content-Length"] == "0"
-    assert int(headers["TTL"]) > 0 and headers["Topic"] == "nora-wrote"
+    assert int(headers["TTL"]) > 0 and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", headers["Topic"])
+    assert not re.search("nora|wrote|message", headers["Topic"], re.IGNORECASE)
     scheme, _, rest = headers["Authorization"].partition(" ")
     token, key = (part.strip()[2:] for part in rest.split(","))
     assert scheme == "vapid" and key == public
@@ -113,6 +121,43 @@ async def test_a_connection_that_breaks_after_the_notice_is_uncertain(service: _
     service.drop = True
     push, _ = _push(service)
     assert await push.ring(service.address) == "uncertain"
+
+
+async def test_a_service_that_took_the_notice_and_never_answers_is_uncertain(
+    service: _Service,
+) -> None:
+    service.silent = asyncio.Event()
+    push, _ = _push(service, timeout_seconds=2.0)
+    try:
+        assert await push.ring(service.address) == "uncertain"
+        assert len(service.seen) == 1
+    finally:
+        service.silent.set()
+
+
+async def test_a_connection_that_is_never_made_is_away_long_before_the_whole_limit(
+    service: _Service,
+) -> None:
+    held: list[Any] = []
+    mute = await asyncio.start_server(lambda _, w: held.append(w), "127.0.0.1", 0)
+    port = mute.sockets[0].getsockname()[1]
+    push, _ = _push(service, timeout_seconds=60.0, connect_seconds=0.3)
+    try:
+        async with asyncio.timeout(20):  # it takes the connection and never speaks TLS
+            assert await push.ring(f"https://{HOST}:{port}/send/device") == "away"
+    finally:
+        for writer in held:
+            writer.close()
+        mute.close()
+
+
+async def test_a_proxy_named_in_the_environment_is_not_used(
+    service: _Service, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    push, _ = _push(service)
+    assert await push.ring(service.address) == "told"
 
 
 async def test_a_service_nobody_reaches_is_away(service: _Service) -> None:

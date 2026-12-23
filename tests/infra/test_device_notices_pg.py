@@ -3,9 +3,10 @@ told, who is not, and that no line is told twice (docs/design/web/chat.md «Noti
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,15 +17,17 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.conversation import (
     DeviceNotices,
+    DeviceSweep,
     DirectChangeAudience,
     SqlNotifiedDevices,
     SqlOpenPortals,
 )
 from nora.conversation.app.device_notices import WAITS_SECONDS
-from nora.conversation.domain.notified_devices import TRIES
+from nora.conversation.domain.notified_devices import LATE_SECONDS, TRIES
+from nora.infra.sql import record_insert
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
 from nora.obs.metrics import Metrics
-from tests.infra.test_portal_room_lines import MS, _say
+from tests.infra.test_portal_room_lines import MS, _group_rooms, _policy, _say
 from tests.infra.test_portal_room_lines import scenario as scenario
 from tests.infra.test_retrieval_scope import OTHER, PERSON, UNIT, Scenario
 
@@ -34,13 +37,16 @@ PHONE, LAPTOP = "https://push.example/phone", "https://push.example/laptop"
 
 @dataclass
 class _Push:
-    """Answers each address as told, and remembers every ring."""
+    """Answers each address as told, and remembers every ring. `meanwhile` happens during one."""
 
     answers: dict[str, str] = field(default_factory=dict)
     rung: list[str] = field(default_factory=list)
+    meanwhile: Callable[[str], Awaitable[None]] | None = None
 
     async def ring(self, address: str) -> Any:
         self.rung.append(address)
+        if self.meanwhile is not None:
+            await self.meanwhile(address)
         return self.answers.get(address, "told")
 
 
@@ -59,16 +65,24 @@ class _World:
     def store(self) -> SqlNotifiedDevices:
         return SqlNotifiedDevices(self.scenario.engine)
 
-    def sender(self, key: str = KEY) -> DeviceNotices:
+    async def _live(self, person: str) -> frozenset[str] | None:
+        return self.live[person]
+
+    def sender(self) -> DeviceNotices:
         """A sender as a Nora that has just started has it: it remembers nothing."""
-        async def _live(person: str) -> frozenset[str] | None:
-            return self.live[person]
+        async def _soon(_seconds: float) -> None:
+            await asyncio.sleep(0.01)
 
         access = IdentityAccess.for_files(self.scenario.persons, self.scenario.policy)
         return DeviceNotices(
-            notices=self.store, push=self.push, live_sessions=_live,
-            audience=DirectChangeAudience(access, lambda: self.primary), public_key=key,
-            metrics=self.metrics)
+            notices=self.store, push=self.push, live_sessions=self._live,
+            audience=DirectChangeAudience(access, lambda: self.primary), public_key=KEY,
+            metrics=self.metrics, sleep=_soon)
+
+    async def sweep(self, *, stored: Any = None, live: Any = None) -> None:
+        await DeviceSweep(
+            stored=stored or self.store, live_sessions=live or self._live, public_key=KEY,
+            metrics=self.metrics).sweep()
 
     async def add(self, session: str, address: str, *, person: str = OTHER,
                   key: str = KEY) -> UUID:
@@ -77,14 +91,16 @@ class _World:
             address=address, label="fixture", public_key=key)
         return done.device
 
-    async def writes(self, *, holder: str = OTHER, nora: bool = True) -> None:
+    async def writes(self, *, holder: str = OTHER, nora: bool = True,
+                     notices: bool = True) -> None:
         self.lines += 1
-        await _say(self.scenario, holder, "synthetic words", nora=nora, at_ms=MS + self.lines)
+        await _say(self.scenario, holder, "synthetic words", nora=nora, at_ms=MS + self.lines,
+                   notices=notices)
 
     async def rings(self) -> list[str]:
         """What one pass of a fresh sender rings."""
         self.push.rung.clear()
-        await self.sender().once()
+        await asyncio.gather(*await self.sender().take_up())
         return sorted(self.push.rung)
 
     async def wait_over(self) -> None:
@@ -143,6 +159,30 @@ async def test_an_open_portal_is_not_rung_for_a_line_it_shows_even_later(world: 
     assert await world.rings() == []
     await world.writes()
     assert await world.rings() == [PHONE]
+
+
+async def test_a_line_seen_by_somebody_who_left_before_the_next_look_is_not_told(
+    world: _World,
+) -> None:
+    await world.add("s-phone", PHONE)
+    portals, connection = SqlOpenPortals(world.scenario.engine), uuid4()
+    await world.writes()  # owed, and on the page once it is opened
+    await portals.opened(connection, OTHER, seconds=60)
+    await world.writes()
+    await portals.closed(connection)
+    assert await world.rings() == []
+    await world.writes()
+    assert await world.rings() == [PHONE]
+
+
+async def test_a_portal_opened_after_the_line_settles_it(world: _World) -> None:
+    await world.add("s-phone", PHONE)
+    await world.writes()
+    portals, connection = SqlOpenPortals(world.scenario.engine), uuid4()
+    await portals.opened(connection, OTHER, seconds=60)
+    assert await world.rings() == []
+    await portals.closed(connection)
+    assert await world.rings() == []
 
 
 async def test_a_portal_whose_door_died_stops_counting_and_another_persons_never_did(
@@ -231,7 +271,7 @@ async def test_the_device_of_an_ended_session_is_never_rung_and_is_forgotten(
     assert await world.rings() == [LAPTOP]
     assert await world.held() == {laptop} and phone != laptop
     world.live[OTHER] = frozenset()
-    await world.sender().sweep()  # with no new line at all
+    await world.sweep()  # with no new line at all
     assert await world.held() == set()
 
 
@@ -242,7 +282,7 @@ async def test_nobody_is_rung_or_forgotten_while_sessions_or_access_cannot_be_as
     await world.writes()
     held, world.live[OTHER] = world.live[OTHER], None
     assert await world.rings() == []
-    await world.sender().sweep()
+    await world.sweep()
     assert len(await world.held()) == 1
     world.live[OTHER] = held
     assert await world.rings() == [PHONE]
@@ -273,7 +313,7 @@ async def test_a_device_registered_for_a_replaced_key_is_not_rung_and_is_forgott
     laptop = await world.add("s-laptop", LAPTOP)
     await world.writes()
     assert await world.rings() == [LAPTOP]
-    await world.sender().sweep()
+    await world.sweep()
     assert await world.held() == {laptop}
 
 
@@ -298,7 +338,7 @@ async def test_a_failure_says_neither_who_nor_where(
 
     world.push.ring = _broken  # type: ignore[method-assign]
     with caplog.at_level(logging.DEBUG):
-        await world.sender().once()
+        await asyncio.gather(*await world.sender().take_up())
     said = "\n".join(record.getMessage() + str(record.exc_info) for record in caplog.records)
     assert "device notice failed: error=RuntimeError" in said
     assert OTHER not in said and PHONE not in said
@@ -310,3 +350,209 @@ async def test_what_a_dead_door_left_behind_goes_when_its_person_returns(world: 
     await portals.opened(now, OTHER, seconds=60)
     async with world.scenario.engine.connect() as conn:
         assert list(await conn.scalars(sa.select(PORTAL_OPEN.c.id))) == [now]
+
+
+# --- one person, one device and one failure never hold up another ------------------------------
+
+
+async def _until(met: Callable[[], bool]) -> None:
+    for _ in range(2000):
+        if met():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it did not happen in time")
+
+
+async def test_a_push_service_that_hangs_for_one_person_delays_nobody_else(world: _World) -> None:
+    world.scenario = replace(world.scenario, policy=_policy(
+        *_group_rooms(PERSON, OTHER), direct=frozenset({OTHER, PERSON})))
+    await world.add("s-phone", PHONE)
+    await world.add("s-person", LAPTOP, person=PERSON)
+    answered = asyncio.Event()
+
+    async def _hangs(address: str) -> None:
+        if address == PHONE:
+            await answered.wait()
+
+    world.push.meanwhile = _hangs
+    await world.writes()
+    loop = asyncio.create_task(world.sender().run())
+    try:
+        await _until(lambda: world.push.rung == [PHONE])
+        await world.writes()  # they are being told already, so this one waits its turn
+        await world.writes(holder=PERSON)
+        await _until(lambda: LAPTOP in world.push.rung)
+        assert world.push.rung == [PHONE, LAPTOP]
+        answered.set()
+        await _until(lambda: world.push.rung == [PHONE, LAPTOP, PHONE])
+    finally:
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)
+
+
+@pytest.mark.parametrize("ends", ["session", "direct"])
+async def test_who_may_be_told_is_asked_again_before_each_ring_and_not_only_the_first(
+    world: _World, ends: str,
+) -> None:
+    await world.add("s-phone", PHONE)
+    await world.add("s-laptop", LAPTOP)
+    await world.writes()
+
+    async def _ended(address: str) -> None:
+        if ends == "direct":
+            world.primary = None
+        else:
+            world.live[OTHER] = frozenset({"s-phone" if address == PHONE else "s-laptop"})
+
+    world.push.meanwhile = _ended
+    assert len(await world.rings()) == 1
+    assert len(await world.held()) == (2 if ends == "direct" else 1)
+
+
+async def test_one_failing_question_or_key_check_keeps_no_other_session_from_the_sweep(
+    world: _World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await world.add("s-phone", PHONE)
+    await world.add("s-person", LAPTOP, person=PERSON)
+    asked: list[str] = []
+
+    async def _first_fails(person: str) -> frozenset[str]:
+        asked.append(person)
+        if len(asked) == 1:
+            raise RuntimeError("synthetic outage")
+        return frozenset()
+
+    async def _down(*_: Any) -> None:
+        raise RuntimeError("synthetic outage")
+
+    monkeypatch.setattr(SqlNotifiedDevices, "forget_other_keys", _down)
+    await world.sweep(live=_first_fails)
+    assert len(asked) == 2 and len(await world.held()) == 1
+
+
+async def test_the_sweep_runs_once_while_notifications_are_off_and_goes_on_while_they_are_on(
+    world: _World,
+) -> None:
+    await world.add("s-phone", PHONE)
+    waited: list[float] = []
+
+    async def _stop(seconds: float) -> None:
+        waited.append(seconds)
+        raise asyncio.CancelledError
+
+    world.live[OTHER] = frozenset()
+    off = DeviceSweep(stored=world.store, live_sessions=world._live, public_key=None,
+                      metrics=world.metrics, sleep=_stop)
+    await off.run()
+    assert waited == [] and await world.held() == set()
+    on = DeviceSweep(stored=world.store, live_sessions=world._live, public_key=KEY,
+                     metrics=world.metrics, sleep=_stop)
+    with pytest.raises(asyncio.CancelledError):
+        await on.run()
+    assert waited == [3600.0]
+
+
+# --- what a line owes --------------------------------------------------------------------------
+
+
+async def test_while_off_a_line_of_hers_asks_nothing_of_devices_or_portals(world: _World) -> None:
+    await world.add("s-phone", PHONE)
+    said: list[str] = []
+    engine = world.scenario.engine.sync_engine
+
+    def _hear(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        said.append(statement)
+
+    sa.event.listen(engine, "before_cursor_execute", _hear)
+    try:
+        await world.writes(notices=False)
+        assert said and not [s for s in said if "notified_device" in s or "portal_open" in s
+                             or "SAVEPOINT" in s]
+        await world.writes()
+        assert [s for s in said if "UPDATE notified_device" in s]  # what is listened for
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", _hear)
+
+
+async def test_a_notice_that_cannot_be_owed_never_fails_her_line(
+    world: _World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    await world.add("s-phone", PHONE)
+
+    async def _broken(conn: Any, *_: Any) -> None:
+        await conn.execute(sa.text("SELECT 1/0"))
+
+    monkeypatch.setattr(record_insert, "_owe_notice", _broken)
+    await world.writes()  # returns the stored row, or raises
+    assert "device notice not owed" in caplog.text and OTHER not in caplog.text
+    assert await world.rings() == []
+
+
+async def test_a_line_from_more_than_an_hour_ago_is_dropped(world: _World) -> None:
+    await world.add("s-phone", PHONE)
+    for ago, rung in ((LATE_SECONDS + 1, []), (LATE_SECONDS - 60, [PHONE])):
+        await world.writes()
+        async with world.scenario.engine.begin() as conn:
+            await conn.execute(sa.update(NOTIFIED_DEVICE).values(
+                owed_at=NOTIFIED_DEVICE.c.owed_at - timedelta(seconds=ago)))
+        assert await world.rings() == rung
+
+
+async def test_a_line_written_after_the_look_is_not_settled_with_the_older_one(
+    world: _World,
+) -> None:
+    await world.add("s-phone", PHONE)
+    await world.writes()
+    (owed,) = await world.store.owed(public_key=KEY, limit=9)
+    await world.writes()
+    await world.store.settle(owed)
+    assert await world.rings() == [PHONE]
+
+
+# --- the store ---------------------------------------------------------------------------------
+
+
+async def test_an_address_renewed_while_the_old_one_was_rung_is_not_forgotten_with_it(
+    world: _World,
+) -> None:
+    phone = await world.add("s-phone", PHONE)
+    await world.writes()
+
+    async def _renews(_address: str) -> None:
+        await world.store.renew(
+            actor=OTHER, operation_id=uuid4(), digest="0" * 64, session_id="s-phone",
+            device=phone, address=LAPTOP, public_key=KEY)
+
+    world.push.meanwhile, world.push.answers[PHONE] = _renews, "gone"
+    assert await world.rings() == [PHONE]
+    assert await world.held() == {phone}
+
+
+async def test_nobody_renews_a_device_of_another_person_even_with_its_session(
+    world: _World,
+) -> None:
+    phone = await world.add("s-phone", PHONE)
+    done = await world.store.renew(
+        actor=PERSON, operation_id=uuid4(), digest="0" * 64, session_id="s-phone", device=phone,
+        address=LAPTOP, public_key=KEY)
+    assert (done.outcome, done.reason) == ("rejected", "no_such_device")
+
+
+async def test_one_address_added_and_renewed_at_once_breaks_no_constraint(world: _World) -> None:
+    phone = await world.add("s-phone", PHONE)
+    same = uuid4()
+
+    async def _add(session: str, operation: UUID) -> Any:
+        return await world.store.add(
+            actor=OTHER, operation_id=operation, digest="0" * 64, session_id=session,
+            address=LAPTOP, label="fixture", public_key=KEY)
+
+    done = await asyncio.gather(
+        *(_add(f"s-{n}", uuid4()) for n in range(6)), *(_add("s-again", same) for _ in range(3)),
+        *(world.store.renew(actor=OTHER, operation_id=uuid4(), digest="0" * 64,
+                            session_id="s-phone", device=phone, address=LAPTOP, public_key=KEY)
+          for _ in range(3)))
+    assert len([one for one in done if one.kind == "add_notified_device"]) == 9
+    async with world.scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(NOTIFIED_DEVICE).where(
+            NOTIFIED_DEVICE.c.address == LAPTOP)) == 1

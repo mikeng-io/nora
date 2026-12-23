@@ -1992,10 +1992,11 @@ CONSTRAINT ck_nora_pass_output_graph_reasoning CHECK (((reasoning IS NULL) OR (r
 CONSTRAINT ck_nora_pass_output_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text, 'failure'::text, 'handoff_note'::text, 'deed_answer'::text, 'lost_tool'::text, 'started'::text])))
 CONSTRAINT ck_notified_device_due CHECK (((due_at IS NULL) OR (owed_line IS NOT NULL))),
-CONSTRAINT ck_notified_device_ids CHECK (((length(person_id) > 0) AND (length(session_id) > 0)))
+CONSTRAINT ck_notified_device_ids CHECK (((length(person_id) > 0) AND (length(session_id) > 0))),
 CONSTRAINT ck_notified_device_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_notified_device_operation_kind CHECK ((kind = ANY (ARRAY['add_notified_device'::text, 'renew_notified_device'::text, 'remove_notified_device'::text]))),
 CONSTRAINT ck_notified_device_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason = 'no_such_device'::text))))
+CONSTRAINT ck_notified_device_owed CHECK (((owed_line IS NULL) = (owed_at IS NULL)))
 CONSTRAINT ck_occupancy_how CHECK (((hour_of_week >= 0) AND (hour_of_week < 168))),
 CONSTRAINT ck_otp_challenge_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
@@ -6063,6 +6064,7 @@ outings integer,
 output_kind text NOT NULL,
 output_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
 output_tokens bigint,
+owed_at timestamp with time zone,
 owed_line bigint,
 owed_since timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 owed_to text NOT NULL,

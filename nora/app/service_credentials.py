@@ -8,7 +8,7 @@ import argparse
 import sys
 
 from nora.config import Config
-from nora.conversation import new_key_pair
+from nora.infra.push_keys import new_key_pair
 from nora.web.v1.services import Services, issue_service_credential
 
 

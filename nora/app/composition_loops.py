@@ -6,13 +6,12 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-from nora.app.composition_notifications import device_notices
+from nora.app.composition_notifications import device_loops
 
 
 def area_loops(
     cfg: Any, engine: Any, access: Any, policy: Any, managed: Any, metrics: Any, blobs: Any,
 ) -> tuple[Any, ...]:
-    """Each has a `run` that ends only when it is cancelled."""
-    notices = device_notices(cfg, engine, access, policy, managed, metrics)
+    """Each has a `run` that goes on until it is cancelled or has nothing more to do."""
     music = importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs)
-    return (music,) if notices is None else (music, notices)
+    return (music, *device_loops(cfg, engine, access, policy, managed, metrics))

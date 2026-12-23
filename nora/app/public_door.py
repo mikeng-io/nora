@@ -32,7 +32,11 @@ from nora.app.api import (
 )
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.app.composition_notifications import device_notifications
+from nora.app.composition_notifications import (
+    device_notifications,
+    forget_devices,
+    open_portals,
+)
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import room_label
@@ -42,7 +46,6 @@ from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
     DeviceNotifications,
     LookedAt,
-    SqlOpenPortals,
     SqlOwedTurns,
     SqlPortalLines,
 )
@@ -142,7 +145,8 @@ class DoorParts:
     recognition: RecognitionOperations
     recorded_health: RecordedHealth
     notifications: DeviceNotifications
-    looked_at: LookedAt
+    #: None while notifications are off: then nobody needs to know who looks.
+    looked_at: LookedAt | None
     installation: InstallationItem
     database_url: str
     portal_origin: str
@@ -205,7 +209,7 @@ async def _own_shared(
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
-            recognition_erasers=recognition_erasers(),
+            recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
             lock_engine=_beside(cfg, database_url, "nora_public_door_lock", 1, owned),
         )
     except ValueError:
@@ -314,7 +318,8 @@ def _parts(
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory = wires["memory"]
     doctrine = shared.doctrine
-    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin)
+    sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin,
+                                      sessions_ended=forget_devices(engine))
     return DoorParts(
         shared=shared, policy=policy, sessions=sessions,
         kratos_public=kratos_public,
@@ -350,7 +355,7 @@ def _parts(
         recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
-        looked_at=LookedAt(SqlOpenPortals(engine)),
+        looked_at=open_portals(cfg, engine),
         installation=installation_item(cfg),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,

@@ -22,6 +22,8 @@ ADDRESS_MAX_CHARS = 2048
 LABEL_MAX_CHARS = 80
 #: How often one line is tried on a device whose push service is away, the first included.
 TRIES = 3
+#: A line she wrote longer ago than this, in seconds, is not told any more.
+LATE_SECONDS = 3600.0
 
 #: How sending one notice ended: taken by the push service, the registration is no longer valid,
 #: the service is away and took nothing, it or this side refused, or nobody can say.
@@ -128,7 +130,12 @@ class OwedNotices(Protocol):
     """What the sender reads and settles. Every change names the line and the tries it read, so
     of two senders one acts, and a newer line stays owed."""
 
-    async def owed(self, *, public_key: str, limit: int) -> tuple[OwedNotice, ...]: ...
+    async def owed(
+        self, *, public_key: str, limit: int, except_for: frozenset[str] = frozenset(),
+    ) -> tuple[OwedNotice, ...]:
+        """Who is owed a notice now of a line not older than `LATE_SECONDS`, except the people
+        in `except_for`."""
+        ...
 
     async def settle(self, owed: OwedNotice) -> None:
         """Owe nothing for this line: its person sees it, or may not be told."""
@@ -147,11 +154,23 @@ class OwedNotices(Protocol):
         """The push service took nothing: try once more after `seconds`."""
         ...
 
-    async def forget(self, device: UUID) -> None: ...
-
-    async def sessions(self) -> dict[str, dict[str, UUID]]:
-        """Every device by its person and its session."""
+    async def forget(self, owed: OwedNotice) -> None:
+        """Forget the device whose address is no longer valid, unless it has a new one."""
         ...
+
+    async def forget_sessions(self, person_id: str, session_id: str | None = None) -> None:
+        """Forget the device of one ended session, or of all of a person's."""
+        ...
+
+
+class StoredSessions(Protocol):
+    """What the sweep reads and forgets."""
+
+    async def sessions(self) -> dict[str, frozenset[str]]:
+        """The sessions that have a device, by their person."""
+        ...
+
+    async def forget_sessions(self, person_id: str, session_id: str | None = None) -> None: ...
 
     async def forget_other_keys(self, public_key: str) -> None:
         """Forget the devices registered for another key pair, which no notice can reach."""

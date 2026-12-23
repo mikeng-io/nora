@@ -20,7 +20,7 @@ from nora.domain.models import (
     recorded_raw_json,
 )
 from nora.infra.sql.changes import publish
-from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE
+from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
 #: (platform, address) to the canonical person who holds that direct address, or None.
@@ -110,15 +110,28 @@ async def publish_portal_line(
     nora_line: int | None = None,
 ) -> None:
     """Tell the owner's streams of a new line of their portal room, and owe their devices a notice
-    of `nora_line`, one of hers, in the writer's transaction: a rolled-back write does neither.
-    No other line publishes."""
+    of `nora_line`, one of hers while notifications are on, in the writer's transaction: a
+    rolled-back write does neither. No other line publishes."""
     if direct_owner is None or message.platform != PORTAL:
         return
     await publish(conn, line_change(direct_owner))
     if nora_line is not None:
-        await conn.execute(
-            sa.update(NOTIFIED_DEVICE).where(NOTIFIED_DEVICE.c.person_id == direct_owner)
-            .values(owed_line=nora_line, tries=0, due_at=sa.func.clock_timestamp()))
+        try:
+            async with conn.begin_nested():  # a fault costs the notice, never the line
+                await _owe_notice(conn, direct_owner, nora_line)
+        except Exception as exc:  # noqa: BLE001 — names no person
+            log.error("device notice not owed: error=%s", type(exc).__name__)
+
+
+async def _owe_notice(conn: AsyncConnection, person_id: str, line: int) -> None:
+    """Owe the person's devices this line, or nothing while their portal shows it."""
+    now = sa.func.clock_timestamp()
+    looking = sa.exists().where(PORTAL_OPEN.c.person_id == person_id, PORTAL_OPEN.c.until > now)
+    await conn.execute(
+        sa.update(NOTIFIED_DEVICE).where(NOTIFIED_DEVICE.c.person_id == person_id).values(
+            owed_line=sa.case((looking, None), else_=line),
+            owed_at=sa.case((looking, None), else_=now),
+            tries=0, due_at=sa.case((looking, None), else_=now)))
 
 
 def edit_mentions_json(message: NormalizedMessage) -> str | None:

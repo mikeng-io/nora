@@ -1,7 +1,8 @@
-"""When Nora composes the sender of device notices, and what stops her start instead."""
+"""When Nora composes the sender of device notices and the sweep, and what she does without."""
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,12 +11,19 @@ import pytest
 from nora.app.composition_loops import area_loops
 from nora.app.startup import StartupError
 from nora.config_api import ApiConfig
-from nora.conversation import DeviceNotices, new_key_pair
+from nora.conversation import DeviceNotices, DeviceSweep
+from nora.infra.push_keys import new_key_pair
 from nora.obs.metrics import Metrics
 from tests.builders import override_config
 
 NAME = "FIXTURE_NOTIFICATIONS_KEY"
 MANAGED = SimpleNamespace(services=SimpleNamespace(bindings=None), session=object())
+
+FILE_BACKED = SimpleNamespace(services=object(), session=None)
+
+
+def _kinds(loops: tuple[Any, ...]) -> list[type]:
+    return [type(loop) for loop in loops if isinstance(loop, (DeviceNotices, DeviceSweep))]
 
 
 def _loops(cfg: Any, managed: Any = MANAGED) -> tuple[Any, ...]:
@@ -34,22 +42,22 @@ def test_nora_runs_the_sender_only_while_notifications_are_on(example_config: An
     public, private = new_key_pair()
     running = _loops(_on(example_config, public, private))
     off = _loops(example_config)
-    assert [type(loop) for loop in running if isinstance(loop, DeviceNotices)] == [DeviceNotices]
-    assert not any(isinstance(loop, DeviceNotices) for loop in off)
-    assert len(running) == len(off) + 1
+    assert _kinds(running) == [DeviceSweep, DeviceNotices]
+    assert _kinds(off) == [DeviceSweep]  # what was stored before is still forgotten
+    assert _kinds(_loops(example_config, FILE_BACKED)) == []
 
 
-def test_a_missing_or_foreign_private_key_stops_the_start_and_is_not_told(
-    example_config: Any,
+def test_with_a_missing_or_foreign_private_key_she_runs_without_the_sender_and_says_so_once(
+    example_config: Any, caplog: pytest.LogCaptureFixture,
 ) -> None:
     public, foreign = new_key_pair()[0], new_key_pair()[1]
     for private in (None, foreign):
-        with pytest.raises(StartupError, match=NAME) as refused:
-            _loops(_on(example_config, public, private))
-        assert foreign not in str(refused.value)
+        caplog.clear()
+        assert _kinds(_loops(_on(example_config, public, private))) == [DeviceSweep]
+        (said,) = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+        assert NAME in said and foreign not in said
 
 
 def test_notifications_without_managed_identity_stop_the_start(example_config: Any) -> None:
-    file_backed = SimpleNamespace(services=object(), session=None)
     with pytest.raises(StartupError, match="managed"):
-        _loops(_on(example_config, *new_key_pair()), file_backed)
+        _loops(_on(example_config, *new_key_pair()), FILE_BACKED)

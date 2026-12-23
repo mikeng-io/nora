@@ -23,11 +23,11 @@ from nora.conversation import (
     LookedAt,
     SqlNotifiedDevices,
     SqlOpenPortals,
-    new_key_pair,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, ContractName
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName
 from nora.domain.authentication import PersonSession, SessionProof
 from nora.domain.changes import CHANGES_CHANNEL, Change, decode_change
+from nora.infra.push_keys import new_key_pair
 from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
 from nora.obs.metrics import Metrics
@@ -237,8 +237,8 @@ async def test_a_change_of_devices_tells_its_person_alone_and_not_which(door: Do
         device = (await door.post(_add()))[1]["payload"]["subject"]
         await door.post(_remove(str(uuid4())))  # refused, so nothing changed
         await door.post(_renew(device))
-        await SqlNotifiedDevices(door.engine).forget(UUID(device))
-        await SqlNotifiedDevices(door.engine).forget(UUID(device))  # already gone
+        await SqlNotifiedDevices(door.engine).forget_sessions("alice", f"s-{PHONE}")
+        await SqlNotifiedDevices(door.engine).forget_sessions("alice", f"s-{PHONE}")  # gone
         await raw.fetchval("SELECT 1")  # what was sent before is delivered with this answer
     finally:
         await raw.close()
@@ -246,6 +246,49 @@ async def test_a_change_of_devices_tells_its_person_alone_and_not_which(door: Do
     assert changes == [Change(ContractName.MANAGEMENT, ("notified-devices",), ("alice",))] * 3
     assert all(mine.sees(c) and not theirs.sees(c) for c in changes if c is not None)
     assert device not in "".join(heard)
+
+
+async def test_a_browser_that_changes_hands_is_told_to_both_people(door: Door) -> None:
+    await door.post(_add())
+    heard: list[str] = []
+    raw = await asyncpg.connect(listen_dsn(door.url))
+    try:
+        await raw.add_listener(CHANGES_CHANNEL, lambda *said: heard.append(said[3]))
+        assert (await door.post(_add(), BOB))[1]["outcome"] == "complete"
+        await raw.fetchval("SELECT 1")
+    finally:
+        await raw.close()
+    changes = [decode_change(payload) for payload in heard]
+    assert sorted(c.scope for c in changes if c is not None) == [("alice",), ("bob",)]
+    assert await door.devices() == []
+
+
+@pytest.mark.parametrize("live", [frozenset(), None])
+async def test_a_session_that_ended_since_it_asked_adds_and_renews_nothing(
+    door: Door, live: frozenset[str] | None,
+) -> None:
+    device = (await door.post(_add()))[1]["payload"]["subject"]
+
+    async def _now(_person: str) -> frozenset[str] | None:
+        return live
+
+    asks = Caller(CallerKind.PERSON, person_id="alice", session_id=f"s-{PHONE}")
+    late = DeviceNotifications(devices=SqlNotifiedDevices(door.engine), live_sessions=_now,
+                               public_key=PUBLIC_KEY)
+    for answer in (
+        await late.add(asks, operation_id=uuid4(), address=RENEWED, label="Late"),
+        await late.renew(asks, operation_id=uuid4(), device=UUID(device), address=RENEWED),
+    ):
+        assert answer.outcome.value == "unavailable"
+    assert await _address(door, device) == ADDRESS
+
+
+async def test_an_id_that_became_another_persons_has_no_live_session(door: Door) -> None:
+    held = await live_session_ids("alice", bindings=door.bindings, sessions=door.sessions)
+    assert held == {f"s-{t}" for t in (PHONE, LAPTOP, OLD)}
+    door.bindings.aliases["alice"] = "bob"
+    assert await live_session_ids(
+        "alice", bindings=door.bindings, sessions=door.sessions) == frozenset()
 
 
 async def test_ending_a_session_takes_its_device_from_the_list(door: Door) -> None:

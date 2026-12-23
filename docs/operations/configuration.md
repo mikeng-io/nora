@@ -287,8 +287,10 @@ A person can let a browser tell them that Nora wrote to the portal while they ar
    private_key_env = "NORA_NOTIFICATIONS_KEY"
    ```
 
-3. Restart Nora and the public door. Nora refuses to start when the private key is missing or
-   does not belong to the public one, or when `[api.public] portal_origin` is not `https`.
+3. Restart Nora and the public door. The deployment's check refuses a private key that is
+   missing or does not belong to the public one. A Nora that starts with one all the same says
+   so once in her log and tells no device. She refuses to start when `[api.public] portal_origin`
+   is not `https`.
 
 **What leaves the installation.** Every browser has a push service that its maker runs, such as
 Google's, Mozilla's or Apple's. That service learns that this device got a notice from your
@@ -296,7 +298,8 @@ portal's address, and when. The notice itself is empty: no word, name, room or c
 
 Nora sends, never the door, so the machine she runs on must reach those services over `https`.
 She connects to public addresses only and follows no redirect. A new key pair ends every
-registration, and each person turns notifications on again.
+registration, and each person turns notifications on again. A line older than an hour is not told
+any more, so turning notifications off and on, or a long stop, rings nobody for old lines.
 
 ### What the status read shows
 
@@ -527,7 +530,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | transport, alert, social and voice bridges; the platform bridges' /v1 bearer (API_TOKEN is the canonical name, TOKEN is the fallback) | authenticated non-send bridge read |
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
 | each `[api.services.<name>].recogniser_env` | credentials: the recogniser `nora auth service` prints, never the credential, which goes to that service alone | Nora only (recognises that service on the private API door); a missing, malformed or shared one stops the start | the service's authenticated read on the private door |
-| NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); a missing or foreign one stops the start while notifications are on | a notice reaches a test browser |
+| NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); the deployment's check refuses a missing or foreign one while notifications are on, and Nora runs without notices | a notice reaches a test browser |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
 | TELEGRAM_BOT_TOKEN | credentials | telegram-bridge only: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |

@@ -29,6 +29,7 @@ def upgrade() -> None:
         sa.Column("added_at", sa.DateTime(timezone=True), nullable=False,
                   server_default=_clock()),
         sa.Column("owed_line", sa.BigInteger),
+        sa.Column("owed_at", sa.DateTime(timezone=True)),
         sa.Column("tries", sa.Integer, nullable=False, server_default="0"),
         sa.Column("due_at", sa.DateTime(timezone=True)),
         sa.UniqueConstraint("session_id", name="uq_notified_device_session"),
@@ -37,6 +38,8 @@ def upgrade() -> None:
                            name="ck_notified_device_ids"),
         sa.CheckConstraint("due_at IS NULL OR owed_line IS NOT NULL",
                            name="ck_notified_device_due"),
+        sa.CheckConstraint("(owed_line IS NULL) = (owed_at IS NULL)",
+                           name="ck_notified_device_owed"),
     )
     op.create_index("idx_notified_device_person", "notified_device", ["person_id"])
     op.create_table(

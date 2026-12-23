@@ -65,7 +65,7 @@ def _read_config(path: Path) -> bytes:
 async def build_app(config_path: Path) -> App:
     try:  # one read: the bytes parsed are the bytes the boot revision records
         source = await asyncio.to_thread(_read_config, config_path)
-        cfg = config.load(config_path, source=source)
+        cfg = config.load(config_path, source=source, starting=True)
     except OSError as exc:
         raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:

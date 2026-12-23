@@ -22,11 +22,10 @@ from nora.conversation.adapters.portal_message import (
     message_operations_route as message_operations_route,
 )
 from nora.conversation.adapters.web_push import WebPush as WebPush
-from nora.conversation.adapters.web_push import load_private_key as load_private_key
-from nora.conversation.adapters.web_push import new_key_pair as new_key_pair
 from nora.conversation.app.audience import DeviceChangeAudience as DeviceChangeAudience
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
 from nora.conversation.app.device_notices import DeviceNotices as DeviceNotices
+from nora.conversation.app.device_notices import DeviceSweep as DeviceSweep
 from nora.conversation.app.notified_devices import DeviceNotifications as DeviceNotifications
 from nora.conversation.app.open_portals import LookedAt as LookedAt
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess

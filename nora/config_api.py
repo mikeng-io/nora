@@ -7,6 +7,7 @@ import base64
 import binascii
 from collections.abc import Mapping
 
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nora.domain.api import (
@@ -15,6 +16,7 @@ from nora.domain.api import (
     ServiceRegistration,
     recognise_services,
 )
+from nora.infra.push_keys import load_private_key
 
 OPERATOR_TOKEN_NAME = "NORA_OPERATOR_TOKEN"  # noqa: S105 — a secret's name, not its value
 
@@ -99,9 +101,24 @@ class ApiConfig(BaseModel):
             raise ValueError("[api.notifications] needs an https [api.public] portal_origin")
         return self
 
-    def check_secrets(self, credentials: Mapping[str, str]) -> None:
+    def signing_key(self, credentials: Mapping[str, str]) -> EllipticCurvePrivateKey | None:
+        """What notices are signed with, None while they are off; raises when it is missing or
+        not the public key's, naming no value."""
+        settings = self.notifications
+        if not settings.enabled:
+            return None
+        try:
+            return load_private_key(
+                credentials.get(settings.private_key_env, ""), public=settings.public_key)
+        except ValueError as exc:
+            raise ValueError(f"[api.notifications] {settings.private_key_env}: {exc}") from None
+
+    def check_secrets(self, credentials: Mapping[str, str], *, starting: bool = False) -> None:
         """Refuse an operator token in a service credential's form, and each recogniser
-        `recognise_services` refuses; no message names a value."""
+        `recognise_services` refuses; no message names a value. A key notices cannot be signed
+        with is refused too, except by a Nora that is `starting`: she runs without them."""
+        if not starting:
+            self.signing_key(credentials)
         if credentials.get(OPERATOR_TOKEN_NAME, "").startswith(SERVICE_CREDENTIAL_PREFIX):
             raise ValueError(f"{OPERATOR_TOKEN_NAME} has the form of a service credential; "
                              "give the operator a token of its own")

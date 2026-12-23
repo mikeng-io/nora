@@ -10,6 +10,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
+from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
@@ -136,7 +137,7 @@ def build_audit(
         metrics=metrics,
         mention_persons=access.resolve_ref,
         direct_owner=access.direct_owner,
-        registration=registration,
+        registration=registration, device_notices=cfg.api.notifications.enabled,
         on_evidence_revoked=memory.wire.claim_support(
             engine, timezone=cfg.cognition.timezone,
         ).rebuild_revoked,
@@ -390,7 +391,7 @@ async def managed_identity(
             managed=cfg.identity.managed, session=session,
             policy=policy, engine=engine, credentials=cfg.credentials,
             circle_observations=circle_observations(cfg), record_circles=record_circles,
-            recognition_erasers=recognition_erasers(),
+            recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),

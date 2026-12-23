@@ -7,8 +7,8 @@ from typing import Any
 import pytest
 
 from nora.config_api import ApiConfig
-from nora.conversation import load_private_key, new_key_pair
 from nora.conversation.domain.notified_devices import valid_address
+from nora.infra.push_keys import load_private_key, new_key_pair
 
 
 @pytest.mark.parametrize("address", [
@@ -49,3 +49,16 @@ def test_notifications_are_off_unless_turned_on_whole() -> None:
                    {**_api(), "public": {"portal_origin": "http://portal.example"}}):
         with pytest.raises(ValueError, match=r"\[api\.notifications\]"):
             ApiConfig.model_validate(broken)
+
+
+def test_the_check_before_a_start_refuses_a_missing_or_foreign_key_and_a_start_does_not() -> None:
+    public, private = new_key_pair()
+    foreign = new_key_pair()[1]
+    settings = ApiConfig.model_validate(_api(public_key=public))
+    settings.check_secrets({"FIXTURE_KEY": private})
+    for credentials in ({}, {"FIXTURE_KEY": foreign}):
+        with pytest.raises(ValueError, match="FIXTURE_KEY") as refused:
+            settings.check_secrets(credentials)
+        assert foreign not in str(refused.value)
+        settings.check_secrets(credentials, starting=True)
+    ApiConfig().check_secrets({})

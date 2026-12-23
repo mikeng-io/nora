@@ -70,7 +70,9 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
         await engine.dispose()
 
 
-def _store(scenario: Scenario, persons: Persons | None = None) -> SqlRecordStore:
+def _store(
+    scenario: Scenario, persons: Persons | None = None, *, notices: bool = False,
+) -> SqlRecordStore:
     persons = persons or scenario.persons
     access = IdentityAccess.for_files(persons, scenario.policy)
     registration = SqlItemRegistration(
@@ -78,14 +80,14 @@ def _store(scenario: Scenario, persons: Persons | None = None) -> SqlRecordStore
         RuntimeRevisions({}, scenario.policy, persons),
     )
     return SqlRecordStore(scenario.engine, registration=registration,
-                          direct_owner=access.direct_owner)
+                          direct_owner=access.direct_owner, device_notices=notices)
 
 
 async def _say(scenario: Scenario, holder: str, body: str, *, nora: bool = False,
-               at_ms: int = MS, persons: Persons | None = None) -> int:
+               at_ms: int = MS, persons: Persons | None = None, notices: bool = False) -> int:
     said = NormalizedMessage(PORTAL, holder, "dm", "nora" if nora else holder, None, at_ms,
                              body, {}, admitted_unit=UNIT)
-    row = await _store(scenario, persons).append(
+    row = await _store(scenario, persons, notices=notices).append(
         message=said, is_nora=nora, person_id=None if nora else holder,
         delivery_status=DeliveryStatus.SENT)
     async with scenario.engine.begin() as conn:  # known when it was said

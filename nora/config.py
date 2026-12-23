@@ -2176,11 +2176,14 @@ class Config(BaseModel):
 
 
 
-def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:
+def load(
+    path: Path, *, require_secrets: bool = True, source: bytes | None = None,
+    starting: bool = False,
+) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
-    Schema-only callers pass require_secrets=False. Credential-source and restart
-    semantics are documented in docs/operations/configuration.md."""
+    Schema-only callers pass require_secrets=False, Nora's own start `starting`. Credential-source
+    and restart semantics are documented in docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
@@ -2208,7 +2211,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
             for endpoint in (default, *routed):
                 if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
                     require(cfg.credentials, endpoint.api_key_env)
-            cfg.api.check_secrets(cfg.credentials)
+            cfg.api.check_secrets(cfg.credentials, starting=starting)
     except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg
