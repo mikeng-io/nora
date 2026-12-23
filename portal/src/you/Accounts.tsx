@@ -6,6 +6,7 @@ import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
+import { Provider, providersOf } from "../gate/Provider";
 import { t, type MessageKey } from "../i18n";
 import { nowMs, pace } from "../now";
 import { Pane, Row } from "../shell/panes";
@@ -70,11 +71,13 @@ function OneAccount({ account, only, opened }: { account: Account; only: boolean
     setAsked(false);
     await client.invalidateQueries({ queryKey: q.accounts.queryKey });
   };
+  const door = providersOf(useQuery(q.ways).data?.providers).find((p) => p === platform);
   // Without the field this Nora has no linking, and nothing is said of it.
   const why = can === null ? t("link.unknown") : reason && !FOR_ALL.some((r) => r === reason) ? t(`link.why.${reason}`) : null;
   return (
     <>
       <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}</>}>
+        {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small about={`c-${id} c-${id}-line`} />}
         {!!can?.length && <span className="ways">
           {can.includes("link") && <button className="b sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</button>}
           {can.includes("unlink") && !asked && <button className="b sm" aria-describedby={`c-${id} c-${id}-line`} autoFocus={asked === false} disabled={busy} onClick={() => setAsked(true)}>{t("link.unlink")}</button>}

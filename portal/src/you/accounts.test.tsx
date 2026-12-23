@@ -8,18 +8,19 @@ vi.mock("glisse", () => ({ SegmentedControl: () => null, Modal: ({ open, childre
 
 const WHEN = "2026-12-01T00:00:00Z", CODE = "7K2M-9QXD-4TBH";
 type Reply = { status?: number; body: object };
-let root: Root, box: HTMLElement, sent: Record<string, unknown>[], held: { accounts: object[]; links: object[]; proofs: object[] }, replies: Reply[], client: QueryClient, session: (typeof import("../shell/session"))["session"], draw: () => Promise<void>;
+let providers: string[], root: Root, box: HTMLElement, sent: Record<string, unknown>[], held: { accounts: object[]; links: object[]; proofs: object[] }, replies: Reply[], client: QueryClient, session: (typeof import("../shell/session"))["session"], draw: () => Promise<void>;
 const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  sent = []; replies = [];
+  sent = []; replies = []; providers = [];
   held = { accounts: [signal], links: [], proofs: [] };
   const { api } = await import("../api/client");
   vi.spyOn(api, "GET").mockImplementation((async (path: string) => ({ data: { outcome: "ok", when: WHEN, payload: { items: held[path.split("/").at(-1) as keyof typeof held], complete: true, next_cursor: null, order: "id" } }, response: new Response() })) as never);
-  vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: Record<string, unknown> }) => {
+  vi.spyOn(api, "POST").mockImplementation((async (path: string, { body }: { body: Record<string, unknown> }) => {
+    if (path === "/v1/sign-in/ways") return { data: { code_platforms: [], passkey: false, providers }, response: new Response() };
     sent.push(body);
     const { status = 200, body: said } = replies.shift()!, response = new Response(null, { status });
     return status < 400 ? { data: said, response } : { error: said, response };
@@ -184,6 +185,23 @@ test("an account that cannot be linked has no button, and says why; what holds f
   expect(rows.map((r) => [...r.querySelectorAll("button")].map((b) => b.textContent))).toEqual([["Unlink"], [], [], [], []]);
   expect(box.textContent!.split("Linking accounts is not set up on this Nora.")).toHaveLength(2);
   expect([rows[2]!.textContent, rows[3]!.textContent, rows[4]!.textContent]).toEqual(["Signal…4821To do more with it here, sign in with it", "Signal…4821Nora can't tell right now what can be done with it", "Discord"]);
+});
+
+test("an account that wants a sign-in of its own leads there only where Nora offers that platform's, and comes back to this page", async () => {
+  held.accounts = [{ id: "a-5", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" }, { ...signal, can: [], reason: "account_not_proved" }];
+  await draw();
+  expect(button("Sign in with it")).toBeUndefined();
+  await act(async () => root.unmount());
+  box.remove();
+  providers = ["discord"];
+  await draw();
+  await sees(() => expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with it"]));
+  const { leaving } = await import("../gate/Provider"), to = vi.spyOn(leaving, "to").mockImplementation(() => {});
+  replies = [{ body: { ceremony: "c-1", url: "https://discord.example/go" } }];
+  await press("Sign in with it");
+  await sees(() => expect(to.mock.calls).toEqual([["https://discord.example/go"]]));
+  expect(JSON.parse(sessionStorage.getItem("nora/provider")!)).toEqual({ provider: "discord", ceremony: "c-1", next: "/you?view=control", inside: true });
+  sessionStorage.clear();
 });
 
 test("whoever looks after something proves themselves first, and then may link", async () => {

@@ -41,7 +41,7 @@ test("the sample's sign-in asks which way", async () => {
   expect(box.querySelector("#acct")).toBeNull();
 });
 
-const BY_CODE = { code_platforms: ["signal"], passkey: false, providers: ["discord"] };
+const BY_CODE = { code_platforms: ["signal"], passkey: false, providers: ["elsewhere"] };
 /** A browser that can be asked for a passkey, and what comes of it. */
 function browser(get: () => Promise<unknown>) {
   vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: (o: object) => o });
@@ -57,14 +57,14 @@ test("Nora's own sign-in begins with a code where that is the one way, sends it 
 });
 
 test("a passkey is offered only where Nora takes one and the browser can be asked", async () => {
-  await open("/sign-in", true);
+  await open("/sign-in", true, {}, { ...BY_CODE, passkey: true });
   await sees(() => expect(box.querySelector("#acct")).not.toBeNull());
   expect(buttons()).not.toContain("Use a passkey");
   await act(async () => root?.unmount());
   vi.resetModules();
   browser(async () => ANSWER);
   await open("/sign-in", true);
-  await sees(() => expect(buttons()).toEqual(["Use a passkey", "Nora sends me a code"]));
+  await sees(() => expect(buttons()).toEqual(["Use a passkey", "Nora sends me a code", "Continue with Discord"]));
 });
 
 test("closing the browser's window leaves everything as it was, calmly; a passkey that Nora takes signs in", async () => {

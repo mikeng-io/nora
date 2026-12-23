@@ -60,6 +60,11 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
   still gives every account it could have been to that person, unchanged since the sign-in.
 - **Kratos names the platform, not the account.** For a person with several accounts there,
   Nora cannot tell which one it was, so she records none and the session proves no exact one.
+- **The way back leaves nothing.** What fits the answer stays in the one tab that went, and is taken out
+  once, by the next page that the tab loads. The app reads the answer out of the address before it draws or
+  asks for anything, and lets no address go with a request until then. It keeps the answer nowhere, and
+  the app's worker never touches that page. Whoever did not go on, came
+  back to a tab that began nothing, or loads the page again is told so and finds the ways in again.
 - An unknown account, somebody suspended and an old, used or foreign answer are refused in the
   same words. A platform or a Kratos that does not answer is unavailable.
 - **It is a first way in, as a sign-in code is.** Signing in with it again is
