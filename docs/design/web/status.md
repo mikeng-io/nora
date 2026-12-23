@@ -24,10 +24,10 @@ it](#who-sees-what).
 
 ## What it says first
 
-One sentence: that every part on the page works, or what does not, the worst first. Where the worst is
-one part alone, what that means for people stands right below. While nobody
-checks whether her model answers, it says that too, for it decides whether she can. Then every part, in the
-groups people think in and not in the ones she is deployed in:
+One sentence: that every part on the page works, or what does not, the worst first, and then it leads
+to the row of that part and opens it. Where the worst is one part alone, what that means for people
+stands right below. While nobody checks whether her model answers, it says that too, for it decides
+whether she can. Then every part, in the groups people think in and not in the ones she is deployed in:
 
 | group | parts |
 |---|---|

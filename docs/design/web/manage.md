@@ -69,7 +69,7 @@ statements.
 
 | part | shows |
 |---|---|
-| **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
+| **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row begins with what they were given and are shut out of, in a sentence each, and shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
 | **changes** | what was given and taken back in a place, newest first, and by whom where that is recorded |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
 
@@ -115,7 +115,8 @@ statements.
 - Where Nora refuses, the page says why: somebody else was first, nobody else could choose who looks
   after it, or a proof that is missing. What she has begun and finishes by herself is not sent again.
 - Nobody gives themselves a management action, not even one they gave up a moment ago.
-- While nothing can be changed in the portal, the page says so once and draws no control.
+- While nothing can be changed in the portal, the page says so once, at the end of an opened person,
+  and draws no control. It leads to the words that do it in a room, and those stand once on the page.
 
 How a new person and a new room join is [administration](../identity/administration.md)'s to say; the
 page shows the words that Nora acts on, and only those the viewer may use. She keeps an account

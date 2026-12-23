@@ -405,6 +405,7 @@ def _make_submit_view(
     record_operation: RecordOperation | None,
     trace_id: TraceIdFn,
     locks: IdentityLocks,
+    session_cookie: str | None,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     route = owners[0]
     adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
@@ -439,6 +440,7 @@ def _make_submit_view(
             return web.json_response({"error": "forbidden"}, status=403)
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
+        signed_out = False
         try:
             settled = None
             if kind in needs_fresh_proof and owner.fresh_proof is not None:
@@ -461,7 +463,7 @@ def _make_submit_view(
             status, body = serialize_operation_answer(
                 answer, result_type=owner.result_type, trace_id=trace_id(),
             )
-            outcome = answer.outcome
+            outcome, signed_out = answer.outcome, answer.ended_own_session
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
             log.error(
                 "api operation failed: contract=%s kind=%s error=%s",
@@ -478,7 +480,12 @@ def _make_submit_view(
             )
         if record_operation is not None:
             record_operation(route.contract.value, kind, outcome.value)
-        return web.json_response(body, status=status)
+        response = web.json_response(body, status=status)
+        if signed_out and session_cookie is not None and request.get(COOKIE_AUTH_KEY, False):
+            # A browser ignores this for a `__Host-` name unless it is Secure and on `/`.
+            response.del_cookie(
+                session_cookie, path="/", secure=True, httponly=True, samesite="Lax")
+        return response
 
     return _handle
 
@@ -532,6 +539,7 @@ def register_operation_routes(
     record_read: RecordReadFn,
     record_operation: RecordOperation | None,
     trace_id: TraceIdFn,
+    session_cookie: str | None = None,
 ) -> None:
     """Register `POST /v1/{contract}/operations` and `GET /v1/{contract}/operations/{id}`."""
     app[IDENTITY_LOCKS] = locks = IdentityLocks()
@@ -544,6 +552,7 @@ def register_operation_routes(
                 record_operation=record_operation,
                 trace_id=trace_id,
                 locks=locks,
+                session_cookie=session_cookie,
             ),
         )
         app.router.add_get(

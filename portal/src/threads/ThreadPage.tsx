@@ -79,7 +79,7 @@ export function ThreadPage({ id }: { id: string }) {
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : "cols one"}>
             {detail && (
-              <div>
+              <div className="matter">
                 <Sections thread={detail} offerId={extra?.offer ?? null} />
                 {thread.data?.from.complete === false && <p className="small soft">{t("read.partly")}</p>}
                 {(asks || anchor || stops) && <div className="acts">
@@ -152,7 +152,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
   return (
     <>
       {thread.rests_on.length > 0 && (
-        <section className="blk">
+        <section className={steps.length ? "blk rests" : "blk"}>
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
             {inTime(thread.rests_on, (r) => r.at).map((r) => <Rests key={r.id} row={r} />)}
@@ -160,7 +160,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
         </section>
       )}
       {offerId && <OfferBlock offerId={offerId} />}
-      {(steps.length > 0 || thread.state === "open") && <section className="blk">
+      {(steps.length > 0 || thread.state === "open") && <section className="blk comes">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
           {steps.length === 0 && (

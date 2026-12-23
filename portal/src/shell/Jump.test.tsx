@@ -54,3 +54,11 @@ test("what is called as it was typed comes first, a page before anything else of
   await key("Enter");
   expect(went.mock.calls.map(([to]) => (to as { to: string }).to)).toEqual(["/music"]);
 });
+
+test("people stand first, and whoever looks is found once, as the page of their own", async () => {
+  expect(rows().slice(0, 4)).toEqual(["Theo", "Mei", "Ravi", "Find a place for Wednesday's dinner"]);
+  await look("you");
+  expect(rows().filter((name) => name === "You")).toHaveLength(1);
+  await key("Enter");
+  expect(went.mock.calls.map(([to]) => (to as { to: string }).to)).toEqual(["/you"]);
+});

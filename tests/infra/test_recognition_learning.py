@@ -257,6 +257,45 @@ async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     assert world.finder.calls == []
 
 
+async def test_items_that_always_run_out_of_time_hold_up_no_other_second_look(
+    world: World,
+) -> None:
+    await world.learned("ada")
+    slow, find = [world.picture("ada") for _ in range(3)], world.finder.find_faces
+    tried: list[bytes] = []
+    down = True
+
+    async def _finds(data: bytes) -> FaceResult:
+        tried.append(data)
+        if data in slow or down:
+            raise TimeoutError
+        return await find(data)
+
+    world.finder.find_faces = _finds  # type: ignore[method-assign]
+    for n, data in enumerate(slow):  # Newest, so they come first, and they are enough to end it.
+        await world.post(f"slow-{n}", "ada", data, ago=timedelta(minutes=1))
+    await world.post("behind", "ada", world.picture("ada"))
+    await world.perception().tick()
+    loop = _loop(world, _NoLearning())
+    for _ in range(2 * GIVE_UP_AFTER):  # Three of the four are tried each time.
+        await loop.tick()
+
+    down = False
+    for _ in range(2):
+        await loop.tick()
+    assert (await world.looks("behind"))[-1] == "found", "nothing is given up in an outage"
+    for n in range(GIVE_UP_AFTER):  # While others can be looked at, each failure counts.
+        down = True
+        await world.post(f"next-{n}", "ada", world.picture("ada"))
+        await world.perception().tick()
+        down = False
+        await loop.tick()
+        assert (await world.looks(f"next-{n}"))[-1] == "found"
+    tried.clear()
+    await loop.tick()
+    assert tried == [], "then they are given up"
+
+
 async def test_missed_items_are_found_after_a_service_that_failed_every_picture(
     world: World,
 ) -> None:
