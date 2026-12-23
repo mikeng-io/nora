@@ -228,7 +228,9 @@ def people_route(
         list_handler=_list, query_type=PeopleQuery, paged=True,
         query_body_type=PeopleSearch, query_handler=_list,
         description="The people Nora knows within a resource the caller manages, suspended "
-        "ones too, by name and the nameless last. A name is searched for through queries.",
+        "ones too. They come in the order of `subjects`, and everybody on record who is in "
+        "`subjects` of a resource is in its `people`, so the two join page by page. A name is "
+        "searched for through queries.",
     )
 
 

@@ -135,6 +135,28 @@ async def test_each_reads_the_members_and_the_holders_whose_statements_they_may_
     assert await _names(client, "wsadmin", _people(rid[WORK])) == ["erin"]
 
 
+async def test_whoever_is_in_subjects_is_in_people_and_in_the_same_order(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    await world.add(_allow("nobody-known", Action.VIEW, HALL), _allow("erin", Action.VIEW, NORTH))
+    client = await aiohttp_client(world.door())
+    get = _getter(client)
+    rid = await ids_of(get)
+    joined = 0
+    for person in (*ADMINS, "members"):
+        for where in rid.values():
+            held = (await get(
+                f"/v1/management/subjects?within={where}&limit=50", person))["payload"]
+            holders = [i["subject"]["id"] for i in held["items"]
+                       if i["subject"] != "anyone"] if held else []
+            people = await _names(client, person, _people(where, "&limit=50"))
+            on_record = [one for one in holders if one != "nobody-known"]
+            assert [one for one in people if one in on_record] == on_record, (person, where)
+            joined += len(on_record) > 1
+    assert joined
+
+
 async def test_a_person_carries_these_fields_and_no_other(
     aiohttp_client: Any, tmp_path: Any,
 ) -> None:

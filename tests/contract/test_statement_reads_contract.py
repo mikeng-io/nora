@@ -175,6 +175,16 @@ async def test_subjects_come_in_one_total_order_case_ignored_nameless_last(
     assert await _subjects(stores, asked) == expected
     assert await _subjects(stores, asked, limit=1) == expected
     assert await _subjects(stores, asked, limit=2) == expected
+    # People come in the same order, a member who holds nothing among them, and nobody unknown.
+    await _person(stores.bindings, "p-member", "Carl")
+    await stores.bindings.set_membership(
+        person_id="p-member", scope=HERE, member=True, source="registration")
+    within = PeopleAsked(frozenset({HERE}), {ROOM: EVERY, UNIT: EVERY})
+    people_there = await stores.reads.people_within(within, after=None, limit=50)
+    assert people_there is not None
+    ids = [holder.id for holder, _, _ in expected
+           if isinstance(holder, Identity) and holder.id != "p-unknown"]
+    assert [p.person_id for p in people_there] == [*ids[:3], "p-member", *ids[3:]]
 
 
 async def test_subjects_read_only_the_places_and_actions_asked(stores: Stores) -> None:
