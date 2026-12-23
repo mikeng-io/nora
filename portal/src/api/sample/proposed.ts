@@ -1,10 +1,10 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
   Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
-  Offer, Passkey, Progress, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
+  Offer, Passkey, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
-import type { Extras, SaidLine } from "../messages";
+import type { AnswerStep, Extras, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
@@ -65,7 +65,8 @@ let lines: SaidLine[] = [
 ];
 /** How many lines are read at once. */
 const PAGE = 6;
-let progress: Progress = null;
+/** She takes one message after the other, each in a turn of its own. */
+let turns: Promise<void> = Promise.resolve();
 let seq = 5;
 const drafts = new Map<string, Draft>();
 
@@ -106,30 +107,26 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step: null } } : l)); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"], step: AnswerStep | null = null) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step } } : l)); announce("conversation"); };
 
 async function answer(said: Said, own: string) {
-  const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+  // That something is for another room is known only once it is written.
+  const steps: AnswerStep[] = /late/i.test(inEnglish(said.text)) ? ["reading", "looking", "writing", "drafting", "writing"] : ["reading", "looking", "writing"];
   await pause(900);
   stands(own, "working");
   // She may let a thank-you stand.
   if (/^(thanks|thank you|ok|多謝|谢谢)\W*$/i.test(said.text.trim())) {
-    announce("conversation");
     await pause(1500);
     stands(own, "ended");
-    announce("conversation");
     return;
   }
   for (const step of steps) {
-    progress = { step };
-    announce("conversation");
+    stands(own, "working", step);
     await pause(1500);
   }
-  progress = null;
-  stands(own, "answered");
   const { text, ...more } = reply(said);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
-  announce("conversation");
+  stands(own, "answered");
 }
 
 /** A page of the room, newest first, back from a line. */
@@ -147,7 +144,7 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
   const at = clockNow().toISOString();
   lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
   announce("conversation");
-  void answer({ text, about, reply_to }, own);
+  turns = turns.then(() => answer({ text, about, reply_to }, own));
   return { line: own, at };
 }
 
@@ -180,9 +177,6 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  async progress(): Promise<Read<Progress>> {
-    return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
-  },
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);
   },

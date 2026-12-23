@@ -223,7 +223,7 @@ export const hant: Catalogue = {
   "talk.step.working": "Nora 正在處理",
   "talk.step.reading": "正在閱讀",
   "talk.step.looking": "正在查找",
-  "talk.step.drafting": "正在草擬給聊天室的話",
+  "talk.step.drafting": "正在聊天室裏說",
   "talk.step.writing": "正在撰寫",
   "talk.suggest.whyHarbour": "為甚麼選 Harbour Lane？",
   "talk.suggest.late": "告訴大家我會遲 20 分鐘",

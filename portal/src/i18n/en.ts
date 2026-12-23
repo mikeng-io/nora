@@ -224,7 +224,7 @@ export const en = {
   "talk.step.working": "Nora is on it",
   "talk.step.reading": "Reading",
   "talk.step.looking": "Looking it up",
-  "talk.step.drafting": "Writing the words for the room",
+  "talk.step.drafting": "Saying it in the room",
   "talk.step.writing": "Writing",
   "talk.suggest.whyHarbour": "Why Harbour Lane?",
   "talk.suggest.late": "Tell the room I'll be 20 minutes late",

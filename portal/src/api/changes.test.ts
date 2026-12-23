@@ -76,6 +76,13 @@ test("a skill she learned is read again on a notice of what is held, and is let 
   expect([client.getQueryData(learned), client.getQueryData(authored)]).toEqual([undefined, "held"]);
 });
 
+test("when less may be seen of anything, the conversation is read again and stands until then", () => {
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });
+  expect(stale(line("a"))).toBe(false);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"access_changed"}' });
+  expect([stale(line("a")), client.getQueryData(line("a"))]).toEqual([true, "said"]);
+});
+
 test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
   const all = [["threads", "unit"], ["thread", "a"], ["graph"]];
   for (const key of all) client.setQueryData(key, "held");

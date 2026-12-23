@@ -8,7 +8,7 @@ import { onAnnounce, type Topic } from "../api/sample/state";
 /** Which reads each of the sample's own notices makes stale. */
 const READS: Record<Topic, string[][]> = {
   threads: [["threads"], ["thread"], ["thread-extra"], ["graph"]],
-  conversation: [["portal-lines"], ["progress"], ["draft"]],
+  conversation: [["portal-lines"], ["draft"]],
   offers: [["offer"], ["thread"], ["threads"], ["graph"]],
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"], ["recognition"]],
   manage: [["health"], ["managed"]],

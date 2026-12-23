@@ -4,11 +4,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Item = { id: string; author: "person" | "nora"; text: string | null; files?: number; answer?: { state: string } | null; reply_to?: Op["reply_to"] };
+type Item = { id: string; author: "person" | "nora"; text: string | null; files?: number; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"] };
 type Op = { text: string; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
-let down = false, ill: [id: string, state: string][] = [];
+/** And whether there are earlier lines, which cannot be read. */
+let down = false, before = false, ill: [id: string, state: string][] = [];
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
 async function page(room: Item[], takes: (op: Op, nth: number) => string = () => "complete") {
@@ -20,10 +21,10 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
       return answer({ outcome, payload: outcome === "complete" ? { id: "op", kind: "message", subject: `m${posts.length}`, outcome: "complete", recorded_at: "w" } : null });
     }
     if (r.url.endsWith("/system/health") && ill.length) return answer({ outcome: "ok", payload: { items: ill.map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, recorded_since: null })), order: "id", complete: true, next_cursor: null } });
-    if (down) return answer({ outcome: "unavailable", payload: null }, 503);
+    if (down || r.url.includes("cursor=")) return answer({ outcome: "unavailable", payload: null }, 503);
     if (!new URL(r.url).pathname.endsWith("/graph/messages")) return answer({ outcome: "nothing_found", payload: null });
     const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
-    return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: null } });
+    return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: before ? "c" : null } });
   });
   const { default: Conversation } = await import("./Conversation");
   const { session } = await import("../shell/session");
@@ -62,7 +63,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = () => {};
   Object.defineProperty(navigator, "locks", { configurable: true, value: { request: (_: string, __: unknown, work: () => Promise<void>) => work() } });
   localStorage.clear();
-  down = false;
+  down = before = false;
   ill = [];
 });
 afterEach(async () => { vi.restoreAllMocks(); await act(async () => root?.unmount()); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -121,6 +122,73 @@ test("she is shown at work on what she has, and nothing is shown where it is not
   const other = await page([{ id: "1", author: "person", text: "hello", answer: { state: "unknown" } }]);
   expect(other.el.querySelector(".working")).toBeNull();
   expect(other.line("hello").textContent).not.toContain("No answer");
+});
+
+/** The step in words, as it is seen and as it is read out. */
+const stepOf = (el: HTMLElement) => { const at = el.querySelector(".working"); return at && [at.querySelector(".stepword")!.textContent, at.querySelector(".sr:not([role])")?.textContent ?? at.querySelector(".sr")!.textContent]; };
+const aloud = (el: HTMLElement) => el.querySelector(".working [role=status]")!.textContent;
+const twice = (words: string) => [words, words];
+test("the step comes with the line it is about, stands as long as she says so, and goes with her answer", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const asks: Item = { id: "1", author: "person", text: "hello", answer: { state: "working", step: "looking" } }, room = [asks], c = await page(room);
+  const now = async (answer: Item["answer"], ms = 0) => { asks.answer = answer; await c.reread(); await act(async () => void (await vi.advanceTimersByTimeAsync(ms))); return stepOf(c.el); };
+  expect(stepOf(c.el)).toEqual(twice("Looking it up"));
+  expect(await now(asks.answer, 180_000)).toEqual(twice("Looking it up"));
+  expect(await now({ state: "working", step: "drafting" }, 10)).toEqual(twice("Saying it in the room"));
+  // Those that come at once are not flashed by: the first is still being read, and then only the last follows.
+  expect(await now({ state: "working", step: "writing" }, 100)).toEqual(twice("Saying it in the room"));
+  expect(await now({ state: "working", step: "reading" }, 100)).toEqual(twice("Saying it in the room"));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(600)));
+  expect(stepOf(c.el)).toEqual(twice("Reading"));
+  // What was already over when it could have been shown is not shown after all.
+  expect(await now({ state: "working", step: "looking" }, 100)).toEqual(twice("Reading"));
+  expect(await now({ state: "working", step: "reading" }, 1_000)).toEqual(twice("Reading"));
+  // Only that she is on it is said aloud, whichever step it is.
+  expect(aloud(c.el)).toBe("Nora is on it");
+  expect(await now({ state: "working" }, 800)).toEqual(twice("Nora is on it"));
+  expect(await now({ state: "working", step: "writing" }, 800)).toEqual(twice("Writing"));
+  expect(aloud(c.el)).toBe("Nora is on it");
+  // Her answer waits for nothing, and a word that was left behind is not shown beside it.
+  room.push({ id: "2", author: "nora", text: "Hello." });
+  expect(await now({ state: "answered", step: "writing" })).toBeNull();
+  vi.useRealTimers();
+});
+
+test("a word is not held over to the next message, and one the portal has no words for is told as none", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const first: Item = { id: "1", author: "person", text: "hello", answer: { state: "working", step: "looking" } }, next: Item = { id: "2", author: "person", text: "and?", answer: { state: "waiting" } };
+  const c = await page([first, next]), reread = async () => { await c.reread(); await act(async () => void (await vi.advanceTimersByTimeAsync(50))); };
+  first.answer = { state: "working", step: "writing" };
+  await reread();
+  first.answer = { state: "answered" };
+  await reread();
+  expect(stepOf(c.el)).toEqual(twice("Nora has your message"));
+  next.answer = { state: "working", step: "dreaming" };
+  await reread();
+  await act(async () => void (await vi.advanceTimersByTimeAsync(800)));
+  expect(stepOf(c.el)).toEqual(twice("Nora is on it"));
+  vi.useRealTimers();
+});
+
+test("that earlier lines cannot be read does not hide what she is at", async () => {
+  before = true;
+  const c = await page([{ id: "1", author: "person", text: "hello", answer: { state: "working", step: "looking" } }]);
+  await c.press(c.el, "Earlier");
+  await c.settled(() => expect(c.el.querySelector(".talkin > .note")).not.toBeNull());
+  expect(stepOf(c.el)).toEqual(twice("Looking it up"));
+});
+
+test("while she cannot be read, or there is no way to her, no step is told as if it were so now", async () => {
+  const c = await page([{ id: "1", author: "person", text: "hello", answer: { state: "working", step: "looking" } }]);
+  down = true;
+  await c.reread();
+  await c.settled(() => expect([stepOf(c.el), !!c.el.querySelector(".talkin > .note")]).toEqual([null, true]));
+  down = false;
+  await c.reread();
+  await c.settled(() => expect(stepOf(c.el)).toEqual(twice("Looking it up")));
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await act(async () => void dispatchEvent(new Event("offline")));
+  expect(stepOf(c.el)).toBeNull();
 });
 
 test("a web address in either one's words is a link that opens beside the portal and is not told where from", async () => {

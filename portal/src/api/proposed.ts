@@ -25,7 +25,6 @@ export type Draft = {
 };
 
 /** Which step a running pass is at, in plain words; never its content. */
-export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } | null;
 
 /* What lies on the map besides people's positions, each a read of its own (docs/design/web/map.md). */
 
