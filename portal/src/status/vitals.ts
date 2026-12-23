@@ -44,17 +44,17 @@ export type Past = Pick<Schemas["CoveredPagePayload_InterruptionItem_"], "items"
 export type Day = { at: number; state: Exclude<PartState, "unknown"> | null };
 
 /** From when on it is known what a part was, or null where nothing is. */
-const knownFrom = ({ recorded_since }: HealthPart, { covers }: Past) => (recorded_since ? Math.max(Date.parse(recorded_since), Date.parse(covers.since)) : null);
+const knownFrom = ({ first_recorded_at }: HealthPart, { covers }: Past) => (first_recorded_at ? Math.max(Date.parse(first_recorded_at), Date.parse(covers.since)) : null);
 
 /** Whether a stretch was already so when what is told begins, so that nobody can say when it began. */
-export const fromBefore = ({ recorded_since }: HealthPart, { covers }: Past, { from }: Interruption) => { const first = Date.parse(covers.since); return Date.parse(from) <= first && !(recorded_since && Date.parse(recorded_since) >= first); };
+export const fromBefore = ({ first_recorded_at }: HealthPart, { covers }: Past, { since }: Interruption) => { const first = Date.parse(covers.since); return Date.parse(since) <= first && !(first_recorded_at && Date.parse(first_recorded_at) >= first); };
 
 /** When what is so now began. One that is a day old is told by the days before alone, and one from before those by nobody. */
 export function begun(part: HealthPart, past: Past | null | undefined): number | null {
   if (part.state === "ok") return null;
   if (part.since) return Date.parse(part.since);
   const going = past?.items.find((s) => s.until === null && s.state === part.state);
-  return going && !fromBefore(part, past!, going) ? Date.parse(going.from) : null;
+  return going && !fromBefore(part, past!, going) ? Date.parse(going.since) : null;
 }
 
 /** The last days, oldest first, each by what it was for more than a few minutes. Of what came after the time an answer speaks for nothing is known. A day works only if most of it was measured, today as far as it has come. */
@@ -63,7 +63,7 @@ export function days(part: HealthPart, past: Past, now: number): Day[] {
   const day = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n).getTime();
   return Array.from({ length: DAYS }, (_, i) => {
     const at = day(DAYS - 1 - i), over = Math.min(day(DAYS - 2 - i), now), begins = Math.max(at, from), ends = Math.min(over, told);
-    const lasted = (...states: PartState[]) => past.items.filter((s) => states.includes(s.state)).reduce((sum, s) => sum + Math.max(0, Math.min(ends, s.until ? Date.parse(s.until) : ends) - Math.max(begins, Date.parse(s.from))), 0);
+    const lasted = (...states: PartState[]) => past.items.filter((s) => states.includes(s.state)).reduce((sum, s) => sum + Math.max(0, Math.min(ends, s.until ? Date.parse(s.until) : ends) - Math.max(begins, Date.parse(s.since))), 0);
     if (lasted("unavailable") >= COUNTS) return { at, state: "unavailable" };
     if (lasted("unavailable", "degraded") >= COUNTS) return { at, state: "degraded" };
     return { at, state: (ends - begins - lasted("unknown")) * 2 > over - at ? "ok" : null };

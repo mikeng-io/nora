@@ -127,7 +127,7 @@ async def test_a_member_of_two_units_is_shown_each_units_posts_apart(world: Gall
     await world.post("ours", "bea")
     await world.post("theirs", "dee")
     friends, family = await world.items("ada"), await world.items("ada", FAMILY)
-    by = [{i["source"]["poster"]["id"]: i["id"] for i in found} for found in (friends, family)]
+    by = [{i["source"]["posted_by"]["id"]: i["id"] for i in found} for found in (friends, family)]
     assert by[0].keys() == {"ada", "bea"} and by[1].keys() == {"ada", "dee"}
     assert by[0]["ada"] != by[1]["ada"], "an id names one unit's copy"
     assert (await world.one(by[0]["ada"], "cy"))["outcome"] == "ok"
@@ -197,7 +197,7 @@ async def test_a_poster_nobody_can_answer_for_hides_only_their_own_posts(
     del world.registry.identities["ada"]
     body = await world.list()
     assert (body["outcome"], body["payload"]["complete"]) == ("ok", False)
-    assert [i["source"]["poster"]["id"] for i in body["payload"]["items"]] == ["bea"]
+    assert [i["source"]["posted_by"]["id"] for i in body["payload"]["items"]] == ["bea"]
     assert (await world.one(keys["id"]))["outcome"] == "unavailable"
     assert (await world.bytes(keys["full"]))[0] == 503
 
@@ -304,7 +304,7 @@ async def test_a_post_refused_by_any_rule_never_hides_what_is_older(
         await end(world)
     first = await world.list(limit=1)
     assert (first["outcome"], first["payload"]["next_cursor"]) == ("ok", None), first
-    assert [i["source"]["poster"]["id"] for i in first["payload"]["items"]] == ["bea"]
+    assert [i["source"]["posted_by"]["id"] for i in first["payload"]["items"]] == ["bea"]
 
 
 def _said(caption: str, reading: str) -> Any:

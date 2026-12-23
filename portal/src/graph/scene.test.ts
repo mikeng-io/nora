@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { scene } from "./scene";
-import { given, graphOf, matter, row, surface, woven } from "./testing";
+import { given, graphOf, hours, matter, row, surface, woven } from "./testing";
 
 vi.mock("../now", () => { const at = Date.parse("2026-05-10T12:00:00Z"); return { nowMs: () => at, now: () => new Date(at), pace: () => 1 }; });
 
@@ -82,5 +82,17 @@ test("the rows a pointer means are those around it, the nearest first and none t
   expect(near).toContain("belief");
   s.seek(-5.5 / 24);
   expect(s.near(x, y, 200).map((o) => o.k.row.id)).not.toContain("aim");
+  s.close();
+});
+
+test("coming nearer keeps the row nearest the hand where it is, and stops while a day still fills the page", async () => {
+  // Wide enough on both sides that the edge of what is woven does not push it.
+  const { s, g } = await rested([...matter(), row("first", "item", "message", 24 * 80, { by: "ann" }), row("far", "intention", "achieve", 1, { state: "open", due_at: hours(24 * 80) })]);
+  const aim = g.of("aim")!, across = () => s.see(aim.t, aim.y, aim.z)[0];
+  const [x, y] = s.see(aim.t, aim.y, aim.z);
+  s.zoom(6, x, 0, y);
+  expect(across()).toBeCloseTo(x, 0);
+  for (let i = 0; i < 12; i++) s.zoom(2, x, 0, y);
+  expect(s.eye.day).toBeLessThanOrEqual(1_000);
   s.close();
 });
