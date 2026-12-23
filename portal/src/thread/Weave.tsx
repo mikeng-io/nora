@@ -32,7 +32,8 @@ function wanted(path: string): Pose {
   if (/^\/(documents|manage|settings)$/.test(path)) return innerHeight - end < 140 ? poseCorner(title, box) : poseAfter(end, box);
   if (/^\/(threads|people|rooms)\//.test(path)) {
     const [body, side] = [...document.querySelectorAll(".cols:last-child > *")].map((c) => c.getBoundingClientRect());
-    return innerHeight - end < 220 && side && side.left > body!.right && side.bottom > body!.bottom + 160 ? poseAfter(body!.bottom + scrollY, box, side.left) : poseAfter(end, box);
+    // On a phone the first of the two has no box of its own.
+    return innerHeight - end < 220 && side && body!.width && side.left > body!.right && side.bottom > body!.bottom + 160 ? poseAfter(body!.bottom + scrollY, box, side.left) : poseAfter(end, box);
   }
   return poseFor(path, box);
 }
@@ -104,6 +105,14 @@ export function Weave() {
     const regain = () => { gone = false; weave = weaver(el) ?? weave; resize(); ink(); };
     el.addEventListener("webglcontextlost", lose);
     el.addEventListener("webglcontextrestored", regain);
+    // One that lies still looks no more by itself, so it looks again once what was still coming has settled.
+    const settles = new MutationObserver(() => {
+      if (!still() && ease !== 2) return;
+      clearTimeout(settled);
+      settled = window.setTimeout(ask, 200);
+    });
+    settles.observe(document.body, { childList: true, subtree: true });
+    let settled = 0;
     wake.current = ink;
     resize();
     ink();
@@ -124,6 +133,8 @@ export function Weave() {
       removeEventListener("scroll", scrolled);
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("visibilitychange", ask);
+      settles.disconnect();
+      clearTimeout(settled);
       off();
       offTie();
       wake.current = () => {};

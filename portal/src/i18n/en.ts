@@ -1084,6 +1084,7 @@ export const en = {
   "manage.sum.talk": "Let in to talk and look in {places}.",
   "manage.sum.speak": "Let in to talk in {places}.",
   "manage.sum.look": "Let in to look in {places}.",
+  "manage.sum.beneath": "Given in {places}, but shut out of all around it.",
   "manage.sum.shut": "Shut out of {places}.",
   "manage.sum.mute": "Shut out of talking in {places}.",
   "manage.sum.blind": "Shut out of looking in {places}.",

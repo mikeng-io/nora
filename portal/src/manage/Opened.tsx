@@ -8,7 +8,7 @@ import { listed, parts, t, type MessageKey } from "../i18n";
 import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, changeable, given, inTree, LOOKS_AFTER, looksAfter, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { above, ALLOWS, changeable, denied, given, inTree, LOOKS_AFTER, looksAfter, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
 import { around, called, GIVEN, nameOf, partly, told } from "./Board";
 import { Changes } from "./Changes";
 import { Sure, toNew, useManage } from "./parts";
@@ -186,7 +186,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   );
 }
 
-const SAID = ["talk", "speak", "look", "shut", "mute", "blind"] as const;
+const SAID = ["talk", "speak", "look", "beneath", "shut", "mute", "blind"] as const;
 /** With more places than this only the first is named. */
 const NAMED = 6;
 /** Where the names go in, for they are set apart: a room may be called "general". */
@@ -194,9 +194,14 @@ const GAP = "\u0000";
 /** What was given to somebody and what they are shut out of, in a sentence each. It says what stands and not what follows from it. */
 function Sum({ who, unit, places, stands }: { who: Who; unit: Place; places: Place[]; stands: Stands }) {
   // The rooms come first, or "all of" would be read as said of each that follows.
-  const there = places.filter((p) => !p.retired), each = [...there.filter((p) => p.kind === "room"), ...there.filter((p) => p.kind !== "room")].map((place) => ({ place, own: stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view") }));
+  const there = places.filter((p) => !p.retired), each = [...there.filter((p) => p.kind === "room"), ...there.filter((p) => p.kind !== "room")].map((place) => {
+    // What was given has no effect where it is denied for all around it, so nobody is said to be let in by it.
+    const all = stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view"), cut = denied(above(places, place).flatMap((by) => stands(who, by.id)));
+    const own = all.filter((s) => s.effect === "deny" || !cut.some((action) => action === s.action));
+    return { place, own, beneath: all.length > 0 && !own.length };
+  });
   const lines = SAID.flatMap((is) => [false, true].flatMap((waits) => {
-    const at = each.filter(({ own }) => own.some((s) => !s.in_force) === waits && (given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
+    const at = each.filter(({ own, beneath }) => own.some((s) => !s.in_force) === waits && (is === "beneath" ? beneath : given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
     const names = at.map(({ place }) => (place.kind === "room" ? told(places, place) : t("manage.sum.all", { place: nameOf(place) })));
     return names.length ? [{ key: `${is} ${waits}`, waits, says: t(`manage.sum.${is}`, { places: GAP }), at: names.length > NAMED ? t("manage.andMore", { place: names.at(-1)!, count: names.length - 1 }) : listed(names) }] : [];
   }));

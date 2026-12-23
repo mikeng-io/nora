@@ -439,6 +439,13 @@ test("the more that was given around a room is what its line shows, and a deny o
   expect(row("Lin").querySelectorAll("td")[4]!.textContent).toBe("Talk, Shut out of talking only in all of Crag club, Talk in all of Friends");
 });
 
+test("nobody is said to be let in where all around it is shut, and of what is shut only in part the rest is said", async () => {
+  await open("people", { statements: only({ "place-friends": both("Jonas", { effect: "deny" }), "room-flat": [...both("Jonas"), ...both("Lin")], "place-crag": [says("Lin", "speak", { effect: "deny" })], "room-crag-lifts": both("Lin") }) });
+  const told = async (name: string) => { await press(row(name).querySelector("button")); return [...box.querySelectorAll(".sum p")].map((p) => p.textContent); };
+  expect(await told("Jonas")).toEqual(["Given in Flat 12, but shut out of all around it.", "Shut out of all of Friends."]);
+  expect(await told("Lin")).toEqual(["Let in to talk and look in Flat 12.", "Let in to look in lifts.", "Shut out of talking in all of Crag club."]);
+});
+
 test("a deny of one of the two is said as that, is not drawn as a shut-out, and the other can still be denied", async () => {
   const { manage } = await open("people", { statements: only({ "room-flat": [says("Jonas", "speak", { effect: "deny" })], "room-kyoto": both("Jonas", { effect: "deny" }) }) });
   expect(knots("Jonas")).toEqual(["none", "mute", "none", "none", "none", "shut"]);

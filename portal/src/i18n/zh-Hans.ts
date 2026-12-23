@@ -1067,6 +1067,7 @@ export const hans: Catalogue = {
   "manage.sum.talk": "获准对话和查看：{places}。",
   "manage.sum.speak": "获准对话：{places}。",
   "manage.sum.look": "获准查看：{places}。",
+  "manage.sum.beneath": "已给予，但外围整个都禁止：{places}。",
   "manage.sum.shut": "已禁止：{places}。",
   "manage.sum.mute": "已禁止对话：{places}。",
   "manage.sum.blind": "已禁止查看：{places}。",
