@@ -224,7 +224,8 @@ audiences it serves, as Nora does. It keeps metrics but does not serve them.
 Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
 span for each, named by its route. A span holds the method, the route's template, the
 status, the time and the door's own address, and nothing the caller sent: no header,
-query, id, body or person. The door joins no trace a caller names. `/live`, `/ready` and
+query, id, body or person. What a request asks of the database, Kratos and Keto stands
+under it, without values. The door joins no trace a caller names. `/live`, `/ready` and
 requests refused while it is not ready have no span. The span of a file or of the live
 stream `/v1/changes` leaves when that ends, for the stream within an hour. A collector that is away holds up no request. It can
 make a stop up to 6 s longer, after the port is closed.

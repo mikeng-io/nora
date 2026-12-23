@@ -91,8 +91,10 @@ def database_address(url: str) -> URL:
 
 def _async_engine(url: str, session: Mapping[str, str], **options: Any) -> AsyncEngine:
     address = database_address(url)
+    # An error's text is read by logs, traces and models, so it never lists the bound values.
     engine = create_async_engine(
-        url, connect_args={"server_settings": {**_SESSION, **session}}, **options)
+        url, connect_args={"server_settings": {**_SESSION, **session}}, hide_parameters=True,
+        **options)
     if "sslmode" in address.query:
         proof = ssl.create_default_context(cafile=str(address.query["sslrootcert"]))
 

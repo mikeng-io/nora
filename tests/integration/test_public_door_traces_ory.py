@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 from aiohttp import web
-from opentelemetry import propagate, trace
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.app.public_door_process import start_tracing
 from nora.config import TracingConfig
+from nora.obs import bootstrap
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from tests.builders import override_config
 from tests.integration.public_door_world import door_config, door_world, ory
@@ -40,22 +40,25 @@ def _traced(cfg: Any, endpoint: str) -> Any:
 
 
 @pytest.fixture
-def kept_propagator(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(propagate, "_HTTP_TEXT_FORMAT", propagate._HTTP_TEXT_FORMAT)
+def left(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
+    """What the process hands to its exporter, as it leaves."""
+    sent = InMemorySpanExporter()
+    monkeypatch.setattr(bootstrap, "span_exporter", lambda *_, **__: sent)
+    return sent
 
 
 async def test_each_request_has_one_span_that_says_neither_who_nor_what(
-    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, silent_collector: str,
-    registered_trace_providers: list[Any], monkeypatch: pytest.MonkeyPatch, kept_propagator: None,
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    left: InMemorySpanExporter,
+    registered_trace_providers: list[Any], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cfg = _traced(door_config(example_config, tmp_path, ory), silent_collector)
+    cfg = _traced(door_config(example_config, tmp_path, ory), "http://127.0.0.1:1/v1/traces")
     start_tracing(cfg)
     (provider,) = registered_trace_providers
-    left = InMemorySpanExporter()
-    provider.add_span_processor(SimpleSpanProcessor(left))
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
 
     async with door_world(cfg, clean_pg_url) as world:
+        assert provider.force_flush()
         left.clear()
         # The caller names a trace of its own and asks not to be recorded.
         planted = {"User-Agent": "planted-agent", "Host": "planted.example",
@@ -73,39 +76,47 @@ async def test_each_request_has_one_span_that_says_neither_who_nor_what(
             assert (await world.get(path))[0] == 200
         async with world.http.get(f"{world.base}/v1/changes", headers=told) as stream:
             assert stream.status == 200
-    spans = left.get_finished_spans()
+    assert provider.force_flush()
+    everything = left.get_finished_spans()
+    spans = [s for s in everything if s.kind is trace.SpanKind.SERVER]
+    calls = [s for s in everything if s.kind is trace.SpanKind.CLIENT]
 
     assert [(s.name, s.attributes["http.status_code"]) for s in spans] == [
         ("GET /v1/files/documents/{id}", 200), ("GET /v1/files/documents", 400),
         ("GET /v1/files/documents", 401), ("GET", 404), ("POST /v1/files/operations", 400),
         ("GET /v1/changes", 200)]
     assert {s.resource.attributes["service.name"] for s in spans} == {"public-door"}
-    assert all(s.kind is trace.SpanKind.SERVER and s.parent is None for s in spans)
+    assert all(s.parent is None for s in spans)
+    # What a request asks of the database and of Ory stands under it, and nothing else is told.
+    assert len(calls) == len(everything) - len(spans)
+    requests = {s.context.trace_id for s in spans}
+    assert {s.context.trace_id for s in calls} <= requests
+    assert {"SELECT", "GET"} <= {s.name for s in calls}
     assert found["trace"] == f"{spans[0].context.trace_id:032x}"
-    said = "".join(s.to_json() for s in spans)
+    said = "".join(s.to_json() for s in everything)
     for secret in ("planted", "ab" * 16, world.person, world.token, str(world.document)):
         assert secret not in said
 
 
 def test_an_exceptions_words_do_not_leave(
-    example_config: Any, silent_collector: str, registered_trace_providers: list[Any],
-    kept_propagator: None,
+    example_config: Any, left: InMemorySpanExporter, registered_trace_providers: list[Any],
 ) -> None:
-    start_tracing(_traced(example_config, silent_collector))
+    start_tracing(_traced(example_config, "http://127.0.0.1:1/v1/traces"))
     (provider,) = registered_trace_providers
-    left = InMemorySpanExporter()
-    provider.add_span_processor(SimpleSpanProcessor(left))
 
-    with provider.get_tracer("test").start_as_current_span("generated") as span:
-        span.record_exception(RuntimeError("planted words"))
+    with (pytest.raises(RuntimeError),
+          provider.get_tracer("test").start_as_current_span("generated")):
+        raise RuntimeError("planted words")
 
+    assert provider.force_flush()
     (sent,) = left.get_finished_spans()
     assert sent.name == "generated" and "planted" not in sent.to_json()
+    assert sent.events[0].attributes == {"exception.type": "RuntimeError"}
+    assert not sent.status.is_ok
 
 
 def test_a_collector_that_never_answers_holds_neither_a_span_nor_the_stop(
     example_config: Any, silent_collector: str, registered_trace_providers: list[Any],
-    kept_propagator: None,
 ) -> None:
     start_tracing(_traced(example_config, silent_collector))
     (provider,) = registered_trace_providers
@@ -130,7 +141,7 @@ def test_a_collector_that_never_answers_holds_neither_a_span_nor_the_stop(
 async def test_without_a_place_to_send_them_the_door_goes_on_and_no_caller_names_its_trace(
     example_config: Any, aiohttp_client: Any, registered_trace_providers: list[Any],
     tracing: dict[str, Any],
-    caplog: pytest.LogCaptureFixture, kept_propagator: None,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     start_tracing(override_config(example_config, {
         "obs.tracing": TracingConfig(**{"enabled": True, **tracing})}))

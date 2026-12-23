@@ -18,7 +18,6 @@ from aiohttp.web import AppRunner
 
 from . import config
 from .agent.bedrock_models import ModelChoiceError
-from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
@@ -29,10 +28,10 @@ from .app.service_credentials import service_directory
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
+from .obs.bootstrap import start_tracing
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
-from .obs.tracing import build_sampler
 from .people import OPERATOR_TOKEN_ENV
 from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
@@ -95,21 +94,9 @@ async def build_app(config_path: Path) -> App:
         environment=cfg.obs.errors.environment,
         release=_release,
     )
-    if cfg.obs.tracing.enabled:
-        try:
-            setup_agent_tracing(
-                sampler=build_sampler(), service_name="nora",
-                exporter=cfg.obs.tracing.exporter,
-                endpoint=cfg.obs.tracing.endpoint,
-                headers_env=cfg.obs.tracing.headers_env, credentials=cfg.credentials,
-                service_version=_release,
-                environment=cfg.obs.errors.environment,
-            )
-        except Exception:
-            # Tracing is never load-bearing (nora.obs.tracing.span's own rule): a bad
-            # endpoint or an unreachable collector must never take the app down. The
-            # guard lives here because nora.obs may not import nora.agent.
-            log.warning("tracing setup failed; continuing without tracing", exc_info=True)
+    start_tracing(
+        cfg.obs.tracing, service_name="nora", service_version=_release,
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
     try:
         deps = await build_dependencies(cfg, boot_config=(config_path, source))
