@@ -376,8 +376,9 @@ async def test_a_message_leaves_only_under_a_confirmed_hold(
         second = _deliverer(store, doctrine, sink)
         outcomes.append((await second.deliver("over the peer"), second.last_outcome))
 
-    with pytest.raises(HoldLost):
+    with pytest.raises(HoldLost) as lost:
         await hold.run(speak())
+    assert not lost.value.args  # its text is logged, so it names no room
     assert sink.texts == ["under the hold"]
     assert outcomes == [(False, "hold_unconfirmed")]
     rows = await store.recent(conversation_id="g1", limit=5)

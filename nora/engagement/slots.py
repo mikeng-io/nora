@@ -114,7 +114,7 @@ class RoomHold:
         except asyncio.CancelledError:
             caller = asyncio.current_task()
             if self.lost and (caller is None or caller.cancelling() == 0):
-                raise HoldLost(self.room) from None
+                raise HoldLost from None  # no room id: a traceback is logged
             raise
         finally:
             if outer is not None and self.spoke:
