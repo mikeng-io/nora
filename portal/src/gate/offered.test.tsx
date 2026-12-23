@@ -33,7 +33,7 @@ async function open(to: string, real: boolean) {
 const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
 const buttons = () => [...box.querySelectorAll("button")].map((b) => b.textContent);
 
-const WAYS = ["Use a passkey", "Continue with Discord", "Continue with Telegram"];
+const WAYS = ["Use a passkey", "Continue with Discord"];
 
 test("the sample's sign-in asks which way", async () => {
   await open("/sign-in", false);
