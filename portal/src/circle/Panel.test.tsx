@@ -373,6 +373,26 @@ test("what is asked for in a room names no place that only another circle keeps"
   expect([said.length, said[0]!.includes("Flat 12"), said[0]!.includes("Lucky Noodles")]).toEqual([1, false, true]);
 });
 
+test("on a device elsewhere the days of the bar and an hour that is picked are the group's own", async () => {
+  const page = await load(), { sampleProposed } = await import("../api/sample/proposed"), { zone } = await import("../zone");
+  zone.set("Pacific/Kiritimati");
+  const from: string[] = [];
+  vi.spyOn(sampleProposed, "addEvent").mockImplementation(async (e) => (from.push(e.from.slice(11)), { outcome: "complete" }));
+  await show(page);
+  await says("Theo");
+  await press(button("Earlier days"));
+  const days = [...box.querySelectorAll<HTMLElement>(".day")].filter((d) => /\d/.test(d.textContent!));
+  expect([days.length, days.filter((d) => d.textContent!.match(/\d+/)![0] !== d.ariaLabel!.match(/\d+/)![0]).map((d) => d.ariaLabel)]).toEqual([7, []]);
+  await act(async () => { page.moment.startAdding("event"); page.moment.spot.set([114.17, 22.26]); });
+  await says("Where is it?");
+  await type("#add-name", "Picnic");
+  await type("#add-where", "the old reservoir");
+  await press(button("Tell Nora"));
+  await says("Nora has it");
+  // Seven in the evening there.
+  expect(from).toEqual(["05:00:00.000Z"]);
+});
+
 test("days older than the week are reached by an arrow, and are read only once one is opened", async () => {
   const page = await load();
   await show(page);

@@ -1,11 +1,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Holding } from "../api/holdings";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
+import { zone } from "../zone";
 import GraphPage, { type GraphSearch } from "./GraphPage";
 import { ben, given, hours, line, matter, memory, nora, NOW, row, surface } from "./testing";
 
@@ -120,6 +121,19 @@ test("the keyboard walks only what is there at the moment shown", async () => {
   expect(heard()).toContain("words of belief");
   await press("ArrowDown");
   expect(heard()).toContain("A conversation");
+});
+
+test("when Nora names another zone what is due and a row that is read tell their times anew, and the picture stays", async () => {
+  const home = zone.get();
+  onTestFinished(() => zone.set(home));
+  zone.set("UTC");
+  await open(matter());
+  const flag = find(".gflag:has(.will-t)"), due = () => flag.querySelector(".will-t")!.textContent!.match(/\d\d:\d\d/)![0], canvas = find("canvas");
+  const other = (was: string) => `${String((Number(was.slice(0, 2)) + 8) % 24).padStart(2, "0")}${was.slice(2)}`, before = due();
+  await click(flag);
+  const read = () => find(".gread").textContent!.match(/\d\d:\d\d/)![0], first = read();
+  await act(async () => zone.set("Asia/Hong_Kong"));
+  expect([due(), read(), find("canvas") === canvas]).toEqual([other(before), other(first), true]);
 });
 
 test("when a row or the list is closed the keyboard is back where it was", async () => {

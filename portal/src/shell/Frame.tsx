@@ -25,6 +25,7 @@ import { Again, Broken } from "./Lost";
 import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
+import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
 import { attempt } from "./store";
 import { Avatar, useLooks } from "./people";
@@ -186,6 +187,7 @@ function Inside({ away }: { away: boolean }) {
             {away && t(offline ? "frame.offline" : "frame.away")}
           </span>
         </div>
+        <Clocks />
         {wide && !open && (
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}

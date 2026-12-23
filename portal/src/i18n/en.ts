@@ -35,6 +35,7 @@ export const en = {
   "join.list": ", ",
   "join.parts": ", ",
   "join.sentences": " ",
+  "time.from": "Shown in {zone}",
   "time.justNow": "just now",
   "people.you": "you",
   "platform.signal": "Signal",

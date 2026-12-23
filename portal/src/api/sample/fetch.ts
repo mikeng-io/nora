@@ -37,6 +37,8 @@ export const routes: [string, RegExp, Handler][] = [
     const { within, words, cursor, limit } = (await r.json()) as { within: string; words: string; cursor: string | null; limit: number };
     return paged(holderList(within, { named: words, cursor, limit }));
   }],
+  // The sample's days are made on this device's own clock, so that is the one it names.
+  ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400 }], "id")))],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],

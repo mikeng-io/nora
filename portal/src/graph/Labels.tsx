@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
-import { inLanguage, t } from "../i18n";
+import { t } from "../i18n";
 import { Avatar } from "../shell/people";
 import { useMe } from "../shell/session";
-import { clock } from "../time";
+import { clock, minuteOf, writer } from "../time";
 import emblem from "../../../assets/nora-emblem.svg";
 import { dayAt } from "./eye";
 import type { Held } from "./holdings";
@@ -16,9 +16,8 @@ const TICKS = 14, TAGS = 22;
 const CHOOSES = 160, ASKS = 50;
 /** The height of one flag with the air over it. */
 const FLAG = 44;
-const written = (as: Intl.DateTimeFormatOptions) => inLanguage((l) => new Intl.DateTimeFormat(l, as));
-const month = written({ month: "long" }), date = written({ day: "numeric", month: "short" });
-const weekday = written({ weekday: "short", day: "numeric" }), hour = written({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const month = writer({ month: "long" }), date = writer({ day: "numeric", month: "short" });
+const weekday = writer({ weekday: "short", day: "numeric" }), hour = writer({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 const put = (el: HTMLElement, x: number, y: number) => { el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
 const shown = (el: HTMLElement, on: boolean) => { if ((el.dataset.on === "") !== on) (on ? el.setAttribute("data-on", "") : el.removeAttribute("data-on")); };
@@ -90,14 +89,14 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
     const ticks = all(".gtick");
     let from = left - 60;
     const days = ticksOf(firstOf(g.zero + Math.max(g.first, dayAt(eye, left, 0, 0)) * DAY, step), step, ticks.length, (d) => {
-      const day = (d.getTime() - g.zero) / DAY, [x, y] = s.see(day, 0, -0.16);
+      const day = (d - g.zero) / DAY, [x, y] = s.see(day, 0, -0.16);
       if (x > right - 30 || day > g.last + 3) return "end";
       if (!(x > left && x - from > 74 && y < height - room.bottom + 30)) return "none";
       from = x;
       return [x, y];
     });
     days.forEach(({ d, x, y }, i) => {
-      const el = ticks[i]!, text = (step === 30 ? month : step === 7 ? date : step === 1 || !d.getHours() ? weekday : hour)().format(d);
+      const el = ticks[i]!, text = (step === 30 ? month : step === 7 ? date : step === 1 || minuteOf(d) < 360 ? weekday : hour)().format(d);
       if (el.textContent !== text) el.textContent = text;
       put(el, x, y);
     });

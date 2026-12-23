@@ -660,6 +660,12 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .off > span { display: flex; gap: 8px; align-items: center; background: var(--ink); color: var(--p1); border-radius: 20px; padding: 8px 16px; font-size: 13px; transform: translateY(-64px); opacity: 0; transition: transform .24s var(--in), opacity .24s var(--in); }
 .offline .off > span { transform: none; opacity: 1; }
 .offline { --off: 48px; }
+/* Where the times are from: over the head of the page, in room that is free there. The map and the graph begin higher, and make way. */
+.clocks { position: relative; z-index: 6; top: calc(4px + var(--off)); height: 0; text-align: center; pointer-events: none; }
+.clocks > span { display: inline-block; padding: 0 8px; border-radius: 8px; background: color-mix(in oklab, var(--canvas) 72%, transparent); color: var(--soft); font-size: 12px; line-height: 16px; }
+.main:has(> .clocks) { --head: calc(12px + var(--off)); }
+.main:has(> .clocks) .world { --off: var(--head); }
+.main:has(> .clocks):has(> .world) > .talk { top: 28px; }
 
 /* the conversation */
 .convo { position: sticky; z-index: 6; top: 10px; height: calc(100dvh - 20px); margin: 10px 10px 10px 0; border-radius: 24px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; view-transition-name: convo; }
@@ -1122,7 +1128,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   :root:root:root { color-scheme: light; --shadow: none; --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12; }
   html, body { background: none; }
   :is(.rail, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
-  body:has(.docsheet) :is(.back, .meta, .contents, .reading .side, .note.old .b, .renewed, .slides) { display: none !important; }
+  body:has(.docsheet) :is(.clocks, .back, .meta, .contents, .reading .side, .note.old .b, .renewed, .slides) { display: none !important; }
   :is(.frame, .main), body:has(.docsheet) :is(.in, .reading, .reading > div) { display: block !important; max-width: none; min-height: 0; margin: 0; padding: 0; overflow: visible; view-transition-name: none !important; }
   .docsheet { max-width: none; border: 0; border-radius: 0; box-shadow: none; background: none; overflow: visible; print-color-adjust: exact; }
   .docsheet *, .docsheet *::before, .docsheet *::after { animation: none !important; transition: none !important; }

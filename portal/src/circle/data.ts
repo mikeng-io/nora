@@ -7,7 +7,7 @@ import { sampled } from "../api/demo";
 import type { Guess, LngLat, MapEvent, MapPlace, Person, Rail, Read, Stay, Together, Trip, Whole } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
-import { dateOf, dayOfDate, MINUTE, startOf, useToday } from "./moment";
+import { atTime, dateOf, dayOfDate, useToday } from "./moment";
 import { metres, REACH, tracksOf, type Leg, type Track } from "./movement";
 import { knownUntil, lived, usePeople } from "./signal";
 
@@ -37,7 +37,7 @@ export type Week = {
 };
 
 /** When an event begins; one known only as in the morning counts from nine. */
-export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(event.from) : startOf(day) + 9 * 60 * MINUTE);
+export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(event.from) : atTime(day, 9 * 60));
 
 type Reads = {
   places: MapPlace[]; events: MapEvent[]; rail: Rail | null; guess: Guess | null;

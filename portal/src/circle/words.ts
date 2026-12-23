@@ -1,6 +1,6 @@
-import { inLanguage, t, type MessageKey } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { nowMs } from "../now";
-import { clock, hourMinute } from "../time";
+import { BRITISH, clock, hourMinute, writer, yearOf } from "../time";
 import { useWeek, type Week } from "./data";
 import { dayOf, startOf } from "./moment";
 import { legAt, legOf, seenAt, type Leg, type Track } from "./movement";
@@ -82,7 +82,7 @@ export function legName(week: Week, l: Leg, until = nowMs()): string {
 
 export const legHow = (l: Leg) => (l.by === "train" ? t("move.byTrain") : l.by === "driving" ? t("move.byRoad") : null);
 
-const near = inLanguage((l) => new Intl.DateTimeFormat(l === "en" ? "en-GB" : l, { weekday: "short", day: "numeric", month: "short" }));
-const far = inLanguage((l) => new Intl.DateTimeFormat(l === "en" ? "en-GB" : l, { weekday: "short", day: "numeric", month: "short", year: "numeric" }));
+const near = writer({ weekday: "short", day: "numeric", month: "short" }, BRITISH);
+const far = writer({ weekday: "short", day: "numeric", month: "short", year: "numeric" }, BRITISH);
 /** A day that is not today: a weekday alone would be any of them. */
-export const dayWords = (ms: number) => (new Date(ms).getFullYear() === new Date(nowMs()).getFullYear() ? near : far)().format(ms);
+export const dayWords = (ms: number) => (yearOf(ms) === yearOf(nowMs()) ? near : far)().format(ms);
