@@ -490,7 +490,7 @@ def _invalid_field(field: str, raw: dict) -> str:
     return _REFUSALS["invalid_field"]
 
 
-def _repair(outcome: Refusal, raw: dict, claim: bool, asked: str | None) -> str:
+def _repair(outcome: Refusal, raw: dict, claim: bool, asked: str | None = None) -> str:
     if isinstance(raw, dict) and raw.get("part") == "skill" and (
         note := _SKILL_REFUSALS.get(outcome.reason)
     ):
