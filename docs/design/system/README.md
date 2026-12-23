@@ -1,0 +1,159 @@
+---
+class: design
+subject: "the whole system: the processes Nora is made of, the stores they share and how they connect"
+owns:
+  - main process: "the one process that takes in events, runs both loops and delivers; called Nora wherever no other process is meant"
+  - optional part: "a process an installation may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest"
+area: system
+links:
+  - {to: docs/design/cognition/README.md, rel: uses}
+  - {to: docs/design/platform/README.md, rel: uses}
+  - {to: docs/design/api/README.md, rel: uses}
+  - {to: docs/design/security/README.md, rel: uses}
+  - {to: docs/operations/exposure.md, rel: uses}
+---
+
+# System
+
+Nora is one mind in one process, with everything that needs its own credentials, its own
+runtime or its own trust kept in a process beside it. This page is the map: which
+processes there are, what each holds, and what passes between them. How she thinks is
+[cognition](../cognition/README.md); every part below links the bundle that defines it.
+
+```mermaid
+flowchart TB
+    accTitle: The processes and stores of Nora
+    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process, through a queue or through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces.
+
+    People(["People"]) --> Platforms["Chat platforms"]
+    People --> Portal["Portal<br>in the browser"]
+    People --> VoiceRoom["Voice channel"]
+
+    Platforms <--> Bridges["Bridges<br>one per platform"]
+    VoiceRoom <--> Audio["Audio controller,<br>wake gate, speech to text"]
+    Portal <--> Door["Public door<br>of Nora's API"]
+
+    Bridges -->|"events, by queue or intake"| Nora["Main process<br>ingest, engagement loop,<br>reflection loop, delivery"]
+    Nora -->|"acts"| Bridges
+    Audio <--> Nora
+
+    Nora <--> DB[("PostgreSQL<br>record, Cognitive Graph,<br>operations")]
+    Door <--> DB
+    Nora <--> Objects[("Object store<br>media and files")]
+    Door --> Objects
+    Door -.->|"current circles"| Collector
+    Nora -.->|"current circles"| Collector
+    Door <--> Ory["Identity services"]
+    Nora <--> Ory
+
+    Collector["Position collector"] --> DB
+    Analytics["Analytics"] <--> DB
+
+    Nora --> Models["Model endpoints"]
+    Nora --> Helpers["Embedder,<br>face recogniser"]
+    Nora --> Reader["Web reader"]
+    Nora --> Computer["Computer<br>untrusted microVM"]
+```
+
+## Processes
+
+| process | is responsible for | defined in |
+|---|---|---|
+| **main process** | taking in events, both loops, tools, delivery, and the private door of her API | [cognition](../cognition/README.md), [agent](../agent/README.md) |
+| **bridge**, one per platform | one platform account: its session, its traffic, its media until handed over | [platform](../platform/README.md) |
+| **projection publisher** | the read-only copy of who and where is admitted, which every bridge checks before it captures | [platform](../platform/README.md#inbound) |
+| **public door** | Nora's API for people: sign-in, reads, operations and change notices | [callers](../api/callers.md#two-doors-one-api) |
+| **portal** | the pages, running wholly in the browser as a caller of the public door | [web](../web/README.md) |
+| **identity services** | sessions and credentials, who may do what, and client sign-ins | [identity](../identity/README.md), [sign-in](../web/sign-in.md) |
+| **position collector** | reading where people are, as the only holder of that provider's credentials | [presence](../presence/README.md) |
+| **analytics** | folding what was recorded into counts and baselines that can be recomputed | [observation](../cognition/observation.md#aggregates) |
+| **audio controller**, **wake gate**, **speech to text** | the voice connection and its sound; hearing the wake phrase; turning one woken utterance into text | [voice](../voice/README.md) |
+| **computer** | commands, files and a browser for content nobody vouches for | [computer](../computer/README.md) |
+| **web reader** | fetching a public page, with no way out but the outbound gateway | [public web](../social/public-web.md) |
+| **embedder**, **face recogniser** | turning text or a picture into numbers, holding nothing between calls | [retrieval](../cognition/retrieval.md), [recognition](../media/recognition.md) |
+
+The models she thinks with, the chat platforms and the search and map providers are
+outside the system. Which of them an installation uses is
+[configuration](../../operations/configuration.md).
+
+## Stores
+
+| store | holds | who uses it |
+|---|---|---|
+| **PostgreSQL** | the record of what happened, the [Cognitive Graph](../cognition/storage.md), access, documents, jobs and operations | the main process, the public door, the collector and analytics; a bridge only to record its own [acts](../platform/README.md#outbound) and to check what each one answers |
+| **object store** | the bytes of media and files, named by their hash | the main process and the public door |
+| **queue** | events a bridge has captured and Nora has not finished with | bridges write it, the main process reads it |
+| **a bridge's journal** | events captured and not yet handed over, and the platform session | that bridge alone |
+| **the computer's workspaces** | files a scope's work leaves for its next turn | the computer alone |
+
+PostgreSQL and the object store cannot be rebuilt, so they are backed up together. The queue
+and the journals hold what is on its way to PostgreSQL, and search indexes and counts are
+rebuilt from it. The identity services keep sessions, credentials and permissions in
+databases of their own on the same server.
+
+## How a message becomes an answer
+
+1. A **bridge** receives it, checks the room and sender against the admission projection,
+   writes it to its journal and hands it over.
+2. The **main process** records it, with who said it and in which room, and records the
+   work it owes in the same step.
+3. The **engagement loop** starts a fresh pass from the graph. It answers, acts or stays
+   silent, and the guards run on whatever leaves.
+4. The reply is an act: the bridge performs it once and says whether it is confirmed.
+5. Later the **reflection loop** reads what happened, revises what Nora believes and
+   settles what she had promised.
+
+A message written in the portal takes the same path from step 2: the public door records it
+with the turn it is owed, and the main process answers it.
+
+## Rules between processes
+
+- **One writer for one mind.** Only the main process runs the loops. Other processes add
+  what they observed or what a person did; none of them writes what Nora believes.
+- **Stored, not called.** What passes between the main process and the public door, the
+  collector or analytics is in the database, so each can stop without the others. The
+  public door and the main process never call each other. The main process may ask the
+  collector to read now; the position still arrives through the database. The one thing
+  read from the collector directly, by both, is who shares a location circle at this moment,
+  which is never stored as current and is unavailable while the collector is down.
+- **A session has one holder.** A chat account's session is held by its bridge, a voice
+  connection by the audio controller, and only the collector reads the position provider.
+  No credential of Nora's enters the computer.
+- **Untrusted work runs apart.** Commands, scripts and browsed pages run in the computer,
+  and a page Nora is asked to read is fetched by the web reader. Neither can reach her
+  stores. An address the main process opens itself, for a picture or a link preview, may
+  only be a public one.
+- **One door faces the internet.** People come in through the public door. The private
+  door, the stores and the helpers are reachable only inside the installation
+  ([exposure](../../operations/exposure.md)).
+
+## Required and optional
+
+The main process, PostgreSQL and one way for people to talk to her are what makes a Nora.
+A way in brings what it depends on: a bridge needs the projection publisher and, unless it
+hands over by `intake`, the queue; the public door needs the identity services, as does
+everything once access is kept in them. The rest are **optional parts**.
+
+| left out | what follows |
+|---|---|
+| a platform's bridge | she is not on that platform |
+| the public door and the portal | she is met only in chat |
+| the collector, voice or the computer | that capability is absent, and she does not offer it |
+| the web reader | pages are read through the configured search provider, or not at all |
+| the embedder | search is by words, not by meaning |
+| the face recogniser | she names nobody in pictures |
+| analytics | patterns over what happened are not counted |
+
+An optional part that is installed and down is different from one left out: its reads are
+unavailable, which is never the same as finding nothing.
+
+## Why this shape
+
+- **One mind in one process** keeps every belief and commitment under one set of admission
+  rules. Splitting the loops into services would need a second owner for each.
+- **Bridges apart** keep a platform's session and a voice connection alive while Nora is
+  replaced, and stop one platform's failure from reaching the others.
+- **The public door apart** means a flood from the internet can take down the door, never
+  her conversations.
+- **The database between processes, not calls,** makes every hand-over durable and leaves
+  one place to read what happened.

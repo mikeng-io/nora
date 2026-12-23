@@ -18,9 +18,10 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 | Memory graph experiment | [`memory-graph-spike/compose.yaml`](memory-graph-spike/compose.yaml), isolated experiment project | Its [experiment procedure](memory-graph-spike/README.md); never production memory storage |
 | OTel queue fixture | [`otel-queue-fixture/docker-compose.yml`](otel-queue-fixture/docker-compose.yml) | Disposable test fixture; not a production deployment entry point |
 
-The application cohort is `nora`, `presence`, `analytics`, `app`, optional
-`site`, `stt`, `voice-sidecar`, `voice-wake`, all four platform bridges and
-`bridge-projection`. `face-recogniser` is released with them but opt-in: its
+The application cohort is `nora`, `presence`, `analytics`, `app`, `http-egress`,
+`stt`, `voice-sidecar`, `voice-wake`, the Signal, Discord, WhatsApp and Instagram
+bridges and `bridge-projection`. The Telegram bridge is a Compose overlay a release
+does not carry yet ([runbook](../docs/operations/runbook.md)). `face-recogniser` is released with them but opt-in: its
 Compose profile starts it, and the release deploy never does. The projection publisher is a running admission service,
 not a bootstrap job: bridges use its shared projection volume while Nora is
 restarting. Signal's `signal-cli` executable runs **inside `signal-bridge`**;
@@ -114,6 +115,13 @@ procedure assumes an existing runtime; it is not a first-install recipe.
 The old Signal-only bootstrap commands named the retired standalone service
 and are removed rather than presented as a working installation path.
 
+What each process is for is in the [system design](../docs/design/system/README.md).
+Two things hold for every installation today: Nora refuses to start with Signal
+disabled, whichever other platforms are on, and Compose resolves the variables of
+every platform, so those you do not use still need a value. Docker Engine 28 or later
+is needed even without Firecrawl, because `http-egress`, which the web app starts
+after, joins the scraper's isolated network.
+
 Prepare private `config.toml`, `identity.toml`, `policy.toml` and credential
 sources from their examples. Provision an OpenAI-compatible model endpoint
 and the selected platform accounts. Configure endpoints for bridge mode. Preserve platform session directories and
@@ -125,14 +133,13 @@ those requirements before it can be called supported.
 The root file remains available for deliberate local source builds. `make build`
 builds the local Nora image; it does not publish or deploy a release. Bare Compose
 requires an environment sufficient for interpolation and does not read
-`secret.toml`. Follow the [deploy procedure](../.agents/skills/nora-deploy/SKILL.md)
-rather than running the root project without service selection.
+`secret.toml`. Name the services you start rather than running the root project whole.
 
 ## Upgrades, recovery and fetching
 
 Back up configuration, PostgreSQL and persistent storage before an upgrade.
-Follow the [operator procedure](../.agents/skills/nora-deploy/SKILL.md)
-and the [runbook's rollback constraints](../docs/operations/runbook.md#3-rollback).
+On a Komodo-managed host follow the [operator procedure](../.agents/skills/nora-deploy/SKILL.md);
+everywhere, read the [runbook's rollback constraints](../docs/operations/runbook.md#3-rollback).
 An older image must remain compatible with both schema and config; never clear
 Alembic's version table to force a rollback.
 
