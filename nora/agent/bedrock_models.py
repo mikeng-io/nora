@@ -37,6 +37,8 @@ class ModelFacts:
     temperature: tuple[float, float] | None
     min_output_tokens: int
     max_output_tokens: int
+    #: Whether a mark after text, in the system prompt or a message, has AWS keep what is before it.
+    keeps_marked: bool
 
     def check_tool_choice(self, choice: Any, effort: str) -> None:
         """Refuse a forced tool AWS does not document for this model at this effort."""
@@ -93,6 +95,7 @@ MODELS = (
         temperature=(0.0, 1.0),  # nova2-userguide/using-converse-api.html
         min_output_tokens=1,  # nova2-userguide/using-converse-api.html
         max_output_tokens=64_000,  # model-card-amazon-nova-2-lite.html
+        keeps_marked=True,  # prompt-caching.html: 5 minutes, up to 20,000 tokens
     ),
     ModelFacts(
         model="amazon.ergo-1.0",  # model-card-amazon-ergo-1-0.html
@@ -109,6 +112,7 @@ MODELS = (
         temperature=None,  # not established; model-card-amazon-ergo-1-0.html
         min_output_tokens=8_192,  # model-card-amazon-ergo-1-0-coding-tools.html
         max_output_tokens=131_072,  # model-card-amazon-ergo-1-0.html
+        keeps_marked=False,  # prompt-caching.html: it takes no mark in the messages
     ),
 )
 

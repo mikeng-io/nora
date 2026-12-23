@@ -143,6 +143,29 @@ def test_the_strip_counter_reads_what_converse_carries():
 # ---- the request -------------------------------------------------------------------------
 
 
+async def test_what_aws_may_keep_is_marked_where_the_model_takes_a_mark():
+    """After the system prompt, which no turn changes, and after the turn's own message, which each
+    later call of the turn sends again at the same place. Never after a tool's result."""
+    mark = {"cachePoint": {"type": "default"}}
+    wire = BedrockWire(
+        answer(_use("message_send", "t1"), stop="tool_use"), answer({"text": "done"}))
+    await _turn(wire, terminal=False)
+    first, second = wire.requests
+    for request in (first, second):
+        assert request["system"][-1] == mark and request["system"].count(mark) == 1
+        assert mark not in request["toolConfig"]["tools"]
+        marked = [at for at, message in enumerate(request["messages"])
+                  if mark in message["content"]]
+        assert marked == [len(first["messages"]) - 1]
+    assert any("toolResult" in block for block in second["messages"][-1]["content"])
+    # What the first call had kept is what the second one begins with.
+    assert second["messages"][:len(first["messages"])] == first["messages"]
+
+    ergo = BedrockWire(answer({"text": "done"}))
+    await _call(_source(ergo, ERGO, reasoning_effort="low").create())
+    assert "cachePoint" not in json.dumps(ergo.requests)
+
+
 async def test_a_named_tool_and_no_tool_take_converses_form():
     wire = BedrockWire(answer({"text": "a"}), answer({"text": "b"}))
     model = _source(wire).create()
