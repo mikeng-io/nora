@@ -1764,6 +1764,19 @@ func TestCanonicalDSNStripsDialect(t *testing.T) {
 	}
 }
 
+func TestAMalformedAddressIsRefusedWithoutRepeatingIt(t *testing.T) {
+	for _, dsn := range []string{
+		"postgresql+asyncpg://nora:hunter2",
+		"postgresql+asyncpg://nora:hunter2/db",
+		"postgresql+asyncpg://nora:hunter2@h:54x2/db",
+	} {
+		_, err := NewActionStore(context.Background(), dsn, "instagram", "a")
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("want a refusal in fixed words, got %v", err)
+		}
+	}
+}
+
 func TestCanonicalDSNKeepsTheServerCheck(t *testing.T) {
 	cfg, err := pgxpool.ParseConfig(canonicalDSN(
 		"postgresql+asyncpg://u:p@h/db?sslmode=verify-full"))
