@@ -182,8 +182,7 @@ class LinkPreview:
 
 @dataclass(frozen=True)
 class AdapterHealth:
-    """Transport health. A degraded adapter may still be connected, so include the
-    reason operators can act on."""
+    """Transport health; a degraded adapter may still be connected, so it says why."""
 
     platform: str
     connected: bool
@@ -234,20 +233,17 @@ class Roster:
 
 @dataclass(frozen=True)
 class RoomActivity:
-    """Human activity since the cutoff. Nora cannot make a room busy. None means
-    nobody spoke, distinct from the epoch."""
+    """Human activity since the cutoff, never Nora's own. None: nobody spoke, not the epoch."""
 
     count: int
     last_ts: int | None = None
-    # Count distinct people over the same window, falling back to the sender ID for
-    # unresolved speakers.
+    # Distinct people over the same window, by sender ID where a speaker is unresolved.
     speakers: int = 0
 
 
 @runtime_checkable
 class ChannelDirectory(Protocol):
-    """Synchronous live guild directory for policy expansion. Deny access when the
-    guild cannot be enumerated."""
+    """Live guild directory for policy expansion; no access when a guild cannot be listed."""
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         """Map text, announcement and forum room IDs to names. Threads belong to

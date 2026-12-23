@@ -165,3 +165,9 @@ class ApiConfig(BaseModel):
             ), service.recogniser_env)
             for name, service in self.services.items()
         )
+
+
+def check_notices(api: ApiConfig, *, identity_backend: str) -> None:
+    """Refuse notices without managed identity, whose sign-ins the devices belong to."""
+    if api.notifications.enabled and identity_backend != "managed":
+        raise ValueError('[api.notifications] needs [identity] backend = "managed"')

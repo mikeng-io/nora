@@ -37,6 +37,9 @@ from nora.app.bridge_reader import (
     StreamReader as StreamReader,
 )
 from nora.app.bridge_reader import (
+    set_aside_counts,
+)
+from nora.app.bridge_reader import (
     stream_name as stream_name,
 )
 from nora.domain.actions import ActionOwner
@@ -204,11 +207,9 @@ class BridgeRuntime:
         try:
             while not self._stop.is_set():
                 for reader in self.readers:
-                    await self.inspector.inspect(
-                        [reader.stream], platform=reader._platform)
+                    await self.inspector.inspect([reader.stream], platform=reader._platform)
                 with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self._stop.wait(),
-                                           timeout=interval_seconds)
+                    await asyncio.wait_for(self._stop.wait(), timeout=interval_seconds)
         finally:
             for reader in self.readers:
                 self.inspector.forget(reader._platform)
@@ -224,13 +225,7 @@ class BridgeRuntime:
         ])
 
     async def set_aside(self) -> dict[str, tuple[int, float | None]]:
-        """Per platform read from the queue, how many entries are set aside and the oldest's age
-        in seconds; empty when the store cannot say."""
-        try:
-            kept = await self.store.set_aside_report()
-        except (sa.exc.SQLAlchemyError, OSError):
-            return {}
-        return {r._platform: kept.get(r._platform, (0, None)) for r in self.readers}
+        return await set_aside_counts(self.store, self.readers)
 
     async def queue_snapshot(self) -> dict[str, Any]:
         """One bounded inspection per reader stream as a JSON-safe dict;
@@ -379,8 +374,7 @@ class WorkRunner:
             key = self._slots.key(key)
         attempt_id = bt.attempt_identity(work.id, work.generation)
         carrier = _payload_trace(work.payload)
-        producer_ctx = bt.remote_context(
-            carrier.get("traceparent"), carrier.get("tracestate"))
+        producer_ctx = bt.remote_context(carrier.get("traceparent"), carrier.get("tracestate"))
         prev_ctx = bt.attempt_link(bt.last_attempt(work.result))
         wait_ms = _queue_wait_ms(work.payload)
         started_ms = _now_ms()
@@ -404,8 +398,7 @@ class WorkRunner:
             if write == "fenced":
                 # The row moved to a newer attempt between claim and this
                 # write — the live owner proceeds; this claim is stale.
-                log.warning("work %s: attempt %s fenced at start",
-                            work.id, attempt_id)
+                log.warning("work %s: attempt %s fenced at start", work.id, attempt_id)
                 return
             # "unavailable" = telemetry loss only: the work runs untraced,
             # never cancelled for it (the helper's contract).
@@ -457,8 +450,7 @@ class WorkRunner:
                 # Drain, don't detach: an unwind that outlives this return
                 # could still reach the DB — its fenced writes no-op now,
                 # but only the drain guarantees it is actually finished.
-                await asyncio.gather(phase, heartbeat,
-                                     return_exceptions=True)
+                await asyncio.gather(phase, heartbeat, return_exceptions=True)
 
     async def _dispatch(self, work: Any, key: tuple[str, str]) -> None:
         if work.kind == "ingest":
@@ -956,10 +948,8 @@ class WorkRunner:
                 target_message_id=target_message_id,
                 delivered_message_id=sibling_row_id, tx_hook=hook)
         except Exception:
-            log.exception("observation append failed for event %s",
-                          envelope.event_id)
-            state = ("retryable_failure" if work.attempts < 5
-                     else "failed_retained")
+            log.exception("observation append failed for event %s", envelope.event_id)
+            state = "retryable_failure" if work.attempts < 5 else "failed_retained"
             ok = await self._finish(work, state, {"reason": "append_failed"})
             if ok and state == "failed_retained":
                 await self._ack(work)
@@ -1059,8 +1049,7 @@ class WorkRunner:
 
     async def _run_receipt(self, work: Any) -> None:
         """Handle legacy rows only because the bridge owns queued receipts at enqueue."""
-        await self._finish(work, "intentional_skip",
-                           {"reason": "receipt is bridge-owned"})
+        await self._finish(work, "intentional_skip", {"reason": "receipt is bridge-owned"})
 
     def stop(self) -> None:
         self._stop.set()

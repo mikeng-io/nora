@@ -8,14 +8,12 @@ import hashlib
 import itertools
 import json
 import re
-import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from nora.domain.blobs import BlobBrokenError, CheckedBlob, HeldBlob
 from nora.domain.browser_tasks import BrowserTab
 from nora.domain.compute import (
     ComputeJob,
@@ -85,7 +83,6 @@ from nora.domain.models import (
 from nora.domain.observations import fold_target_reactions, to_row_reactions
 from nora.domain.ports import (
     AdapterHealth,
-    BlobDeletion,
     JobResult,
     JobStatus,
     LaunchRequest,
@@ -107,6 +104,7 @@ from nora.domain.ports import (
 from nora.domain.presence import haversine_distance_m
 from nora.domain.tool_call_log import ToolCallLogEntry, normalise_tool_call_log_entry
 from nora.domain.utf16 import utf16_len
+from nora.testing.blobs import FakeBlobStore as FakeBlobStore
 from nora.testing.documents import FakeDocumentStore as FakeDocumentStore
 
 
@@ -761,62 +759,6 @@ class FakeMediaSource:
         if len(data) > self._max_bytes:
             return MediaBytes(available=False, reason="too_large")
         return MediaBytes(available=True, data=data)
-
-
-class FakeBlobStore:
-    """Hash bytes for deduplication, verification and handles. Simulate disk refusal to check
-    failure accounting and handle-free audit. Timestamp every put in seconds to match file mtime.
-    Run before_delete before the idle check to model competing writes."""
-
-    def __init__(
-        self, *, fail_on_put: bool = False, clock: Callable[[], float] = time.time,
-        before_delete: Callable[[str], Awaitable[None]] | None = None,
-    ) -> None:
-        self.blobs: dict[str, bytes] = {}
-        self.put_at: dict[str, float] = {}
-        self.fail_on_put = fail_on_put
-        self.puts = 0
-        self.deletes = 0
-        self._clock = clock
-        self._before_delete = before_delete
-
-    async def put(self, *, data: bytes) -> str:
-        if self.fail_on_put:
-            raise OSError("no space left on device")
-        self.puts += 1
-        key = hashlib.sha256(data).hexdigest()
-        self.blobs.setdefault(key, data)
-        self.put_at[key] = self._clock()
-        return key
-
-    async def take(self, *, sha256: str, pieces: AsyncIterator[bytes]) -> int:
-        data = b"".join([piece async for piece in pieces])
-        if hashlib.sha256(data).hexdigest() != sha256:
-            raise BlobBrokenError
-        await self.put(data=data)
-        return len(data)
-
-    async def get(self, *, key: str) -> bytes | None:
-        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
-            raise ValueError("blob key must be a lowercase sha256 hex digest")
-        return self.blobs.get(key)
-
-    async def open(self, *, key: str) -> CheckedBlob | None:
-        data = await self.get(key=key)
-        return None if data is None else HeldBlob.checked(key, data)
-
-    async def delete(self, *, key: str, idle_seconds: float) -> BlobDeletion:
-        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
-            raise ValueError("blob key must be a lowercase sha256 hex digest")
-        if self._before_delete is not None:
-            await self._before_delete(key)
-        if key not in self.blobs:
-            return "absent"
-        if self._clock() - self.put_at.get(key, float("-inf")) < idle_seconds:
-            return "kept"
-        self.deletes += 1
-        del self.blobs[key]
-        return "deleted"
 
 
 class FakeMediaDescriptionStore:

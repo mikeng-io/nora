@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from nora.config_api import ApiConfig
+from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import (
     GoogleCloudConfig,
@@ -1891,6 +1891,7 @@ class Config(BaseModel):
         check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
         check_geocoder(self.plugins, self.presence.geocode_provider)
         check_cards(self.cards, public_api=self.api.public.enabled)
+        check_notices(self.api, identity_backend=self.identity.backend)
         return self
 
     @model_validator(mode="before")
@@ -2006,8 +2007,7 @@ class Config(BaseModel):
     # Optional and defaulted, see `VideoGenConfig`. Ships INERT (`enabled = false`): no
     # backend is built and the registry withholds `video_create`.
     video_gen: VideoGenConfig = VideoGenConfig()
-    # Optional and defaulted — see `ToolsConfig`. Empty means no MCP server is mounted.
-    tools: ToolsConfig = ToolsConfig()
+    tools: ToolsConfig = ToolsConfig()  # Optional; empty means no MCP server is mounted.
     proactive: ProactiveConfig = ProactiveConfig()
     reaction: ReactionConfig = ReactionConfig()
     engagement: EngagementConfig
@@ -2153,12 +2153,6 @@ class Config(BaseModel):
                 "[video_gen] enabled = true needs [compute] enabled = true (the poller that "
                 "delivers the finished clip)"
             )
-        return self
-
-    @model_validator(mode="after")
-    def _notices_need_managed_identity(self) -> Config:
-        if self.api.notifications.enabled and self.identity.backend != "managed":
-            raise ValueError('[api.notifications] needs [identity] backend = "managed"')
         return self
 
     @model_validator(mode="after")
