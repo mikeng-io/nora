@@ -1,7 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
+import { useRef } from "react";
 import { refers } from "../api/messages";
 import { proposed, type Answer, type MapEvent } from "../api/proposed";
+import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
@@ -46,11 +49,18 @@ export function useInvite(thread: string): (Coming & { invited: boolean; open: b
 export function AnswerChips({ event }: { event: MapEvent }) {
   const { answer } = useMine(event);
   const { act, busy, failure } = useAct();
+  const client = useQueryClient();
+  const say = async (a: Answer) => {
+    if (busy) return;
+    await act(() => proposed.answerEvent(event.thread, a));
+    void client.invalidateQueries({ queryKey: q.mapEvents.queryKey });
+  };
   return (
     <>
       <div className="quickopts" role="group" aria-label={t("event.areYou")}>
         {ANSWERS.map((a) => (
-          <button key={a} type="button" className="chip" disabled={busy} aria-pressed={answer === a} onClick={() => void act(() => proposed.answerEvent(event.thread, a))}>{t(`event.${a}`)}</button>
+          // Switched off, the one that was pressed would lose the keyboard's place on the page.
+          <button key={a} type="button" className="chip" aria-disabled={busy || undefined} aria-pressed={answer === a} onClick={() => void say(a)}>{t(`event.${a}`)}</button>
         ))}
       </div>
       <p className="small soft">{t("event.whoSees", { room: event.room })}</p>
@@ -63,6 +73,9 @@ export function AnswerChips({ event }: { event: MapEvent }) {
 export function EventRow({ week, coming, linked = false }: { week: Week; coming: Coming; linked?: boolean }) {
   const { event } = coming;
   const { open } = useMine(event);
+  // Once answered here they stay, with the answer on them, for as long as the row does.
+  const asked = useRef(open);
+  asked.current ||= open;
   const row = (
     <>
       <EventMark event={event} />
@@ -77,7 +90,7 @@ export function EventRow({ week, coming, linked = false }: { week: Week; coming:
   return (
     <li>
       {linked ? <Link className="li" to="/circle" search={{ event: event.thread }} viewTransition>{row}</Link> : <button className="li" onClick={() => pickEvent(event.thread)}>{row}</button>}
-      {open && <div className="ans"><AnswerChips event={event} /></div>}
+      {asked.current && <div className="ans"><AnswerChips event={event} /></div>}
     </li>
   );
 }

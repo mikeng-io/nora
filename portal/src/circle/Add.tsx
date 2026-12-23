@@ -1,18 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
 import { useState } from "react";
 import { proposed, type MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
+import { talk } from "../conversation/state";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { Select } from "../shell/Select";
 import { Avatar, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hours, Length, type Minutes } from "../thread/Length";
-import { weekdayOf } from "../time";
+import { Held } from "../threads/ReadNotice";
+import { weekdayOf, writtenDay } from "../time";
 import { beginsAt, type Week } from "./data";
-import { change, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
+import { change, dateOf, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
 import { metres } from "./movement";
+import { NAME, NOTE } from "./parts";
 
 /** How near the pin a known place must be for an event to be at that place. */
 const NEAR = 70;
@@ -25,9 +28,12 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const rooms = useQuery(q.rooms).data?.payload?.items ?? [];
   const [chosen, setChosen] = useState<string | null>(null);
   const room = rooms.find((r) => r.id === chosen) ?? rooms[0];
-  const people = (useQuery({ ...q.roomPeople(room?.id ?? ""), enabled: !!room }).data?.payload ?? []).filter((p) => p.id !== me);
+  const members = useQuery({ ...q.roomPeople(room?.id ?? ""), enabled: !!room });
+  const people = (members.data?.payload ?? []).filter((p) => p.id !== me);
+  const client = useQueryClient();
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
+  const [spoken, setSpoken] = useState("");
   const [day, setDay] = useState(1);
   const [time, setTime] = useState<Minutes>([19 * 60, 21 * 60]);
   const [left, setLeft] = useState<string[]>([]);
@@ -41,16 +47,20 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
     if (kind === "place") {
       await act(async () => {
         const saved = await proposed.addPlace({ name: name.trim(), note: note.trim(), at, room: room.id });
-        if (saved.outcome === "complete") pickPlace(saved.id);
+        if (saved.outcome === "complete") {
+          await client.invalidateQueries({ queryKey: q.mapPlaces.queryKey });
+          pickPlace(saved.id);
+        }
         return saved;
       });
     } else {
       const [from, to] = time.map((m) => new Date(startOf(day) + m * 60_000).toISOString()) as [string, string];
       const asked = people.filter((p) => !left.includes(p.id));
-      const where = known ? t("add.whereAt", { place: known.name }) : near ? t("add.whereNear", { place: near.place.name }) : t("add.whereSpot");
-      const spot = near ? t("add.nearPlace", { place: near.place.name }) : name.trim();
-      const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: weekdayOf(startOf(day), true), from: hours(time[0]), to: hours(time[1]), where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
-      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, to, at, spot, room: room.id, place: known?.id ?? null, invited: asked.map((p) => p.id) })));
+      // She is told in words alone, and cannot see the pin: a place with no name is what the person calls it and how far it is from one that has.
+      const words = spoken.trim();
+      const where = known ? t("add.whereAt", { place: known.name }) : near ? t("add.whereWords", { where: words, place: near.place.name, distance: distance(near.away) }) : t("add.whereAt", { place: words });
+      const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: writtenDay(dateOf(day), true), from: hours(time[0]), to: hours(time[1]), where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
+      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, to, room: room.id, invited: asked.map((p) => p.id) })));
     }
   };
 
@@ -59,13 +69,16 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       <div className="addf swap" role="status">
         <h2>{t("add.told")}</h2>
         <p className="soft">{t("add.toldNote")}</p>
-        <div className="quickopts"><button className="b" onClick={showEveryone}>{t("circle.backToNow")}</button></div>
+        <div className="quickopts">
+          <button className="b pri" onClick={() => (showEveryone(), talk.open.set(true))}>{t("add.toTalk")}</button>
+          <button className="b q" onClick={showEveryone}>{t("add.toMap")}</button>
+        </div>
       </div>
     );
   }
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
-      <h2>{t("add.title")}</h2>
+      <h2 tabIndex={-1}>{t("add.title")}</h2>
       <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={(["event", "place"] as const).map((k) => ({ value: k, label: t(`add.${k}`) }))} />
       <p className="small soft">{t("add.how")}</p>
       <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
@@ -73,8 +86,14 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       </p>
       <div className="field">
         <label htmlFor="add-name">{t(kind === "event" ? "add.what" : "add.name")}</label>
-        <input id="add-name" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
+        <input id="add-name" className="input" value={name} maxLength={NAME} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
       </div>
+      {kind === "event" && !known && (
+        <div className="field">
+          <label htmlFor="add-where">{t("add.where")}</label>
+          <input id="add-where" className="input" value={spoken} maxLength={NAME} onChange={(e) => setSpoken(e.target.value)} autoComplete="off" required />
+        </div>
+      )}
       {rooms.length > 1 && (
         <div className="field">
           <label htmlFor="add-room">{t("add.room")}</label>
@@ -86,7 +105,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       {kind === "place" ? (
         <div className="field">
           <label htmlFor="add-note">{t("add.note")}</label>
-          <input id="add-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
+          <input id="add-note" className="input" value={note} maxLength={NOTE} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
         </div>
       ) : (
         <>
@@ -103,7 +122,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
           </div>
           <div className="field" role="group" aria-labelledby="add-who">
             <span id="add-who" className="lab">{t("add.invite")}</span>
-            <div className="quickopts">
+            <Held read={members} what={t("read.people")}>{() => <div className="quickopts">
               {people.map((p) => {
                 const asked = !left.includes(p.id);
                 return (
@@ -113,7 +132,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
                   </button>
                 );
               })}
-            </div>
+            </div>}</Held>
           </div>
         </>
       )}

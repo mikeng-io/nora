@@ -1099,9 +1099,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .deck { position: absolute; inset: 0; overflow: hidden; }
 .map { position: absolute; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .map .ground { position: absolute; inset: 0; }
-.map .maplibregl-ctrl-top-right { top: calc(56px + var(--off)); right: calc(var(--east) + 6px); }
-.nomap { position: absolute; inset: 0 0 0 340px; display: grid; place-items: center; padding: 32px; text-align: center; color: var(--soft); }
-.map .maplibregl-ctrl-attrib.maplibregl-compact { font: 400 11px/1.4 var(--body); background: var(--raised); color: var(--soft); border-radius: 99px; margin: 0; }
+.map .maplibregl-ctrl-top-right { top: calc(var(--below, 56px) + 6px); right: calc(var(--east) + 6px); }
+.nomap { position: absolute; inset: 0 var(--east) 0 calc(var(--west) + 340px); display: grid; place-items: center; padding: 32px; text-align: center; color: var(--soft); }
+.nomap span { max-width: 32ch; text-wrap: balance; }
+.map .maplibregl-ctrl-attrib.maplibregl-compact { font: 400 11px/1.4 var(--body); background: var(--raised); color: var(--soft); border-radius: 12px; margin: 0; max-width: calc(100cqw - var(--west) - var(--east) - 400px); }
 .map .maplibregl-ctrl-attrib a { color: inherit; }
 .map .maplibregl-ctrl-attrib-button { background-color: transparent; color-scheme: light; opacity: .6; }
 :root[data-theme=dark] .maplibregl-ctrl-attrib-button { filter: invert(1); }
@@ -1120,7 +1121,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .flag i, .drop i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--copper); color: var(--on-copper); }
 .flag span::before { content: ""; position: absolute; inset: -8px 0; }
 .flag i svg { width: 14px; height: 14px; }
-.flag b { display: none; font-weight: 600; color: var(--ink); }
+.flag b { display: none; font-weight: 600; color: var(--ink); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .flag:hover b, .flag[aria-pressed=true] b { display: block; }
 .flag:hover, .flag[aria-pressed=true] { z-index: 500 !important; }
 .flag.open i { background: var(--copper-w); color: var(--copper-t); box-shadow: inset 0 0 0 1.5px var(--copper); }
@@ -1138,7 +1139,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .plc.saved i { color: var(--indigo); box-shadow: 0 0 0 1px var(--p8); }
 .plc.home i { background: var(--indigo); color: var(--raised); box-shadow: 0 0 0 2px var(--raised); }
 .plc i svg { width: 14px; height: 14px; }
-.plc span { position: absolute; left: 0; top: 30px; translate: -50% 0; padding: 3px 7px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); transition: translate .24s var(--in); }
+.plc span { position: absolute; left: 0; top: 30px; translate: -50% 0; padding: 3px 7px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); max-width: 160px; overflow: hidden; text-overflow: ellipsis; transition: translate .24s var(--in); }
 .plc::before { content: ""; position: absolute; left: -22px; top: -8px; width: 44px; height: 44px; }
 .plc.under span { translate: -50% 28px; }
 .plc.under i { opacity: 0; }
@@ -1151,7 +1152,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .pin[aria-pressed=true] { z-index: 201; }
 .pin[aria-pressed=true] .av { scale: 1.15; }
 .pin .live { position: absolute; inset: -2px; border-radius: 99px; border: 2px solid oklch(var(--hue-dot) var(--h)); animation: live 2.4s ease-out infinite; }
-.pin > b, .bond > b { position: absolute; left: 50%; top: calc(100% + 1px); translate: -50% 0; padding: 2px 6px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font: 600 11px/1.3 var(--body); white-space: nowrap; }
+.pin > b, .bond > b { position: absolute; left: 50%; top: calc(100% + 1px); translate: -50% 0; padding: 2px 6px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font: 600 11px/1.3 var(--body); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .pin[aria-pressed=true] > b { background: var(--ink); color: var(--p1); box-shadow: none; }
 .pin .av .eyes { transition: translate .4s var(--in); }
 /* People who are together share one outline, one pulse and one line of names. */
@@ -1168,7 +1169,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .pin.quiet .av { filter: saturate(.35); }
 .pin.quiet .av .eyes { animation: none; scale: 1 .1; }
 .hd { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -6px 0 0 -5px; border: 6px solid transparent; border-left: 9px solid oklch(var(--hue-dot) var(--h)); border-right: 0; opacity: 0; transition: opacity .24s var(--in); }
-.pin.going .hd { opacity: 1; }
+.pin:is(.going, .aside) .hd { opacity: 1; }
+/* Somebody out of view, at the edge they are beyond. */
+.pin.aside .av { scale: .82; box-shadow: 0 0 0 3px var(--raised), var(--shadow); }
+.pin.aside .live { display: none; }
 .tb { position: absolute; z-index: 1; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 99px; display: grid; place-items: center; background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--p7); scale: 0; transition: scale .24s var(--in); }
 .tb svg { width: 13px; height: 13px; }
 .pin.est .tb { scale: 1; }
@@ -1178,12 +1182,15 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   to { opacity: 0; transform: scale(1.35); }
 }
 
-.mtop { position: absolute; z-index: 4; left: calc(var(--west) + 340px); right: calc(var(--east) + 16px); top: calc(16px + var(--off)); display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.mtop { position: absolute; z-index: 4; left: calc(var(--west) + 340px); right: calc(var(--east) + 16px); top: calc(16px + var(--off)); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; pointer-events: none; }
 .mtop > * { pointer-events: auto; }
-.mtop .sp { flex: 1; pointer-events: none; }
+.tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.tools > * { flex: none; }
 .map .outside { position: absolute; z-index: 4; left: 50%; bottom: 40%; translate: -50% 0; padding: 8px 16px; border-radius: 99px; font-size: 13px; display: none; }
 .map[data-outside] .outside { display: block; }
 .when { display: flex; align-items: center; gap: 8px; height: 40px; border-radius: 20px; padding: 0 16px; font-weight: 500; white-space: nowrap; }
+.when button { height: 32px; margin: 0 -11px 0 4px; padding: 0 12px; border-radius: 99px; background: color-mix(in oklab, var(--ink) 8%, transparent); font-size: 14px; font-weight: 600; transition: background-color .1s var(--in); }
+.when button:hover { background: color-mix(in oklab, var(--ink) 14%, transparent); }
 .when::before { content: ""; width: 8px; height: 8px; border-radius: 99px; background: var(--ok); }
 .when.past::before { background: var(--p8); }
 .when.ahead::before { background: var(--copper); }
@@ -1223,6 +1230,13 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .said { margin-top: 16px; padding: 8px 12px; border-radius: 10px; background: var(--p4); }
 .hereline { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .dayl { margin-top: 16px; }
+.dayword { margin-top: 12px; }
+.notyet { margin-top: 24px; }
+.notyet:first-child { margin-top: 0; }
+.panel .kinds + .note { margin-top: 12px; }
+.panel .li .nv { width: 28px; height: 28px; }
+.keep { margin-top: 24px; }
+.panel h2:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .dayl .ev { padding: 0; }
 .dayl .go { display: block; flex: 1; min-width: 0; padding: 8px; margin-left: -8px; border-radius: 10px; transition: background-color .1s var(--in); }
 .dayl button.go:hover, .dayl a.go:hover { background: var(--p4); }
@@ -1230,15 +1244,25 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .dayl > li.tr::after { width: 6px; height: 6px; left: 7px; top: 21px; border: 0; background: var(--p8); }
 .dayl > li.tr[aria-current]::after { background: oklch(var(--hue-dot) var(--h)); }
 
-.time { position: absolute; z-index: 3; left: calc(var(--west) + 344px); right: calc(var(--east) + 10px); bottom: 10px; border-radius: 24px; padding: 8px 16px; }
-.days { display: grid; grid-template-columns: repeat(7, 1fr); position: relative; }
+.time { position: absolute; z-index: 3; left: calc(var(--west) + 344px); right: calc(var(--east) + 10px); bottom: 10px; border-radius: 24px; padding: 8px 16px; container-type: inline-size; }
+.dayrow { display: flex; align-items: center; gap: 4px; }
+.dayrow .ib { width: 36px; margin: 0 -4px 0 -8px; }
+.dayrow .ib:last-child { margin: 0 -8px 0 -4px; }
+@container (max-width: 300px) { .days .day { font-size: 12px; } }
+@container (max-width: 240px) { .days .day { font-size: 11px; } }
+/* In a week gone by there is a date beside each weekday, and where both do not fit the date says it. */
+@container (max-width: 440px) { .day .wd { display: none; } }
+.days { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); position: relative; --half: calc(50% / var(--n)); }
 .days::before, .days::after { content: ""; position: absolute; bottom: 9px; height: 2px; }
-.days::before { left: 7.14%; right: 50%; background: var(--p7); }
-.days::after { left: 50%; right: 7.14%; background: var(--copper); }
+/* The thread runs to today, and in copper on from there. */
+.days::before { left: var(--half); right: calc(100% - var(--half) - 100% / var(--n) * var(--gone)); background: var(--p7); }
+.days::after { left: calc(var(--half) + 100% / var(--n) * var(--gone)); right: var(--half); background: var(--copper); }
 .day { position: relative; z-index: 1; height: 48px; padding: 2px 0 22px; text-align: center; font-size: 13px; font-weight: 500; color: var(--soft); border-radius: 10px; line-height: 20px; white-space: nowrap; }
 .day::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 99px; background: var(--surface); border: 2px solid var(--p8); transition: scale .16s var(--in); }
 .day.ahead::after { border-color: var(--copper); }
 .day.has::after { background: var(--copper); }
+/* A day that cannot be read is a knot that does not close. */
+.day[data-part=unread]::after { border-style: dashed; }
 .day:hover { color: var(--ink); }
 .day[aria-pressed=true] { color: var(--ink); font-weight: 600; }
 .day[aria-pressed=true]::after { scale: 1.35; }
@@ -1266,8 +1290,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .deck { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .map { position: sticky; top: 0; inset: auto; height: 58cqh; }
   .mtop { left: 12px; right: 12px; top: calc(12px + var(--off)); }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact { max-width: calc(100cqw - 24px); }
   .time { position: sticky; top: 0; z-index: 5; inset: auto; border-radius: 22px 22px 0 0; margin-top: -72px; padding: 8px 12px; }
-  .nomap { left: 0; }
+  .nomap { left: 0; right: 0; }
+  .map + .panel { margin-top: -24px; border-radius: 24px 24px 0 0; }
   .panel { position: relative; inset: auto; width: auto; max-height: none; min-height: 60cqh; border-radius: 0; z-index: 4; --lg-glass: var(--surface); --hole: var(--surface); }
   .scrolls { overflow: visible; }
 }

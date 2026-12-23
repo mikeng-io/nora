@@ -1,0 +1,262 @@
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { people } from "../api/sample/common";
+
+let box: HTMLElement, root: Root, client: QueryClient;
+const scrolled = vi.fn();
+type Page = Awaited<ReturnType<typeof load>>;
+/** The page and what it shares, all from one loading of its modules. */
+async function load() {
+  const [{ Panel }, { TimeBar }, { CityMap }, { useSignalRead }, moment, session, { newCache }, { demo }, { sampleState }, fetched] = await Promise.all([
+    import("./Panel"), import("./TimeBar"), import("./CityMap"), import("./signal"), import("./moment"), import("../shell/session"), import("../api/cache"), import("../api/demo"), import("../api/sample/state"), import("../api/sample/fetch"),
+  ]);
+  return { Panel, TimeBar, CityMap, useSignalRead, moment, session, newCache, demo, sampleState, ...fetched };
+}
+async function show({ Panel, TimeBar, CityMap, useSignalRead, session, moment, newCache }: Page, start: Parameters<Page["moment"]["change"]>[0] = {}, beside?: ReactNode) {
+  session.askAgain();
+  session.present({ person: people.you, operator: true });
+  moment.change(start);
+  const Read = () => (useSignalRead(), null);
+  const top = createRootRoute({ staticData: { called: "Nora" } }), at = createRoute({ getParentRoute: () => top, path: "/", staticData: { called: "Nora" }, component: () => <><Read />{beside}<div className="deck"><CityMap /><TimeBar /><Panel /></div></> });
+  const router = createRouter({ routeTree: top.addChildren([at]), history: createMemoryHistory() });
+  client = newCache();
+  await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
+}
+const words = () => box.querySelector(".panel")!.textContent!;
+const says = (what: string) => vi.waitFor(() => act(async () => expect(words()).toContain(what)), 5_000);
+const button = (name: string) => [...box.querySelectorAll<HTMLButtonElement>(":is(.panel, .time, .mtop) button")].find((b) => b.textContent!.includes(name) || b.ariaLabel === name)!;
+const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
+const type = (field: string, text: string) => act(async () => { const el = box.querySelector<HTMLInputElement>(field)!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, text); el.dispatchEvent(new Event("input", { bubbles: true })); });
+const quiet = (page: Page, to: Parameters<Page["moment"]["change"]>[0]) => act(async () => page.moment.change(to));
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  scrolled.mockClear();
+  Object.assign(HTMLElement.prototype, { scrollTo(this: HTMLElement) { if (this.className === "deck") scrolled(); } });
+  document.body.append((box = document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  const { demo } = await import("../api/demo"), { view, startView } = await import("./moment");
+  demo.answers.set("now");
+  view.set(startView);
+  document.body.replaceChildren();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+test("with only what Nora serves today, the page shows people, Nora and the rooms, and one quiet line for the rest", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const page = await load();
+  vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
+  await show(page);
+  await says("Sunday hikers");
+  await says("Theo");
+  expect(words()).toMatch(/Theo(Seen|Driving)/);
+  expect(words()).toContain("RaviNot sharing where they are");
+  expect(box.querySelector('.panel a[href="/nora"]')!.textContent).toContain("Nora");
+  expect(words().match(/not on the map yet/g)).toEqual(["not on the map yet"]);
+  expect(words()).toContain("Past days, places, and plans are not on the map yet.");
+  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 0, 0, 0, 0]);
+  expect([button("Add"), button("Play this day")]).toEqual([undefined, undefined]);
+  // A link of hers may still name a moment long gone.
+  await act(async () => page.moment.seek(Date.now() - 40 * 86_400_000));
+  expect([words().match(/not on the map yet/g)?.length, words().includes("Theo"), !!button("Back to now")]).toEqual([1, false, true]);
+});
+
+test("the menu says who is where from the live positions alone, beside every page", async () => {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.resetModules();
+  const page = await load(), { NowMap } = await import("./Now");
+  vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
+  await show(page, {}, <nav><NowMap map={false} /></nav>);
+  const menu = () => box.querySelector("nav")!.textContent!;
+  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Seen|Driving)/)), 5_000);
+  expect(menu()).toContain("RaviNot sharing where they are");
+  expect([menu().includes("can't be read"), box.querySelectorAll("nav .note").length]).toEqual([false, 0]);
+});
+
+test("an answer to an invitation keeps the keyboard where it was, with the answer on it", async () => {
+  const page = await load();
+  await show(page);
+  await says("Football");
+  const [going] = [...box.querySelectorAll<HTMLButtonElement>(".ans .chip")];
+  await press(going!);
+  await vi.waitFor(() => act(async () => expect(going!.ariaPressed ?? going!.getAttribute("aria-pressed")).toBe("true")), 3_000);
+  expect([document.activeElement === going, going!.isConnected, going!.disabled]).toEqual([true, true, false]);
+});
+
+test("what cannot be read is said once, and what appears because of it does not ask again", async () => {
+  const page = await load(), { sampleProposed } = await import("../api/sample/proposed");
+  page.demo.answers.set("unread");
+  // Were it asked for again and again, the page would never come to rest: after a few times it hears nothing more.
+  const real = sampleProposed.mapPlaces, asked = vi.spyOn(sampleProposed, "mapPlaces").mockImplementation(() => (asked.mock.calls.length > 5 ? new Promise(() => {}) : real()));
+  await show(page);
+  await says("The map can't be read right now.");
+  await act(async () => new Promise((r) => setTimeout(r, 300)));
+  expect([box.querySelectorAll(".panel .note").length, asked.mock.calls.length]).toEqual([1, 1]);
+});
+
+test("what a link leads to is waited for, and nothing else is shown in its place", async () => {
+  const page = await load();
+  await show(page);
+  for (const [read, to] of [[["map", "places"], { place: "place-peak" }], [["map", "events"], { place: null, event: "thread-print" }], [["positions"], { event: null, who: people.theo.id }]] as const) {
+    page.demo.answers.set("now");
+    await act(async () => void client.resetQueries());
+    await vi.waitFor(() => act(async () => expect(client.isFetching()).toBe(0)), 5_000);
+    page.demo.answers.set("late");
+    await act(async () => void client.resetQueries({ queryKey: [...read] }));
+    await quiet(page, to);
+    expect([read, words()]).toEqual([read, "Still loading: The map"]);
+  }
+});
+
+test("a link to what is not there says so above everyone else, the same for each kind", async () => {
+  const page = await load();
+  await show(page, { place: "gone" });
+  for (const to of [{}, { place: null, who: "gone" }, { who: people.ravi.id }, { who: null, event: "gone" }]) {
+    await quiet(page, to);
+    await says("This is not on your map.");
+    expect([box.querySelectorAll(".panel .nothing").length, words().includes("Theo")]).toEqual([1, true]);
+  }
+  await quiet(page, { event: null });
+  expect(words()).not.toContain("This is not on your map.");
+});
+
+test("events that are hidden are left out of a day ahead and of a place, and can be shown from there", async () => {
+  const page = await load();
+  await show(page);
+  await says("Print night");
+  await quiet(page, { place: "place-pitch" });
+  expect(words()).toContain("Football");
+  await quiet(page, { hidden: ["events"] });
+  expect(words()).not.toContain("Football");
+  await quiet(page, { place: null, day: 1, live: false });
+  expect([words().includes("Events are hidden."), words().includes("Print night")]).toEqual([true, false]);
+  await press(button("Show them"));
+  expect(words()).toContain("Print night");
+});
+
+test("the focus goes to the heading of what is chosen and back to its row, and leaves alone whoever is elsewhere", async () => {
+  const page = await load();
+  await show(page, {}, <input id="talk" />);
+  await says("Theo");
+  await press(box.querySelector<HTMLElement>("[data-row=person-theo]")!);
+  expect([document.activeElement!.tagName, document.activeElement!.textContent, scrolled.mock.calls.length]).toEqual(["H2", "Theo", 1]);
+  await press(box.querySelector<HTMLElement>(".who .ib")!);
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("person-theo");
+  box.querySelector<HTMLElement>("#talk")!.focus();
+  await quiet(page, { place: "place-flat" });
+  expect(document.activeElement!.id).toBe("talk");
+});
+
+test("a row that turns the map brings it back into sight", async () => {
+  const page = await load();
+  await show(page, { who: people.theo.id });
+  await says("The Peak");
+  scrolled.mockClear();
+  await press(button("The Peak"));
+  expect([page.moment.view.get().live, scrolled.mock.calls.length]).toEqual([false, 1]);
+});
+
+test("a place says who was there at the moment shown, and who is there only now", async () => {
+  const page = await load();
+  await show(page, { place: "place-peak" });
+  await says("Nobody is here now");
+  await act(async () => page.moment.seek(page.moment.startOf(0) + 12 * 60 * page.moment.MINUTE));
+  expect(words()).toMatch(/Here at 12:00: you, Theo,? and Mei/);
+  await act(async () => page.moment.seek(page.moment.startOf(0) + 7 * 60 * page.moment.MINUTE));
+  expect(words()).toContain("Nobody was here at 07:00");
+  await act(async () => page.moment.showDay(2));
+  await quiet(page, { place: "place-peak" });
+  expect(words()).not.toMatch(/was here|is here|Here at/);
+});
+
+test("a day that cannot be read, or only in part, says so and is not told as an empty one", async () => {
+  const page = await load();
+  await show(page);
+  await says("Theo");
+  await act(async () => page.moment.showDay(-6));
+  await says("This day can't be read right now.");
+  expect(words()).not.toContain("There is nothing to show");
+  await act(async () => page.moment.showDay(-5));
+  await says("Part of this day can't be read.");
+  expect(words()).toContain("Theo's office");
+  await quiet(page, { place: "place-peak" });
+  await says("Can't tell who was here at 12:00");
+});
+
+test("who saved a place renames it or removes it for everyone, and nobody else is offered to", async () => {
+  const page = await load();
+  await show(page, { place: "place-noodles" });
+  await says("Lucky Noodles");
+  expect([button("Rename"), button("Remove")]).toEqual([undefined, undefined]);
+  await quiet(page, { place: "place-coffee" });
+  await press(button("Rename"));
+  await type("#place-name", "Tide Tea");
+  await press(button("Save"));
+  await vi.waitFor(() => act(async () => expect(box.querySelector(".who h2")!.textContent).toBe("Tide Tea")), 3_000);
+  // Somebody changed it meanwhile: what was seen is not what would be removed.
+  page.sampleState.renamed.set("place-coffee", { name: "Tide Tea", revision: 9 });
+  await press(button("Remove"));
+  expect(words()).toContain("Remove Tide Tea for everyone in Sunday hikers? Nora forgets it too.");
+  await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
+  await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")).not.toBeNull()), 3_000);
+  await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
+  await vi.waitFor(() => act(async () => expect([page.moment.view.get().place, words().includes("Tide Tea")]).toEqual([null, false])), 3_000);
+});
+
+test("an event at a spot with no name asks what it is called, and Nora is told that and how far it is from a place she knows", async () => {
+  const page = await load();
+  const said: string[] = [];
+  await show(page);
+  await says("Theo");
+  await act(async () => { page.moment.startAdding("event"); page.moment.spot.set([114.17, 22.26]); });
+  await says("Where is it?");
+  await vi.waitFor(() => act(async () => expect(words()).toContain("Mei")), 3_000);
+  expect(["name", "where"].map((id) => box.querySelector<HTMLInputElement>(`#add-${id}`)!.maxLength)).toEqual([80, 80]);
+  await type("#add-name", "Picnic");
+  await type("#add-where", "the old reservoir");
+  const { sampleProposed } = await import("../api/sample/proposed");
+  vi.spyOn(sampleProposed, "addEvent").mockImplementation(async (e) => (said.push(e.text), { outcome: "complete" }));
+  await press(button("Tell Nora"));
+  await says("Nora has it");
+  expect(said).toHaveLength(1);
+  expect(said[0]).toMatch(/at the old reservoir, about [\d.]+ km from Mei's studio, for Sunday hikers/);
+  expect(said[0]).toMatch(/on \w+ \d+ \w+ from 19:00/);
+  expect(words()).not.toMatch(/on the map|asks everyone/);
+  expect(button("Open the conversation").tagName).toBe("BUTTON");
+});
+
+test("days older than the week are reached by an arrow, and are read only once one is opened", async () => {
+  const page = await load();
+  await show(page);
+  await says("Theo");
+  const days = () => [...box.querySelectorAll<HTMLElement>(".day")].map((d) => d.ariaLabel);
+  const [first] = days();
+  await press(button("Earlier days"));
+  expect([days().length, days().includes(first!), button("Later days").tagName]).toEqual([7, false, "BUTTON"]);
+  const read = () => client.getQueryCache().findAll({ queryKey: ["map", "stays"] }).length;
+  expect(read()).toBe(1);
+  await press(box.querySelectorAll<HTMLElement>(".day")[5]!);
+  expect([read(), box.querySelector(".when")!.textContent!.includes(box.querySelectorAll<HTMLElement>(".day")[5]!.ariaLabel!)]).toEqual([2, true]);
+  await press(button("Back to now"));
+  expect(days()[0]).toBe(first);
+});
+
+test("a day plays where no map can be drawn", async () => {
+  const page = await load();
+  await show(page);
+  await says("Theo");
+  await press(button("Play this day"));
+  const from = page.moment.instant();
+  await act(async () => new Promise((r) => setTimeout(r, 250)));
+  expect(page.moment.instant()).toBeGreaterThan(from);
+});

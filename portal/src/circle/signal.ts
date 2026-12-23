@@ -1,13 +1,13 @@
-// Where people are comes from the read of positions and nothing else. The week says how a day went, and
-// it is only followed up to what this read supports: past it, someone was last seen and is nowhere.
+// Where people are comes from the read of positions and nothing else. The record of a day says how it went,
+// and it is only followed up to what this read supports: past it, someone was last seen and is nowhere.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import type { LngLat } from "../api/proposed";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { LngLat, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { store } from "../shell/store";
 import { startOf } from "./moment";
-import { FIX, liveAt, placeAt, type Heard, type Live, type Track } from "./movement";
+import { FIX, liveAt, metres, placeAt, type Heard, type Live, type Track } from "./movement";
 
 type Signal = {
   /** Since when nobody's position could be read. */
@@ -15,9 +15,12 @@ type Signal = {
   /** The newest position of each person who shares; one marked stale is the last there is. */
   heard: ReadonlyMap<string, Heard>;
   /** What each person's sharing is. Null until the first answer. */
-  sharing: ReadonlyMap<string, "sharing" | "not_sharing" | "unavailable"> | null;
+  sharing: ReadonlyMap<string, Sharing> | null;
+  /** Whether that answer names everyone there is. */
+  complete: boolean;
 };
-const QUIET: Signal = { down: null, heard: new Map(), sharing: null };
+type Sharing = "sharing" | "not_sharing" | "unavailable";
+const QUIET: Signal = { down: null, heard: new Map(), sharing: null, complete: true };
 export const signal = store(QUIET);
 
 /** Three positions missed in a row: what was last heard no longer says where anyone is. */
@@ -26,6 +29,13 @@ const LATE = 3 * FIX;
 const LEAST = 10_000;
 /** How long after a position nothing new is remarkable. */
 export const patience = () => Math.max(LATE, LEAST * pace());
+
+/** Everyone the read of positions names, with what their sharing is. Null until the first answer. */
+export function usePeople() {
+  const { data, error, isPending } = useQuery(q.positions);
+  const people = useMemo(() => data ? (data.payload?.items ?? []).map((p): { person: Person; sharing: Sharing } => ({ person: { id: p.person_id, name: p.name }, sharing: p.sharing })) : null, [data]);
+  return { people, error, isPending, complete: data?.payload?.complete !== false };
+}
 
 /** Asks as often as a position can arrive. Mounted once, beside every page. */
 export function useSignalRead() {
@@ -43,13 +53,14 @@ export function useSignalRead() {
       const last = before.current.get(p.person_id);
       // The picture sets out from the position before, unless a stretch between them went unseen.
       const way = last?.at === newest.at ? { from: last.from, since: last.since } : { from: last && newest.at - last.at <= 2 * FIX ? { at: last.at, place: last.place } : newest, since: nowMs() };
-      return [[p.person_id, { ...newest, stale: p.position.stale, ...way }] as const];
+      return [[p.person_id, { ...newest, stale: p.position.stale, driving: p.position.driving === true, ...way }] as const];
     }));
     before.current = heard;
     signal.set({
       down: failed || late ? (data ? Date.parse(data.when) : nowMs()) : null,
       heard,
       sharing: data ? new Map(items.map((p) => [p.person_id, p.sharing])) : null,
+      complete: data?.payload?.complete !== false,
     });
   }, [data, failed, late]);
   useEffect(() => () => signal.set(QUIET), []);
@@ -90,8 +101,8 @@ export function lostSince(person: string): number | null {
 
 /** Whether everyone who shares can be put somewhere at a moment, so that nobody else being there can be said. */
 export function allPlaced(ms: number): boolean {
-  const { sharing } = signal.get();
-  return !!sharing && [...sharing].every(([person, how]) => how === "not_sharing" || (how === "sharing" && placed(person, ms)));
+  const { sharing, complete } = signal.get();
+  return !!sharing && complete && [...sharing].every(([person, how]) => how === "not_sharing" || (how === "sharing" && placed(person, ms)));
 }
 
 /** Where to draw someone now: resting at their last position once their signal has gone, and nowhere without one. */
@@ -101,6 +112,16 @@ export function whereNow(track: Track, now: number): Live | null {
   return down === null && last ? liveAt(track, now, last) : null;
 }
 
+/**
+ * A day as far as it can be told. The record of today runs behind, so the stay it ends on goes on for as
+ * long as the newest position is still at its point.
+ */
+export function lived(track: Track): Track {
+  const last = track.legs.at(-1), newest = signal.get().heard.get(track.person.id);
+  if (last?.kind !== "stay" || !last.at || !newest || last.to <= startOf(0) || last.to > newest.at || metres(last.at, newest.place) > last.reach) return track;
+  return { ...track, legs: [...track.legs.slice(0, -1), { ...last, to: newest.at + 1 }] };
+}
+
 /** Where someone was at a moment, as far as it is known. */
 export const whereAt = (track: Track, ms: number): LngLat | null =>
-  (placed(track.person.id, ms) ? placeAt(track, Math.min(ms, knownUntil(track.person.id))) : null);
+  (placed(track.person.id, ms) ? placeAt(lived(track), Math.min(ms, knownUntil(track.person.id))) : null);

@@ -1,8 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { q } from "../api/queries";
-import { Unserved } from "../api/client";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { t } from "../i18n";
@@ -10,39 +7,38 @@ import { nowMs } from "../now";
 import { Avatar, useNames } from "../shell/people";
 import { CityPicture } from "./CityPicture";
 import { useWeek } from "./data";
-import { signal, whereNow } from "./signal";
+import { signal, usePeople, whereNow } from "./signal";
 import { useWhereNow } from "./words";
 import { useMe } from "../shell/session";
 
 /** The small map in the frame and who is where now; both open Circle. */
 export function NowMap({ map }: { map: boolean }) {
-  const week = useWeek(), read = useQuery(q.week);
+  const week = useWeek();
+  const { people: all, error } = usePeople();
   const names = useNames();
   signal.use();
   const where = useWhereNow();
-  const positions = useQuery(q.positions).data?.payload?.items ?? [];
   const me = useMe()?.person.id;
   const [now, setNow] = useState(nowMs);
   useEffect(() => {
     const timer = setInterval(() => setNow(nowMs()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const tracks = week?.tracks(0) ?? [];
+  if (!all) return <><h2 className="rl">{t("frame.now")}</h2>{error ? <ReadNotice error={error} what={t("read.whereabouts")} /> : <Waiting what={t("read.whereabouts")} />}</>;
+  const tracks = week.tracks(0);
   const people = tracks.flatMap((tr) => {
     const l = whereNow(tr, now);
     return l ? [{ person: tr.person, at: l.at, key: tr.person.id }] : [];
   });
-  const near = people.map((p) => p.at);
-  const others = positions.filter((p) => !tracks.some((tr) => tr.person.id === p.person_id));
-  if (read.isPending) return <><h2 className="rl">{t("frame.now")}</h2><Waiting what={t("read.whereabouts")} /></>;
-  // The frame is on every page, so it does not complain there of what no route serves yet.
-  if (!week) return read.error && !(read.error instanceof Unserved) ? <><h2 className="rl">{t("frame.now")}</h2><ReadNotice error={read.error} what={t("read.whereabouts")} /></> : null;
+  const others = all.filter((p) => p.sharing !== "sharing");
+  const points = people.length ? people.map((p) => p.at) : week.read.places.map((p) => p.at);
+  if (!all.length && !points.length) return null;
   return (
     <>
       <h2 className="rl">{t("frame.now")}</h2>
-      {map && (
+      {map && points.length > 0 && (
         <Link to="/circle" className="mini" aria-label={t("frame.openMap")}>
-          <CityPicture points={near.length ? near : week.read.places.map((p) => p.at)} marks={people} closest={14.6} margin={34} still />
+          <CityPicture points={points} marks={people} closest={14.6} margin={34} still />
         </Link>
       )}
       <div className="now">
@@ -58,10 +54,10 @@ export function NowMap({ map }: { map: boolean }) {
             </Link>
           );
         })}
-        {others.map((p) => (
-          <Link key={p.person_id} to="/people/$id" params={{ id: p.person_id }}>
-            <Avatar person={{ id: p.person_id, name: p.name }} />
-            <span><b>{p.name}</b><span className="soft">{where(p.person_id, now)}</span></span>
+        {others.map(({ person }) => (
+          <Link key={person.id} to="/people/$id" params={{ id: person.id }}>
+            <Avatar person={person} />
+            <span><b>{names([person])}</b><span className="soft">{where(person.id, now)}</span></span>
           </Link>
         ))}
       </div>

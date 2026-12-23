@@ -37,7 +37,7 @@ function useAll() {
   const persons = people.data?.payload;
   const written = useQuery(q.documents);
   const documents = written.data?.payload?.items;
-  const map = useQuery(q.week);
+  const map = useQuery(q.mapPlaces);
   const { items: threads, error, all } = useThreads();
   const week = useWeek();
   const known = useMemo((): Known[] => [

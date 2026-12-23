@@ -2,8 +2,8 @@
 import type { components } from "../contract.gen";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms, UNIT } from "./common";
-import { placeAt, tracksOf } from "../../circle/movement";
-import { sampleWeek } from "./days";
+import { legAt, placeAt, tracksOf } from "../../circle/movement";
+import { sampleStays, sampleTrips, today } from "./days";
 import { written } from "./documents";
 import { blobs } from "./pictures";
 import { quiet, sampleState } from "./state";
@@ -129,17 +129,16 @@ export function revision(id: string, n: number, now = clockNow()): S["document_r
 export function positions(now = clockNow()): S["positions.list"] {
   if (demo.locationDown.get()) return { ...nothing(), outcome: "unavailable" };
   const heard = Math.floor(now.getTime() / 30_000) * 30_000;
-  const week = sampleWeek();
-  const today = tracksOf(week.days[3], (id) => week.places.find((p) => p.id === id)?.at ?? null);
-  const reading = (person: string, driving: boolean | null, lost: number | null = null) => {
-    const taken = lost ?? heard;
-    const [longitude, latitude] = placeAt(today.find((tr) => tr.person.id === person)!, taken)!;
+  const tracks = tracksOf(sampleStays(today())!.items, sampleTrips(today())!.items, () => undefined);
+  const reading = (person: string, lost: number | null = null) => {
+    const taken = lost ?? heard, track = tracks.find((tr) => tr.person.id === person)!;
+    const [longitude, latitude] = placeAt(track, taken)!, driving = legAt(track, taken)?.by === "driving";
     return { coordinate: { latitude, longitude, accuracy_m: 20 }, taken_at: new Date(taken).toISOString(), age_seconds: Math.round((now.getTime() - taken) / 1000), stale: lost !== null, driving };
   };
   return ok(page([
-    { person_id: you.id, name: you.name, sharing: "sharing", position: reading(you.id, null) },
-    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(theo.id, true, quiet()) },
-    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(mei.id, null) },
+    { person_id: you.id, name: you.name, sharing: "sharing", position: reading(you.id) },
+    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(theo.id, quiet()) },
+    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(mei.id) },
     { person_id: ravi.id, name: ravi.name, sharing: "not_sharing", position: null },
   ]));
 }
