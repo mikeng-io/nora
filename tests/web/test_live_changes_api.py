@@ -34,7 +34,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import Caller, CallerKind, ContractName
 from nora.domain.authentication import PersonSession
-from nora.domain.changes import CHANGE_SHAPES, ChangeKind, ChangeShape
+from nora.domain.changes import CHANGE_SHAPES, ChangeFeed, ChangeKind, ChangeShape
 from nora.domain.documents import WRITTEN_COLLECTIONS, document_change
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -320,7 +320,8 @@ async def _stream_span(client: Any, world: dict[str, Any], exporter: InMemorySpa
         await _flap(world)
     await fail(world)
     raw = await asyncio.wait_for(resp.content.read(), 5)  # returns only at the end of the stream
-    assert raw.count(b"data: ") == (notices + 2 * flaps) * len(WRITTEN_COLLECTIONS)
+    assert raw.count(b"data: ") == notices * len(WRITTEN_COLLECTIONS) + 2 * flaps * len(
+        CHANGE_SHAPES[ChangeFeed.FILES].collections)
     assert raw.count(b'"access_changed"') == flaps * len(WRITTEN_COLLECTIONS)
     await asyncio.sleep(0)
     spans = exporter.get_finished_spans()

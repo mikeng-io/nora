@@ -13,7 +13,7 @@ from typing import Protocol, TypeVar
 from nora.agent.egress import mask_coordinates, scan_identifiers
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
-from nora.domain.computer_exports import safe_file_name
+from nora.domain.computer_exports import file_names
 from nora.domain.managed import CheckResult
 from nora.media.domain.attachments import (
     AttachmentStore,
@@ -92,12 +92,12 @@ class ShownFile:
 @dataclass(frozen=True)
 class OpenedFile:
     """Checked bytes, the type their own beginning proves, and the names they are saved under: a
-    plain one, and the file's own when that may be shown."""
+    plain one, and the file's own in its own script."""
 
     media_type: str
     blob: CheckedBlob
     filename: str
-    name: str | None
+    name: str
 
 
 class _NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not an error
@@ -246,8 +246,7 @@ class AttachmentReads:
             media_type = served_type(blob.head, found.media_type)
             if media_type is None:
                 raise _NotVisible
-            name = self._name(found.name)
-            plain = safe_file_name(name or "", name or "")
-            return OpenedFile(media_type, blob, plain, name), True
+            name = self._name(found.name) or ""
+            return OpenedFile(media_type, blob, *file_names(name, name)), True
 
         return await self._answer(_BLOBS_SOURCE, lambda: self._twice(viewer, _load))

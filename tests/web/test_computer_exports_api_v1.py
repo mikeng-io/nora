@@ -8,6 +8,7 @@ import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import unquote
 from uuid import uuid4
 
 import pytest
@@ -175,6 +176,32 @@ async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_
         await _refused(client, f"{path}?room={ours}")
 
 
+@pytest.mark.parametrize(("title", "plain", "own"), [
+    ("行山路線.pdf", "file.pdf", "行山路線.pdf"),
+    ("行山路線", "file.pdf", "行山路線.pdf"),
+    ("計劃 v2.PDF", "v2.PDF", "計劃 v2.PDF"),
+    ('x"; filename="evil.exe"\r\nSet-Cookie: a=b\u202efdp.',
+     "x_filename_evil.exe_Set-Cookie_a_b_fdp.pdf",
+     "x_; filename=_evil.exe_Set-Cookie: a=bfdp.pdf"),
+    ("../../旅/etc", "etc.pdf", "旅_etc.pdf"),
+    ("\u202e\r\n", "file.pdf", "file.pdf"),
+    ("長" * 400, "file.pdf", "長" * 120 + ".pdf"),
+])
+async def test_a_download_is_saved_under_its_title_in_any_script_and_never_breaks_the_header(
+    aiohttp_client: Any, title: str, plain: str, own: str,
+) -> None:
+    files = _Files()
+    sent = await files.add(PDF, title=title, path="out/report.pdf")
+    client = await _world(aiohttp_client, files)
+    key = (await _payload(client, f"{LIST}/{sent.id}"))["blob"]["key"]
+    response = await client.get(f"{BLOBS}/{key}", headers=HEADERS_A)
+    header = response.headers["Content-Disposition"]
+    first, _, encoded = header.partition("; filename*=UTF-8''")
+    assert first == f'attachment; filename="{plain}"'
+    assert (unquote(encoded) if encoded else plain) == own
+    assert header.isascii() and header.count('"') == 2 and "Set-Cookie" not in response.headers
+
+
 async def test_access_lost_while_the_bytes_load_releases_nothing(aiohttp_client: Any) -> None:
     grants = FakeGrantStore()
 
@@ -214,7 +241,7 @@ async def test_bytes_are_typed_again_and_only_media_displays(
     # The title itself, in RFC 6266's encoding, beside a plain name.
     assert response.headers["Content-Disposition"] == (
         f'{disposition}; filename="A_report_2.csv"; '
-        "filename*=UTF-8''A%20%22report%22_2.csv")
+        "filename*=UTF-8''A%20_report_2.csv")
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
     assert response.headers["Cache-Control"] == "private, no-store"

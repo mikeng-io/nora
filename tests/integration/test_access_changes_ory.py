@@ -67,7 +67,7 @@ TIMINGS = ChangeTimings(keepalive=1.0, decide=0.25, check=2.0, check_timeout=1.5
 # A change can land just after a check asked, so it is found by the one after; never later.
 FOUND_WITHIN = 2 * TIMINGS.check + TIMINGS.check_timeout + 1.0
 ACCESS = [(name, "access_changed") for name in ("documents", "exports", "revisions")]
-CONTENT = [("documents", "content_changed"), ("revisions", "content_changed")]
+CONTENT = [(name, "content_changed") for name, _ in ACCESS]
 
 
 def _policy(rooms: tuple[tuple[str, str], ...]) -> Policy:

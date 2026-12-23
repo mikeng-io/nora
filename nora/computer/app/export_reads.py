@@ -29,10 +29,9 @@ from nora.domain.blobs import PIECE_BYTES, CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import (
     ComputerExport,
     ComputerExportStore,
-    download_name,
+    file_names,
     is_artifact_id,
     is_inline,
-    own_file_name,
     sniff_export_head,
     sniff_export_type,
 )
@@ -74,7 +73,7 @@ class ExportFile:
     blob: CheckedBlob
     filename: str
     inline: bool
-    name: str | None = None
+    name: str
 
 
 def _now_utc() -> datetime:
@@ -340,10 +339,10 @@ class ExportReads:
                     blob, found.path)
                 if media_type is None:  # a page is never served, whatever its row says
                     return None
+                filename, name = file_names(found.title, found.path)
                 return ExportFile(
                     media_type=media_type, blob=blob,
-                    filename=download_name(found), inline=is_inline(media_type),
-                    name=own_file_name(found.title, found.path),
+                    filename=filename, inline=is_inline(media_type), name=name,
                 )
 
             return (await self._opened(viewer, ref, _load))[0]
