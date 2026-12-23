@@ -46,7 +46,7 @@ PASSIVE_SOURCES = frozenset({
 DEFAULT_EMISSION: Mapping[str, EmissionDisposition] = {
     **dict.fromkeys(PERSON_AUTHORED_SOURCES, "ordinary"),
     "social_item": "ordinary", "social_item_count": "ordinary", "social_item_state": "ordinary",
-    # A receipt that a feed was checked: what the check found arrives as its own item.
+    # A receipt that a feed was checked: new posts, counts and states arrive as their own items.
     "social_poll": "record_only", "platform_observation": "ordinary", "fetched_pages": "ordinary",
     "presence_event": "ordinary", "activity_event": "ordinary", "watch_result": "ordinary",
     "aggregate_crossing": "ride_along",
