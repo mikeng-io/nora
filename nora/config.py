@@ -2156,6 +2156,12 @@ class Config(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _notices_need_managed_identity(self) -> Config:
+        if self.api.notifications.enabled and self.identity.backend != "managed":
+            raise ValueError('[api.notifications] needs [identity] backend = "managed"')
+        return self
+
+    @model_validator(mode="after")
     def _the_dream_unit_hold_exceeds_its_components(self) -> Config:
         """Validate explicit legacy holds against the configuration minimum."""
         explicit = self.dreamer.max_unit_hold_seconds

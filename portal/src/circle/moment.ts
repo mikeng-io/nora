@@ -27,8 +27,6 @@ export const change = (to: Partial<View>) => {
 };
 
 export const MINUTE = 60_000;
-/** A day on the map begins at six. */
-const DAWN = 6 * 60 * MINUTE;
 
 export function startOf(day: number): number {
   const d = new Date(nowMs());
@@ -37,22 +35,41 @@ export function startOf(day: number): number {
   return d.getTime();
 }
 export const dayOf = (ms: number) => Math.round((new Date(ms).setHours(0, 0, 0, 0) - startOf(0)) / 86_400_000);
+/** A day as it is asked for: its date, YYYY-MM-DD. What was read is kept under it, so it stays that day's when the next one begins. */
+export function dateOf(day: number): string {
+  const d = new Date(startOf(day));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** Which day a date is. A bare date handed to the clock would be midnight in London. */
+export function dayOfDate(date: string): number {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  return dayOf(new Date(y, m - 1, d).getTime());
+}
+/** Today's date, told again when the next day begins. */
+export function useToday(): string {
+  const [today, setToday] = useState(() => dateOf(0));
+  useEffect(() => {
+    const timer = setInterval(() => setToday(dateOf(0)), 5_000);
+    return () => clearInterval(timer);
+  }, []);
+  return today;
+}
 
 let at = nowMs();
+/** Told whenever a hand moves the moment within the same day, so that what is said of it follows at once. */
+const turned = store(at);
 /** The moment shown. */
 export const instant = () => (view.get().live ? nowMs() : at);
 
-/** The span the scrubber covers on a day: today ends at now. */
-export function span(day: number): [number, number] {
-  const from = startOf(day) + DAWN;
-  return [from, day === 0 ? Math.max(nowMs(), from + MINUTE) : startOf(day + 1) - MINUTE];
-}
+/** The span the scrubber covers on a day, from midnight to midnight: today ends at now. */
+export const span = (day: number): [number, number] => [startOf(day), day === 0 ? nowMs() : startOf(day + 1) - MINUTE];
 
 /** Show a moment; the last minute of today is now itself. */
 export function seek(ms: number, playing = false) {
   const day = dayOf(ms);
   const [from, to] = span(day);
   at = Math.min(to, Math.max(from, ms));
+  turned.set(at);
   change({ day, live: day === 0 && ms >= to - MINUTE, playing });
 }
 
@@ -85,10 +102,11 @@ export function showDay(day: number) {
   change({ day, live: false, playing: false, look: null, event: null, adding: null, ...(day > 0 && { who: null, place: null }) });
 }
 
-export function play() {
+/** Plays the day from where it stands, or once it is over from its beginning: `from` is when somebody first moved. */
+export function play(from: number) {
   const { day, live } = view.get();
-  const [from, to] = span(day);
-  if (live || at >= to - MINUTE) at = from;
+  const [first, to] = span(day);
+  if (live || at >= to - MINUTE) at = Math.max(first, Math.min(from, to));
   change({ live: false, playing: true, look: null });
 }
 export const pause = () => change({ playing: false });
@@ -119,8 +137,8 @@ export function useInstant(): number {
     const read = () => setMs(instant());
     read();
     const timer = setInterval(read, playing ? 120 : 1000);
-    const off = view.subscribe(read);
-    return () => (clearInterval(timer), off());
+    const offs = [view.subscribe(read), turned.subscribe(read)];
+    return () => (clearInterval(timer), offs.forEach((off) => off()));
   }, [playing]);
   return ms;
 }

@@ -78,7 +78,7 @@ test("an answer to a line of hers goes with the words picked, read out of her li
 test("a message without an answer says so and that she may have it, also after a reload, and only those behind it can be taken back", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let up = false;
-  const c = await conversation([], ({ id }) => (up ? [200, { outcome: "complete", payload: { id, kind: "message", message_id: "9", recorded_at: "w" } }] : [503, {}]));
+  const c = await conversation([], ({ id }) => (up ? [200, { outcome: "complete", payload: { id, kind: "message", subject: "9", outcome: "complete", recorded_at: "w" } }] : [503, {}]));
   await act(async () => { c.say("first", null); c.say("second", null); });
   await settled(() => expect(c.when()).toEqual(["No answer yet. Trying again. Nora may already have it.", "Waiting to send"]));
   expect([c.back(), c.posts.map((p) => p.text)]).toEqual([[false, true], ["first"]]);

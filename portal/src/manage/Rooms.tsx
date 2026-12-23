@@ -5,7 +5,6 @@ import { Brand } from "../gate/Brand";
 import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
 import { inTree } from "./access";
-import { ToSay } from "./parts";
 
 /** The rooms of a unit and what Nora does in each. */
 export function Rooms({ unit, places }: { unit: Place; places: Place[] }) {
@@ -17,7 +16,7 @@ export function Rooms({ unit, places }: { unit: Place; places: Place[] }) {
           ? <li key={p.id} className="server"><Brand of={p.platform ?? ""} /><h3>{p.name}</h3><span className="small soft">{t(p.retired ? "manage.retired" : `manage.from.${p.origin}`)}</span>{p.listing === "unavailable" && <span className="small danger">{t("manage.notListed")}</span>}</li>
           : <Room key={p.id} room={p} inside={places.find((s) => s.id === p.parent)?.kind === "space"} open={open === p.id} onOpen={() => setOpen(open === p.id ? null : p.id)} />))}
       </ul>
-      {unit.kind === "unit" && unit.name && <ToSay title={t("manage.addRoom")} note={t("manage.addRoomNote")} words={t("manage.registerWords", { unit: unit.name })} />}
+      <p className="small soft">{t("manage.addRoomNote")}</p>
     </>
   );
 }

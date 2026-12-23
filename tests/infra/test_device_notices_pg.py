@@ -22,9 +22,11 @@ from nora.conversation import (
     SqlNotifiedDevices,
     SqlOpenPortals,
 )
+from nora.conversation.adapters import notified_devices
 from nora.conversation.app.device_notices import WAITS_SECONDS
 from nora.conversation.domain.notified_devices import LATE_SECONDS, TRIES
 from nora.infra.sql import record_insert
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
 from nora.obs.metrics import Metrics
 from tests.infra.test_portal_room_lines import MS, _group_rooms, _policy, _say
@@ -538,21 +540,61 @@ async def test_nobody_renews_a_device_of_another_person_even_with_its_session(
     assert (done.outcome, done.reason) == ("rejected", "no_such_device")
 
 
-async def test_one_address_added_and_renewed_at_once_breaks_no_constraint(world: _World) -> None:
-    phone = await world.add("s-phone", PHONE)
-    same = uuid4()
+@pytest.mark.parametrize("shared", ["address", "session", "operation"])
+async def test_of_two_at_once_the_second_waits_and_breaks_no_constraint(
+    world: _World, monkeypatch: pytest.MonkeyPatch, shared: str,
+) -> None:
+    held = await world.add("s-held", LAPTOP)
+    first_wrote, let_go = asyncio.Event(), asyncio.Event()
 
-    async def _add(session: str, operation: UUID) -> Any:
-        return await world.store.add(
-            actor=OTHER, operation_id=operation, digest="0" * 64, session_id=session,
-            address=LAPTOP, label="fixture", public_key=KEY)
+    async def _stops_the_first(conn: Any, change: Any) -> None:
+        if not first_wrote.is_set():
+            first_wrote.set()
+            await let_go.wait()
+        await publish(conn, change)
 
-    done = await asyncio.gather(
-        *(_add(f"s-{n}", uuid4()) for n in range(6)), *(_add("s-again", same) for _ in range(3)),
-        *(world.store.renew(actor=OTHER, operation_id=uuid4(), digest="0" * 64,
-                            session_id="s-phone", device=phone, address=LAPTOP, public_key=KEY)
-          for _ in range(3)))
-    assert len([one for one in done if one.kind == "add_notified_device"]) == 9
-    async with world.scenario.engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(NOTIFIED_DEVICE).where(
-            NOTIFIED_DEVICE.c.address == LAPTOP)) == 1
+    monkeypatch.setattr(notified_devices, "publish", _stops_the_first)
+    if shared == "operation":
+        asked = {"actor": OTHER, "operation_id": uuid4(), "digest": "0" * 64, "device": held}
+        first, second = (world.store.remove(**asked) for _ in range(2))
+    elif shared == "session":
+        first, second = world.add("s-one", PHONE), world.add("s-one", PHONE + "-2")
+    else:
+        first, second = world.add("s-one", PHONE), world.add("s-two", PHONE)
+
+    async def _waiting() -> int:
+        async with world.scenario.engine.connect() as conn:
+            return int(await conn.scalar(sa.text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND wait_event_type = 'Lock'")) or 0)
+
+    one = asyncio.create_task(first)
+    await asyncio.wait_for(first_wrote.wait(), 20)
+    other = asyncio.create_task(second)
+    for _ in range(400):  # until the database itself holds the second one back
+        if await _waiting():
+            break
+        await asyncio.sleep(0.05)
+    let_go.set()
+    done = await asyncio.gather(one, other)
+    assert done[0] == done[1]  # one device, or one record
+
+
+async def test_a_nora_that_stops_waits_for_no_ring_under_way(world: _World) -> None:
+    await world.add("s-phone", PHONE)
+    never = asyncio.Event()
+
+    async def _hangs(_address: str) -> None:
+        await never.wait()
+
+    world.push.meanwhile = _hangs
+    await world.writes()
+    loop = asyncio.create_task(world.sender().run())
+    try:
+        await _until(lambda: world.push.rung == [PHONE])
+        loop.cancel()
+        stopped, _ = await asyncio.wait({loop}, timeout=10)
+        assert stopped == {loop}
+    finally:
+        never.set()
+        await asyncio.gather(loop, return_exceptions=True)

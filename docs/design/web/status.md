@@ -133,6 +133,13 @@ the model.
   It does not say who, or where. Somebody who keeps watching can tell about when a message went
   unanswered and when one was answered again, never whose or where.
 
+## How she is
+
+Beside her name, in the menu and on her page, stands how she is as a whole, told from these two
+parts and nothing else: that she is awake, that she cannot answer right now because one of them is
+down, that nobody can say, or that she does not answer the page. Where the page sees her at work or
+answering, that counts for more than what was last recorded.
+
 ## The days before
 
 Whoever may manage finds them; to others the page shows how things are now.

@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 /** A page as somebody signed in sees it, whose answers come from the sample in either build. */
-async function open(to: string, real: boolean) {
+async function open(to: string, real: boolean, search = {}) {
   if (real) {
     vi.stubEnv("VITE_NORA_DATA", "api");
     vi.stubGlobal("EventSource", class { close() {} });
@@ -28,12 +28,12 @@ async function open(to: string, real: boolean) {
   }
   const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router")]);
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  await act(async () => void (await router.navigate({ to: to as never })));
+  await act(async () => void (await router.navigate({ to: to as never, search: search as never })));
 }
 const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
 const buttons = () => [...box.querySelectorAll("button")].map((b) => b.textContent);
 
-const WAYS = ["Use a passkey", "Continue with Discord", "Continue with Telegram"];
+const WAYS = ["Use a passkey", "Continue with Discord"];
 
 test("the sample's sign-in asks which way", async () => {
   await open("/sign-in", false);
@@ -49,17 +49,18 @@ test("Nora's own sign-in begins with the one way there is, and offers no other",
 
 test("adding a passkey and notices to a device are offered only over the sample", async () => {
   const offered = async (real: boolean) => {
-    await open("/you", real);
-    await sees(() => expect(box.textContent).toContain("Passkeys"));
-    const passkey = buttons().includes("Add a passkey");
+    await open("/you", real, { view: "control" });
+    // The passkeys stand in the same card as the devices, and are drawn with it or not at all.
+    await sees(() => expect(box.textContent).toContain("This device"));
+    const passkey = [box.textContent!.includes("Passkeys"), buttons().includes("Add a passkey")];
     const { router } = await import("../router");
     await act(async () => void (await router.navigate({ to: "/settings" as never })));
     await sees(() => expect(box.textContent).toContain("Settings"));
     await sees(() => expect(box.querySelector("[aria-labelledby=moving]")).not.toBeNull());
-    return [passkey, !!box.querySelector("[aria-labelledby=notify]")];
+    return [...passkey, !!box.querySelector("[aria-labelledby=notify]")];
   };
-  expect(await offered(false)).toEqual([true, true]);
+  expect(await offered(false)).toEqual([true, true, true]);
   await act(async () => root?.unmount());
   vi.resetModules();
-  expect(await offered(true)).toEqual([false, false]);
+  expect(await offered(true)).toEqual([false, false, false]);
 });

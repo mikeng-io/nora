@@ -1,8 +1,8 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { CatchBoundary, Link, Navigate, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
 import { Button, SegmentedControl } from "glisse";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
 import { SignedOut } from "../api/client";
@@ -10,16 +10,17 @@ import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { Wrote } from "../conversation/Wrote";
-import { talk, toTalk, WIDE } from "../conversation/state";
+import { beside, besideMap, talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
+import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
 import { language, t } from "../i18n";
+import { wanted } from "../gate/way";
 import { Glaze } from "./Glaze";
-import { clock } from "../time";
-import { unitsOf } from "../threads/data";
+import { useUnits } from "../threads/data";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
-import { doubt, onOthers, present, recall, session, useManages, useMe } from "./session";
+import { doubt, endedItself, onOthers, present, recall, session, useManages, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
 import { useOffline } from "./online";
@@ -28,6 +29,7 @@ import { isAt, PLACES, Places } from "./Places";
 import { ProofAsked } from "./proof";
 import { setTheme, theme, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
+import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
 
 const PHONE = "(max-width: 639px)";
@@ -46,6 +48,9 @@ function useMedia(query: string): boolean {
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
 
+/** Whether somebody was here since this page was loaded. Going back from the sign-in page opens the frame anew, and it has to know. */
+let shown = false;
+
 /** Asks Nora who is signed in and opens the portal for them. Until she has said, there is no page at all. */
 export function Frame() {
   const offline = useOffline();
@@ -63,8 +68,23 @@ export function Frame() {
     if (error) { if (!(error instanceof SignedOut)) { doubt(); recall(); } }
     else if (data?.payload) present(data.payload);
   }, [data, dataUpdatedAt, error]);
-  if (error instanceof SignedOut) return <Navigate to="/sign-in" />;
+  // Whoever comes after somebody who left starts from nothing. A link opened here first, or a session that ended by itself, goes on where it was.
+  useEffect(() => { shown ||= person !== null; }, [person]);
+  if (error instanceof SignedOut) {
+    const ended = person !== null || (shown && endedItself());
+    return <ToSignIn ended={ended} left={shown && !ended} />;
+  }
   return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}>{/* Said anew in another language; what was read stays. */}<Inside key={spoken} away={offline || !!error} /></Own>;
+}
+
+/** Leaves for the sign-in page, in the place of the page that could not open: Back would only lead here again. */
+function ToSignIn({ ended, left }: { ended: boolean; left: boolean }) {
+  const router = useRouter();
+  useEffect(() => {
+    const next = left ? undefined : wanted(router.state.location.href);
+    void router.navigate({ to: "/sign-in", search: next ? { next } : {}, state: { ended }, replace: true });
+  }, []);
+  return null;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */
@@ -108,7 +128,10 @@ function Inside({ away }: { away: boolean }) {
   const me = useMe();
   const offline = useOffline();
   const open = talk.open.use();
-  const wide = useMedia(WIDE);
+  const wide = useMedia(WIDE), over = !beside.use();
+  const map = useRouterState({ select: (s) => s.location.pathname === "/circle" });
+  // Before it is drawn, or it would lie over the map for a moment.
+  useLayoutEffect(() => besideMap(map), [map]);
   useStep();
   // An address that asks for the conversation says so once: it opens, and the address is the page's own again.
   const navigate = useNavigate(), asked = useRouterState({ select: (s) => "talk" in s.location.search });
@@ -117,29 +140,29 @@ function Inside({ away }: { away: boolean }) {
   }, [asked, navigate]);
   useEffect(() => {
     // A dialog over the conversation is closed by itself.
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest?.("dialog") && !matchMedia(WIDE).matches && talk.open.set(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest?.("dialog") && !beside.get() && talk.open.set(false);
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
 
   // Over the page the conversation takes the focus, and gives it back when it closes.
-  const sheet = open && !wide;
-  const convo = useRef<HTMLDivElement>(null);
+  const sheet = open && over;
+  const convo = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!sheet) return;
     const was = document.activeElement as HTMLElement | null;
     convo.current?.focus();
-    return () => was?.focus();
+    // Its own button makes way for it, and is there again once it has closed.
+    return () => { if (was?.isConnected && was !== document.body) was.focus(); else requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
   }, [sheet]);
 
   // Beside the page it takes no focus with it when it goes: that returns to what opens it again.
-  const opener = useRef<HTMLButtonElement>(null);
   const close = () => {
     talk.open.set(false);
     if (wide) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
 
-  const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
+  const cls = ["frame", over ? "over" : "", open ? (over ? "sheet" : "") : "solo", away ? "offline" : ""].filter(Boolean).join(" ");
   return (
     <div className={cls}>
       <Rail inert={sheet} />
@@ -170,8 +193,7 @@ function Inside({ away }: { away: boolean }) {
 function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useMe();
-  const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const { units } = useUnits();
   const wide = useMedia(WIDE);
   const mayManage = useManages();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
@@ -189,13 +211,16 @@ function Rail({ inert }: { inert: boolean }) {
       </button>
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
         const here = isAt(p, path);
-        return (
+        const entry = (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
             {p.to === "/status" && <Lamp />}
+            {p.to === "/music" && <SoundMark />}
           </Link>
         );
+        // A key cannot stand inside a link. On the page itself there are keys already.
+        return p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
       })}
       <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}>
         <img className="nv" src={emblem} alt="" />
@@ -222,15 +247,13 @@ function Rail({ inert }: { inert: boolean }) {
 }
 
 export function NoraStatus() {
-  const nora = useQuery(q.nora);
-  const s = nora.data?.payload;
+  const { state } = useHer();
   return (
     <Link to="/nora" className="nstat">
       <Rosette size={40} />
       <div>
-        <b>{s ? t(`nora.state.${s.state}`) : !nora.isPending && t("nora.state.unknown")}</b>
-        {nora.isPending && <Waiting what={t("read.nora")} like="words" many={2} />}
-        <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>
+        <b>Nora</b>
+        {state ? <span className="soft swap" key={state}>{t(`nora.state.${state}`)}</span> : <Waiting what={t("read.nora")} like="words" many={1} />}
       </div>
     </Link>
   );

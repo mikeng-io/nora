@@ -289,8 +289,9 @@ A person can let a browser tell them that Nora wrote to the portal while they ar
 
 3. Restart Nora and the public door. The deployment's check refuses a private key that is
    missing or does not belong to the public one. A Nora that starts with one all the same says
-   so once in her log and tells no device. She refuses to start when `[api.public] portal_origin`
-   is not `https`.
+   so once in her log, tells no device and forgets none. The check and the start both refuse
+   notifications without `[identity] backend = "managed"`, or with an `[api.public] portal_origin`
+   that is not `https`.
 
 **What leaves the installation.** Every browser has a push service that its maker runs, such as
 Google's, Mozilla's or Apple's. That service learns that this device got a notice from your

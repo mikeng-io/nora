@@ -9,7 +9,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import unquote
 
-from nora.app.startup import StartupError
 from nora.config import Config
 from nora.conversation import (
     DeviceNotices,
@@ -70,8 +69,6 @@ def device_loops(
     key's. Without managed identity nobody has a device."""
     settings, ory = cfg.api.notifications, cfg.identity.managed
     if managed.services is None or managed.session is None:
-        if settings.enabled:
-            raise StartupError('[api.notifications] needs [identity] backend = "managed"')
         return ()
     sessions = KratosSessionAuthority(
         public=KratosPublicClient(managed.session, ory.kratos_public_url,
@@ -80,13 +77,14 @@ def device_loops(
                            timeout_seconds=ory.timeout_seconds,
                            api_key=cfg.credentials.get(ory.kratos_admin_key_env) or None))
     live, stored = _live(managed.services.bindings, sessions), SqlNotifiedDevices(engine)
-    sweep = DeviceSweep(stored=stored, live_sessions=live, metrics=metrics,
-                        public_key=settings.public_key if settings.enabled else None)
     try:
         key = cfg.api.signing_key(cfg.credentials)
     except ValueError as exc:
         log.error("no device is told that Nora wrote: %s", exc)
-        return (sweep,)
+        key = None
+    # A public key without its private half may be a mistake, so no device is forgotten for it.
+    sweep = DeviceSweep(stored=stored, live_sessions=live, metrics=metrics,
+                        public_key=None if key is None else settings.public_key)
     if key is None:
         return (sweep,)
 
