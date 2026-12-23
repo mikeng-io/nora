@@ -199,10 +199,12 @@ class _HeldPosts:
         left = [r for r in self.rows if after is None or r.shared_at < after.shared_at]
         return tuple(left[:limit]), True
 
-    async def read(self, _viewer: str, _unit: str, load: Any, posters: Any, **_: Any) -> Any:
+    async def read(
+        self, _viewer: str, _unit: str, load: Any, posters: Any, *, naming: bool = True,
+    ) -> Any:
         loaded = await load()
         return SeenPosts(loaded, dict.fromkeys(posters(loaded), PostPeople(None, ())),
-                         named=True, complete=True)
+                         named=naming, complete=True)
 
 
 async def _media(_env: dict[str, Any]) -> list[Page]:
