@@ -8,13 +8,15 @@ import { useOffline } from "../shell/online";
 import { looks } from "../shell/looks";
 import { Avatar, hue, useNames } from "../shell/people";
 import { Waiting } from "../shell/states";
-import { hourMinute, weekdayOf } from "../time";
+import { dayLabel, hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
 import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
+import { titleOf } from "./Events";
 import { EventIcon, PlaceIcon } from "./parts";
+import { placesOf } from "../threads/event";
 import { signal, usePeople } from "./signal";
 import { dayWords } from "./words";
 
@@ -36,7 +38,7 @@ export function CityMap() {
   const together = bunches.use();
   const offline = useOffline();
   const waits = !!failed && offline;
-  const adding = sampled ? v.adding : null;
+  const adding = sampled || v.adding === "event" ? v.adding : null;
   const named = t(adding ? "circle.mapPin" : "circle.mapName");
 
   // The ground needs none of what lies on it, so it is there from the first moment and stays whatever is read.
@@ -96,7 +98,7 @@ export function CityMap() {
         <When down={down} />
         <div className="tools">
           <Grounds />
-          {sampled && !adding && (
+          {!adding && (
             <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
           )}
           <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} title={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.turn())} />
@@ -142,13 +144,13 @@ function Marks({ week, together, adding }: { week: Week; together: string[][]; a
           <b>{names([person])}</b>
         </button>
       ))}
-      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.filter((id) => week.placeOf(id)).map((id) => (
+      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => placesOf(c.event).filter((id) => week.placeOf(id)).map((id) => (
         <button
           key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
-          aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
+          aria-pressed={v.event === c.event.thread} aria-label={`${titleOf(c.event)}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
         >
           <u />
-          <span><i><EventIcon event={c.event} /></i><b>{c.event.title}</b>{flagTime(c)}</span>
+          <span><i><EventIcon /></i><b>{titleOf(c.event)}</b>{flagTime(c)}</span>
         </button>
       )))}
       {adding && <div className="at drop"><u /><i>{adding === "event" ? <PartyPopper className="i" aria-hidden="true" /> : <Bookmark className="i" aria-hidden="true" />}</i></div>}
@@ -156,9 +158,9 @@ function Marks({ week, together, adding }: { week: Week; together: string[][]; a
   );
 }
 
-/** "20:00" today, "Wed 19:30" on another day, or the day alone while no time is known. */
+/** "20:00" today, "Wed 19:30" on another day and "5 Jan 19:30" on one far off, or the day alone while no time is known. */
 function flagTime(c: Coming): string {
-  const day = c.day ? weekdayOf(startOf(c.day)) : "";
+  const day = !c.day ? "" : Math.abs(c.day) < 7 ? weekdayOf(startOf(c.day)) : dayLabel(startOf(c.day));
   return [day, c.event.from ? hourMinute(beginsAt(c)) : ""].filter(Boolean).join(" ") || t("circle.today");
 }
 

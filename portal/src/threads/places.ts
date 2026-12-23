@@ -1,15 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import type { ThreadItem } from "../api/client";
 import type { MapPlace } from "../api/proposed";
-import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
+import { eventOf, placesOf } from "./event";
 
-/** Where a thread will happen: the places of its offer, or the place it is planned at. */
-export function useThreadPlaces(id: string): MapPlace[] {
-  const week = useWeek();
-  const extra = useQuery(q.threadExtra(id)).data?.payload;
-  const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
-  const offered = offer?.options.flatMap((o) => o.place ?? []) ?? [];
-  if (offered.length) return offered;
-  const planned = week?.events.find(({ event }) => event.thread === id)?.event.places ?? [];
-  return planned.flatMap((p) => week?.placeOf(p) ?? []);
+/** Where a thread will take place, as far as the viewer may see it on the map: more than one while that is open. */
+export function useThreadPlaces(thread: ThreadItem | undefined): MapPlace[] {
+  const week = useWeek(), event = thread ? eventOf(thread) : null;
+  return event ? placesOf(event).flatMap((id) => week.placeOf(id) ?? []) : [];
 }

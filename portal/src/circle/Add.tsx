@@ -2,7 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
 import { useState } from "react";
 import { proposed, type MapPlace } from "../api/proposed";
+import { sampled } from "../api/demo";
 import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import { talk } from "../conversation/state";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
@@ -13,7 +15,8 @@ import { hours, Length, type Minutes } from "../thread/Length";
 import { Held } from "../threads/ReadNotice";
 import { minuteOf, weekdayOf, writtenDay } from "../time";
 import { beginsAt, type Week } from "./data";
-import { atTime, change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
+import { change, dateOf, dayOf, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
+import { titleOf } from "./Events";
 import { metres } from "./movement";
 import { NAME, NOTE } from "./parts";
 
@@ -57,13 +60,13 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         return saved;
       });
     } else {
-      const [from, to] = time.map((m) => new Date(atTime(day, m)).toISOString()) as [string, string];
       const asked = people.filter((p) => !left.includes(p.id));
       // She is told in words alone, and cannot see the pin: a place with no name is what the person calls it and how far it is from one that has.
       const words = spoken.trim();
       const where = known ? t("add.whereAt", { place: known.name }) : near ? t("add.whereWords", { where: words, place: near.place.name, distance: distance(near.away) }) : t("add.whereAt", { place: words });
       const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: writtenDay(dateOf(day), true), from: hours(time[0]), to: hours(time[1]), where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
-      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, to, room: room.id, invited: asked.map((p) => p.id) })));
+      setTold(await act((person) => submit("/v1/intake/operations", person, { kind: "message", text, reply_to: null, about: null })));
+      void client.invalidateQueries({ queryKey: q.portalLines.queryKey });
     }
   };
 
@@ -82,7 +85,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
       <h2 tabIndex={-1}>{t("add.title")}</h2>
-      <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={(["event", "place"] as const).map((k) => ({ value: k, label: t(`add.${k}`) }))} />
+      {sampled && <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={(["event", "place"] as const).map((k) => ({ value: k, label: t(`add.${k}`) }))} />}
       <p className="small soft">{t("add.how")}</p>
       <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
         {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}
@@ -153,7 +156,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
 const minuteOn = (ms: number, day: number) => Math.round(minuteOf(ms)) + (dayOf(ms) - day) * 24 * 60;
 /** What the map already has on a day. One known only as in the morning has no time to stand at. */
 const busyOn = (week: Week, day: number) => week.events.filter((c) => c.day === day && c.event.from).map((c) => ({
-  from: minuteOn(beginsAt(c), day), to: c.event.to ? minuteOn(Date.parse(c.event.to), day) : null, name: c.event.title,
+  from: minuteOn(beginsAt(c), day), to: c.event.to ? minuteOn(Date.parse(c.event.to), day) : null, name: titleOf(c.event),
 }));
 /** What else falls in the time chosen. */
 const met = (week: Week, day: number, [from, to]: Minutes) => busyOn(week, day).find((b) => b.from < to && (b.to ?? b.from + 1) > from)?.name ?? null;

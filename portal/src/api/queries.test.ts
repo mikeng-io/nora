@@ -27,7 +27,7 @@ test("with Nora herself asked, what she does not serve yet is unavailable and ne
   const { proposed } = await asked([person("a")]);
   await expect(proposed.people()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
   await expect(proposed.looks()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
-  await expect(proposed.stop("thread-passport")).resolves.toMatchObject({ outcome: "unavailable" });
+  await expect(proposed.removePasskey("pk")).resolves.toMatchObject({ outcome: "unavailable" });
 });
 
 test("a question that Nora refuses is not asked again, and one that nobody answered is", async () => {

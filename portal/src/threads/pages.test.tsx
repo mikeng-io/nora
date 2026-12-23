@@ -5,9 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { api, type ThreadDetail } from "../api/client";
-import { proposed } from "../api/proposed";
 import { ok, page, people } from "../api/sample/common";
 import { holding } from "../api/sample/graph";
+import { offerItem } from "../api/sample/offers";
 import { sampleState } from "../api/sample/state";
 import { sampleThreads } from "../api/sample/threads";
 import { useLiveChanges } from "../shell/live";
@@ -41,6 +41,13 @@ function answers(give: (path: string, query: { cursor?: string }) => object | un
     return data ? Promise.resolve({ data, response: new Response() }) : get(path, asked);
   }) as never);
 }
+/** What is sent to Nora, answered as given, or else by the sample. */
+function acts(give?: () => unknown) {
+  const post = api.POST.bind(api) as (...asked: unknown[]) => unknown, sent: Record<string, string>[] = [];
+  vi.spyOn(api, "POST").mockImplementation(((path: string, asked: { body: Record<string, string> }) => (sent.push(asked.body), give ? give() : post(path, asked))) as never);
+  return sent;
+}
+const said = (payload: object, outcome = "complete") => ({ data: { outcome, payload }, response: new Response() });
 const LIST = "/v1/graph/threads", ONE = "/v1/graph/threads/{id}";
 const one = (thread: ThreadDetail, complete = true) => answers((path) => (path === ONE ? { ...ok(thread), from: { source: "graph", complete, failed: [] } } : undefined));
 
@@ -54,7 +61,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   sampleState.stopped.clear();
-  sampleState.picks.delete(people.you.id);
+  sampleState.picks.delete(`offer-dinner/${people.you.id}`);
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -97,21 +104,23 @@ test("what was read only in part says so, and never that there is nothing", asyn
 });
 
 test("a pick says at once what was picked and until when it can change, keeps the keyboard, and takes no second press while it is sent", async () => {
-  const pick = vi.spyOn(proposed, "pick");
+  let answer = () => {};
+  const sent = acts(() => new Promise((done) => { answer = () => { sampleState.picks.set(`offer-dinner/${people.you.id}`, "harbour"); done(said({})); }; }));
   await show(() => <ThreadsPage />);
   await sees(() => expect(button("Harbour Lane")).toBeTruthy());
   await press("Harbour Lane");
   await press("Kiln Street");
   await act(async () => button("Harbour Lane")!.focus());
+  expect(button("Harbour Lane")!.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => answer());
   await sees(() => expect(button("Harbour Lane")!.getAttribute("aria-pressed")).toBe("true"));
-  expect(pick.mock.calls).toEqual([["offer-dinner", "harbour"]]);
+  expect(sent).toMatchObject([{ kind: "pick", subject: "offer-dinner", option: "harbour" }]);
   expect(document.activeElement).toBe(button("Harbour Lane"));
   expect(box.querySelector(".ans p")!.textContent).toMatch(/^You picked Harbour Lane\./);
 });
 
 test("a question that is closed no longer waits on anybody", async () => {
-  const offer = (await proposed.offer("offer-dinner")).payload!;
-  vi.spyOn(proposed, "offer").mockResolvedValue({ outcome: "ok", when: "2020-01-01T00:00:00Z", payload: { ...offer, open_until: "2020-01-01T00:00:00Z" } });
+  answers((path) => (path === "/v1/graph/offers/{id}" ? ok({ ...offerItem("offer-dinner")!, state: "closed", can_pick: false }) : undefined));
   await show(() => <ThreadsPage />);
   await sees(() => expect(box.textContent).toContain("This question is closed."));
   const row = [...box.querySelectorAll(".threads .row")].find((r) => r.textContent!.includes("dinner"))!;
@@ -119,13 +128,13 @@ test("a question that is closed no longer waits on anybody", async () => {
 });
 
 test("stopping says what it does and is pressed once more; the end is said once, and has the keyboard", async () => {
-  const stop = vi.spyOn(proposed, "stop");
+  const sent = acts();
   await show(() => <ThreadPage id="thread-passport" />);
   await sees(() => expect(button("Stop this")).toBeTruthy());
   await press("Stop this");
   expect([box.textContent!.includes("can't be undone"), document.activeElement]).toEqual([true, button("Keep it")]);
   await press("Keep it");
-  expect([document.activeElement, stop.mock.calls]).toEqual([button("Stop this"), []]);
+  expect([document.activeElement, sent]).toEqual([button("Stop this"), []]);
   await press("Stop this");
   await press("Stop this");
   await sees(() => expect(box.querySelector(".meta [role=status]")!.textContent).toMatch(/^Stopped, /));
@@ -136,8 +145,8 @@ test("stopping says what it does and is pressed once more; the end is said once,
 });
 
 test("while a thread is being stopped it can no longer be kept", async () => {
-  let answer = (_: Awaited<ReturnType<typeof proposed.stop>>) => {};
-  vi.spyOn(proposed, "stop").mockReturnValue(new Promise((done) => { answer = done; }));
+  let answer = (_: unknown) => {};
+  acts(() => new Promise((done) => { answer = done; }));
   await show(() => <ThreadPage id="thread-passport" />);
   await sees(() => expect(button("Stop this")).toBeTruthy());
   await press("Stop this");
@@ -145,7 +154,7 @@ test("while a thread is being stopped it can no longer be kept", async () => {
   await sees(() => expect(button("Stopping…")).toBeTruthy());
   await press("Keep it");
   expect([button("Keep it")?.getAttribute("aria-disabled"), !!button("Stopping…")]).toEqual(["true", true]);
-  await act(async () => answer({ outcome: "complete" }));
+  await act(async () => answer(said({})));
   await sees(() => expect(box.querySelector(".meta [role=status]")!.textContent).toMatch(/^Stopped/));
 });
 
@@ -183,13 +192,60 @@ test("how a thread came about is told of the row it stands on", async () => {
   expect([holding(told)?.thread, holding("thread-dinner")]).toEqual(["thread-dinner", null]);
 });
 
-test("a thread whose answers cannot be asked for says nothing about them", async () => {
-  vi.spyOn(proposed, "threadExtra").mockResolvedValue({ outcome: "unavailable", when: "2026-12-20T09:00:00Z", payload: null });
-  await show(() => <><ThreadsPage /><ThreadPage id="thread-passport" /></>);
-  await sees(() => expect([titles().length, headings().includes("What it rests on")]).toEqual([6, true]));
-  expect(box.querySelector(".note")).toBeNull();
-  // Whether it may be stopped is the thread's own word, not theirs.
-  expect(button("Stop this")).toBeTruthy();
+test.each([
+  ["being_delivered", "Nora is sending something about this at this moment, so it was not stopped. Try again shortly."],
+  ["already_ended", "This had already ended."],
+  ["owed_to_no_one_person", "This is not yours alone to stop. Tell Nora what you would like changed."],
+])("a stop that is refused as %s says why and is not shown as done, and the next press is a new act", async (reason, why) => {
+  const sent = acts(() => said({ reason }, "rejected"));
+  await show(() => <ThreadPage id="thread-passport" />);
+  await sees(() => expect(button("Stop this")).toBeTruthy());
+  await press("Stop this");
+  await press("Stop this");
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBe(why));
+  expect(box.querySelector(".meta [role=status]")!.textContent).toBe("");
+  await press("Stop this");
+  await sees(() => expect(sent).toHaveLength(2));
+  expect(sent[0]).toMatchObject({ kind: "stop", unit: "unit-sample", subject: "thread-passport" });
+  expect(sent[0]!.id).not.toBe(sent[1]!.id);
+});
+
+test("why a stop was refused still stands once the thread, read again, can no longer be stopped", async () => {
+  let stoppable = true;
+  answers((path) => (path === ONE ? ok({ ...sample("thread-passport"), stoppable }) : undefined));
+  acts(() => { stoppable = false; return said({ reason: "owed_to_someone_else" }, "rejected"); });
+  await show(() => <ThreadPage id="thread-passport" />);
+  await sees(() => expect(button("Stop this")).toBeTruthy());
+  await press("Stop this");
+  await press("Stop this");
+  await sees(() => expect([button("Stop this"), box.querySelector("[role=alert]")?.textContent]).toEqual([undefined, "This is not yours alone to stop. Tell Nora what you would like changed."]));
+});
+
+test("a thread says when and where it takes place, who asked for it and who comes, and takes the viewer's own answer", async () => {
+  await show(() => <ThreadPage id="thread-football" />);
+  await sees(() => expect(headings()).toContain("Tonight, 20:00 to 22:00"));
+  expect(box.querySelector(".side")!.textContent).toMatch(/The park pitchesTheo invited youGoingMaybeCan't.*Sunday hikers will see your answer\./);
+  await press("Maybe");
+  await sees(() => expect([...box.querySelectorAll(".side li .small")].map((l) => l.textContent)).toEqual(["Going", "Going", "Maybe", "Can't"]));
+  sampleState.picks.delete(`offer-thread-football/${people.you.id}`);
+});
+
+test("where a place is still open, both are named, and one that cannot be told is no single place", async () => {
+  await show(() => <ThreadPage id="thread-dinner" />);
+  await sees(() => expect(box.querySelector(".side")!.textContent).toContain("Harbour Lane or Kiln Street, not settled yet"));
+  await act(async () => root.unmount());
+  const { event, ...dinner } = sample("thread-dinner");
+  one({ ...dinner, event: { ...event!, places: [{ id: null, name: "Harbour Lane" }, { id: null, name: null }] } });
+  await show(() => <ThreadPage id="thread-dinner" />);
+  await sees(() => expect(headings()).toContain("Wednesday, 19:30"));
+  expect(box.querySelector(".side")!.textContent).not.toContain("Harbour Lane");
+});
+
+test("a question put to others does not ask the viewer in the list", async () => {
+  answers((path) => (path === LIST ? ok(page([{ ...sample("thread-dinner"), offer: { ...offerItem("offer-dinner")!, can_pick: false } }])) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect(titles()).toHaveLength(1));
+  expect([box.querySelector(".ans"), box.textContent!.includes("Waits on you")]).toEqual([null, false]);
 });
 
 test("what comes next is parted where the group's day ends", async () => {

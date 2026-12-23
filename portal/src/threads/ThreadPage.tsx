@@ -4,11 +4,11 @@ import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { askable } from "../api/messages";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
-import { proposed } from "../api/proposed";
-import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import { CityPicture } from "../circle/CityPicture";
-import { AnswerChips, EventPeople, eventTime, useInvite } from "../circle/Events";
-import { useOffer } from "../cards/OfferChips";
+import { dated, useWeek } from "../circle/data";
+import { EventPeople, eventTime, useAskedBy, where } from "../circle/Events";
+import { OfferChips, optionName, useOffer, type Offer } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
 import { parts, t, tn, type MessageKey } from "../i18n";
 import { useNow } from "../now";
@@ -17,6 +17,7 @@ import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
+import { eventOf, type Event } from "./event";
 import { useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
@@ -33,20 +34,20 @@ const ended = (how: string) => (OUTCOME[how] ? t(OUTCOME[how]) : how);
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
   const thread = useQuery(threadQuery(id));
-  const extra = useQuery(q.threadExtra(id)).data?.payload;
   const names = useNames();
   const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
   const title = head?.text ?? t("threads.untitled");
-  const places = useThreadPlaces(id);
-  const invite = useInvite(id);
+  const places = useThreadPlaces(head), event = head ? eventOf(head) : null;
   /** Nora said that it is stopped, so that stands even before the thread is read again. */
   const [stopped, setStopped] = useState(false);
   const end = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
   const over = stopped || head?.state === "settled";
   const anchor = detail?.anchor;
+  /** She no longer names a question once it is closed. One that was read here stays, with what was picked. */
+  const asked = useRef<Offer | null>(null), offer = (asked.current = detail?.offer ?? asked.current);
   const asks = !!head && askable.thread(head) && !over, stops = !!detail?.stoppable && !over;
 
   return (
@@ -77,12 +78,12 @@ export function ThreadPage({ id }: { id: string }) {
             </span>
           </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
-          <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : "cols one"}>
+          <div className={event ? (offer && offer.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div>
-                <Sections thread={detail} offerId={extra?.offer ?? null} />
+                <Sections thread={detail} offer={offer?.kind === "invitation" && event ? null : offer} />
                 {thread.data?.from.complete === false && <p className="small soft">{t("read.partly")}</p>}
-                {(asks || anchor || stops) && <div className="acts">
+                <div className="acts">
                   {asks && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
                     <MessageCircle className="i" aria-hidden="true" />
                     {t("circle.askThis")}
@@ -91,27 +92,20 @@ export function ThreadPage({ id }: { id: string }) {
                     <Arches />
                     {t("graph.how")}
                   </Link>}
-                  {stops && <Stop id={id} done={() => setStopped(true)} />}
-                </div>}
+                  <Stop thread={detail} can={stops} done={() => setStopped(true)} />
+                </div>
               </div>
             )}
             {thread.isPending && <Waiting what={t("read.thread")} />}
-            {(invite || places.length > 0) && (
+            {event && (
               <div className="side">
                 {places.length > 0 && (
-                  <Link className="scene" to="/circle" search={invite ? { event: id } : { place: places[0]!.id }} viewTransition>
+                  <Link className="scene" to="/circle" search={event.date ? { event: id } : { place: places[0]!.id }} viewTransition>
                     <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} closest={16} margin={32} foot={places.length === 1 ? 32 : 60} />
                     <span><MapPin className="i" aria-hidden="true" />{places.length === 1 ? places[0]!.name : t("frame.openMap")}</span>
                   </Link>
                 )}
-                {invite && (
-                  <section className="blk">
-                    <h2>{invite.event.title}</h2>
-                    <p className="will-t">{eventTime(invite)}</p>
-                    {invite.invited && <AnswerChips event={invite.event} />}
-                    <EventPeople event={invite.event} />
-                  </section>
-                )}
+                <TakesPlace event={event} asked={offer?.kind === "invitation" ? offer : null} />
               </div>
             )}
           </div>
@@ -124,16 +118,34 @@ export function ThreadPage({ id }: { id: string }) {
 /** How old what Nora believes is, and how much was said since. */
 const aged = ({ asserted_at, items_since }: Pick<ThreadDetail, "asserted_at" | "items_since">) => parts([asserted_at && age(asserted_at), !!items_since && tn("thread.newSince", items_since)]);
 
+/** When and where it takes place, who asked for it and who comes. */
+function TakesPlace({ event, asked }: { event: Event; asked: Offer | null }) {
+  const week = useWeek(), day = dated(event), at = where(week, event), by = useAskedBy()(event);
+  return (
+    <section className="blk">
+      <h2>{day ? eventTime(day) : t("event.where")}</h2>
+      {at && <p>{at}</p>}
+      {by && <p className="small soft">{by}</p>}
+      {asked && (asked.can_pick || asked.mine) && <OfferChips id={asked.id} given={asked} />}
+      <EventPeople event={event} />
+    </section>
+  );
+}
+
+const REFUSED: Partial<Record<string, MessageKey>> = {
+  no_such_thread: "thread.notThere", already_ended: "thread.hadEnded", being_delivered: "thread.beingSent", owed_to_someone_else: "thread.notYours", owed_to_no_one_person: "thread.notYours",
+};
 /** Stopping cannot be undone, so it says what it does and is pressed once more. */
-function Stop({ id, done }: { id: string; done: () => void }) {
+function Stop({ thread: { id, unit }, can, done }: { thread: ThreadDetail; can: boolean; done: () => void }) {
   const client = useQueryClient();
   const [asked, setAsked] = useState<boolean | null>(null);
-  const { act, busy, failure } = useAct();
+  const { act, busy, failure } = useAct(REFUSED);
   const stop = async () => {
-    if (busy || !(await act(() => proposed.stop(id)))) return;
-    done();
-    for (const key of ["thread", "threads", "graph"]) void client.invalidateQueries({ queryKey: [key] });
+    if (busy) return;
+    if (await act((person) => submit("/v1/intake/operations", person, { kind: "stop", unit, subject: id }))) done();
+    for (const key of ["thread", "threads", "room-threads", "map", "graph"]) void client.invalidateQueries({ queryKey: [key] });
   };
+  if (!can) return failure;
   if (!asked) return <button className="b" autoFocus={asked === false} onClick={() => setAsked(true)}>{t("thread.stop")}</button>;
   return (
     <div className="leave swap">
@@ -147,7 +159,7 @@ function Stop({ id, done }: { id: string; done: () => void }) {
   );
 }
 
-function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string | null }) {
+function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null }) {
   const steps = stepsOf(thread, useNow());
   return (
     <>
@@ -159,7 +171,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
           </ol>
         </section>
       )}
-      {offerId && <OfferBlock offerId={offerId} />}
+      {offer && <OfferBlock key={offer.id} given={offer} />}
       {(steps.length > 0 || thread.state === "open") && <section className="blk">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
@@ -192,22 +204,18 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
   );
 }
 
-function OfferBlock({ offerId }: { offerId: string }) {
-  const { offer, over, busy, missing, foot, pick } = useOffer(offerId);
+function OfferBlock({ given }: { given: Offer }) {
+  const { offer, over, busy, missing, foot, pick } = useOffer(given.id, given);
   if (!offer) return missing;
   return (
     <section className="blk">
-      <h2>{offer.question}</h2>
-      <div className={offer.options.every((o) => o.place) ? "opts seen" : "opts"}>
+      <h2>{offer.question ?? t("offer.question")}</h2>
+      <div className="opts">
         {offer.options.map((o) => (
           <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} disabled={over} aria-disabled={busy} onClick={() => void pick(o.id)}>
-            {o.place && <CityPicture points={[o.place.at]} marks={[{ key: o.id, at: o.place.at }]} tilt closest={16.2} />}
             <span className="ol">
-              <span>
-                <b>{offer.mine === o.id && <Check className="i" aria-hidden="true" />}{o.label}</b>
-                <span className="small soft">{o.detail}</span>
-              </span>
-              <Avatars people={o.picked_by} />
+              <span><b>{offer.mine === o.id && <Check className="i" aria-hidden="true" />}{optionName(offer, o)}</b></span>
+              <Avatars people={o.people} />
             </span>
           </button>
         ))}

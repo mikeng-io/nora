@@ -63,12 +63,12 @@ const now = async () => new Date().toISOString();
 
 test("on another's page a row says what they answered, leaves out what they will miss, and asks the viewer nothing", async () => {
   await open("person", "person-mei");
-  await sees(() => expect(rows("Coming up")).toEqual(["Print night", "Dinner for eight"]));
-  expect(all(".li .small:not(.soft) ~ .small:not(.soft)", section("Coming up")!)).toEqual(["Made by Mei", "Going"]);
+  await sees(() => expect(rows("Coming up")).toEqual(["Print night at Mei's studio on Monday", "Find a place for Wednesday's dinner"]));
+  expect(all(".li .small:not(.soft) ~ .small:not(.soft)", section("Coming up")!)).toEqual(["Made by Mei"]);
   await act(async () => root.unmount());
   // Theo made the football, which the viewer has yet to answer.
   await open("person", "person-theo");
-  await sees(() => expect(rows("Coming up")).toContain("Football"));
+  await sees(() => expect(rows("Coming up")).toContain("Football at the park pitches tonight"));
   expect(box.querySelector("[role=group]")).toBeNull();
 });
 
@@ -169,7 +169,7 @@ const FILES = ["peak-trail.pdf", "the-view-from-the-ridge.png", "two-notes.wav"]
 test("in a room of today what is served is shown, and the rest is named once", async () => {
   await open("room", "room-hikers", { real: true });
   await sees(() => expect(rows("Documents")).toEqual(["The Peak on Sunday", ...FILES]));
-  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People, Threads, and Coming up."], [], ["Documents"], []]);
+  expect([all(".not-yet"), all(".note"), all(".blk h2"), all(".who-here")]).toEqual([["Not here yet: People."], [], ["Threads", "Coming up", "Documents"], []]);
 });
 
 test("a room's documents and files are its own by its id, whatever it is called", async () => {
@@ -204,7 +204,10 @@ test("a file of a room opens at its own page", async () => {
 });
 
 test("plans that cannot be read say so where what is coming would stand, on a room's page and a person's", async () => {
-  const unread = (m: Awaited<ReturnType<typeof modules>>) => void vi.spyOn(m.proposed, "mapEvents").mockImplementation(async () => ({ outcome: "unavailable", when: await now(), payload: null }));
+  const unread = (m: Awaited<ReturnType<typeof modules>>) => {
+    const get = m.client.api.GET.bind(m.client.api) as (...asked: unknown[]) => unknown;
+    vi.spyOn(m.client.api, "GET").mockImplementation((async (path: string, asked: { params?: { query?: { since?: string } } }) => (asked?.params?.query?.since && path === "/v1/graph/threads" ? { data: { outcome: "unavailable", when: await now(), payload: null }, response: new Response() } : get(path, asked))) as never);
+  };
   for (const [page, id] of [["room", "room-hikers"], ["person", "person-theo"]] as const) {
     await open(page, id, { before: unread });
     await sees(() => expect(all(".note.bad span")).toEqual(["Events can't be read right now."]));

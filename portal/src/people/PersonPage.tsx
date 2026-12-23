@@ -38,7 +38,7 @@ export function PersonPage({ id }: { id: string }) {
   const person = read.data?.payload ?? (unserved ? (mine ? me : threads.items.flatMap((th) => th.people).find((p) => p.id === id)) : undefined);
   const theirs = threads.items.filter((th) => th.people.some((p) => p.id === id));
   // On another's page a row says what they answered, so it asks the viewer nothing.
-  const events = week?.events.filter((c) => c.event.people.some((p) => p.person.id === id && (mine || p.answer !== "no"))) ?? [];
+  const events = week?.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no"))) ?? [];
   const places = week?.read.places.filter((p) => p.by.some((b) => b.id === id)) ?? [];
   const allRooms = rooms.data?.payload?.items ?? [];
   const members = useQueries({ queries: allRooms.map((r) => q.roomPeople(r.id)) });

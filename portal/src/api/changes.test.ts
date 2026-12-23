@@ -95,10 +95,12 @@ test("the days of the map go with whatever less may be seen, and no other notice
 });
 
 test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
-  const all = [["threads", "unit"], ["thread", "a"], ["graph"]];
+  const all = [["threads", "unit"], ["thread", "a"], ["room-threads", "unit", "r"], ["map", "events"], ["offer", "o"], ["graph"], ["draft", "d"]];
   for (const key of all) client.setQueryData(key, "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"content_changed"}' });
-  expect(all.map(stale)).toEqual([true, true, false]);
+  expect(all.map(stale)).toEqual([true, true, true, true, true, false, false]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"drafts","kind":"content_changed"}' });
+  expect(stale(["draft", "d"])).toBe(true);
 });
 
 test("notices that come faster than a read takes do not keep it from ending, and the last of them is still read", async () => {

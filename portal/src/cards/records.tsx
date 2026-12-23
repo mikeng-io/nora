@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check, CircleAlert, CircleHelp, Clock, Send } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
-import { proposed, type Draft as DraftItem, type MapPlace } from "../api/proposed";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Schemas } from "../api/client";
+import type { MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
+import { submit } from "../api/submit";
 import type { CardProps, Props } from "../blocks/blocks";
 import { Options } from "../blocks/Compare";
 import { letter } from "../blocks/Places";
@@ -17,9 +19,10 @@ import { legName } from "../circle/words";
 import { t } from "../i18n";
 import { useNow } from "../now";
 import { useAct } from "../shell/act";
+import { platformName } from "../shell/people";
 import { useRecord } from "../shell/records";
 import { clock } from "../time";
-import { Missing, OfferChips, useOffer } from "./OfferChips";
+import { inRoom, Missing, OfferChips, optionName, useOffer } from "./OfferChips";
 
 type InCard<K> = Extract<CardProps<"Map">, K>;
 
@@ -65,18 +68,20 @@ export function Moment({ at, people }: InCard<{ at: unknown }>) {
   );
 }
 
+type DraftItem = Schemas["DraftItem"];
 const STANDS = { approved: Send, sent: Check, lapsed: Clock, refused: CircleAlert, uncertain: CircleHelp };
 
 /** What became of a draft, or null while it still takes a yes. Nora may not have said yet that its time is over. */
-function became({ state, reason, open_until }: DraftItem, now: number) {
+function became({ state, reason, until }: DraftItem, now: number) {
   if (state !== "waiting") return { state, says: t(`draft.${reason ?? state}`) };
-  return Date.parse(open_until) <= now ? { state: "lapsed" as const, says: t("draft.expired") } : null;
+  return Date.parse(until) <= now ? { state: "lapsed" as const, says: t("draft.expired") } : null;
 }
 
 /** The exact words for a room, as it will hear them. Nothing is sent until they are approved, and then only these. */
 export function Draft({ props: { id } }: { props: Props<"Draft"> }) {
   const read = useQuery(q.draft(id)), client = useQueryClient(), now = useNow();
-  const { act, busy, failure } = useAct();
+  const { act, busy, failure } = useAct({ no_speaking: "act.noSpeaking", no_such_draft: "card.gone", draft_not_waiting: "draft.notWaiting" });
+  const [pressed, setPressed] = useState(false);
   const draft = read.data?.payload, end = draft && became(draft, now);
   // The button that had the keyboard goes once it was pressed.
   const said = useRef<HTMLParagraphElement>(null), owed = useRef(false);
@@ -86,25 +91,41 @@ export function Draft({ props: { id } }: { props: Props<"Draft"> }) {
     if (busy) return;
     // What became of it may be read before this answer is here.
     owed.current = true;
-    if (!(await act(() => proposed.approveDraft(id)))) owed.current = false;
-    void client.invalidateQueries({ queryKey: ["draft", id] });
+    setPressed(true);
+    await act(async (person) => {
+      const { payload, ...done } = await submit("/v1/intake/operations", person, { kind: "approval", subject: id });
+      // She says how it stands now, so the button does not come back until it is read again.
+      const state = payload?.kind === "approval" ? payload.state : null;
+      if (state) client.setQueryData(q.draft(id).queryKey, (was) => was?.payload ? { ...was, payload: { ...was.payload, state } } : was);
+      else owed.current = false;
+      return inRoom(done);
+    });
+    void client.invalidateQueries({ queryKey: ["draft"] });
   };
   const Mark = end && STANDS[end.state];
   return (
     <>
-      <p className="small soft">{draft.room ? t("talk.draftTo", { room: draft.room }) : t("draft.toUnseen")}</p>
+      <p className="small soft">{draft.room ? t("talk.draftTo", { room: draft.room.name ?? t("room.unnamedInside"), platform: platformName(draft.platform ?? "") }) : t("draft.toUnseen")}</p>
       {draft.text === null ? <p>{t("draft.unsayable")}</p> : <blockquote><b>{draft.said_as}</b>: {draft.text}</blockquote>}
       <p ref={said} role="status" tabIndex={-1} className={end ? `st ${end.state}` : "small soft"} hidden={!end && draft.text === null}>
-        {Mark && <Mark className="i" aria-hidden="true" />}<span className="swap" key={end?.state}>{end ? end.says : t("draft.until", { time: clock(draft.open_until) })}</span>
+        {Mark && <Mark className="i" aria-hidden="true" />}<span className="swap" key={end?.state}>{end ? end.says : t("draft.until", { time: clock(draft.until) })}</span>
       </p>
       {!end && draft.text !== null && (
         <button type="button" className="b pri" aria-disabled={busy} onClick={() => void send()}>
           {t(busy ? "talk.sending" : "talk.draftSend")}
         </button>
       )}
-      {failure}
+      {!(pressed && end) && failure}
+      {pressed && draft.reason === "replaced" && draft.room && <Newer room={draft.room.id} />}
     </>
   );
+}
+
+/** The words that took the place of those somebody wanted to send: nothing went out, and these need a yes of their own. */
+function Newer({ room }: { room: string }) {
+  const read = useQuery(q.drafts), draft = read.data?.payload?.items.find((d) => d.state === "waiting" && d.room?.id === room);
+  if (!draft) return read.error ? <Missing error={read.error} answered={false} what={t("read.words")} /> : null;
+  return <><b>{t("draft.newer")}</b><Draft props={{ id: draft.id }} /></>;
 }
 
 export function Open({ props: { kind, id } }: { props: Props<"Open"> }) {
@@ -119,7 +140,7 @@ export function Open({ props: { kind, id } }: { props: Props<"Open"> }) {
   );
 }
 
-export const Offer = ({ props: { id } }: { props: Props<"Offer"> }) => <OfferChips offerId={id} />;
+export const Offer = ({ props: { id } }: { props: Props<"Offer"> }) => <OfferChips id={id} />;
 
 /** An offer's options side by side. What can be picked and what it is called come from the offer; what she adds to each is hers. */
 export function OfferCompare({ offer: id, options }: CardProps<"Compare">) {
@@ -128,12 +149,13 @@ export function OfferCompare({ offer: id, options }: CardProps<"Compare">) {
   return (
     <>
       <Options
-        label={offer.question}
-        of={offer.options.map(({ id: option, label, detail }) => {
+        label={offer.question ?? t("offer.question")}
+        of={offer.options.map((o) => {
+          const option = o.id, label = optionName(offer, o);
           const hers = options.find((o) => o.id === option);
           const mine = offer.mine === option;
           return {
-            facts: [], ...hers, title: label, says: detail,
+            facts: [], ...hers, title: label,
             act: <button type="button" className={hers?.best && !offer.mine ? "b pri" : "b"} disabled={over} aria-disabled={busy} aria-pressed={mine} aria-label={t(mine ? "offer.mine" : "offer.takeOne", { option: label })} onClick={() => void pick(option)}>{mine && <Check className="i" aria-hidden="true" />}{t(mine ? "offer.yours" : "offer.take")}</button>,
           };
         })}

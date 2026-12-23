@@ -47,6 +47,11 @@ function answering({ routes }: Page, path: RegExp, answer: (url: URL, request: R
 const cannot = () => new Response(JSON.stringify({ outcome: "unavailable", when: new Date().toISOString(), payload: null }), { status: 503 });
 /** The proposed reads, with one of them failing or changed. */
 const sample = async () => ({ ...(await import("../api/sample/proposed")), ...(await import("../api/sample/days")), ...(await import("../api/client")) });
+/** Keeps what is said to Nora, each once, as she takes it. */
+const hearing = async (said: string[]) => {
+  const { api } = await import("../api/client");
+  vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { kind: string; text: string } }) => (expect(body.kind).toBe("message"), said.push(body.text), { data: { outcome: "complete", payload: null }, response: new Response() })) as never);
+};
 const quiet = (page: Page, to: Parameters<Page["moment"]["change"]>[0]) => act(async () => page.moment.change(to));
 
 beforeEach(() => {
@@ -80,9 +85,10 @@ test("with only what Nora serves today, the page shows people, Nora and the room
   expect(words()).toContain("RaviNot sharing where they are");
   expect(box.querySelector('.panel a[href="/nora"]')!.textContent).toContain("Nora");
   expect(words().match(/can't be shown here yet/g)).toEqual(["can't be shown here yet"]);
-  expect(words()).toContain("Places and plans can't be shown here yet.");
-  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 0, 1, 0, 0]);
-  expect([button("Add"), !!button("Play this day"), box.querySelectorAll(".day").length]).toEqual([undefined, true, 7]);
+  expect(words()).toContain("Places can't be shown here yet.");
+  await says("Football at the park pitches tonight");
+  expect([".note", ".kinds", ".time", ".flag", ".plc"].map((c) => box.querySelectorAll(c).length)).toEqual([0, 1, 1, 0, 0]);
+  expect([!!button("Add"), !!button("Play this day"), box.querySelectorAll(".day").length]).toEqual([true, true, 7]);
   await act(async () => page.moment.showDay(-1));
   await says("At Flat 12");
   // A link of hers may still name a moment long gone.
@@ -174,16 +180,27 @@ test("of places that were read only in part, none is said to be missing", async 
   expect([words().includes("This is not on your map."), words().match(/There is more than could be shown here\./g)?.length]).toEqual([false, 1]);
 });
 
-test("while the places are not read an event says nothing of where it is, and never a place's id", async () => {
+test("while the places are not read an event says where it is by the name Nora gave it, and never by a place's id", async () => {
   const page = await load(), { sampleProposed, Unavailable } = await sample();
   vi.spyOn(sampleProposed, "mapPlaces").mockRejectedValue(new Unavailable(new Date().toISOString()));
   await show(page);
-  await says("Football");
+  await says("The park pitches");
   await says("Your places can't be read right now.");
   expect(words()).not.toContain("place-");
   await quiet(page, { event: "thread-print" });
+  await says("Mei's studio");
   await says("Your places can't be read right now.");
   expect(words()).not.toContain("place-");
+});
+
+test("where Nora has set up no event yet, the page says how one comes, and never that something is wrong", async () => {
+  const page = await load(), back = answering(page, /^\/v1\/graph\/threads$/, () => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [], complete: true, next_cursor: null } })));
+  await show(page);
+  await says("Events stand here once Nora sets one up. Tell her what, when and where.");
+  await quiet(page, { day: 1, live: false });
+  await says("Events stand here once Nora sets one up.");
+  expect(box.querySelector(".note")).toBeNull();
+  back();
 });
 
 test("events that are hidden are left out of a day ahead and of a place, and can be shown from there", async () => {
@@ -362,8 +379,7 @@ test("an event at a spot with no name asks what it is called, and Nora is told t
   expect(["name", "where"].map((id) => box.querySelector<HTMLInputElement>(`#add-${id}`)!.maxLength)).toEqual([80, 80]);
   await type("#add-name", "Picnic");
   await type("#add-where", "the old reservoir");
-  const { sampleProposed } = await import("../api/sample/proposed");
-  vi.spyOn(sampleProposed, "addEvent").mockImplementation(async (e) => (said.push(e.text), { outcome: "complete" }));
+  await hearing(said);
   await press(button("Tell Nora"));
   await says("Nora has it");
   expect(said).toHaveLength(1);
@@ -374,9 +390,9 @@ test("an event at a spot with no name asks what it is called, and Nora is told t
 });
 
 test("what is asked for in a room names no place that only another circle keeps", async () => {
-  const page = await load(), { samplePlace, sampleProposed } = await sample();
+  const page = await load(), { samplePlace } = await sample();
   const said: string[] = [];
-  vi.spyOn(sampleProposed, "addEvent").mockImplementation(async (e) => (said.push(e.text), { outcome: "complete" }));
+  await hearing(said);
   await show(page);
   await says("Flat 12");
   await act(async () => { page.moment.startAdding("event"); page.moment.spot.set([...samplePlace("flat").at]); });
@@ -390,10 +406,10 @@ test("what is asked for in a room names no place that only another circle keeps"
 });
 
 test("on a device elsewhere the days of the bar and an hour that is picked are the group's own", async () => {
-  const page = await load(), { sampleProposed } = await import("../api/sample/proposed"), { zone } = await import("../zone");
+  const page = await load(), { zone } = await import("../zone"), { writtenDay } = await import("../time"), { dateOf } = page.moment;
   zone.set("Pacific/Kiritimati");
-  const from: string[] = [];
-  vi.spyOn(sampleProposed, "addEvent").mockImplementation(async (e) => (from.push(e.from.slice(11)), { outcome: "complete" }));
+  const said: string[] = [];
+  await hearing(said);
   await show(page);
   await says("Theo");
   await press(button("Earlier days"));
@@ -405,8 +421,7 @@ test("on a device elsewhere the days of the bar and an hour that is picked are t
   await type("#add-where", "the old reservoir");
   await press(button("Tell Nora"));
   await says("Nora has it");
-  // Seven in the evening there.
-  expect(from).toEqual(["05:00:00.000Z"]);
+  expect(said[0]).toContain(`on ${writtenDay(dateOf(1), true)} from 19:00 to 21:00`);
 });
 
 test("days older than the week are reached by an arrow, and are read only once one is opened", async () => {

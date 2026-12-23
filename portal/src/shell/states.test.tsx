@@ -74,7 +74,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
-    whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
+    whole: { late: [["This thread"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
   },
   {
     page: "the map's words", draw: () => <Panel />,
