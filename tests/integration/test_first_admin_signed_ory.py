@@ -180,7 +180,7 @@ async def test_without_the_setting_each_byte_is_as_it_was(
     start = f"HTTP/1.1\r\nHost: {at}\r\nAccept: application/json\r\n"
     assert [one.decode() for one in seen] == [
         f"GET /admin/identities/by/external/{ADMIN} {start}\r\n",
-        f"POST /relation-tuples/batch/check {start}Content-Type: application/json\r\n"
-        'Content-Length: 109\r\n\r\n{"tuples": [{"namespace": "Unit", "object": "family", '
-        '"relation": "delegate", "subject_id": "identity:ada"}]}',
+        # An access answer first reads what the last publish reached (#1563).
+        "GET /relation-tuples?page_size=500&namespace=Identity&object=grants&relation=stamp "
+        f"{start}\r\n",
     ]
