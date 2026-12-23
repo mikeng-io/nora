@@ -303,7 +303,7 @@ test("without the sample, a read that no route serves says so", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
   const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
-  await expect((q.tools.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
+  await expect((q.clients.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
   vi.unstubAllEnvs();
   vi.resetModules();
 });

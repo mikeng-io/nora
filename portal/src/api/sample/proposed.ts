@@ -1,7 +1,7 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
   Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Draft, Guess, Look, MapEvent, MapPlace,
-  Offer, Page, Passkey, Progress, Rail, Read, Skill, Stay, ThreadExtra, Together, Tool, Trip, Whole,
+  Offer, Passkey, Progress, Rail, Read, Stay, ThreadExtra, Together, Trip, Whole,
 } from "../proposed";
 import type { Node, Root } from "../../blocks/blocks";
 import type { Extras, SaidLine } from "../messages";
@@ -10,7 +10,6 @@ import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, sampleEvents, sampleGuess, samplePlace, samplePlaces, sampleRail, sampleStays, sampleTogether, sampleTrips } from "./days";
-import { sampleSkills, sampleTools } from "./herself";
 import { sampleManage } from "./manage";
 import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
@@ -34,7 +33,7 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered" } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -107,7 +106,7 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state } } : l)); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step: null } } : l)); };
 
 async function answer(said: Said, own: string) {
   const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
@@ -146,7 +145,7 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting", step: null } })];
   announce("conversation");
   void answer({ text, about, reply_to }, own);
   return { line: own, at };
@@ -319,12 +318,6 @@ export const sampleProposed = {
   },
   async roomThreads(room: string): Promise<Read<string[]>> {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
-  },
-  async tools(): Promise<Read<Page<Tool>>> {
-    return read(sampleTools());
-  },
-  async skills(unit?: string): Promise<Read<Page<Skill>>> {
-    return read(sampleSkills(unit));
   },
 
   async clients(): Promise<Read<ClientGrant[]>> {

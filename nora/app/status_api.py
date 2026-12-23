@@ -127,7 +127,8 @@ class RecordedHealthPart(BaseModel):
     id: str = Field(
         description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
         "not whether her model answers), `model` (whether it answers her), `positions` or "
-        "`activity`.")
+        "`activity`. A part that is switched off is not there, and neither is `messages` where no "
+        "chat platform has a bridge of its own.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")

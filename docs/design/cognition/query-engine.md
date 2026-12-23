@@ -78,7 +78,10 @@ chooses or widens its authority.
   ([contracts](../api/contracts.md#reading)).
 - Member passes only external and location rows. A [deed](observation.md#deeds)
   stays internal: its account, its sentence, outcome and time, is read apart under
-  the same room limits, and the deed row never leaves the read.
+  the same room limits, and the deed row never leaves the read. So does a learned
+  skill, which keeps the exposure of the deeds it was learned from: its
+  [account](../agent/skills.md#what-people-read-of-her) needs each of them, and any
+  message that taught it, to be within those limits too.
 - A member's **range** is one operation: the items, aggregates, claims and
   intentions of the rooms they may view and the roomless rows, newest first,
   within a window of time. It walks one ordered path per room and per source

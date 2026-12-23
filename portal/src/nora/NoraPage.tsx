@@ -2,8 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ChevronDown, CircleUser, MessageCircle } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Unserved } from "../api/client";
-import type { Skill, Tool } from "../api/proposed";
+import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t, tn } from "../i18n";
@@ -32,7 +31,7 @@ export function NoraPage() {
           <>
             <section className="blk">
               <h2 data-on="past">{t("nora.can")}</h2>
-              <Held read={tools} what={t("nora.can")} many={3}>{({ items }) => <Abilities tools={items} />}</Held>
+              <div data-on="hung"><Held read={tools} what={t("nora.can")} many={3}>{({ items }) => <Abilities tools={items} />}</Held></div>
             </section>
             <Learned />
             <Written />
@@ -76,10 +75,10 @@ function Hail() {
 }
 
 /** What she can do, hung on her thread. Touched, it swings; opened, it says all that it is made of, in the words Nora serves, which are English. */
-function Abilities({ tools }: { tools: Tool[] }) {
+function Abilities({ tools }: { tools: Schemas["SystemTool"][] }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <ul className="hung" data-on="hung">
+    <ul className="hung">
       {abilities(tools).map(({ id, Icon, told, tools: made }) => (
         <li key={id}>
           <button type="button" data-on="hook" aria-expanded={open === id} aria-controls={`can-${id}`} onClick={() => setOpen(open === id ? null : id)}>
@@ -100,7 +99,7 @@ function Abilities({ tools }: { tools: Tool[] }) {
 function Learned() {
   const rooms = useQuery(q.rooms), units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const reads = useQueries({ queries: units.map((u) => q.skills(u.id)) });
-  const error = rooms.error ?? reads.find((r) => r.error)?.error ?? null, waits = !error && (rooms.isPending || reads.some((r) => r.isPending));
+  const error = rooms.error ?? reads.find((r) => r.error)?.error ?? null, waits = !error && (rooms.isPending || reads.some((r) => r.isPending)), lacks = [rooms, ...reads].some((r) => r.data?.payload?.complete === false);
   const told = units.map((u, i) => ({ ...u, skills: reads[i]!.data?.payload?.items.filter((k) => k.kind === "learned") ?? [] })).filter((u) => u.skills.length);
   return (
     <section className="blk" data-on="past">
@@ -114,14 +113,14 @@ function Learned() {
           <ul className="knotted">{u.skills.map((k) => <Knotted key={k.id} skill={k} />)}</ul>
         </div>
       ))}
-      {!told.length && !waits && !error && <Nothing>{t("nora.noLearned")}</Nothing>}
-      {reads.some((r) => r.data?.payload?.complete === false) && <p className="small soft">{t("read.partly")}</p>}
+      {!told.length && !waits && !error && !lacks && <Nothing>{t("nora.noLearned")}</Nothing>}
+      {lacks && <p className="small soft">{t("read.partly")}</p>}
     </section>
   );
 }
 
 /** One skill of her own. When she uses it is what people know it by; its title is a few words that she gave it. */
-function Knotted({ skill: { when, title, state, rests_on, learned_at } }: { skill: Skill }) {
+function Knotted({ skill: { when, title, state, rests_on, learned_at } }: { skill: Schemas["SystemSkill"] }) {
   return (
     <li>
       <span className="knots" data-state={state} aria-hidden="true">{Array.from({ length: Math.min(rests_on ?? 1, 8) }, (_, i) => <i key={i} />)}</span>
@@ -144,7 +143,7 @@ const own = (id: string): id is (typeof OWN)[number] => (OWN as readonly string[
 /** The skills that were written for her, the same for everyone. */
 function Written() {
   const read = useQuery(q.skills());
-  if (read.data && !read.data.payload?.items.length) return null;
+  if (read.data && !read.data.payload?.items.length && read.data.payload?.complete !== false) return null;
   return (
     <section className="blk" data-on="past">
       <h2>{t("nora.written")}</h2>
