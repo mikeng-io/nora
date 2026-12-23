@@ -55,6 +55,9 @@ async function prove(body: Schemas["sign_in.proof.request"]): Promise<End> {
   return "away";
 }
 
+/** Whether that is being asked now, so that nothing else asks beside it. */
+export const useProving = () => asking.use() !== null;
+
 /** Asks whether it is still them, over the page that needs to know. */
 export function ProofAsked() {
   const waiting = asking.use(), leave = () => waiting?.answer(false);

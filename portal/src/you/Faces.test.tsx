@@ -16,12 +16,14 @@ vi.mock("glisse", () => ({
   Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
 }));
 
+/** What waits for an answer on a page, or says there what happened. */
+const BESIDE = ["undone", "drafts", "renewed", "leave"];
 let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
 /** The pages under the question: a full one, and what a first day shows. */
 async function open(at = "/") {
   const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
   const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
-  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />)]), history: createMemoryHistory({ initialEntries: [at] }) });
+  const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={(client = newCache())}><RouterProvider router={router as never} /></QueryClientProvider>); });
   await vi.waitFor(() => act(async () => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
   await rest();
@@ -100,7 +102,18 @@ test("a yes asks for fresh proof, and is not said before it", async () => {
   await press("Yes");
   expect(sent).toEqual(["turn_on_recognition"]);
   await vi.waitFor(() => act(async () => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()));
-  expect(card()?.textContent).toContain(t("faces.title"));
+  // One question at a time: its own waits meanwhile, and stands there again for whoever leaves the other.
+  expect(card()!.matches("[hidden]")).toBe(true);
+  await press(t("proof.leave"));
+  await vi.waitFor(() => act(async () => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])));
+  expect(sent).toEqual(["turn_on_recognition"]);
+});
+
+test.each(BESIDE)("beside .%s it is not put, sends nothing, and comes on the next page", async (what) => {
+  const go = await open(`/${what}`);
+  expect([card(), sent, localStorage.getItem("nora/faces-asked")]).toEqual([null, [], null]);
+  await go("/");
+  expect([!!card(), sent]).toEqual([true, []]);
 });
 
 test.each([["Yes", "faces.saidYes", "faces.afterYes"], ["No", "faces.saidNo", "faces.afterNo"]] as const)("after a %s it says so on that page, and goes with it", async (name, title, after) => {

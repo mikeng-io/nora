@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { t } from "../i18n";
-import { withProof } from "../shell/proof";
+import { useProving, withProof } from "../shell/proof";
 import { facesAsked, session } from "../shell/session";
 import { store } from "../shell/store";
 import { settle, useActHere } from "./keyboard";
@@ -41,8 +41,8 @@ export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean;
   );
 }
 
-/** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, and where it stands already. */
-const TAKEN = ".begins, .world, .faceq";
+/** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, and beside anything else that waits for an answer or says what happened. */
+const TAKEN = ".begins, .world, .faceq, .undone, .drafts, .renewed, .leave";
 
 /** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. */
 function useRoom() {
@@ -108,8 +108,10 @@ function Put({ stay, children }: { stay: string; children: ReactNode }) {
 }
 
 function Card({ title, label, close, children }: { title: string; label: string; close: () => void; children: ReactNode }) {
+  // It keeps its place in the page, so that the keyboard finds back to it.
+  const proving = useProving();
   return (
-    <section className="faceask" aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
+    <section className="faceask" hidden={proving} aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
       <header>
         <ScanFace className="i" aria-hidden="true" />
         <h2 id="faces-title">{title}</h2>
