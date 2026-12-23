@@ -35,12 +35,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
   const paper = usePaper([id, version, slide === undefined].join()), busy = preparing.use();
   // The name of the tab is also what a saved print is called.
   const title = shown?.title;
-  useEffect(() => {
-    if (!title) return;
-    const was = document.title;
-    document.title = `${title} · Nora`;
-    return () => { document.title = was; };
-  }, [title]);
+  useEffect(() => { if (title) document.title = `${title} · Nora`; }, [title]);
 
   const router = useRouter();
   const navigate = useNavigate();

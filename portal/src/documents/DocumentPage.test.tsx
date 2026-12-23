@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { demo } from "../api/demo";
 import * as merged from "../api/sample/merged";
 import { people } from "../api/sample/common";
-import { t } from "../i18n";
+import { setLanguage, t } from "../i18n";
 import { askAgain, present } from "../shell/session";
+import { useTab } from "../shell/tab";
 import { readingOf, type Reading } from "./address";
 // Fetched when it is first wanted, which a test should not wait for.
 import "./Deck";
@@ -16,14 +17,15 @@ import DocumentPage from "./DocumentPage";
 let box: HTMLElement, root: Root;
 /** The page at its address, over the sample's own answers. */
 async function open(address: string) {
-  const top = createRootRoute(), list = createRoute({ getParentRoute: () => top, path: "/documents", component: () => "the list" });
-  const page = createRoute({ getParentRoute: () => top, path: "/documents/$id", validateSearch: readingOf, component: () => { const { id } = page.useParams() as { id: string }; return <DocumentPage id={id} {...page.useSearch() as Reading} />; } });
+  const called = "nav.documents", top = createRootRoute({ staticData: { called: "lost.title" }, component: function All() { useTab(); return <Outlet />; } });
+  const list = createRoute({ getParentRoute: () => top, path: "/documents", staticData: { called }, component: () => "the list" });
+  const page = createRoute({ getParentRoute: () => top, path: "/documents/$id", staticData: { called }, validateSearch: readingOf, component: () => { const { id } = page.useParams() as { id: string }; return <DocumentPage key={id} id={id} {...page.useSearch() as Reading} />; } });
   const router = createRouter({ routeTree: top.addChildren([list, page]), history: createMemoryHistory({ initialEntries: ["/documents", address] }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
   let moves = 0;
   router.subscribe("onBeforeNavigate", () => { moves++; });
-  return { at: () => router.state.location.href, moves: () => moves };
+  return { at: () => router.state.location.href, moves: () => moves, go: (to: string) => act(async () => { router.history.push(to); }) };
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
 const named = (name: string, tag = "button, a") => [...box.querySelectorAll<HTMLElement>(tag)].find((e) => (e.getAttribute("aria-label") ?? e.textContent) === name)!;
@@ -46,10 +48,29 @@ beforeEach(() => {
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
-  await act(async () => { root.unmount(); demo.offline.set(false); });
+  await act(async () => { root.unmount(); demo.offline.set(false); setLanguage("en"); });
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("the tab is called by the document that is read, and by the place of any other page", async () => {
+  const { go } = await open("/documents/doc-hill");
+  await shows(() => expect(document.title).toBe("The Peak on Sunday · Nora"));
+  await go("/documents");
+  expect([box.textContent, document.title]).toEqual(["the list", "Documents · Nora"]);
+  await act(async () => setLanguage("zh-Hant-HK"));
+  expect(document.title).toBe("文件 · Nora");
+  await act(async () => setLanguage("en"));
+  // It has been read before, so it is there at once.
+  await go("/documents/doc-hill");
+  await shows(() => expect(document.title).toBe("The Peak on Sunday · Nora"));
+  // Nothing of it stays for one that is not there.
+  await go("/documents/none");
+  await shows(() => expect(title()).toBeUndefined());
+  expect(document.title).toBe("Documents · Nora");
+  await go("/nowhere");
+  expect(document.title).toBe("There is no page here · Nora");
 });
 
 test("an older version says that it is one, and leads to the one that holds now", async () => {

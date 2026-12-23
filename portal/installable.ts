@@ -29,6 +29,10 @@ export function installable(): Plugin {
     transformIndexHtml: () => [
       { tag: "link", attrs: { rel: "manifest", href: "/manifest.webmanifest" }, injectTo: "head" },
       { tag: "link", attrs: { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" }, injectTo: "head" },
+      // What a chat shows of a link to any page: that it is the portal, and nothing of what is behind it.
+      { tag: "meta", attrs: { name: "description", content: manifest.description }, injectTo: "head" },
+      ...Object.entries({ type: "website", site_name: manifest.name, title: manifest.name, description: manifest.description })
+        .map(([what, content]) => ({ tag: "meta", attrs: { property: `og:${what}`, content }, injectTo: "head" as const })),
     ],
     generateBundle(_, bundle) {
       const emit = (fileName: string, source: string | Uint8Array) => this.emitFile({ type: "asset", fileName, source });
