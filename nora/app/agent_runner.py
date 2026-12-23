@@ -58,9 +58,8 @@ def _stop_reason_of(result: Any) -> str | None:
 
 
 def _ended(result: Any, guard: ReplyGuard) -> tuple[str | None, str]:
-    """How the loop stopped, and its prose. One the guard ended over a call that kept failing
-    stopped as at the limit of its calls: the SDK's words for it are not hers."""
-    if guard.gave_up:
+    """How the loop stopped, and its prose."""
+    if guard.gave_up:  # as at the limit of its calls: the SDK's words for it are not hers
         return "limit_turns", ""
     return _stop_reason_of(result), factory.final_text(result)
 
@@ -245,6 +244,7 @@ class LiveAgentRunner:
             drafted = False
             if (not followed_up and stop_reason in _BUDGET_STOP_REASONS and not text.strip()
                     and not guard.words_unsent):
+                guard.loop_ended()
                 text = await factory.draft_from_exhausted_loop(
                     agent,
                     timeout_seconds=self._draft_timeout_seconds,

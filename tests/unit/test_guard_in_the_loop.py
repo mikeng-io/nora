@@ -22,7 +22,7 @@ HERE = "room:generated-here"
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
 
-async def _run(model: _ScriptedModel, answers: list[str], *, here: str | None = None):
+async def _run(model: _ScriptedModel, answers: list[str], *, here: str | None = None, turns: int = 8):
     """Run a turn whose `message_send` gives these answers, then says it was sent."""
     called, metrics = [], Metrics()
 
@@ -39,7 +39,7 @@ async def _run(model: _ScriptedModel, answers: list[str], *, here: str | None = 
         doctrine=_doctrine(), pre_fill=[], guard=guard, tag_message="<summons/>",
         tools=[adapt(ToolSpec(name="message_send", description="", schema={}, call=send,
                               budget=9))],
-        limits={"turns": 8, "output_tokens": 12_000, "total_tokens": 64_000},
+        limits={"turns": turns, "output_tokens": 12_000, "total_tokens": 64_000},
         ctx=_ctx(), trace_attributes={})
     return stop, text, called, metrics
 
@@ -107,3 +107,35 @@ def test_the_guard_of_a_turn_knows_its_room_by_the_id_the_prompt_shows():
     event = SimpleNamespace(cancel_tool=None, tool_use={"name": "message_send", "input": sent})
     handle.guard._before_tool(event)
     assert (event.tool_use["input"], event.cancel_tool) == ({"text": "hello"}, None)
+
+
+async def test_the_draft_still_comes_when_the_third_failure_is_also_the_last_call_allowed():
+    """The limit ends the loop before the guard can. The draft is then no call to cancel, and the
+    guard's own words never stand in for hers."""
+    model = _ScriptedModel([("tool", "message_send")] * 3 + [("text", "I could not set it.")],
+                           reply_send_input='{"text": "a"}')
+    stop, text, called, metrics = await _run(model, [REFUSED] * 9, turns=3)
+    assert (len(called), len(model.seen)) == (3, 4)
+    assert (stop, text) == ("limit_turns", "I could not set it.")
+    assert metrics.get("nora_guard_vetoes_total", rule="same-failure") == 0
+
+
+def test_calls_made_side_by_side_count_once():
+    """She saw no answer between them, so three at once are one failure and not three."""
+    guard = ReplyGuard(conversation_id="g1", budgets={"place_read": 9}, terminal=frozenset(),
+                       metrics=Metrics())
+
+    def ends_after(calls: int) -> bool:
+        """One call to the model that asks for the same thing `calls` times."""
+        before = SimpleNamespace(cancel=False, agent=None)
+        guard._before_model(before)
+        guard._after_model(SimpleNamespace(exception=None))
+        for number in range(calls):
+            guard._after_tool(SimpleNamespace(
+                tool_use={"name": "place_read", "toolUseId": str(number), "input": {"name": "a"}},
+                result={"status": "success", "content": [{"text": REFUSED}]},
+                exception=None, cancel_message=None))
+        return bool(before.cancel)
+
+    assert [ends_after(3), ends_after(3), ends_after(1), ends_after(1)] == [
+        False, False, False, True]

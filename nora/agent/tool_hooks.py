@@ -426,7 +426,6 @@ class ReplyGuard(HookProvider):
             self.cancelled_model_call = True
             return
         if self._stuck and not self.gave_up:
-            # Once: the draft that answers in its place is a model call too.
             self.gave_up = self.cancelled_model_call = True
             event.cancel = self._veto("same-failure", "One call failed three times the same way.")
             return
@@ -486,6 +485,10 @@ class ReplyGuard(HookProvider):
             self.reserve(key, ref=str(tool_use.get("toolUseId") or ""))
         except Exception:
             log.exception("ReplyGuard._before_tool raised; allowing the call")
+
+    def loop_ended(self) -> None:
+        """The next model call is the draft that answers for the loop, and is not cancelled."""
+        self._stuck = False
 
     def _count_failure(self, event: Any, name: str, tool_input: Any) -> None:
         """Say so when a call has failed twice the same way; the third time the turn ends."""
