@@ -257,7 +257,7 @@ def recorded_health_route(
                 limit=MAX_STRETCHES)
             items = tuple(InterruptionItem.model_validate({
                 "state": stretch.state, "reason": stretch.reason,
-                "from": _at(stretch.from_ms), "until": _at(stretch.until_ms),
+                "since": _at(stretch.from_ms), "until": _at(stretch.until_ms),
             }) for stretch in past.stretches)
             # What did not fit moved `covers` instead, so nothing inside it is ever missing.
             return _ok(observed_at, Page(items=items, order="newest", covers=(
