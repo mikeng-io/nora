@@ -15,7 +15,8 @@ import { Spool } from "../shell/icons";
 import { withProof } from "../shell/proof";
 import { Avatar, nameOf } from "../shell/people";
 import { useUnits } from "../threads/data";
-import { Nothing, Waiting } from "../shell/states";
+import { First } from "../shell/First";
+import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { Control } from "./Control";
@@ -59,11 +60,27 @@ function Believed() {
     <>
       <ReadNotice error={error} what={t("read.beliefs")} />
       {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
-      {answered && !units.length && <Nothing>{t("you.noBeliefs")}</Nothing>}
+      {answered && !units.length && <Unknown />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
     </>
   );
 }
+
+/** How a belief of each kind is tied, as in the graph: whole, with a hole, and an open loop. */
+const TIED = [<circle key="told" cx="20" cy="20" r="11" />, <circle key="worked" className="holed" cx="20" cy="20" r="8.5" />, <path key="guess" className="loop" d="M0 20C10 20 12 24 18 27 27 31 32 22 27 15 21 8 11 12 12 20 13 28 26 28 40 20" />];
+
+/** Nora believes nothing about them yet: how she comes to, and the three kinds of it that will stand here. */
+const Unknown = () => (
+  <First of="you" title="you.noBeliefs">
+    <p className="soft">{t("you.noBeliefsBrings")}</p>
+    <ol className="kinds-to-come">{GROUPS.map((g, i) => (
+      <li key={g.how}>
+        <svg viewBox="0 0 40 40" aria-hidden="true">{TIED[i]}</svg>
+        <h3>{t(g.title)}</h3><p className="small soft">{t(g.note)}</p>
+      </li>
+    ))}<li className="tie" aria-hidden="true" /></ol>
+  </First>
+);
 
 type Claims = Schemas["claims.list"];
 /** The list without one belief, as Nora gives it once its person called it wrong or had it forgotten. */
@@ -90,7 +107,7 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
+      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={<Unknown />}>{({ items }) => GROUPS.map((g) => {
         const held = items.filter(g.holds);
         return held.length > 0 && (
           <section className={`held ${g.how}`} key={g.title}>

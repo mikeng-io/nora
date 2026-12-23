@@ -1783,7 +1783,84 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* A thread with nothing on it, and one that was cut. */
 .nothing { display: grid; justify-items: start; gap: 12px; padding: 24px 0; } .log > .nothing { margin: auto; justify-items: center; text-align: center; }
 .leaf .paper > .nocopy { display: grid; justify-items: center; padding-top: 228px; } .nocopy svg { width: 192px; height: 72px; }
-.nothing svg { width: 96px; height: 36px; } .nothing path, .nocopy path { stroke: var(--p8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nothing:not(.begins) > svg { width: 96px; height: 36px; } .nothing:not(.begins) > svg path, .nocopy path { stroke: var(--p8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* A page before there is anything on it: what will stand there is drawn with the thread, and the ribbon behind the page begins in the drawing. */
+.begins { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); align-items: center; gap: 24px 40px; min-height: min(560px, 62dvh); padding: 8px 0 32px; }
+.begins > svg { order: 1; width: 100%; height: auto; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.begins .leafdrawn { fill: var(--raised); stroke: var(--p6); filter: drop-shadow(0 10px 22px rgb(26 33 52 / .09)); }
+.begins .bar { stroke: var(--p6); stroke-width: 9; }
+.begins .fold { stroke: var(--p6); stroke-width: 1.5; }
+.begins .cord { stroke: var(--p8); stroke-width: 2; }
+.begins .spun { stroke: var(--copper); stroke-width: 2.2; animation: spun 1.3s .1s var(--in) backwards; }
+.begins .knot, .begins .tie { fill: var(--copper); }
+.firstwords { display: grid; justify-items: start; }
+.firstwords h2 { max-width: 17ch; font-size: clamp(27px, 4.3cqw, 40px); line-height: 1.08; letter-spacing: calc(-.028em * var(--tight)); }
+.begins.begins h2:lang(zh) { max-width: 11em; line-height: 1.22; word-break: keep-all; }
+.firstwords > p { max-width: 44ch; margin-top: 14px; font-size: 16px; }
+.firstwords > .b { min-height: 48px; max-width: 100%; margin-top: 24px; padding: 6px 20px; border-radius: 24px; line-height: 1.35; white-space: normal; }
+/* Threads: the words hang on the thread, as every matter does once there is one. */
+.begins[data-of=threads] { position: relative; grid-template-columns: minmax(0, 1fr); align-items: start; min-height: 0; padding: 6px 0 110px 52px; }
+.begins[data-of=threads] h2 { max-width: 13ch; font-size: clamp(36px, 6.6cqw, 62px); line-height: 1; letter-spacing: calc(-.04em * var(--tight)); }
+.begins[data-of=threads] p { max-width: 47ch; margin-top: 22px; font-size: 17px; }
+.firstthread { position: absolute; left: 0; top: 0; bottom: 0; width: 22px; }
+.firstthread::before { content: ""; position: absolute; left: 10px; top: 30px; bottom: 0; width: 2px; background: var(--copper); transform-origin: top; animation: hangs .9s var(--in) backwards; }
+.firstthread > i { position: absolute; left: 1px; top: 22px; width: 20px; height: 20px; border-radius: 99px; background: var(--copper); box-shadow: 0 0 0 7px color-mix(in oklab, var(--copper) 16%, transparent); }
+.firstthread > .tie { top: auto; bottom: 0; left: 10px; width: 2px; height: 2px; box-shadow: none; }
+.begins .roomwall { stroke: var(--p8); stroke-width: 2; } .begins .roomwall.thin { stroke: var(--p7); stroke-width: 1.2; }
+/* You: the three kinds of belief on one thread, taut where she is sure and slack where she guesses. */
+.begins[data-of=you] { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 0; }
+.begins[data-of=you] .firstwords { justify-items: stretch; }
+.kinds-to-come { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 44px; }
+.kinds-to-come > li { position: relative; }
+.kinds-to-come > li:not(.tie)::before { content: ""; position: absolute; left: 20px; right: -48px; top: 19px; height: 2px; background: var(--copper); }
+.kinds-to-come > li:nth-child(2)::before { right: -28px; } .kinds-to-come > li:nth-child(3)::before { left: 40px; }
+.kinds-to-come svg { position: relative; display: block; width: 40px; height: 40px; margin-bottom: 14px; fill: var(--indigo); }
+.kinds-to-come .holed { fill: var(--canvas); stroke: var(--indigo); stroke-width: 5; }
+.kinds-to-come .loop { fill: none; stroke: var(--indigo); stroke-width: 2.6; }
+.kinds-to-come h3 { font-size: 17px; } .kinds-to-come p { max-width: 30ch; margin-top: 4px; }
+.kinds-to-come > .tie { position: absolute; right: -14px; top: 19px; width: 2px; height: 2px; }
+@container (max-width: 699px) {
+  /* The drawing first, then its words, and the ribbon goes back under them. */
+  .begins { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 20px; }
+  .begins > svg { order: 0; width: min(74%, 320px); justify-self: center; }
+  .begins[data-of=threads] { padding: 4px 0 72px 40px; }
+  .begins[data-of=threads] h2 { font-size: clamp(34px, 10.6cqw, 54px); } .begins[data-of=threads] h2:lang(zh) { font-size: clamp(28px, 8.4cqw, 54px); } .begins[data-of=threads] .b { padding-inline: 15px; }
+  /* The thread goes down past the three, each beside its knot. */
+  .kinds-to-come { grid-template-columns: minmax(0, 1fr); gap: 26px; margin-top: 32px; padding-bottom: 40px; }
+  .kinds-to-come > li:not(.tie) { padding-left: 56px; } .kinds-to-come svg { position: absolute; left: 0; top: -8px; } .kinds-to-come .loop { rotate: 90deg; transform-origin: center; }
+  .kinds-to-come > li:not(.tie)::before { left: 19px; right: auto; top: 12px; bottom: -38px; width: 2px; height: auto; } .kinds-to-come > li:nth-child(2)::before { bottom: -18px; } .kinds-to-come > li:nth-child(3)::before { top: 32px; bottom: -40px; }
+  .kinds-to-come p { max-width: none; } .kinds-to-come > .tie { left: 19px; right: auto; top: auto; bottom: 0; }
+}
+.mus > .begins { grid-column: 1 / -1; }
+.believed:has(.begins) ~ .more .b { background: var(--canvas); }
+/* Circle and the conversation have less room: a small drawing over the words. */
+.nothing > svg.pinned { width: 150px; height: 64px; } .nothing > .pinned circle { fill: var(--copper); }
+.nothing p + p { margin-top: 8px; }
+.nothing > svg.talked { width: 190px; height: 110px; } .nothing > .talked .yours { fill: var(--p4); } .nothing > .talked .hers { fill: var(--petal-w); stroke: var(--petal); }
+.log > .nothing h3 { max-width: 16ch; margin-inline: auto; font-size: 22px; line-height: 1.15; color: var(--ink); }
+.log > .nothing h3:lang(zh) { max-width: none; word-break: keep-all; } .log > .nothing p { margin-top: 8px; }
+.examples { display: grid; gap: 8px; margin-top: 24px; transition: opacity .24s var(--in); }
+.examples[inert] { opacity: .35; }
+.examples button { justify-self: end; max-width: 86%; padding: 9px 14px; text-align: left; border: 1px solid var(--p7); border-radius: 16px; color: var(--ink); line-height: 1.4; transition: background-color .1s var(--in), border-color .16s var(--in); }
+.examples button:hover { background: var(--p4); border-color: var(--p8); }
+/* The graph: how the cloth is read, drawn where it will lie. */
+.graph[data-first] > canvas { visibility: hidden; }
+.pattern { position: absolute; left: calc(var(--west) + 31cqw); right: calc(var(--east) + 24px); top: 72px; bottom: 40px; display: grid; place-items: center end; container-type: size; pointer-events: none; animation: enters .5s var(--in) backwards; }
+.pattern > div { position: relative; width: min(100cqw, 140.6cqh); aspect-ratio: 900 / 640; }
+.pattern svg { display: block; width: 100%; overflow: visible; fill: none; stroke-linecap: round; }
+.pattern span { position: absolute; font-size: 13px; line-height: 1.5; color: var(--soft); white-space: nowrap; } .pattern .inair { color: var(--copper-t); }
+.pattern .cloth-under { fill: var(--surface); stroke: var(--p6); stroke-width: 1.5; stroke-linejoin: round; }
+.pattern .stitches { stroke: var(--p7); stroke-width: 3; } .pattern .lit { stroke: var(--indigo); stroke-width: 4.5; }
+.pattern .rising { stroke: var(--indigo); stroke-width: 1.8; opacity: .7; animation: spun .7s .2s var(--in) backwards; } .pattern .rising.upper { animation-delay: .6s; }
+.pattern .spun { stroke: var(--copper); stroke-width: 2.6; animation: spun .8s 1s var(--in) backwards; }
+/* Beside the conversation there is room only over the title. */
+@container (min-width: 760px) and (max-width: 1500px) { .frame:not(.solo, .over) .pattern { left: calc(var(--west) + 26px); bottom: 380px; place-items: center; } }
+@container (max-width: 759px) { .pattern { left: 14px; right: 14px; top: calc(236px + var(--off)); bottom: 96px; place-items: center; } .pattern span { font-size: 12px; } .pattern .rising { stroke-width: 3; } .pattern .spun { stroke-width: 4; } }
+.pattern .tied { fill: var(--indigo); } .pattern .meant { fill: var(--canvas); stroke: var(--indigo); stroke-width: 4; } .pattern .due { fill: var(--copper); }
+@keyframes hangs { from { transform: scaleY(0); } }
+/* Dashed only while it is drawn: a line that stays so has rough edges. */
+@keyframes spun { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 
 /* looking after a unit: everyone against every room, one line of thread for each */
 .manage-page .tabs { margin-bottom: 28px; overflow-x: auto; scrollbar-width: none; }

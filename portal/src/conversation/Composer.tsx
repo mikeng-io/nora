@@ -1,4 +1,4 @@
-import { ComposerPrimitive, ThreadPrimitive, unstable_useTriggerPopoverScopeContext as usePopover, type TriggerAdapter } from "@assistant-ui/react";
+import { ComposerPrimitive, ThreadPrimitive, useAuiState, unstable_useTriggerPopoverScopeContext as usePopover, type TriggerAdapter } from "@assistant-ui/react";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
@@ -43,6 +43,8 @@ export function Composer() {
   const about = talk.about.use(), wrote = talk.wrote.use();
   const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  // Before anything was said the conversation has examples of its own.
+  const empty = useAuiState((s) => s.thread.isEmpty);
   return (
     <ComposerPrimitive.TriggerPopoverRoot>
       <ComposerPrimitive.Root className="comp">
@@ -51,7 +53,7 @@ export function Composer() {
           <Wrote />
         </ThreadPrimitive.ScrollToBottom>
         {refers && <Pointing />}
-        {me && (
+        {me && !empty && (
           <div className="sug">
             {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
           </div>

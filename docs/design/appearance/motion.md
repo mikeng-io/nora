@@ -20,7 +20,8 @@ links:
 - **One ribbon of thread lies behind the pages.** It drifts, parts around the
   pointer and moves to a new lie when the page changes, so going somewhere is
   following the thread. On the sign-in page it leaves the last knot of the story
-  and opens out; on Nora's own page it leaves her clasp. It is always behind the
+  and opens out; on Nora's own page it leaves her clasp; on an empty page it
+  begins in what is drawn there, which is drawn once and then stands still. It is always behind the
   words and faint where there are many, it says nothing the page does not say, and
   it is put away on the map, which is a world of its own.
 - **The [graph](../web/graph.md) is a world of its own too, and it is made of that ribbon.**

@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useUnits } from "../threads/data";
+import { First } from "../shell/First";
 import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { UnitChoice } from "../threads/UnitChoice";
@@ -34,8 +35,8 @@ export default function MusicPage({ unit: chosen }: { unit?: string }) {
         {!again && units.length > 1 && <UnitChoice to="/music" units={units} current={unit} />}
         <ReadNotice error={error} what={t("read.rooms")} />
         {!answered && !again && !error && <Waiting what={t("read.music")} like="page" many={4} />}
-        {answered && !unit && <Nothing>{t("threads.noRooms")}</Nothing>}
       </div>
+      {answered && !unit && <First of="rooms" title="threads.noRooms"><p className="soft">{t("threads.noRoomsBrings")}</p></First>}
       {unit && <Group key={unit.id} unit={unit.id} />}
     </div></div>
   );

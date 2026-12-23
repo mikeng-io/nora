@@ -19,6 +19,7 @@ import MusicPage from "../music/MusicPage";
 import { NoraPage } from "../nora/NoraPage";
 import { PersonPage } from "../people/PersonPage";
 import { RoomPage } from "../rooms/RoomPage";
+import { t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import StatusPage from "../status/StatusPage";
 import { ThreadPage } from "../threads/ThreadPage";
@@ -69,7 +70,7 @@ type Say = { late: string[][]; nothing: string[]; unread: string[] };
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
     page: "threads", draw: () => <ThreadsPage />,
-    whole: { late: [["Threads"]], nothing: ["Nothing is going on that Nora holds open."], unread: ["Threads"] },
+    whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Threads"] },
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
@@ -77,7 +78,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "the map's words", draw: () => <Panel />,
-    whole: { late: [["The map"]], nothing: ["Nobody and nothing is on the map yet."], unread: ["The map"] },
+    whole: { late: [["The map"]], nothing: [`${t("circle.nothing")}${t("circle.nothingPlanned")}`], unread: ["The map"] },
   },
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
@@ -96,10 +97,10 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "documents", draw: () => <DocumentsPage tab="documents" />, main: /^documents($|,search)/,
-    whole: { late: [["Documents"], SHEETS], nothing: ["No documents yet."], unread: ["Documents"] },
+    whole: { late: [["Documents"], SHEETS], nothing: ["Ask Nora to write it up, and it stays here."], unread: ["Documents"] },
     parts: { late: [SHEETS], nothing: [], unread: [] },
   },
-  { page: "files", draw: () => <DocumentsPage tab="files" />, whole: { late: [["Files"]], nothing: ["No files yet."], unread: ["Files"] } },
+  { page: "files", draw: () => <DocumentsPage tab="files" />, whole: { late: [["Files"]], nothing: ["What Nora makes as a file comes here."], unread: ["Files"] } },
   {
     page: "document", draw: () => <DocumentPage id="doc-hill" />, main: /^documents,doc-hill$/,
     whole: { late: [["This document"]], nothing: ["This document is not there for you."], unread: ["This document"] },
@@ -107,7 +108,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "you, what she believes", draw: () => <YouPage view="beliefs" show={() => {}} />,
-    whole: { late: [["What Nora believes about you"]], nothing: ["Nora holds nothing about you yet."], unread: ["What Nora believes about you"] },
+    whole: { late: [["What Nora believes about you"]], nothing: ["Nora gets to know you as you talk."], unread: ["What Nora believes about you"] },
   },
   {
     page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
@@ -129,13 +130,13 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
   {
     page: "the conversation", draw: () => <Conversation onClose={() => {}} />, main: /^portal-lines/,
-    whole: { late: [["The conversation"], ["The options"]], nothing: ["Nothing was said here yet."], unread: ["The conversation"] },
+    whole: { late: [["The conversation"], ["The options"]], nothing: ["Write to Nora as you would to anybody."], unread: ["The conversation"] },
     parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This"] },
   },
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];
-/** The side of a page that is not shown is there, but nobody sees it. */
-const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => e.textContent!.replace("Still loading: ", "").replace(cut, ""));
+/** The side of a page that is not shown is there, but nobody sees it. Where there is much to say, its heading stands for it. */
+const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => (e.querySelector("h2, h3") ?? e).textContent!.replace("Still loading: ", "").replace(cut, ""));
 const seen = () => ({ late: said(".tacked"), nothing: said(".nothing"), unread: said(".note.bad", " can't be read right now.Try again") });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 /** What stands there for each round of answers that are late, one after another. */

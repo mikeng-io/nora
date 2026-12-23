@@ -9,6 +9,7 @@ import { parts, t, tn } from "../i18n";
 import { useNow } from "../now";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
+import { Talked } from "../shell/drawings";
 import { Nothing, Waiting } from "../shell/states";
 import { atPresent, faults } from "../status/vitals";
 import { About, Composer } from "./Composer";
@@ -50,7 +51,7 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
       <ThreadPrimitive.Root className="talkin">
         <ThreadPrimitive.Viewport className="log" role="log" aria-live="off" tabIndex={0} aria-label={t("talk.label")}>
           {room.isPending && <Waiting what={t("read.talk")} like="talk" many={5} />}
-          {room.isSuccess && <ThreadPrimitive.Empty><Nothing>{t("talk.none")}</Nothing></ThreadPrimitive.Empty>}
+          {room.isSuccess && <ThreadPrimitive.Empty><Begin /></ThreadPrimitive.Empty>}
           <AuiIf condition={(s) => s.thread.hasEarlier}>
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
@@ -71,6 +72,26 @@ export default function Conversation({ onClose, away = false }: { onClose: () =>
         <Composer />
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
+  );
+}
+
+const EXAMPLES = ["talk.example.remind", "talk.example.find", "talk.example.able"] as const;
+/** Before anything was said: a few things to begin with. One that is pressed goes into the box and no further, and never in place of somebody's own words. */
+function Begin() {
+  const aui = useAui(), draft = unsent.use().draft.trim();
+  const own = !!draft && !EXAMPLES.some((key) => t(key) === draft);
+  const put = (text: string) => {
+    aui.thread.composer().setText(text);
+    document.getElementById("say")?.focus({ preventScroll: true });
+  };
+  return (
+    <Nothing drawn={<Talked />}>
+      <h3>{t("talk.none")}</h3>
+      <p className="small">{t("talk.noneApart")}</p>
+      <div className="examples" role="group" aria-label={t("talk.examples")} inert={own}>
+        {EXAMPLES.map((key) => <button key={key} type="button" onClick={() => put(t(key))}>{t(key)}</button>)}
+      </div>
+    </Nothing>
   );
 }
 

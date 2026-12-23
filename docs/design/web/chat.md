@@ -75,6 +75,12 @@ appears in it, and nothing said in it is sent there.
 A web address in what either of them said is a link, readable as it was written. The portal
 fetches nothing from it, and does not tell it where the reader came from.
 
+## Before anything was said
+
+An empty conversation says that what is said in it does not appear in the person's other
+chats, and shows a few things to begin with. They name nobody. One that is chosen goes into
+the message box and no further, and never takes the place of what somebody has typed.
+
 ## Asking about what is on screen
 
 The conversation can be opened from a thread, a person, a place, a document or a

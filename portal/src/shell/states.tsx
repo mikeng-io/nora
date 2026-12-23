@@ -25,8 +25,8 @@ const Thread = ({ d }: { d: string }) => <svg viewBox="0 0 96 36" fill="none" ar
 /** A thread that was cut. */
 export const Cut = () => <Thread d="M2 24C14 6 24 30 38 18m0 0 5-5m-5 5 7 1M94 14C82 28 72 8 58 20m0 0-5 5m5-5-7-1" />;
 
-/** Nora answered, and there is nothing: a thread with nothing on it. */
-export const Nothing = ({ children }: { children: ReactNode }) => <div className="nothing"><Thread d="M2 24C16 4 28 34 44 20S68 4 78 16s-10 16-14 6 14-14 30-8" /><div className="soft">{children}</div></div>;
+/** Nora answered, and there is nothing: a thread with nothing on it, or what else is `drawn`. A whole page that is empty is drawn large (./First.tsx). */
+export const Nothing = ({ children, drawn }: { children: ReactNode; drawn?: ReactNode }) => <div className="nothing">{drawn ?? <Thread d="M2 24C16 4 28 34 44 20S68 4 78 16s-10 16-14 6 14-14 30-8" />}<div className="soft">{children}</div></div>;
 
 /** What was asked for by its address is not there, or not for this person. */
 export const NotThere = ({ children }: { children: ReactNode }) => <div className="nothing"><Cut /><div className="soft">{children}</div></div>;

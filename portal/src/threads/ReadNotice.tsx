@@ -1,5 +1,5 @@
 import { useIsFetching, useQueryClient, type QueryFilters } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
+import { isValidElement, type ComponentProps, type ReactNode } from "react";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { t } from "../i18n";
 import { useOffline } from "../shell/online";
@@ -34,15 +34,16 @@ type Reading<T> = { data?: { payload: T | null } | undefined; error: unknown; da
 const listed = (payload: unknown) => (Array.isArray(payload) ? payload : (payload as { items?: unknown[] } | null)?.items);
 
 /** What a read holds, or why it cannot be shown, and until then its shape. That there is nothing is said only once Nora has answered so. */
-export function Held<T>({ read, what, none, like, many, children }: { read: Reading<T>; what: string; none?: string; children: (payload: T) => ReactNode } & Pick<ComponentProps<typeof Waiting>, "like" | "many">) {
+export function Held<T>({ read, what, none, like, many, children }: { read: Reading<T>; what: string; /** In a few words, or drawn where the whole page is empty. */ none?: ReactNode; children: (payload: T) => ReactNode } & Pick<ComponentProps<typeof Waiting>, "like" | "many">) {
   const payload = read.data?.payload;
-  const empty = payload === null || listed(payload)?.length === 0;
+  const partly = (payload as { complete?: boolean } | null | undefined)?.complete === false;
+  const empty = payload === null || (listed(payload)?.length === 0 && !partly);
   return (
     <>
       <ReadNotice error={read.error} what={what} shownAt={read.data ? read.dataUpdatedAt : undefined} />
       {!read.data && !read.error && <Waiting what={what} like={like} many={many} />}
-      {empty ? <Nothing>{none ?? t("read.nothing")}</Nothing> : payload && children(payload)}
-      {(payload as { complete?: boolean } | null | undefined)?.complete === false && <p className="small soft">{t("read.partly")}</p>}
+      {empty ? (isValidElement(none) ? none : <Nothing>{none ?? t("read.nothing")}</Nothing>) : payload && children(payload)}
+      {partly && <p className="small soft">{t("read.partly")}</p>}
     </>
   );
 }
