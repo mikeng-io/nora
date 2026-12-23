@@ -1,17 +1,17 @@
 import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
 import type { ManageOp } from "../api/proposed";
 import { Brand } from "../gate/Brand";
-import { parts, t, type MessageKey } from "../i18n";
-import { nameOf as personOf, platformName } from "../shell/people";
+import { listed, parts, t, type MessageKey } from "../i18n";
+import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, changeable, given, inTree, LOOKS_AFTER, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
-import { around, called, GIVEN, nameOf, partly } from "./Board";
+import { above, ALLOWS, changeable, given, inTree, LOOKS_AFTER, looksAfter, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { around, called, GIVEN, nameOf, partly, told } from "./Board";
 import { Changes } from "./Changes";
-import { ADD, REMOVE, Sure, useManage } from "./parts";
+import { Sure, toNew, useManage } from "./parts";
 
 const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: MessageKey }> = {
   manage_members: { name: "manage.keeps.members", note: "manage.keeps.membersNote" },
@@ -110,8 +110,8 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk"), items = choices.map(({ value, Icon, name }) => ({ value, label: <span title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></span> }));
   const choosing = !suspended && all.some(({ place }) => may(place, "manage_grants"));
   return (
-    <div className="person1 swap" ref={box}>
-      {!changeable && <p className="unserved small soft">{t(!anyone && places.some((p) => p.actions.includes("manage_grants")) ? "manage.notHereSay" : "manage.notHere", { add: ADD, remove: REMOVE })}</p>}
+    <div className="person1 swap" ref={box} style={anyone ? undefined : ({ "--h": hue(who) } as CSSProperties)}>
+      {!suspended && <Sum who={who} unit={unit} places={places} stands={stands} />}
       <div>
         <div className="key">
           <h3>{t("manage.where")}</h3>
@@ -169,7 +169,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
               <ul className="accounts">{member.accounts.map((a) => <li key={a.platform} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? (a.phone_ends ? t("manage.phoneEnds", { digits: a.phone_ends }) : platformName(a.platform))}</li>)}</ul>
             </section>
           )}
-          {unit.primary && unit.actions.includes("manage_grants") && <section>{kept("direct", unit, t("manage.privately"), t(me ? "manage.privatelyOwn" : "manage.privatelyNote", { name }))}</section>}
+          {unit.primary && unit.actions.includes("manage_grants") && <section className="alone">{kept("direct", unit, t("manage.privately"), t(me ? "manage.privatelyOwn" : "manage.privatelyNote", { name }))}</section>}
           {(own || within.length > 0) && (
             <section>
               <h3>{t("manage.keeps", { unit: nameOf(unit) })}</h3>
@@ -181,8 +181,29 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
           <Changes who={who} unit={unit} places={places} />
         </div>
       )}
+      {!changeable && <p className="unserved small soft">{t("manage.notHere")}{!anyone && places.some((p) => p.actions.includes("manage_grants")) && <> <button type="button" onClick={toNew}>{t("manage.notHereHow")}</button></>}</p>}
     </div>
   );
+}
+
+const SAID = ["talk", "speak", "look", "shut", "mute", "blind"] as const;
+/** With more places than this only the first is named. */
+const NAMED = 6;
+/** Where the names go in, for they are set apart: a room may be called "general". */
+const GAP = "\u0000";
+/** What was given to somebody and what they are shut out of, in a sentence each. It says what stands and not what follows from it. */
+function Sum({ who, unit, places, stands }: { who: Who; unit: Place; places: Place[]; stands: Stands }) {
+  // The rooms come first, or "all of" would be read as said of each that follows.
+  const there = places.filter((p) => !p.retired), each = [...there.filter((p) => p.kind === "room"), ...there.filter((p) => p.kind !== "room")].map((place) => ({ place, own: stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view") }));
+  const lines = SAID.flatMap((is) => [false, true].flatMap((waits) => {
+    const at = each.filter(({ own }) => own.some((s) => !s.in_force) === waits && (given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
+    const names = at.map(({ place }) => (place.kind === "room" ? told(places, place) : t("manage.sum.all", { place: nameOf(place) })));
+    return names.length ? [{ key: `${is} ${waits}`, waits, says: t(`manage.sum.${is}`, { places: GAP }), at: names.length > NAMED ? t("manage.andMore", { place: names.at(-1)!, count: names.length - 1 }) : listed(names) }] : [];
+  }));
+  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: false, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
+  // Where some of it is not theirs to read, it is not said that there is nothing.
+  if (!lines.length && places.every((p) => readable(p) && !stands(who, p.id).length)) lines.push({ key: "none", waits: false, says: t("manage.sum.none"), at: "" });
+  return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at }) => <p key={key}>{says.split(GAP)[0]}{at && <b>{at}</b>}{says.split(GAP)[1]}{waits && <span className="soft"> {t("manage.sum.waits")}</span>}</p>)}</div>;
 }
 
 /** Where what stands comes from and since when, a deny before all else, and whether it is in force. */
