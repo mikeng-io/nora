@@ -109,11 +109,8 @@ def test_the_registry_exposes_every_declared_tool():
     }
 
 def test_non_discord_catalog_omits_music_tools():
-    """Catalog-level platform filter: music verbs are Discord-only,
-    so a non-Discord room's tools never ship them (they would only ever answer
-    unavailable). The bodies still gate independently — the platform check
-    stays as the second line of defence — but this test pins the TOKEN-SAVING
-    cut.
+    """Where no group's list is served, a non-Discord room has no player, so its tools never
+    ship the music verbs: they would only ever answer unavailable, and cost prompt tokens.
 
     The filter is `ToolScope`, applied by `ToolRegistry.surface()` — the one
     builder every loop takes tools from. `build_tool_specs` builds every

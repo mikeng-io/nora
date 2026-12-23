@@ -23,7 +23,7 @@ skip and pause from their own phones, and the one that plays is not touched agai
 |---|---|---|
 | **the group's music** | holds the list and decides what sounds now and next; held by Nora, one for a unit | make a sound |
 | **the playing device** | sounds the current song, says where it is, and does what it hears back | decide the order |
-| **a remote** | shows the music and asks for changes: any signed-in page of a person in the unit | sound anything |
+| **a remote** | shows the music and asks for changes: any signed-in page of a person in the unit, or Nora when [a person asks her in a chat](#asked-for-in-a-chat) | sound anything |
 | **[track source](../voice/music.md#sources-and-streams)** | finds songs and gives their sound | keep a library |
 
 Discord's [music](../voice/music.md) is a player of its own on a voice connection. The two share
@@ -42,6 +42,23 @@ the track source and no list.
 - Only the people of the unit see or change it, and access is asked each time. To anyone else
   there is no such list, song or sound.
 - A song is known by an id of Nora's own. A person adds a song she found, never an address.
+
+## Asked for in a chat
+
+A person can ask Nora for a change where they already talk to her. She makes it in their name, by the
+same operations and the same checks as the page.
+
+- **The chat decides which player it is.** In a Discord room the music tools control
+  [the voice channel's player](../voice/music.md); in every other chat they control the list of the
+  chat's unit. So a pass never has two players to choose from.
+- A chat that belongs to no unit stands for the only unit its person is in. When there are several,
+  nothing is changed and she says to ask in the group's own chat.
+- She does it only when a person asks in that turn, never on her own.
+- What she adds is that person's song. Asked to stop, she pauses, so nobody's songs are lost.
+- **She cannot make a device sound.** While none plays, a song is still put on the list, and she says
+  that somebody has to start the music on the device it should come from.
+- How loud it is belongs to the device that plays.
+- Each change is an [act](../cognition/acts.md#the-envelope) of hers.
 
 ## The playing device
 

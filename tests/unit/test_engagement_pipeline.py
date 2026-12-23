@@ -428,7 +428,7 @@ async def test_a_spoken_tag_is_handed_the_voice_tools_and_a_typed_one_is_not():
     import dataclasses
 
     from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
-    from nora.agent.surface import DISCORD_ONLY_TOOLS
+    from nora.agent.surface import MUSIC_TOOLS
 
     seen: list = []
 
@@ -451,7 +451,7 @@ async def test_a_spoken_tag_is_handed_the_voice_tools_and_a_typed_one_is_not():
     assert seen == ["voice", None]
     assert handed[False] == HOT_TOOLS | {LOADER_TOOL}
     assert {"music_play", "music_update"} <= handed[True]
-    assert handed[True] - handed[False] <= DISCORD_ONLY_TOOLS
+    assert handed[True] - handed[False] <= MUSIC_TOOLS
 
 
 async def test_without_deferral_nothing_changes():
