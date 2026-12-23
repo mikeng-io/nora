@@ -1,5 +1,6 @@
 """Integration test: the public door over real Postgres and the pinned Keto serves `management`
-`resources`, `statements`, `subjects`, `people` and `changes`, each administrator seeing exactly their part."""
+`resources`, `statements`, `subjects`, `people` and `changes`, each administrator seeing exactly
+their part."""
 
 from __future__ import annotations
 

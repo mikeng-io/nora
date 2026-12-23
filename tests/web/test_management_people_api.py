@@ -400,8 +400,9 @@ async def test_a_cursor_for_another_question_or_naming_whom_it_does_not_find_is_
     world = await _world(tmp_path)
     client = await aiohttp_client(world.door())
     rid = await ids_of(_getter(client))
-    page = (await _getter(client)(_people(rid[FAMILY], "&limit=1"), "unitadmin"))["payload"]
+    page = (await _getter(client)(_people(rid[FAMILY], "&limit=2"), "unitadmin"))["payload"]
     cursor = page["next_cursor"]
+    assert decode_cursor(cursor)["after"] == "bob"  # who is found in the hall too
 
     def after(name: str) -> str:
         made = encode_cursor({**decode_cursor(cursor), "after": name})
@@ -514,7 +515,8 @@ async def test_no_answer_cursor_or_log_carries_a_platform_id_or_a_raw_source(
     seen = ""
     for person in ADMINS:
         for where in rid.values():
-            for path in (_people(where, "&limit=1"), _changes(where, "&limit=1")):
+            for path in (_people(where), _people(where, "&limit=1"), _changes(where),
+                         _changes(where, "&limit=1")):
                 body = await _getter(client)(path, person)
                 seen += json.dumps(body)
                 if body["payload"] and body["payload"]["next_cursor"]:

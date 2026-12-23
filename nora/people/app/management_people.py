@@ -106,9 +106,9 @@ def _accounts(
 
 
 async def _ready(people: tuple[KnownPerson, ...], sessions: SessionAuthority) -> list[bool | None]:
-    """Whether each has a passkey or a second factor; None where nobody could say. After one
-    failure the rest are not asked, so an outage costs one wait and not a page of them."""
+    """Whether each has a passkey or a second factor; None where nobody could say."""
     gate = asyncio.Semaphore(_PROOFS_AT_ONCE)
+    # After one failure the rest are not asked, so an outage costs one wait and not a page of them.
     failed = False
 
     async def one(person: KnownPerson) -> bool | None:

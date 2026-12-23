@@ -32,8 +32,8 @@ _NAMED = MANAGED_PERSON.alias("named")
 
 
 def _held(kind: str, key: str, actions: tuple[str, ...]) -> sa.CTE:
-    """Each stretch of time a row stood, under the identity its subject now is. `since` is when
-    the transaction that wrote it began, which is what the statement itself says."""
+    """Each stretch of time a row stood, under the identity its subject now is."""
+    # `since` is when the transaction that wrote the row began, as the statement itself says.
     image = _H.c.image
     subject = image["subject_id"].astext
     holder = sa.case(
