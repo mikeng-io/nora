@@ -88,8 +88,11 @@ def kratos(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Kratos]:
         shutil.copy(ORY / "kratos" / name, folder)
     certificate = provider_certificate(folder)
     with kratos_service(folder, {
-            **_shipped(), "HTTPS_PROXY": f"http://host.docker.internal:{port}",
+            **_shipped(), "HTTPS_PROXY": "http://127.0.0.1:8888",
             "SSL_CERT_FILE": f"/etc/kratos/{certificate.name}"}) as served:
+        # Kratos refuses the address some container runtimes give the host, but not its own.
+        _docker("exec", "-d", served.container, "nc", "-lk", "-p", "8888",
+                "-e", "nc", "host.docker.internal", str(port))
         yield _Kratos(served.public_url, served.admin_url, served.container, port, certificate)
 
 
@@ -411,8 +414,12 @@ async def test_a_session_whose_token_was_not_answered_is_ended(world: _World) ->
             return await super().session_token(codes) if opened[1:] else (unavailable("lost"), None)
 
     world.use(_Lost)
-    assert await world.as_account(account) == UNAVAILABLE
-    await world.sign_in.close()
+    ceremony, url = await world.begin()
+    finishing = asyncio.create_task(world.sign_in.finish(
+        "discord", ceremony=ceremony, **world.provider.approve(url, account)))
+    await asyncio.sleep(0)  # it is under way
+    await world.sign_in.close()  # the ending starts only while it is closing
+    assert (await finishing)[0].status is OutcomeStatus.UNAVAILABLE
     assert (opened[0], await world.sessions(name)) == (1, 0)
 
 
@@ -456,6 +463,8 @@ async def test_a_sign_in_cut_off_midway_leaves_no_session(world: _World) -> None
         await finishing
     await world.sign_in.close()
     assert await world.sessions(name) == 0
+    assert await world.step("provider-session", provider="discord", ceremony=ceremony, code="c",
+                            state="s") == UNAVAILABLE  # a door that closes takes no more
 
 
 async def test_a_kratos_nora_stopped_waiting_for_opens_nothing(world: _World) -> None:

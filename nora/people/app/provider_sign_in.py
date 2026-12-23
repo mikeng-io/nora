@@ -199,11 +199,14 @@ class ProviderSignIn:
     async def close(self) -> None:
         """Take no more, and let sign-ins under way end their sessions for a few seconds."""
         self._closed = True
-        if pending := tuple(self._tasks):
-            _, late = await asyncio.wait(pending, timeout=_CLOSE_SECONDS)
-            for task in late:
-                task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
+        loop = asyncio.get_running_loop()
+        until = loop.time() + _CLOSE_SECONDS
+        while self._tasks and loop.time() < until:  # one that ends may start another
+            await asyncio.wait(tuple(self._tasks), timeout=until - loop.time())
+        late = tuple(self._tasks)
+        for task in late:
+            task.cancel()
+        await asyncio.gather(*late, return_exceptions=True)
 
     async def _record(self, provider: str, session: PersonSession) -> Outcome:
         """Check the session against the binding store, and record its account when it is known."""
