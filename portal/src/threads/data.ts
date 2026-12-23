@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
+import { api, every, read, type Schemas, type ThreadDetail, type ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
@@ -61,11 +61,29 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
 
-/** What Nora will still do, soonest first, across these threads. */
+/** The row a thread stands on, by which the graph knows it. The contract does not name it yet, so until then only the sample does. */
+export const anchorOf = (thread: ThreadDetail): string | undefined => (thread as { anchor?: string }).anchor;
+
+/** Rows in the order of time, and last those that have none. */
+export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {
+  const ms = (row: T) => Date.parse(at(row) ?? "") || Infinity;
+  return [...rows].sort((a, b) => ms(a) - ms(b) || 0);
+}
+
+/** What Nora does next in a thread, soonest first: the steps that serve it, and with `own` the thread itself, which may be due too.
+    Nora gives a time that has passed where none follows; what was due then is still to be done, but no longer at that time. */
+export function stepsOf({ id, next, next_delivery_at }: Pick<ThreadItem, "id" | "next" | "next_delivery_at">, now: number) {
+  const ahead = (at: string | null) => (at && Date.parse(at) > now ? at : null), own = ahead(next_delivery_at);
+  return inTime([
+    ...(own ? [{ id, text: null, at: own, own: true }] : []),
+    ...next.map((s) => ({ id: s.id, text: s.text, at: ahead(s.next_delivery_at), own: false })),
+  ], (s) => s.at);
+}
+
+/** What Nora does at a time still to come, soonest first, across these threads. */
 export function stepsAhead(threads: ThreadItem[], now: number) {
   return threads
-    .flatMap((thread) => thread.next.map((step) => ({ id: step.id, text: step.text, thread, ms: step.next_delivery_at ? Date.parse(step.next_delivery_at) : NaN })))
-    .filter((s) => s.ms > now)
+    .flatMap((thread) => stepsOf(thread, now).flatMap((s) => (s.at ? [{ id: s.id, text: s.own ? thread.text : s.text, thread, ms: Date.parse(s.at) }] : [])))
     .sort((a, b) => a.ms - b.ms);
 }
 

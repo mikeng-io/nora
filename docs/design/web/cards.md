@@ -109,6 +109,8 @@ draft is the exact text and the room it is for.
   said. Any change makes a new draft.
 - An approval is used once and lapses with its draft. A refusal by a guard is
   reported to the asker, never worked around.
+- The card shows the words as the room hears them, with the asker's name, and what
+  became of them. One that may have arrived is never offered again.
 
 ## Why this shape
 
