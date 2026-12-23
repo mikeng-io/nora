@@ -41,7 +41,7 @@ from tests.unit.test_live_change_streams import (
 )
 
 ACCESS = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.ACCESS_CHANGED)
-                  for c in WRITTEN_COLLECTIONS)
+                  for c in ("documents", "exports", "revisions"))
 CONTENT = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.CONTENT_CHANGED)
                    for c in WRITTEN_COLLECTIONS)
 CHECK = TIMINGS.check

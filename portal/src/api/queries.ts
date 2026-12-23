@@ -43,7 +43,7 @@ export const q = {
   documentSearch: (query: string) =>
     queryOptions({
       queryKey: ["documents", "search", query],
-      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
+      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", query, room: null, cursor: null, limit: 25, state: "active" } })),
     }),
   document: (id: string) =>
     queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/files/documents/{id}", { params: { path: { id } } })) }),
