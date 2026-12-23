@@ -97,15 +97,17 @@ class SqlTranscriptHistory:
 
     async def direct_lines(
         self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+        portal: bool | None = True,
     ) -> tuple[RecordHit, ...]:
-        """Portal lines among `ids` whose address one of `owners` held, as known at `as_of_ms`,
-        through the same guarded select as `direct_rows`."""
+        """Lines among `ids` whose address one of `owners` held, as known at `as_of_ms`: of their
+        portal room, or with `portal` None of any, through the same guarded select as
+        `direct_rows`."""
         if not owners or not ids:
             return ()
         lines = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=len(ids))
         hits, _, _ = await self._query(
             lines, as_of_ms=as_of_ms, limit=len(ids), known_before=as_of_ms, owners=owners,
-            portal=True, row_ids=ids,
+            portal=portal, row_ids=ids,
         )
         return hits
 

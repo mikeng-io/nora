@@ -389,7 +389,7 @@ def public_routes(
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None,
-    offers: OfferReads | None = None, gallery: Any = None,
+    offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -407,8 +407,7 @@ def public_routes(
                 store=documents,
                 bindings=bindings,
                 named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
+                    named_viewable_rooms, topology=topology, authority=authority),
                 room_label=room_label, primary_room=primary_room,
             )
         )
@@ -471,6 +470,7 @@ def public_routes(
     )
     routes += _music_and_places(music, places, room_label, primary_room)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
+    routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
     if notifications is not None:
         routes.append(notified_devices_route(notifications))
     return tuple(routes)
@@ -753,6 +753,7 @@ def live_changes(
         holdings = HoldingChangeAudience(thread_graph(access), access)
         audiences[ChangeFeed.HOLDINGS] = holdings
         audiences[ChangeFeed.POSTS] = SharedAudience(holdings, posts_view)
+        audiences[ChangeFeed.ATTACHMENTS] = SharedAudience(holdings, media_area().attachments_view)
     if gallery is not None:
         audiences[ChangeFeed.REFERENCES] = media_area().ReferenceChangeAudience()
     if music is not None:

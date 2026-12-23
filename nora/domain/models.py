@@ -442,10 +442,15 @@ def parse_mentions_json(text: str | None) -> frozenset[str] | None:
 TAGS_EVERYONE_KEY = "tags_everyone"
 
 
+#: A NUL as JSON writes it, which Postgres reads in no JSON; a backslash before it is a word's.
+_NUL = re.compile(r"(?<!\\)((?:\\\\)*)\\u0000")
+
+
 def recorded_raw_json(message: NormalizedMessage) -> str:
     """The raw envelope as stored, with the typed tag-everyone flag beside it so a later read
     (an edit's earlier version, a window) can recover what the parser concluded."""
-    return json.dumps({**message.raw, TAGS_EVERYONE_KEY: message.tags_everyone})
+    text = json.dumps({**message.raw, TAGS_EVERYONE_KEY: message.tags_everyone})
+    return _NUL.sub(r"\1", text)
 
 
 def recorded_edit_raw_json(message: NormalizedMessage) -> str:

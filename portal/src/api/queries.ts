@@ -103,7 +103,7 @@ export const q = {
   documentSearch: (words: string, state: "active" | "archived") =>
     infiniteQueryOptions({
       queryKey: ["documents", "search", state, words],
-      queryFn: ({ pageParam: cursor }) => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, cursor, limit: 25, state } })),
+      queryFn: ({ pageParam: cursor }) => read(api.POST("/v1/files/queries", { body: { collection: "documents", words, room: null, cursor, limit: 25, state } })),
       initialPageParam: null as string | null,
       getNextPageParam: (last) => last.payload?.next_cursor ?? null,
     }),

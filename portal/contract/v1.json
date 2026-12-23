@@ -212,6 +212,106 @@
     "title": "Attached",
     "type": "object"
    },
+   "AttachmentBlob": {
+    "description": "The file's bytes. A shared room's is a download, `application/octet-stream` unless its bytes\nprove a type no browser runs, and not sent when it is a picture or a video. A direct room's is\nsent as its message in `graph` `messages` sends it, under the same key.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "key": {
+      "description": "What its bytes are read under. It grants nothing.",
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "description": "What the sender's app called it, which may be wrong; empty when unknown, or when it is no plain type.",
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "AttachmentBlob",
+    "type": "object"
+   },
+   "AttachmentItem": {
+    "description": "One file somebody sent.",
+    "properties": {
+     "blob": {
+      "$ref": "#/components/schemas/AttachmentBlob"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As its sender named it. Null when it had no name, or one that holds what nobody is shown, such as a phone number.",
+      "title": "Name"
+     },
+     "sent_at": {
+      "format": "date-time",
+      "title": "Sent At",
+      "type": "string"
+     },
+     "sent_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when Nora does not know them, or they can no longer be named."
+     },
+     "source": {
+      "description": "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not know.",
+      "discriminator": {
+       "mapping": {
+        "direct": "#/components/schemas/DirectSource",
+        "room": "#/components/schemas/RoomSource"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/RoomSource"
+       },
+       {
+        "$ref": "#/components/schemas/DirectSource"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "required": [
+     "id",
+     "sent_at",
+     "source",
+     "blob"
+    ],
+    "title": "AttachmentItem",
+    "type": "object"
+   },
    "BlobRef": {
     "description": "The bytes of a file: the key they are read or sent under, their SHA-256 in hex, their type\nand size, and how large a picture is as it is seen.",
     "properties": {
@@ -757,6 +857,21 @@
      "attestationObject"
     ],
     "title": "CreatedPasskey",
+    "type": "object"
+   },
+   "DirectSource": {
+    "description": "A direct room of the caller's own.",
+    "properties": {
+     "kind": {
+      "const": "direct",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "DirectSource",
     "type": "object"
    },
    "DocumentBlobRef": {
@@ -4167,6 +4282,45 @@
     "title": "PagePayload[AccountItem]",
     "type": "object"
    },
+   "PagePayload_AttachmentItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AttachmentItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[AttachmentItem]",
+    "type": "object"
+   },
    "PagePayload_ChangeItem_": {
     "properties": {
      "complete": {
@@ -6859,6 +7013,25 @@
     "title": "RoomSettingsItem",
     "type": "object"
    },
+   "RoomSource": {
+    "description": "The group room a file was sent in.",
+    "properties": {
+     "kind": {
+      "const": "room",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "$ref": "#/components/schemas/RoomRef"
+     }
+    },
+    "required": [
+     "kind",
+     "room"
+    ],
+    "title": "RoomSource",
+    "type": "object"
+   },
    "ScopeKind": {
     "description": "Boundary within which an API read was evaluated.",
     "enum": [
@@ -8535,13 +8708,127 @@
     "title": "ApproveDraftOperation",
     "type": "object"
    },
+   "attachments.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachmentItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[AttachmentItem]",
+    "type": "object"
+   },
+   "attachments.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_AttachmentItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[AttachmentItem]]",
+    "type": "object"
+   },
    "changes.files_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `files` changed.",
     "properties": {
      "collection": {
       "enum": [
+       "attachments",
        "documents",
+       "exports",
        "media",
        "references",
        "revisions"
@@ -9575,6 +9862,21 @@
       "maximum": 50,
       "minimum": 1,
       "type": "integer"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
      },
      "state": {
       "default": "active",
@@ -15090,6 +15392,249 @@
     "summary": "Nora API contract document"
    }
   },
+  "/v1/files/attachments": {
+   "get": {
+    "description": "The files people sent in the rooms of a unit that the caller may view now, and in the caller's own direct rooms there, newest first by when each was sent. Pictures and videos are not among them, nor are the files of a message with a timer or that opens a single time, nor one its sender took off again. A page may hold fewer than `limit` and still have a cursor. With `room`, only that room's; one the caller may not view answers like one that does not exist.",
+    "operationId": "list_attachments",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "A room's id, as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/attachments.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/attachments.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "attachments",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "attachments",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/attachments/{id}": {
+   "get": {
+    "operationId": "get_attachments",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/attachments.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/attachments.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "attachments",
+    "x-nora-contract": "files",
+    "x-nora-kind": "item",
+    "x-nora-name": "attachments",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/files/blobs/{key}": {
    "get": {
     "operationId": "get_document_blobs",
@@ -15315,6 +15860,12 @@
          "type": "string"
         }
        },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
        "ETag": {
         "description": "Quoted content hash.",
         "schema": {
@@ -15504,6 +16055,12 @@
        },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
         "schema": {
          "type": "string"
         }
@@ -15848,6 +16405,26 @@
        ],
        "title": "State",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
       }
      },
      {
@@ -16290,6 +16867,26 @@
    "get": {
     "operationId": "list_computer_exports",
     "parameters": [
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
      {
       "in": "query",
       "name": "cursor",
@@ -22127,6 +22724,12 @@
          "type": "string"
         }
        },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
        "ETag": {
         "description": "Quoted content hash.",
         "schema": {
@@ -22160,6 +22763,12 @@
        },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
         "schema": {
          "type": "string"
         }

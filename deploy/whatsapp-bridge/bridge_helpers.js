@@ -570,6 +570,30 @@ export function getMessageContent(msg) {
   return content;
 }
 
+/**
+ * Whether its sender meant the message to vanish: `disappearing` when the chat
+ * has a timer, `viewOnce` when it opens a single time. Read from the shells
+ * that `getMessageContent` takes off, and from the content's own fields.
+ */
+export function vanishingOf(msg) {
+  let content = msg?.message || {};
+  let disappearing = toNumber(msg?.ephemeralDuration) > 0;
+  let viewOnce = Boolean(msg?.key?.isViewOnce);
+  for (let i = 0; i <= 5; i++) {
+    disappearing ||= Boolean(content.ephemeralMessage)
+      || toNumber(getContextInfo(content).expiration) > 0;
+    viewOnce ||= Boolean(content.viewOnceMessage || content.viewOnceMessageV2
+      || content.viewOnceMessageV2Extension)
+      || Object.values(content).some((value) => value?.viewOnce === true);
+    const inner = (content.ephemeralMessage || content.viewOnceMessage
+      || content.viewOnceMessageV2 || content.viewOnceMessageV2Extension
+      || content.documentWithCaptionMessage || content.editedMessage)?.message;
+    if (!inner) break;
+    content = inner;
+  }
+  return { disappearing, viewOnce };
+}
+
 /** contextInfo can hang off any content value; scan rather than guess which. */
 export function getContextInfo(messageContent) {
   if (!messageContent || typeof messageContent !== 'object') return {};
@@ -792,6 +816,7 @@ export function extractMessageEvent(msg, { lidToPhone = {}, phoneToLid = {}, rec
 
   if (!text && media.length === 0 && !editOf) return null;
 
+  const { disappearing, viewOnce } = vanishingOf(msg);
   return {
     type: 'message',
     id: msg.key.id || null,
@@ -813,6 +838,9 @@ export function extractMessageEvent(msg, { lidToPhone = {}, phoneToLid = {}, rec
     tags_everyone: toNumber(contextInfo?.nonJidMentions) === 1,
     quoted,
     media,
+    // Said of every message since these two exist; an event without them did not know.
+    disappearing,
+    view_once: viewOnce,
     edit_of: editOf,
   };
 }

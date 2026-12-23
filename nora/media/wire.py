@@ -394,6 +394,22 @@ def gallery(
                      identity_ids=references.identity_ids)))
 
 
+def attachments(
+    engine, *, rooms, ids, people, line_keys, primary_room, room_label, screen, blobs,
+) -> Any:
+    """The reads of the files people sent, for the public door: `rooms` is one person's access
+    and `ids` every id of theirs, `people` who may be named, `line_keys` what a person is shown of
+    their own direct lines."""
+    from nora.media.adapters.attachment_store import SqlAttachments
+    from nora.media.app.attachments import AttachmentReads, Authority
+
+    return AttachmentReads(
+        store=SqlAttachments(engine), screen=screen, blobs=blobs,
+        authority=Authority(
+            rooms=rooms, ids=ids, people=people, line_keys=line_keys,
+            primary_room=primary_room, room_label=room_label))
+
+
 def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:
     """The loop beside Nora that has small copies made (only while `making`) and deletes them;
     None without bytes."""

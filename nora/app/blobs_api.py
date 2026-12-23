@@ -61,13 +61,13 @@ def public_blobs(
     music: DoorMusic | None = None,
     line_files: LineFileReads | None = None,
     card_pictures: CardPictureReads | None = None,
-    uploads: Any = None, gallery: Any = None,
+    uploads: Any = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners, and what `files` takes
     in."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
     owners = (documents, topology, authority, blobs, exports, line_files, card_pictures, uploads,
-              gallery)
+              gallery, attachments)
     if not any(dep is not None for dep in owners):
         return sounds
     if documents is None or topology is None or authority is None:
@@ -89,6 +89,9 @@ def public_blobs(
     if gallery is not None:
         media = media_area()
         others.append((media.is_media_blob_key, media.media_blob_route(gallery.reads)))
+    if attachments is not None:
+        media = media_area()
+        others.append((media.is_attachment_blob_key, media.attachment_blob_route(attachments)))
     route = _files_blobs(route, *others) if others else route
     if uploads is not None:
         route = replace(route, upload=media_area().file_upload(

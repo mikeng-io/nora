@@ -49,7 +49,8 @@ class Change:
             raise ValueError("a change's collections and scope are non-empty strings")
 
 
-FilesCollection = Literal["documents", "revisions"]
+FilesCollection = Literal["documents", "exports", "revisions"]
+AttachmentsCollection = Literal["attachments"]
 PostsCollection = Literal["media"]
 ReferencesCollection = Literal["references"]
 LinesCollection = Literal["messages"]
@@ -72,6 +73,7 @@ class ChangeFeed(StrEnum):
 
     FILES = ContractName.FILES.value
     POSTS = "files.media"
+    ATTACHMENTS = "files.attachments"
     REFERENCES = "files.references"
     LINES = ContractName.GRAPH.value
     DRAFTS = "graph.drafts"
@@ -138,6 +140,10 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.POSTS: ChangeShape(
         ContractName.FILES, frozenset(get_args(PostsCollection)), range(1, 2),
         frozenset(ChangeKind)),
+    # A unit, with a group room's platform and id or the holder of a direct one.
+    ChangeFeed.ATTACHMENTS: ChangeShape(
+        ContractName.FILES, frozenset(get_args(AttachmentsCollection)), range(2, 4),
+        frozenset(ChangeKind)),
     ChangeFeed.REFERENCES: ChangeShape(
         ContractName.FILES, frozenset(get_args(ReferencesCollection)), range(1, 2)),
     ChangeFeed.LINES: ChangeShape(
@@ -198,6 +204,11 @@ def management_notice(
 def draft_change(asker: str) -> Change:
     """The change a new or changed draft publishes; whoever asked for it is the scope."""
     return Change(ContractName.GRAPH, ("drafts",), (asker,))
+
+
+def export_change(platform: str, conversation_id: str) -> Change:
+    """The change a file Nora's computer sent in a room publishes."""
+    return Change(ContractName.FILES, ("exports",), (platform, conversation_id))
 
 
 def media_changed(unit: str) -> Change:

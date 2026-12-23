@@ -85,7 +85,9 @@ Attachments are downloaded into custody before the event is journaled. A voice
 note's native flag can admit an engagement occasion even when transcription
 fails, but the reply then says the content is unavailable instead of answering
 an imagined transcript. Contact cards are reduced to bounded fields and no
-shadow media archive is kept.
+shadow media archive is kept. A message's event says whether its sender
+meant it to vanish, by a timer or by opening a single time; one from before the
+bridge said so leaves that unknown.
 
 Reactions, edits, withdrawals, polls, contacts, scheduled events, pins,
 membership and room metadata enter as typed events
