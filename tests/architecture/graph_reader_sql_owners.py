@@ -118,8 +118,8 @@ ENGINE_SQL_OWNERS = (
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
     # whose it is and when, and shows nothing by itself. No row goes to a model.
     | {("nora.memory.adapters.query_engine_days", name)
-       for name in ("_computed", "_place", "_episodes", "_trip", "SqlPastDays.episodes",
-                    "SqlPastDays.trip")}
+       for name in ("_computed", "_place", "_episodes", "_trip", "_recorded",
+                    "SqlPastDays.episodes", "SqlPastDays.readings", "SqlPastDays.trip")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {
