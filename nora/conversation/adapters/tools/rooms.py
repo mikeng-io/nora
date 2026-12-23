@@ -4,7 +4,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal, get_args
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.egress import mask_coordinates
@@ -40,9 +40,7 @@ from nora.domain.lineage import (
 )
 from nora.domain.lineage import message as message_lineage
 from nora.domain.observations import (
-    OBJECT_KINDS,
     UNSUPPORTED_KINDS,
-    ObjectKind,
     SourceEvent,
     SourceScope,
     coverage_label,
@@ -56,6 +54,12 @@ from nora.domain.turn_record import DisclosureRequirement
 from nora.memory import PointerKind, ReadingRoom, remember_internal, remember_kept_here
 
 log = logging.getLogger("nora.tools")
+
+#: What a platform records of a room, as `observation_query` reads it. An offer is not among them:
+#: Nora reads it, and who picked what, from the graph.
+RecordedKind = Literal[
+    "reaction", "message_metadata", "poll", "room", "membership", "pin", "artifact",
+]
 
 _PROFILE_NOTES = {
     "nothing_found": "No profile claims were found for this room.",
@@ -305,7 +309,7 @@ def _make_observation_query(deps):
     bound_conversation_id = deps.bound_conversation_id
 
     async def observation_query(
-        kind: ObjectKind | None = None,
+        kind: RecordedKind | None = None,
         object: str | None = None, history: bool = False, at_id: int | None = None,
     ) -> dict:
         """Read recorded room objects when someone asks what changed or what was true earlier.
@@ -322,7 +326,7 @@ def _make_observation_query(deps):
         """
         if object is not None:
             object_kind, _ = parse_handle(object)
-            if object_kind in OBJECT_KINDS and (kind is None or kind == object_kind):
+            if object_kind in get_args(RecordedKind) and (kind is None or kind == object_kind):
                 return await object_query(object_kind, object, history, at_id)
             _record(metrics, "observation_query", "nothing_found", reason="handle")
             return {"status": "nothing_found", "note": "No recorded object has that handle here."}

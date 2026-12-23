@@ -12,6 +12,7 @@ from nora.domain.observations import Observation, SourceScope
 from nora.domain.offers import ANSWERED, INVITATION, OfferPayload, offer_problem
 from nora.domain.time_text import read_time
 from nora.memory.adapters.tools.intentions import _parse_commit, submit_operations
+from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 
 log = logging.getLogger("nora.tools")
@@ -85,10 +86,20 @@ def _make_offer_create(deps):
                   if options else INVITATION)
         if problem := offer_problem(question, [label for _, label in labels], people):
             return _refused(problem)
+        if not relay.may_show(
+            (question, *(label for _, label in labels)), platform=deps.room.platform,
+            conversation_id=deps.conversation_id,
+            asked=deps.message.body if deps.message is not None else "",
+        ):
+            return _refused("There is something in those words this room may not hear.")
         now, closes = deps.now_fn(), read_time(until, end_of_day=True)
         if until is not None and (closes is None or not now < closes <= now + OPEN_AT_MOST):
             return _refused("Give until as a time within the next 30 days.")
         try:
+            if replaces and not await admission.waits_on_offer(
+                unit, resolve_graph_handle(replaces),
+            ):
+                return _refused("replaces takes the intention an open offer opened.")
             asked = await _asked(people)
         except AdmissionUnavailableError:
             return {"status": "unavailable", "note": _UNAVAILABLE}

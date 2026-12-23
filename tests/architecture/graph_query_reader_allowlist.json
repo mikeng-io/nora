@@ -406,9 +406,9 @@
   {
     "module": "nora.conversation.adapters.picks_store",
     "symbol": "_find",
-    "fingerprint": "9af2b6e12ca86ab15712",
+    "fingerprint": "626d8699605d7c79a57c",
     "count": 1,
-    "owner": "28eb8af6a87064417f03",
+    "owner": "573a202ffd18083d7e4c",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reads one person's own visible pick by its operation id, with the offer it was made on; returns their own option and its time."
@@ -5306,42 +5306,52 @@
   {
     "module": "nora.memory.adapters.offer_holder",
     "symbol": "SqlOfferHolders.holder",
-    "fingerprint": "342dd8813c66a03366ca",
+    "fingerprint": "44b2d90bed4ac47115c3",
     "count": 1,
-    "owner": "89dfaa7968962b1035dc",
+    "owner": "c796e9cea332bb1e3456",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Runs the holder selection for one offer; returns one intention id, which the member read then admits or not."
+    "proof": "Runs the holder selection for one offer; returns its unit and one intention id, which the member read then admits or not."
   },
   {
     "module": "nora.memory.adapters.offer_holder",
     "symbol": "SqlOfferHolders.waiting",
-    "fingerprint": "9c0b7d253bd07e33a935",
+    "fingerprint": "ac380cb424db52bd9992",
     "count": 1,
-    "owner": "f70cf3999510c8c05dcd",
+    "owner": "4fe79ec582bf72bbaee9",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Lists the visible open intentions of one unit that wait on a predicate, bounded; returns pairs of ids, which the member read then admits or not."
+    "proof": "Lists the visible open intentions of one unit that wait on an offer; returns pairs of ids with the offer's closing time, which the member read then admits or not."
   },
   {
     "module": "nora.memory.adapters.offer_holder",
     "symbol": "_holder",
-    "fingerprint": "2a0d7a234061f50b10a8",
+    "fingerprint": "0c8885a29e83523a3857",
     "count": 1,
-    "owner": "3de9d9f775e29ce86d85",
+    "owner": "4c9acd170bda0456b1fe",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Selects the id and state of the visible intention of one unit that waits for one offer."
+    "proof": "Selects the unit, id and state of the visible intention that waits for one offer."
   },
   {
     "module": "nora.memory.adapters.offer_holder",
     "symbol": "hold_open",
-    "fingerprint": "b9cafe93cc2e5ad1d057",
+    "fingerprint": "1162fc4162580a5405e8",
     "count": 1,
-    "owner": "325ead0c5a89cb013398",
+    "owner": "b903766786c03fc0fed8",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Share-locks that row inside a pick's transaction; returns whether it is open."
+  },
+  {
+    "module": "nora.memory.adapters.offer_holder",
+    "symbol": "waits_on_offer",
+    "fingerprint": "b5347e19cc093d740ede",
+    "count": 1,
+    "owner": "69b0f98c2a4afa0534f5",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Tests one visible open intention by exact unit and id; returns whether it waits on an offer."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

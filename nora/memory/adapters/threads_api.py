@@ -35,7 +35,7 @@ from nora.memory.app.api_reads import (
     TextScreen,
     now_utc,
 )
-from nora.memory.app.offers import OfferReads, closes_first
+from nora.memory.app.offers import OfferReads
 from nora.memory.app.threads import (
     ClaimState,
     MemberAccess,
@@ -119,8 +119,8 @@ class ThreadItem(BaseModel):
     changed_at: datetime
     ending: str | None = None
     ended_at: datetime | None = None
-    #: The open offer it or one of its next steps waits for: one the caller has still to answer
-    #: before any other, then the one that closes first.
+    #: The open offer about it or a step below it: one the caller has still to answer before any
+    #: other, then the one that closes first.
     offer: OfferItem | None = None
 
 
@@ -173,31 +173,20 @@ def _to_detail(shown: ShownThread) -> ThreadDetail:
     )
 
 
-def _waiting(thread: ShownThread) -> frozenset[str]:
-    """The intentions an offer on this thread could wait in: its anchor and its next steps."""
-    address = parse_address(thread.id)
-    return frozenset({*((address[1],) if address else ()), *(step.id for step in thread.next)})
-
-
 async def _with_offers(
     offers: OfferReads | None, viewer: str, read: Read[Any], shown: Sequence[ShownThread],
 ) -> tuple[Read[Any], Mapping[str, OfferItem]]:
     """The open offer of each thread by its id; a read that cannot tell them is unavailable."""
     if offers is None or not shown:
         return read, {}
-    wanted = {thread.id: _waiting(thread) for thread in shown}
+    anchors = {address[1]: thread.id for thread in shown if (address := parse_address(thread.id))}
     try:
-        found = await offers.open_for(
-            viewer, shown[0].unit, frozenset[str]().union(*wanted.values()))
+        found = await offers.on_threads(viewer, shown[0].unit, anchors)
     except Exception as exc:  # noqa: BLE001 — fail closed; never log unit, viewer or text
         log.error("thread offers failed: error=%s", type(exc).__name__)
         return replace(read, outcome=ReadOutcome.UNAVAILABLE, payload=None, complete=False,
                        failed_sources=("graph.offers",)), {}
-    mine = {thread: [found[key] for key in keys if key in found]
-            for thread, keys in wanted.items()}
-    return read, {thread: offer_item(min(held, key=lambda offer: (
-        not offer.can_pick or offer.mine is not None, *closes_first(offer))))
-        for thread, held in mine.items() if held}
+    return read, {anchors[anchor]: offer_item(offer) for anchor, offer in found.items()}
 
 
 def threads_route(

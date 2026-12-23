@@ -7,6 +7,7 @@ named with why it cannot page, so a new route fails this test until someone plac
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,14 +15,17 @@ from typing import Any
 from uuid import uuid4
 
 from nora.app.api import private_routes, public_routes
+from nora.app.public_door import may_speak
 from nora.conversation.app.drafts import DraftReads
 from nora.conversation.domain.drafts import Draft, DraftRoom
+from nora.memory import OfferReads, SqlOfferHolders
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, make_door
-from tests.infra.test_graph_threads import A, _Graph, _reads
+from tests.infra.test_graph_threads import A, _Bindings, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
+from tests.infra.test_offers import Offers
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 from tests.unit.test_direct_transcript_reads import FakeDirectAccess, hit
 from tests.web.test_computer_exports_api_v1 import PDF, _Files
@@ -50,7 +54,6 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
     ("music", "lists"): "a unit has one list",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
-    ("graph", "offers"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
 }
 
@@ -217,6 +220,24 @@ async def _drafts(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+async def _offers(env: dict[str, Any]) -> list[Page]:
+    offers, graph = Offers(env["world"]), _Graph(env["scenario"])
+    matter = await env["world"].intention(env["room"], content="Plan the generated dinner")
+    for n in range(3):
+        made = await offers.put([A], matter=matter, question=f"Generated question {n}?")
+        assert made["status"] == "ok", made
+    reads = OfferReads(
+        graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
+        screen=lambda _text: None, holders=SqlOfferHolders(offers.engine), clock=offers.clock,
+        taken=True, may_speak=functools.partial(may_speak, offers))
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_offers(A, unit=UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
@@ -225,6 +246,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("graph", "drafts"): _drafts,
+    ("graph", "offers"): _offers,
     ("music", "songs"): _songs,
     ("management", "resources"): _resources,
     ("management", "statements"): _statements,

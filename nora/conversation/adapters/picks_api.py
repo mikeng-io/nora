@@ -21,12 +21,14 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
-from nora.memory import thread_address
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+SUBJECT_MAX_LENGTH = 128
 
 
 class PickOptionOperation(BaseModel):
@@ -37,7 +39,7 @@ class PickOptionOperation(BaseModel):
 
     id: UUID
     kind: Literal["pick"]
-    subject: Annotated[str, Field(min_length=1, max_length=512)]
+    subject: Annotated[str, Field(min_length=1, max_length=SUBJECT_MAX_LENGTH)]
     option: Annotated[str, Field(min_length=1, max_length=64)]
 
 
@@ -67,13 +69,13 @@ def _person(caller: Any) -> str:
 
 
 def pick_operations_route(
-    *, picks: Picks, see: SeeOffer, access: DirectAccess,
+    *, picks: Picks, see: SeeOffer, access: DirectAccess, taken: bool,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `pick` on `POST /v1/intake/operations` and its read-back. `see` answers whether
-    the actor may see the offer's matter."""
+    the actor may see the offer's matter, `taken` whether a running Nora acts on picks."""
     operations = PickOperations(
-        picks=picks, see=see, access=access, address=thread_address, clock=clock)
+        picks=picks, see=see, access=access, taken=taken, clock=clock)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[PickOperationItem]:
         body = request.payload

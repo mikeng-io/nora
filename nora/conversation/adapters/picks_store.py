@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.conversation.domain.picks import NewPick, PickRejection, RecordedPick
+from nora.domain.graph_stimuli import PICK_EVENT
 from nora.domain.observations import (
     OBSERVATION_CONTRACT,
     Observation,
@@ -45,7 +46,7 @@ async def _find(
     conn: AsyncConnection, actors: frozenset[str], operation_id: UUID,
 ) -> RecordedPick | None:
     row = (await conn.execute(sa.select(
-        _HEAD.unit, _HEAD.graph_id, _OBS.payload, _OBS.recorded_at,
+        _HEAD.graph_id, _OBS.payload, _OBS.recorded_at,
     ).join(PLATFORM_OBJECT_STATE, sa.and_(
         _HEAD.source_kind == _OBS.source_kind, _HEAD.object_ref == _OBS.object_ref,
         _HEAD.unit == _OBS.unit,
@@ -54,7 +55,7 @@ async def _find(
         _OBS.actor_id.in_(sorted(actors)), graph_visible(PLATFORM_OBSERVATION),
     ).limit(1))).one_or_none()
     return None if row is None else RecordedPick(
-        row.unit, row.graph_id, OfferPayload.from_dict(row.payload).picked, row.recorded_at)
+        row.graph_id, OfferPayload.from_dict(row.payload).picked, row.recorded_at)
 
 
 class SqlPicks:
@@ -82,7 +83,7 @@ class SqlPicks:
             scope = SourceScope(
                 head["platform"], head["account_key"], head["conversation_id"], head["thread"])
             await self._heads.begin_room_write(conn, scope, pick.unit)
-            waiting = await hold_open(conn, pick.unit, pick.offer)
+            waiting = await hold_open(conn, pick.offer)
             head = await _head(conn, pick.unit, pick.offer)
             if head is None:
                 return "no_such_offer"
@@ -104,7 +105,8 @@ class SqlPicks:
             return "no_such_option"
         observation = Observation(
             object_kind="offer", scope=scope, object_ref=head["object_ref"], operation="revise",
-            payload=OfferPayload(asked=pick.asked_as, picked=pick.option, label=label),
+            payload=OfferPayload(question=state["question"], asked=pick.asked_as,
+                                 picked=pick.option, label=label),
             actor_id=pick.actor, actor_status="known", occurred_ms=now_ms, received_ms=now_ms,
             time_quality="upstream")
         digest = hashlib.sha256(f"pick:{pick.actor}:{operation_id}".encode()).hexdigest()
@@ -115,7 +117,7 @@ class SqlPicks:
                 operation="revise", actor_id=pick.actor, actor_status="known",
                 occurred_ms=now_ms, received_ms=now_ms, time_quality="upstream",
                 payload=observation.payload.to_dict(), coverage=observation.coverage.to_dict(),
-            ), platform=scope.platform, event_kind="offer", unit=pick.unit,
+            ), platform=scope.platform, event_kind=PICK_EVENT, unit=pick.unit,
             room=scope.conversation_id, occurred_at=now, identities=(pick.actor,))
         await self._heads.apply(conn, StoredObservation(
             id=int(row_id), event_id=str(operation_id), source_digest=digest,

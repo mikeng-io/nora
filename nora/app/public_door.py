@@ -144,8 +144,8 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     drafts: SqlDrafts
-    #: Whether a Nora on this database says approved drafts.
-    drafts_sent: bool
+    #: Whether a Nora on this database makes drafts and offers and acts on their answers.
+    cards_on: bool
     offer_holders: OfferHolders
     picks: Picks
     music: Any = None
@@ -354,7 +354,7 @@ def _parts(
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
-        drafts=SqlDrafts(engine), drafts_sent=cfg.cards.enabled,
+        drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
             engine, member_units=access.member_units,
@@ -395,7 +395,8 @@ def public_door(parts: DoorParts) -> web.Application:
     offers = OfferReads(
         graph=parts.thread_graph(viewer_access), bindings=managed.bindings,
         viewer_access=viewer_access, screen=parts.screen, holders=parts.offer_holders,
-        room_label=label, may_speak=functools.partial(may_speak, access))
+        room_label=label, primary_room=own_room, taken=parts.cards_on,
+        may_speak=functools.partial(may_speak, access))
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
@@ -420,7 +421,7 @@ def public_door(parts: DoorParts) -> web.Application:
         # only with a primary unit: without one, a message is unavailable.
         portal_answered=True,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
-        recognition=parts.recognition, drafts=parts.drafts, drafts_sent=parts.drafts_sent,
+        recognition=parts.recognition, drafts=parts.drafts, cards_on=parts.cards_on,
         offers=offers, picks=parts.picks,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,

@@ -36,7 +36,7 @@ class SeenOffer(Protocol):
     @property
     def unit(self) -> str: ...
     @property
-    def graph_id(self) -> str: ...
+    def id(self) -> str: ...
     @property
     def place(self) -> tuple[str, str]: ...
     @property
@@ -64,14 +64,14 @@ class PickAnswer:
 
 class PickOperations:
     def __init__(
-        self, *, picks: Picks, see: SeeOffer, access: DirectAccess,
-        address: Callable[[str, str], str], clock: Callable[[], datetime] = _now_utc,
+        self, *, picks: Picks, see: SeeOffer, access: DirectAccess, taken: bool,
+        clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._picks = picks
         self._see = see
         self._access = access
-        # An offer's id for the outside, from its unit and graph id.
-        self._address = address
+        # Whether a running Nora acts on picks: none is taken that nobody would act on.
+        self._taken = taken
         self._clock = clock
 
     def _answer(self, outcome: OperationOutcome, observed_at: datetime,
@@ -82,8 +82,7 @@ class PickOperations:
             scope=_SELF_SCOPE, failed_sources=(_SOURCE,) if failed else (), complete=not failed)
 
     def _recorded(self, pick: RecordedPick, operation_id: UUID) -> PickAnswer:
-        return PickAnswer(operation_id, self._address(pick.unit, pick.offer), pick.option, None,
-                          pick.recorded_at)
+        return PickAnswer(operation_id, pick.offer, pick.option, None, pick.recorded_at)
 
     async def _actors(self, actor: str) -> frozenset[str]:
         return frozenset({actor, *await self._access.former_persons(actor)})
@@ -113,6 +112,8 @@ class PickOperations:
                 return self._answer(OperationOutcome.UNAVAILABLE, now)
             if not offer.asked_as:
                 return _reject("not_asked")
+            if not self._taken:
+                return self._answer(OperationOutcome.UNAVAILABLE, now)
             verdict = (await self._access.check(
                 scope=AccessScope(AccessScopeKind.ROOM, room_scope_id(*offer.place)),
                 person_id=actor, permit="speak")).verdict
@@ -124,7 +125,7 @@ class PickOperations:
                                 else OperationOutcome.UNAVAILABLE, now)
         try:
             made = await self._picks.record(
-                NewPick(offer.unit, offer.graph_id, actor, offer.asked_as, option),
+                NewPick(offer.unit, offer.id, actor, offer.asked_as, option),
                 operation_id=operation_id, now=now)
         except Exception as exc:  # noqa: BLE001 — whether it committed is unknown
             log.error("pick write failed: error=%s", type(exc).__name__)

@@ -25,7 +25,7 @@ ANSWERED = ("source_state", "answered")
 @dataclass(frozen=True)
 class OfferPayload(ObservationPayload):
     """The offer itself, or one pick: `picked` with its label, by whoever `asked` then names. A
-    pick names the option in words too, so its item reads on its own."""
+    pick repeats the question and names the option in words, so its item reads on its own."""
 
     offer: str = ""  # which `OfferKind`; empty on a pick
     question: str = ""
@@ -44,8 +44,8 @@ class OfferPayload(ObservationPayload):
             self.question and self.options and self.offer in OFFER_KINDS
         ):
             raise ValueError("an offer has a kind, a question and options")
-        if operation == "revise" and not (self.picked and self.label):
-            raise ValueError("a pick names its option")
+        if operation == "revise" and not (self.question and self.picked and self.label):
+            raise ValueError("a pick names its question and its option")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,7 +56,7 @@ class OfferPayload(ObservationPayload):
         }
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> OfferPayload:
+    def from_dict(cls, d: Mapping[str, Any]) -> OfferPayload:
         return cls(
             offer=str(d.get("offer") or ""), question=str(d.get("question") or ""),
             options=tuple((str(o["ref"]), str(o["label"])) for o in d.get("options") or ()),
@@ -74,7 +74,7 @@ def apply_offer(
 ) -> dict[str, Any]:
     """The head after one observation: the offer never changes, and a person's latest pick
     stands in place of their earlier one."""
-    if payload.question:
+    if payload.offer:
         body = payload.to_dict()
         state = {**state, **{key: body[key] for key in (
             "offer", "question", "options", "asked", "close_ms")}}
@@ -90,9 +90,20 @@ def apply_offer(
 def offer_summary(payload: OfferPayload, actor: str) -> str:
     """One line for a pass: people by id, options by their words."""
     if payload.picked:
-        return f"{actor} picked “{payload.label}”"
+        return f"{actor} picked “{payload.label}” for “{payload.question}”"
     labels = ", ".join(f"“{label}”" for _, label in payload.options)
     return f"put to {', '.join(payload.asked)}: “{payload.question}” {labels}"
+
+
+def offer_standing(state: Mapping[str, Any]) -> str:
+    """The folded offer for a pass: what was put to whom, and who picked which option."""
+    offer = OfferPayload.from_dict(state)
+    labels, picks = dict(offer.options), state.get("picks") or {}
+    said = [f"{pick['by']} picked “{labels.get(pick['option'], pick['option'])}”"
+            for pick in {pick["by"]: pick for pick in picks.values()}.values()]
+    still = [person for person in offer.asked if person not in picks]
+    return ". ".join((f"Choice {offer_summary(offer, '')}", *said,
+                      *((f"No pick yet from {', '.join(still)}",) if still else ())))
 
 
 def offer_problem(question: str, options: Sequence[str], asked: Sequence[str]) -> str | None:

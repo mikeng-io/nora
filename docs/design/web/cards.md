@@ -81,6 +81,8 @@ A **pick** is the person's own explicit item: they chose this option, of this
 offer, then. It needs no reading, because the option was settled before they
 chose it.
 
+- The question and the options pass the guards a [draft](#drafts) passes, for the room
+  of the matter, before the offer is made.
 - The picks of one offer fold into a current head, as the votes of a poll do
   ([observation](../cognition/observation.md#aggregates)). The intention's
   condition is a predicate over that head, such as *everyone asked has picked*, so
@@ -88,14 +90,15 @@ chose it.
 - A pick may be changed while the offer is open. The latest stands, and the
   earlier one is kept.
 - An offer is open while the intention that waits for it is, and until the time it was
-  given, if any. Its thread carries it while it is open. A pick after that changes
+  given, if any. The thread of its matter carries it while it is open, however deep the
+  step it is about lies. A pick after that changes
   nothing, and a person who may see the matter still reads what was picked.
 - A pick belongs to the room of the matter. The portal says who will see it before
   it is made. Only a person the offer is put to, who may speak there, can pick.
 - The portal shows a pick as recorded, which it is. What Nora does about it
   follows: a pick on an open intention is an
   [urgent](../cognition/observation.md#stimuli) stimulus, and a due intention
-  fires as any does.
+  fires as any does. The offer itself is Nora's own act and wakes nobody.
 - An answer given in chat, *let's do Harbour*, counts as that person's and nobody
   else's. The pass that reads it proposes the item as their choice of one option;
   code admits it only if they wrote it in the matter's room after the offer was

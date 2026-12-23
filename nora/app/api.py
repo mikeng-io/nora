@@ -555,13 +555,13 @@ def public_operations(
     music: DoorMusic | None = None,
     recognition: RecognitionOperations | None = None,
     drafts: Drafts | None = None,
-    drafts_sent: bool = False,
+    cards_on: bool = False,
     offers: OfferReads | None = None,
     picks: Picks | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. `fresh_proof_seconds` is for people's routes
     and memory's forget; a message is unavailable until `portal_answered` (a reply also without
-    `transcript` and `screen`), an approval until `drafts_sent`."""
+    `transcript` and `screen`), an approval and a pick until `cards_on`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:
@@ -608,12 +608,12 @@ def public_operations(
         if direct_access is None or screen is None:
             raise ValueError("drafts, direct_access and screen go together")
         routes.append(approval_operations_route(
-            drafts=drafts, access=direct_access, screen=screen, sent=drafts_sent))
+            drafts=drafts, access=direct_access, screen=screen, sent=cards_on))
     if picks is not None:
         if offers is None or direct_access is None:
             raise ValueError("picks, offers and direct_access go together")
         routes.append(pick_operations_route(
-            picks=picks, access=direct_access,
+            picks=picks, access=direct_access, taken=cards_on,
             see=lambda viewer, offer: offers.get_offer(viewer, offer_id=offer)))
     if documents is not None and topology is not None and authority is not None:
         routes.append(

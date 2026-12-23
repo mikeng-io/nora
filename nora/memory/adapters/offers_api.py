@@ -16,8 +16,7 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
-from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id
-from nora.memory.app.api_reads import ActivePerson
+from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id, person_ref
 from nora.memory.app.offers import OfferReads, ShownOffer
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
@@ -49,7 +48,7 @@ class OfferItem(BaseModel):
     kind: Literal["choice", "invitation"]
     state: Literal["open", "closed", "replaced"]
     #: The offer that took its place, when it is `replaced`.
-    replaced_by: str | None = None
+    replacement: str | None = None
     #: When it closes if not everyone has picked before; null when only that closes it.
     until: datetime | None = None
     #: Whether the caller may `pick` now, or change their pick.
@@ -57,18 +56,16 @@ class OfferItem(BaseModel):
     mine: str | None = None
 
 
-def _refs(people: tuple[ActivePerson, ...]) -> list[PersonRef]:
-    return [PersonRef(id=person.id, name=person.name) for person in people]
-
-
 def offer_item(shown: ShownOffer) -> OfferItem:
     return OfferItem(
         id=shown.id, intention=shown.intention, question=shown.question,
-        people=_refs(shown.people), mine=shown.mine,
-        options=[OfferOption(id=option.id, label=option.label, picked_by=_refs(option.picked_by))
-                 for option in shown.options],
-        room=RoomRef(id=shown.room[0], name=shown.room[1]),
-        kind=cast("Any", shown.kind), state=shown.state, replaced_by=shown.replaced_by,
+        people=[person_ref(person) for person in shown.people], mine=shown.mine,
+        options=[OfferOption(
+            id=option.id, label=option.label,
+            picked_by=[person_ref(person) for person in option.picked_by],
+        ) for option in shown.options],
+        room=RoomRef(id=shown.room.id, name=shown.room.name),
+        kind=cast("Any", shown.kind), state=shown.state, replacement=shown.replacement,
         until=shown.until, can_pick=shown.can_pick)
 
 
@@ -78,7 +75,7 @@ def offers_route(reads: OfferReads) -> CollectionRoute[OfferItem]:
         if not isinstance(request.params, OfferListParams):
             raise TypeError("list_offers requires OfferListParams")
         return _map_page_read(await reads.list_offers(
-            _viewer_id(request), unit=request.params.unit,
+            _viewer_id(request), unit=request.params.unit, cursor=request.cursor,
             limit=request.limit or DEFAULT_PAGE_LIMIT), offer_item)
 
     async def _get(request: ReadRequest) -> Read[OfferItem]:
@@ -91,6 +88,6 @@ def offers_route(reads: OfferReads) -> CollectionRoute[OfferItem]:
     return CollectionRoute(
         contract=ContractName.GRAPH, collection="offers", stable_name="offers",
         item_type=OfferItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
-        item_handler=_get, query_type=OfferListParams,
+        item_handler=_get, query_type=OfferListParams, paged=True,
         description="A unit's open offers, for whoever may see the matter each is about. One that "
                     "has closed stays readable by its id.")

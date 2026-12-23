@@ -56,7 +56,7 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection presence/times-together", "collection presence/trips",
     "collection system/queues",
     "kind intake/correction", "kind intake/event",
-    "kind intake/name_reference", "kind intake/pick", "kind intake/reading",
+    "kind intake/name_reference", "kind intake/reading",
     "kind intake/refuse_reference", "kind intake/remove_reference",
     "kind intake/roster_observation", "kind intake/stop", "kind intake/woken_utterance",
     "kind management/grant", "kind management/link", "kind management/profile",

@@ -337,8 +337,8 @@ _HOLDER = "nora.memory.adapters.offer_holder"
 #: An offer's reads beside the member read: ids and one yes or no for it to admit, and what a
 #: pick's own transaction checks.
 OFFER_SITES: dict[Site, tuple[str, str]] = {
-    Site(_PICKS, "_find", "9af2b6e12ca86ab15712"): (
-        "28eb8af6a87064417f03",
+    Site(_PICKS, "_find", "626d8699605d7c79a57c"): (
+        "573a202ffd18083d7e4c",
         "Reads one person's own visible pick by its operation id, with the offer it was made "
         "on; returns their own option and its time.",
     ),
@@ -348,24 +348,28 @@ OFFER_SITES: dict[Site, tuple[str, str]] = {
         "transaction; its options and the people asked decide the pick and are never "
         "returned.",
     ),
-    Site(_HOLDER, "SqlOfferHolders.holder", "342dd8813c66a03366ca"): (
-        "89dfaa7968962b1035dc",
-        "Runs the holder selection for one offer; returns one intention id, which the member "
-        "read then admits or not.",
+    Site(_HOLDER, "SqlOfferHolders.holder", "44b2d90bed4ac47115c3"): (
+        "c796e9cea332bb1e3456",
+        "Runs the holder selection for one offer; returns its unit and one intention id, "
+        "which the member read then admits or not.",
     ),
-    Site(_HOLDER, "SqlOfferHolders.waiting", "9c0b7d253bd07e33a935"): (
-        "f70cf3999510c8c05dcd",
-        "Lists the visible open intentions of one unit that wait on a predicate, bounded; "
-        "returns pairs of ids, which the member read then admits or not.",
+    Site(_HOLDER, "SqlOfferHolders.waiting", "ac380cb424db52bd9992"): (
+        "4fe79ec582bf72bbaee9",
+        "Lists the visible open intentions of one unit that wait on an offer; returns pairs "
+        "of ids with the offer's closing time, which the member read then admits or not.",
     ),
-    Site(_HOLDER, "_holder", "2a0d7a234061f50b10a8"): (
-        "3de9d9f775e29ce86d85",
-        "Selects the id and state of the visible intention of one unit that waits for one "
-        "offer.",
+    Site(_HOLDER, "_holder", "0c8885a29e83523a3857"): (
+        "4c9acd170bda0456b1fe",
+        "Selects the unit, id and state of the visible intention that waits for one offer.",
     ),
-    Site(_HOLDER, "hold_open", "b9cafe93cc2e5ad1d057"): (
-        "325ead0c5a89cb013398",
+    Site(_HOLDER, "hold_open", "1162fc4162580a5405e8"): (
+        "b903766786c03fc0fed8",
         "Share-locks that row inside a pick's transaction; returns whether it is open.",
+    ),
+    Site(_HOLDER, "waits_on_offer", "b5347e19cc093d740ede"): (
+        "69b0f98c2a4afa0534f5",
+        "Tests one visible open intention by exact unit and id; returns whether it waits on "
+        "an offer.",
     ),
 }
 _DRAFTS = "nora.conversation.adapters.drafts_store"

@@ -27,7 +27,6 @@ class NewPick:
 
 @dataclass(frozen=True)
 class RecordedPick:
-    unit: str
     offer: str
     option: str
     recorded_at: datetime

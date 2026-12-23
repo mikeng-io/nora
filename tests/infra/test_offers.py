@@ -2,15 +2,14 @@
 admission, observation store, matcher, member read and door on real Postgres. Each access rule of
 a pick is broken once. Generated placeholders."""
 
-
-
 from __future__ import annotations
 
 import asyncio
 import functools
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +19,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.agent.relay import Relay
 from nora.app.api import build_public_door
 from nora.app.public_door import may_speak
 from nora.conversation import SqlPicks, pick_operations_route
@@ -40,11 +40,10 @@ from nora.memory import (
 )
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.tools.offers import _make_offer_create
-from nora.memory.domain.threads import parse_address
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.infra.test_graph_threads import A, B, _Bindings, _Graph, _label, _screen
+from tests.infra.test_graph_threads import A, B, _Bindings, _Graph, _label, _scopes, _screen
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_pass_leftovers import RegistrationScope, RuntimeRevisions, SqlItemRegistration
@@ -52,7 +51,9 @@ from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 from tests.web.test_intake_operations_v1 import _person
 
 OPERATIONS = "/v1/intake/operations"
-TOKENS = {A: "synthetic-offer-token-a", B: "synthetic-offer-token-b"}
+#: Somebody of another unit.
+C = "generated-stranger-c"
+TOKENS = {who: f"synthetic-offer-token-{n}" for n, who in enumerate((A, B, C))}
 QUESTION, OPTIONS = "Where does the generated dinner go?", ["Harbour", "Garden"]
 
 
@@ -66,7 +67,9 @@ class Offers:
         self.picks = SqlPicks(self.engine, self.registration)
         self.access = IdentityAccess.for_files(scenario.persons, scenario.policy)
         self.mute = False
+        #: The door while picks are taken, and while `[cards]` is off.
         self.client: Any = None
+        self.off: Any = None
 
     def clock(self) -> datetime:
         return self.now
@@ -88,25 +91,32 @@ class Offers:
     async def put(self, people: list[str], *, room: str = ROOM, on: bool = True,
                   options: list[str] | None = OPTIONS, until: datetime | None = None,
                   matter: str | None = None, replaces: str | None = None,
-                  ends: bool = True) -> dict:
-        """Nora puts the choice to `people` about an open intention, by her own tool."""
+                  ends: bool = True, question: str = QUESTION,
+                  read: Callable[[], None] = lambda: None, said: str = "") -> dict:
+        """Nora puts the choice to `people` about an open intention, by her own tool, once she
+        was asked with `said` and has `read` something."""
         matter = matter or await self.world.intention(room, content="Plan the generated dinner")
+        relay = Relay(policy=self.world.scenario.policy, access=self.access,
+                      transport=lambda _platform: None,  # type: ignore[arg-type,return-value]
+                      drafts=object() if on else None)
         tool = _make_offer_create(SimpleNamespace(
             metrics=Metrics(), intention_admission=self.world.services.admission,
             observations=SqlObservationStore(self.engine, registration=self.registration),
-            relay=SimpleNamespace(drafts=object() if on else None), conversation_id=room,
+            relay=relay, conversation_id=room, message=SimpleNamespace(body=said),
             conversation_type="group", room=SimpleNamespace(platform="signal"),
             relay_requester=PersonRef(A, "A"), unit_for=lambda _platform, _room: UNIT,
             now_fn=self.clock))
         with self.turn(room, matter, *((replaces,) if replaces else ())):
+            read()
             result: dict = await tool(
-                intention=matter, question=QUESTION, options=options, people=people,
+                intention=matter, question=question, options=options, people=people,
                 replaces=replaces,
                 until=(until or self.now + timedelta(days=1)).isoformat() if ends else None)
         return result
 
-    async def ask(self, method: str, path: str, who: str = A, body: Any = None) -> tuple[int, Any]:
-        resp = await self.client.request(
+    async def ask(self, method: str, path: str, who: str = A, body: Any = None, *,
+                  off: bool = False) -> tuple[int, Any]:
+        resp = await (self.off if off else self.client).request(
             method, path, headers={"Authorization": f"Bearer {TOKENS[who]}",
                                    "Content-Type": "application/json"},
             data=None if body is None else json.dumps(body))
@@ -148,22 +158,33 @@ class Offers:
 
 @pytest.fixture
 async def offers(world: Any, aiohttp_client: Any) -> AsyncIterator[Offers]:
+    persons = world.scenario.persons
+    world.scenario.persons = replace(
+        persons, by_person={**persons.by_person, C: PersonRef(C, "C")})
     offers = Offers(world)
     graph = _Graph(world.scenario)
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
-    reads = OfferReads(
-        graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask, screen=_screen(),
-        holders=SqlOfferHolders(offers.engine), room_label=_label, clock=offers.clock,
-        may_speak=functools.partial(may_speak, offers))
-    offers.client = await aiohttp_client(build_public_door(
-        routes=(offers_route(reads), threads_route(
+    graph.scopes[C] = replace(
+        _scopes(), units=frozenset({"generated-other-unit"}), direct_units=frozenset())
+
+    def door(*, taken: bool) -> Any:
+        reads = OfferReads(
             graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask, screen=_screen(),
-            clock=offers.clock, offers=reads)), operations=(pick_operations_route(
-            picks=offers.picks, access=offers, clock=offers.clock,
-            see=lambda viewer, offer: reads.get_offer(viewer, offer_id=offer)),),
-        metrics=Metrics(), bindings=bindings, sessions=sessions))
+            holders=SqlOfferHolders(offers.engine), room_label=_label, clock=offers.clock,
+            taken=taken, may_speak=functools.partial(may_speak, offers))
+        return build_public_door(
+            routes=(offers_route(reads), threads_route(
+                graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
+                screen=_screen(), clock=offers.clock, offers=reads)),
+            operations=(pick_operations_route(
+                picks=offers.picks, access=offers, taken=taken, clock=offers.clock,
+                see=lambda viewer, offer: reads.get_offer(viewer, offer_id=offer)),),
+            metrics=Metrics(), bindings=bindings, sessions=sessions)
+
+    offers.client = await aiohttp_client(door(taken=True))
+    offers.off = await aiohttp_client(door(taken=False))
     yield offers
 
 
@@ -257,7 +278,7 @@ async def test_a_changed_offer_takes_the_place_of_the_one_before(offers):
     (new,) = await offers.listed()
     assert new["id"] != old["id"] and new["kind"] == "choice"
     shown = (await offers.one(old["id"]))["payload"]
-    assert (shown["state"], shown["replaced_by"], shown["can_pick"]) == (
+    assert (shown["state"], shown["replacement"], shown["can_pick"]) == (
         "replaced", new["id"], False)
     assert (await offers.pick(old["id"], "1"))["payload"]["reason"] == "offer_closed"
     assert (await offers.pick(new["id"], "1"))["outcome"] == "complete"
@@ -314,14 +335,13 @@ async def test_a_pick_after_everyone_answered_changes_nothing(offers):
 async def test_a_forgotten_matter_takes_no_pick_even_from_who_had_it_open(offers):
     made = await offers.put([A])
     (shown,) = await offers.listed()
-    _, head = parse_address(shown["id"])
     async with offers.engine.begin() as conn:
         await conn.execute(sa.insert(GRAPH_ROW_REGISTRY).values(
             id="forget-offer", unit=UNIT, kind="item", table_name="forget_request"))
         await conn.execute(sa.insert(FORGET_REQUEST).values(
             graph_id="forget-offer", unit=UNIT, author=A, delete_now=False,
             targets=[made["intention"]], asserted_at=offers.now))
-    late = NewPick(UNIT, head, A, (A,), "1")
+    late = NewPick(UNIT, shown["id"], A, (A,), "1")
     assert await offers.picks.record(late, operation_id=uuid4(), now=offers.now) == "offer_closed"
     assert (await offers.pick(shown["id"]))["payload"]["reason"] == "no_such_offer"
     assert await offers.items() == [] and await offers.listed() == []
