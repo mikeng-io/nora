@@ -1,23 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Switch } from "glisse";
-import { Globe, KeyRound, MonitorSmartphone, ScanFace, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { Globe, MonitorSmartphone, ScanFace, SquareTerminal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
-import { discard, holdsText, unsent } from "../conversation/unsent";
-import { Brand } from "../gate/Brand";
-import { listed, t, tn } from "../i18n";
+import { holdsText, unsent } from "../conversation/unsent";
+import { listed, t } from "../i18n";
 import { Pane, Row } from "../shell/panes";
-import { platformName } from "../shell/people";
 import { withProof } from "../shell/proof";
-import { signedOut } from "../shell/session";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
+import { Accounts } from "./Accounts";
 import { FaceAnswers, useRecognition } from "./Faces";
 import { settle, useActHere } from "./keyboard";
+import { Ask, leave, Part, Rows, useEachHere } from "./parts";
+import { Proofs } from "./Proofs";
 
 /** What is yours to control: where Nora knows you, how you get in, and what she may do. What has no route yet is drawn from the sample alone. */
 export function Control() {
@@ -26,89 +25,14 @@ export function Control() {
       <Accounts />
       <Pane title={t("you.ways")}>
         <Devices />
-        {sampled && <Passkeys />}
+        <Proofs />
         {sampled && <Clients />}
       </Pane>
       <Pane title={t("you.choices")}>
-        {sampled && <SocialReading />}
+        <SocialReading />
         <Recognition />
       </Pane>
     </div>
-  );
-}
-
-/** One kind of thing in a card that holds several. */
-function Part({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="kindof">
-      <h3 tabIndex={-1}>{title}</h3>
-      {note && <p className="small soft">{note}</p>}
-      {children}
-    </section>
-  );
-}
-
-/** So many rows stand there before the rest is asked for. */
-const FEW = 3;
-
-/** The rows of a part. `leaving` is told when one is to be ended, for its neighbour may only be found while it stands there;
-    what it gives takes the row off, once Nora said that it is over, and hands the keyboard on. */
-function Rows<T extends { id: string }>({ of, children }: { of: T[]; children: (one: T, leaving: () => () => void) => ReactNode }) {
-  const [all, setAll] = useState(false);
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  const list = useRef<HTMLUListElement>(null);
-  const there = of.filter((one) => !gone.has(one.id)), shown = all ? there : there.slice(0, FEW);
-  const leaving = (id: string, at: number) => {
-    const next = list.current?.children[at + 1]?.querySelector("button"), title = list.current?.closest("section")?.querySelector("h3");
-    return () => {
-      flushSync(() => setGone((was) => new Set(was).add(id)));
-      settle(next?.isConnected ? next : title);
-    };
-  };
-  const turn = () => {
-    flushSync(() => setAll(!all));
-    if (!all) list.current?.children[FEW]?.querySelector("button")?.focus();
-  };
-  return (
-    <>
-      <ul className="rows" ref={list}>{shown.map((one, at) => <li key={one.id}>{children(one, () => leaving(one.id, at))}</li>)}</ul>
-      {there.length > FEW && <button className="b q sm" aria-expanded={all} onClick={turn}>{all ? t("you.showFewer") : tn("you.showAll", there.length)}</button>}
-    </>
-  );
-}
-
-/** `useActHere` for things that stand beside each other: `under` holds those under way, each until its own answer. */
-function useEachHere() {
-  const { act, failure } = useActHere();
-  const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
-  const each = async (id: string, work: Parameters<typeof act>[0]) => {
-    setUnder((was) => new Set(was).add(id));
-    const done = await act(work);
-    setUnder((was) => new Set([...was].filter((one) => one !== id)));
-    return done;
-  };
-  return { each, under, failure };
-}
-
-/** Asks once more, with the keyboard on the answer that changes nothing. */
-function Ask({ note, yes, no, busy, onYes, onNo }: { note: string; yes: string; no: string; busy: boolean; onYes: () => void; onNo: () => void }) {
-  return (
-    <div className="leave swap" role="alert">
-      <p className="small">{note}</p>
-      <div>
-        <button className="b bad sm" disabled={busy} onClick={onYes}>{yes}</button>
-        <button className="b q sm" autoFocus disabled={busy} onClick={onNo}>{no}</button>
-      </div>
-    </div>
-  );
-}
-
-function Accounts() {
-  const accounts = useQuery(q.accounts);
-  return (
-    <Pane title={t("you.accounts")}>
-      <Held read={accounts} what={t("read.accounts")}>{({ items }) => <ul className="rows">{items.map((a) => <li key={a.id}><Row mark={<Brand of={a.platform} />} name={platformName(a.platform)} line={a.label ?? ""} /></li>)}</ul>}</Held>
-    </Pane>
   );
 }
 
@@ -130,8 +54,7 @@ function Devices() {
       return said.reason === "no_such_session" ? { outcome: "complete" } : said;
     });
     if (done && here) {
-      if (own.who !== null) discard(own.who);
-      return signedOut();
+      return leave();
     }
     if (done) {
       // Nora said it is over, so it goes even when the list cannot be read right after.
@@ -161,37 +84,6 @@ function Devices() {
           </>
         )}</Rows>
       )}</Held>
-    </Part>
-  );
-}
-
-function Passkeys() {
-  const passkeys = useQuery(q.passkeys), client = useQueryClient();
-  /** The one that is asked about, and whether it still is; false once they kept it. */
-  const [asked, setAsked] = useState<{ id: string; now: boolean } | null>(null);
-  const { each, under, failure } = useEachHere();
-  const remove = async (id: string, leaving: () => () => void) => {
-    const away = leaving();
-    if (await each(id, () => withProof(() => proposed.removePasskey(id)))) away();
-    await client.invalidateQueries({ queryKey: q.passkeys.queryKey });
-  };
-  return (
-    <Part title={t("you.passkeys")} note={t("you.passkeysNote")}>
-      {failure}
-      <Held read={passkeys} what={t("read.passkeys")} none={t("you.noPasskeys")}>{(all) => (
-        <Rows of={all}>{(p, leaving) => (
-          <>
-            <Row mark={<KeyRound className="i" aria-hidden="true" />} id={`k-${p.id}`} name={p.label} line={t("you.added", { time: clock(p.added_at) })}>
-              {!(asked?.id === p.id && asked.now) && <button className="b sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} disabled={under.has(p.id)} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</button>}
-            </Row>
-            {asked?.id === p.id && asked.now && <Ask note={t("you.passkeyOffNote")} yes={t("you.passkeyOffConfirm")} no={t("you.keep")} busy={under.has(p.id)} onYes={() => void remove(p.id, leaving)} onNo={() => setAsked({ id: p.id, now: false })} />}
-          </>
-        )}</Rows>
-      )}</Held>
-      <button className="b" disabled title={t("you.addPasskeyLater")}>
-        <KeyRound className="i" aria-hidden="true" />
-        {t("you.addPasskey")}
-      </button>
     </Part>
   );
 }
@@ -230,19 +122,23 @@ function Clients() {
   );
 }
 
+/** Whether Nora reads what they post in public. Turning it off only takes something from her, so it can be done also while she cannot say how it stands. */
 function SocialReading() {
   const choices = useQuery(q.choices), client = useQueryClient();
   const { act, busy, failure } = useActHere();
-  const turn = async (on: boolean) => {
-    await act(() => (on ? withProof(() => proposed.setSocialReading(on)) : proposed.setSocialReading(on)));
+  const turn = async (to: "on" | "off") => {
+    const done = await act((person) => withProof(() => submit("/v1/management/operations", person, { kind: to === "on" ? "turn_on_social_reading" : "turn_off_social_reading" })));
+    // Nora said it is done, so that stands even when she cannot be read right after.
+    if (done) client.setQueryData(q.choices.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to } });
     await client.invalidateQueries({ queryKey: q.choices.queryKey });
   };
   return (
     <Held read={choices} what={t("read.choices")}>
-      {({ social_reading: on }) => (
+      {({ state }) => (
         <>
-          <Row mark={<Globe className="i" aria-hidden="true" />} id="c-social" name={t("you.social")} line={t("you.socialNote")}>
-            <Switch aria-labelledby="c-social" checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />
+          <Row mark={<Globe className="i" aria-hidden="true" />} id="c-social" name={t("you.social")} line={t(state ? "you.socialNote" : "you.socialUnknown")}>
+            {state ? <Switch aria-labelledby="c-social" checked={state === "on"} disabled={busy} onCheckedChange={(to) => void turn(to ? "on" : "off")} />
+              : <button className="b sm" aria-describedby="c-social" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</button>}
           </Row>
           {failure}
         </>

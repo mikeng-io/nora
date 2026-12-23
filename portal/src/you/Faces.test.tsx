@@ -37,8 +37,12 @@ beforeEach(() => {
   recognition = { state: "unanswered", since: null }; sent = []; refuses = fails = unread = false;
   signedOut(); askAgain();
   present({ person: people.you, operator: false });
-  vi.spyOn(api, "GET").mockImplementation((async () => unread ? { error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", self: true, recognition }] } }, response: new Response() })) as never);
-  vi.spyOn(api, "POST").mockImplementation((async (_: string, { body }: { body: { kind: string } }) => {
+  // All but the person themselves and their answers comes from the sample.
+  const get = api.GET.bind(api) as (...a: unknown[]) => Promise<never>, post = api.POST.bind(api) as (...a: unknown[]) => Promise<never>;
+  vi.spyOn(api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => path !== "/v1/management/identities" ? get(path, ...rest) : unread ? { error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", self: true, recognition }] } }, response: new Response() })) as never);
+  vi.spyOn(api, "POST").mockImplementation((async (path: string, init: { body: { kind: string } }) => {
+    if (path !== "/v1/management/operations") return post(path, init);
+    const { body } = init;
     sent.push(body.kind);
     if (fails) return { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) };
     if (refuses) return { error: { error: "fresh_proof_required", step: "sign_in" }, response: new Response(null, { status: 403 }) };
@@ -95,7 +99,7 @@ test("a yes asks for fresh proof, and is not said before it", async () => {
   await open();
   await press("Yes");
   expect(sent).toEqual(["turn_on_recognition"]);
-  expect(box.querySelector("[role=dialog] #acct")).not.toBeNull();
+  await vi.waitFor(() => act(async () => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()));
   expect(card()?.textContent).toContain(t("faces.title"));
 });
 
