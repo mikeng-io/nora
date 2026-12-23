@@ -100,8 +100,8 @@ class SqlActStore:
         async with self._engine.begin() as conn, conn.begin_nested() as attempt:
             if not await _current_claim(conn, authority):
                 return False
-            if act.kind == "delivery" and authority.intention is not None and await withdrawn(
-                conn, authority.unit, authority.intention,
+            if act.kind == "delivery" and authority.unit and authority.intention and (
+                await withdrawn(conn, authority.unit, authority.intention)
             ):
                 await attempt.rollback()
                 return False

@@ -5,9 +5,7 @@ reserved first goes out, and the stop changes nothing. One of the two is always 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -46,7 +44,7 @@ async def withdrawn(conn: AsyncConnection, unit: str, intention: str) -> bool:
     return bool(dropped) or (unit, intention) in await held_intentions(conn, unit)
 
 
-async def _went_out(conn: AsyncConnection, row: Mapping[str, Any]) -> bool:
+async def _went_out(conn: AsyncConnection, row: sa.RowMapping) -> bool:
     """Whether a delivery of the just ended `row`, or of a step that served it, was first."""
     # A running pass's reserved send is on its way; and one delivery may have fulfilled it.
     act, outcome, claim = NORA_ACT.c, NORA_ACT_OUTCOME.c, GRAPH_STIMULUS_CLAIM.c
@@ -72,7 +70,7 @@ async def _went_out(conn: AsyncConnection, row: Mapping[str, Any]) -> bool:
     ))))
 
 
-def _one_delivery_ends(row: Mapping[str, Any]) -> bool:
+def _one_delivery_ends(row: sa.RowMapping) -> bool:
     condition = decode_condition(row["done_when_form"], row["done_when"])
     schedule = decode_time_trigger(row["trigger"])
     return isinstance(condition, OwnDelivery) and (
