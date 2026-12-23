@@ -19,12 +19,13 @@ import { NoraPage } from "../nora/NoraPage";
 import { PersonPage } from "../people/PersonPage";
 import { RoomPage } from "../rooms/RoomPage";
 import { ReadNotice } from "../threads/ReadNotice";
+import StatusPage from "../status/StatusPage";
 import { ThreadPage } from "../threads/ThreadPage";
 import { ThreadsPage } from "../threads/ThreadsPage";
 import { YouPage } from "../you/YouPage";
 import { NoraStatus } from "./Frame";
 import { Jump, jump } from "./Jump";
-import { askAgain, present } from "./session";
+import { askAgain, present, useManages } from "./session";
 import { Waiting } from "./states";
 
 let box: HTMLElement, root: Root, client: QueryClient;
@@ -58,7 +59,9 @@ afterEach(async () => {
 });
 
 const YOURS = ["What Nora believes about you", "Your choices", "Your accounts", "Your devices", "Your passkeys", "Your apps"];
-const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = ["The Peak on Sunday", "Boiler repair: what the plumber said", "Kyoto in March"], PAST = Array<string>(13).fill("What happened before");
+const HERS = ["How she works", "What she can use", "Her skills", "Her lessons"], SHEETS = ["The Peak on Sunday", "Boiler repair: what the plumber said", "Kyoto in March"], PAST = Array<string>(14).fill("What happened before");
+/** The frame knows whether somebody looks after anything before the page asks. */
+const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
 type Say = { late: string[][]; nothing: string[]; unread: string[] };
 /** Of each page: what stands for it while it is read, when there is nothing and when it cannot be read; then the same of the parts that come after what `main` reads. */
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
@@ -112,7 +115,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     parts: { late: [["What you manage"]], nothing: [], unread: ["Who looks after it", "What you manage", "People"] },
   },
   {
-    page: "status", draw: () => <ManagePage view="status" />, main: /^(health,parts|managed,)/,
+    page: "status", draw: () => <Beside><StatusPage /></Beside>, main: /^(health,parts|managed,)/,
     whole: { late: [["Nora's health"], PAST], nothing: ["Nora has recorded nothing about her parts yet."], unread: ["Nora's health"] },
     parts: { late: [PAST], nothing: [], unread: PAST },
   },
@@ -230,6 +233,8 @@ test("the jump box says that a name may still come or cannot be read, and that t
   demo.answers.set("late");
   await show(() => <Jump />);
   const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
+  await type(field, "status");
+  expect(found()).toContain("Status");
   await type(field, "ravi person");
   expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: ["Some of the names"], nothing: [], unread: [] }]);
   await pass(4_100);
