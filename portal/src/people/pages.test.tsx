@@ -64,6 +64,10 @@ test("on another's page a row says what they answered, leaves out what they will
   await open("person", "person-mei");
   await sees(() => expect(rows("Coming up")).toEqual(["Print night", "Dinner for eight"]));
   expect(all(".li .small:not(.soft) ~ .small:not(.soft)", section("Coming up")!)).toEqual(["Made by Mei", "Going"]);
+  await act(async () => root.unmount());
+  // Theo made the football, which the viewer has yet to answer.
+  await open("person", "person-theo");
+  await sees(() => expect(rows("Coming up")).toContain("Football"));
   expect(box.querySelector("[role=group]")).toBeNull();
 });
 
