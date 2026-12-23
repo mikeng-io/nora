@@ -37,7 +37,11 @@ const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", stat
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
 
 /* Signed in: every place inside the frame. */
-const frame = createRoute({ getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame });
+const frame = createRoute({
+  getParentRoute: () => root, id: "frame", staticData: { called: "lost.title" }, component: Frame,
+  /** `?talk` on any page opens the conversation with it, and says nothing else. */
+  validateSearch: (s: Record<string, unknown>): { talk?: true } => ("talk" in s ? { talk: true } : {}),
+});
 
 /** Which of their groups a page shows. */
 const ofUnit = (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {});
@@ -145,7 +149,8 @@ const routeTree = root.addChildren([
 
 export const router = createRouter({
   routeTree,
-  defaultViewTransition: true,
+  // A step that stays on the page, as opening the conversation over it is, is no change of pages.
+  defaultViewTransition: { types: ({ hrefChanged }) => (hrefChanged ? [] : false) },
   defaultNotFoundComponent: NoPage,
   defaultErrorComponent: Broken,
 });
