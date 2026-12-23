@@ -64,8 +64,9 @@ def offenders(root: Path = NORA) -> list[str]:
             at = f"{where}:{call.lineno} {name}"
             if name in BUILDERS and where not in BUILDERS[name]:
                 found.append(f"{at} builds a model client of its own")
-            passed = any(k.arg == "spending" for k in call.keywords) or any(
-                "spending" in ast.dump(argument) for argument in call.args)
+            passed = any(
+                k.arg == "spending" and "spending" in ast.dump(k.value) for k in call.keywords
+            ) or any("spending" in ast.dump(argument) for argument in call.args)
             regated = name == "gate_client" and where in REGATED
             if (_is_client_call(name, call) and not passed and not regated
                     and not where.startswith(NOT_THE_RUNNING_NORA)):
@@ -88,6 +89,7 @@ def test_a_client_that_goes_round_the_gate_is_found(tmp_path):
         "b = create_client(base_url=u, api_key=k)\n"
         "c = session.client('bedrock-runtime')\n"
         "d = post(base + '/v1/embeddings')\n"
-        "e = create_client(base_url=u, api_key=k, spending=limit)\n")
-    assert [line.split(" ")[0] for line in offenders(tmp_path)] == [
-        "new.py:1", "new.py:2", "new.py:3", "new.py:4"]
+        "e = create_client(base_url=u, api_key=k, spending=None)\n"
+        "f = create_client(base_url=u, api_key=k, spending=spending)\n")
+    assert sorted(line.split(" ")[0] for line in offenders(tmp_path)) == [
+        "new.py:1", "new.py:2", "new.py:3", "new.py:4", "new.py:5"]

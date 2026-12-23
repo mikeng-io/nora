@@ -5304,9 +5304,9 @@
   {
     "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_available",
-    "fingerprint": "8e4c70aa56715e662e84",
+    "fingerprint": "7932c329c1dc268746d8",
     "count": 1,
-    "owner": "8a98cfde3bced87858f6",
+    "owner": "4de558a046f9e847f3f5",
     "guard": "guarded",
     "reachable_from": null,
     "replaces": "1492637f9e13a1eb200a",
@@ -5345,6 +5345,50 @@
     "excuse": "wake-bookkeeping",
     "reachable_from": null,
     "proof": "Reads the latest outcome verdict of that exact delivery; compared inside the test and never returned."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_own_idea",
+    "fingerprint": "2b4b08764c85dc4b9c2a",
+    "count": 1,
+    "owner": "1337fb5847541c508c23",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Starts that chain at the exact due intention; projects unit, predecessor and occasion only."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_own_idea",
+    "fingerprint": "e2c87a22ef2ecdc3f9ee",
+    "count": 1,
+    "owner": "1337fb5847541c508c23",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Follows the due intention's revisions back by exact unit and id; projects unit, predecessor and occasion only, compared inside the test and never returned."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_own_idea",
+    "fingerprint": "2107e7035a06b9f48de6",
+    "count": 1,
+    "owner": "1337fb5847541c508c23",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a row of that revision chain came from anyone but a reflection or the intention's own due turn; returns one yes or no to the due list."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_own_idea",
+    "fingerprint": "92596517a203c672bc94",
+    "count": 1,
+    "owner": "1337fb5847541c508c23",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a row of that revision chain came from anyone but a reflection or the intention's own due turn; returns one yes or no to the due list."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

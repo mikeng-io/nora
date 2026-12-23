@@ -21,8 +21,6 @@ log = logging.getLogger("nora.model_spending")
 
 #: How long a call may wait for the count, in seconds. A room's slot is held meanwhile.
 COUNT_TIMEOUT_SECONDS = 5.0
-#: Why a call was refused, as the metric labels it.
-REFUSALS = ("limit", "background_share", "unpriced", "unbounded", "count_unavailable")
 
 _BACKGROUND: ContextVar[bool] = ContextVar("nora_background_work", default=False)
 
@@ -80,8 +78,10 @@ class Held:
 class SpendingCount(Protocol):
     """The month's one shared sum."""
 
-    async def hold_cost(self, month: date, usd: Decimal, *, within: Decimal) -> Decimal | None:
-        """Add `usd` and answer the new sum, or None when it would pass `within`."""
+    async def hold_cost(
+        self, month: date, usd: Decimal, *, within: Decimal,
+    ) -> tuple[bool, Decimal]:
+        """Add `usd` unless the sum would pass `within`; whether it was added, and the sum."""
         ...
 
     async def settle_cost(self, month: date, *, held: Decimal, usd: Decimal) -> Decimal | None: ...
@@ -106,7 +106,7 @@ class ModelSpending:
         self._prices = dict(prices)
         self._metrics = metrics
         self._clock = clock
-        self._told: set[tuple[date, str]] = set()
+        self._told: dict[tuple[date, str], Decimal] = {}
 
     async def admit(
         self, *, model: Any, input_bytes: int, output_ceiling: int | None,
@@ -121,22 +121,28 @@ class ModelSpending:
             raise self._refuse("unbounded", "the request declares no output ceiling")
         month = self._clock().astimezone(UTC).date().replace(day=1)
         background = in_background()
+        reason = "background_share" if background else "limit"
         within = self._background_limit if background else self._limit
         held = Held(month, price.largest(
             input_bytes=input_bytes, output_ceiling=output_ceiling), price)
         try:
             async with asyncio.timeout(COUNT_TIMEOUT_SECONDS):
-                total = await self._count.hold_cost(month, held.usd, within=within)
+                added, total = await self._count.hold_cost(month, held.usd, within=within)
         except Exception as exc:
             raise self._refuse(
                 "count_unavailable", f"the count could not be reached ({type(exc).__name__})",
             ) from exc
-        if total is None:
-            self._tell(month, "background" if background else "limit")
-            raise self._refuse(
-                "background_share" if background else "limit",
-                f"${held.usd:.4f} more would pass ${within:.2f} for {month:%Y-%m}")
-        self._measure(month, total)
+        self._metrics.gauge("nora_model_spending_limit_ratio", float(total / self._limit))
+        if not added:
+            detail = (f"${held.usd:.4f} more would pass ${within:.2f} for {month:%Y-%m}, with "
+                      f"${total:.4f} counted")
+            # Told again only once more is counted: a retry says nothing new, a fuller month does.
+            if total > self._told.get((month, reason), Decimal(-1)):
+                self._told[month, reason] = total
+                log.log(logging.WARNING if background else logging.ERROR,
+                        "model spending: a %s call was refused: its largest cost of %s",
+                        "background" if background else "conversation", detail)
+            raise self._refuse(reason, detail)
         return held
 
     async def settle(
@@ -156,8 +162,14 @@ class ModelSpending:
             log.warning("model spending: a call stays at its largest cost (%s)",
                         type(exc).__name__)
             return
-        if total is not None:
-            self._measure(held.month, total)
+        if total is None:
+            return
+        self._metrics.gauge("nora_model_spending_limit_ratio", float(total / self._limit))
+        if total >= self._background_limit and (held.month, "share") not in self._told:
+            self._told[held.month, "share"] = total
+            log.warning("model spending: $%.2f of the limit of $%.2f for %s is counted; background "
+                        "calls stop at $%.2f, conversation goes on",
+                        total, self._limit, f"{held.month:%Y-%m}", self._background_limit)
 
     async def give_back(self, held: Held) -> None:
         """For an attempt no model ran: the provider turned it away, or was never reached."""
@@ -166,22 +178,3 @@ class ModelSpending:
     def _refuse(self, reason: str, detail: str) -> SpendingRefusedError:
         self._metrics.inc("nora_model_calls_refused_total", reason=reason)
         return SpendingRefusedError(f"model spending: {detail}")
-
-    def _measure(self, month: date, total: Decimal) -> None:
-        self._metrics.gauge("nora_model_spending_limit_ratio", float(total / self._limit))
-        if total >= self._background_limit:
-            self._tell(month, "background")
-
-    def _tell(self, month: date, mark: str) -> None:
-        """One line per month and mark from this process, however many calls follow."""
-        if (month, mark) in self._told:
-            return
-        self._told.add((month, mark))
-        if mark == "limit":
-            log.error("model spending: the limit of $%.2f for %s is reached; no paid model call "
-                      "starts until the next month or a higher limit",
-                      self._limit, f"{month:%Y-%m}")
-        else:
-            log.warning("model spending: $%.2f of the limit of $%.2f for %s is reached; background "
-                        "work stops, conversation goes on",
-                        self._background_limit, self._limit, f"{month:%Y-%m}")

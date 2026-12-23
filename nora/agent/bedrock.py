@@ -18,7 +18,13 @@ from typing import Any
 import boto3
 import botocore.session
 from botocore.config import Config as BotocoreConfig
-from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    HTTPClientError,
+)
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from strands.models.bedrock import BedrockModel
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
@@ -82,9 +88,16 @@ class _Call:
             self._reservation = budget.admit(
                 input_bytes=len(body), declared_output_tokens=ceiling)
         if self._spending is not None:
-            self._held = await self._spending.admit(
-                model=self._model_id, input_bytes=len(body), output_ceiling=ceiling)
+            try:
+                self._held = await self._spending.admit(
+                    model=self._model_id, input_bytes=len(body), output_ceiling=ceiling)
+            except SpendingRefusedError:
+                if self._budget is not None and self._reservation is not None:
+                    self._budget.release(self._reservation)  # it never left: nothing was written
+                    self._reservation = None
+                raise
             if self.is_set():
+                await self.turned_away()
                 raise CallEndedError("the model call ended while its request was admitted")
 
     async def next_event(self, events: AsyncGenerator[Any, None]) -> Any:
@@ -107,7 +120,7 @@ class _Call:
                 cached_tokens=usage.get("cacheReadInputTokens") or 0)
 
     async def turned_away(self) -> None:
-        """AWS refused the request itself, so no model ran."""
+        """The request was refused, or never reached AWS, so no model ran."""
         held, self._held = self._held, None
         if self._spending is not None and held is not None:
             await self._spending.give_back(held)
@@ -293,7 +306,8 @@ class ConverseModel(BedrockModel):
             failure = exc
         except Exception as exc:  # noqa: BLE001 — whatever it is, its text may hold the sign-in
             failure = _safe_error(exc, started=started)
-            if not started and 400 <= (getattr(failure, "status_code", None) or 0) < 500:
+            if not started and (isinstance(exc, EndpointConnectionError | ConnectTimeoutError)
+                                or 400 <= (getattr(failure, "status_code", None) or 0) < 500):
                 await call.turned_away()
         finally:
             call.finish()

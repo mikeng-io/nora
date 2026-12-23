@@ -17,20 +17,27 @@ class _Witness(ScriptedRunner):
         return await super().invoke(**call)
 
 
-@pytest.mark.parametrize(("occasion", "revised", "background"), [
-    ("called", False, False),
-    (None, False, False),
-    ("wake", True, False),
-    ("wake", False, True),
-], ids=["asked in a turn", "of unknown origin", "asked, then revised by a reflection",
-        "a reflection's own"])
-async def test_only_a_reflections_own_idea_is_background(
-        scenario, occasion, revised, background):
-    fields = {"occasion": occasion}
-    if revised:
-        await intention(scenario, "asked", state="superseded", occasion="called")
-        fields["replaces"] = "asked"
-    await seed_due(scenario, **fields)
+@pytest.mark.parametrize(("occasions", "background"), [
+    (["called"], False),
+    ([None], False),
+    (["proactive"], False),
+    (["called", "wake"], False),
+    (["called", "wake", "wake"], False),
+    (["wake", "called"], False),
+    (["wake"], True),
+    (["wake", "wake", "proactive"], True),
+], ids=["asked in a turn", "of unknown origin", "begun by due work",
+        "asked, then revised by a reflection", "asked, then revised twice",
+        "a reflection's own, then changed in a turn", "a reflection's own",
+        "a reflection's own, then revised by itself"])
+async def test_only_a_reflections_own_idea_is_background(scenario, occasions, background):
+    *earlier, last = occasions
+    replaces = {}
+    for index, occasion in enumerate(earlier):
+        await intention(
+            scenario, f"earlier-{index}", state="superseded", occasion=occasion, **replaces)
+        replaces = {"replaces": f"earlier-{index}"}
+    await seed_due(scenario, occasion=last, **replaces)
     runner = _Witness(())
     poller, _, _ = setup(scenario, runner)
     await poller.poll()

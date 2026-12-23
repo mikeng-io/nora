@@ -341,12 +341,26 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
     ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
+    # A spending limit stops her own ideas first, so it also reads who began each intention.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)
     for symbol, fingerprint, owner, proof in (
-        ("_available", "8e4c70aa56715e662e84", "8a98cfde3bced87858f6",
+        ("_available", "7932c329c1dc268746d8", "4de558a046f9e847f3f5",
          "Lists due occurrences of open, visible intentions without a proactive claim or "
          "with a released one, less a repeating look that has told its person; returns "
          "scheduling keys, the delivery room, who is owed and whether a reflection began it."),
+        ("_own_idea", "2b4b08764c85dc4b9c2a", "1337fb5847541c508c23",
+         "Starts that chain at the exact due intention; projects unit, predecessor and"
+         " occasion only."),
+        ("_own_idea", "e2c87a22ef2ecdc3f9ee", "1337fb5847541c508c23",
+         "Follows the due intention's revisions back by exact unit and id; projects "
+         "unit, predecessor and occasion only, compared inside the test and never "
+         "returned."),
+        ("_own_idea", "2107e7035a06b9f48de6", "1337fb5847541c508c23",
+         "Tests whether a row of that revision chain came from anyone but a reflection"
+         " or the intention's own due turn; returns one yes or no to the due list."),
+        ("_own_idea", "92596517a203c672bc94", "1337fb5847541c508c23",
+         "Tests whether a row of that revision chain came from anyone but a reflection"
+         " or the intention's own due turn; returns one yes or no to the due list."),
         ("_look_told", "3cd93622edb77cb29cd9", "cd5ed95e679b26da2994",
          "Tests whether a repeating look has a fulfilling delivery of its own whose latest "
          "outcome is done, by exact unit and intention; returns one yes or no to the due "

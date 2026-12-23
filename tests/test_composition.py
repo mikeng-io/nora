@@ -6,6 +6,7 @@ import base64
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,8 @@ from nora.app.composition import (
 )
 from nora.app.startup import StartupError
 from nora.config import load
+from nora.config_models import ModelPriceConfig, configured_models
+from nora.domain.model_spending import SpendingRefusedError
 from nora.domain.models import NormalizedMessage
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.memory import DeliveryArbitration
@@ -115,6 +118,17 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.ingest is not None
     assert deps.engagement is not None
     assert deps.dispatcher is not None
+
+
+async def test_the_composed_model_clients_ask_the_configured_monthly_limit(cfg):
+    price = ModelPriceConfig(input=1, cached_input=1, output=1)
+    cfg = override_config(cfg, {"llm.base_url": "http://127.0.0.1:1/v1"})
+    deps = await build_dependencies(override_config(cfg, {
+        "model_spending.monthly_limit_usd": Decimal("0.000001"),
+        "model_spending.prices": dict.fromkeys(configured_models(cfg), price)}))
+    with pytest.raises(SpendingRefusedError, match="would pass"):
+        await deps.client.chat.completions.create(
+            model=cfg.llm.model, max_tokens=100, messages=[{"role": "user", "content": "hi"}])
 
 
 async def test_profile_portal_is_wired_with_its_scope_reader(cfg):

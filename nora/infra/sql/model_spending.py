@@ -35,17 +35,23 @@ class SqlModelSpending:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def hold_cost(self, month: date, usd: Decimal, *, within: Decimal) -> Decimal | None:
-        if usd > within:
-            return None  # the month's first row has no sum for the statement to compare
+    async def hold_cost(
+        self, month: date, usd: Decimal, *, within: Decimal,
+    ) -> tuple[bool, Decimal]:
         first = insert(MODEL_SPENDING).values(database_name=_HERE, month=month, usd=usd)
         added = _S.usd + first.excluded.usd
         async with self._engine.begin() as conn:
-            total: Decimal | None = await conn.scalar(first.on_conflict_do_update(
-                index_elements=[_S.database_name, _S.month],
-                set_={"usd": added}, where=added <= within,
-            ).returning(_S.usd))
-        return total
+            # The month's first row has no sum for the statement to compare.
+            total: Decimal | None = None if usd > within else await conn.scalar(
+                first.on_conflict_do_update(
+                    index_elements=[_S.database_name, _S.month],
+                    set_={"usd": added}, where=added <= within,
+                ).returning(_S.usd))
+            if total is not None:
+                return True, total
+            counted: Decimal | None = await conn.scalar(sa.select(_S.usd).where(
+                _S.database_name == _HERE, _S.month == month))
+        return False, counted or Decimal(0)
 
     async def settle_cost(self, month: date, *, held: Decimal, usd: Decimal) -> Decimal | None:
         async with self._engine.begin() as conn:

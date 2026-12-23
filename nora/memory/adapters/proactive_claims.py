@@ -58,11 +58,23 @@ def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.Col
     )
 
 
+def _own_idea() -> sa.ColumnElement[bool]:
+    """Whether a reflection began the intention and no person's turn revised it since."""
+    first, older = INTENTION.alias("own_idea_head"), INTENTION.alias("own_idea_older")
+    chain = sa.select(first.c.unit, first.c.replaces, first.c.occasion).where(
+        first.c.unit == _INTENTIONS.unit, first.c.id == _INTENTIONS.id,
+    ).correlate(INTENTION).cte("own_idea_chain", recursive=True, nesting=True)
+    chain = chain.union(sa.select(older.c.unit, older.c.replaces, older.c.occasion).where(
+        older.c.unit == chain.c.unit, older.c.id == chain.c.replaces))
+    hers = sa.or_(chain.c.occasion == "wake",
+                  sa.and_(chain.c.occasion == "proactive", chain.c.replaces.is_not(None)))
+    return ~sa.exists(sa.select(1).select_from(chain).where(~sa.func.coalesce(hers, False)))
+
+
 def _available(now: datetime) -> sa.Select:
     return (sa.select(S.unit, S.graph_id, S.occurrence, S.eligible_at,
                       _INTENTIONS.origin_room, _INTENTIONS.owed_to, S.source,
-                      sa.and_(_INTENTIONS.occasion.is_not_distinct_from("wake"),
-                              _INTENTIONS.replaces.is_(None)).label("own_idea"))
+                      _own_idea().label("own_idea"))
             .select_from(GRAPH_STIMULUS.join(
                 INTENTION, (_INTENTIONS.unit == S.unit) & (_INTENTIONS.id == S.graph_id),
             ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))

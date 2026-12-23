@@ -13,7 +13,7 @@ from typing import Any, Self
 import httpx
 import httpx2
 
-from nora.domain.model_spending import Held, ModelSpending
+from nora.domain.model_spending import Held, ModelSpending, SpendingRefusedError
 from nora.domain.run_budget import (
     RunBudget,
     RunBudgetError,
@@ -28,6 +28,9 @@ BOUNDED_RESPONSE_HEADERS = "nora.bounded_response_headers"
 #: reservation ceiling and returned, instead of latching the whole run spent.
 #: The caller must treat that response as a failed call.
 CHARGE_ERROR_RESPONSES = "nora.bounded_charge_error_responses"
+#: Failures from before the request left, so no model ran.
+_NEVER_CONNECTED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout,
+                    httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)
 
 
 def _usage_counts(usage: Any) -> tuple[int, int] | None:
@@ -242,6 +245,21 @@ class _CapturedStream:
         self.attempt.finish(bytes(self.body), complete=self.done)
 
 
+def _output_tokens(usage: dict[str, Any]) -> Any:
+    """Every token the model wrote, the larger of two readings."""
+    # Some providers leave reasoning out of `completion_tokens` and show it only in the total or
+    # in a field of its own.
+    written, details = usage.get("completion_tokens"), usage.get("completion_tokens_details")
+    if type(written) is not int:
+        return None
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    apart = written + reasoning if type(reasoning) is int and reasoning > written else written
+    total, prompt = usage.get("total_tokens"), usage.get("prompt_tokens")
+    if type(total) is int and type(prompt) is int:
+        return max(apart, total - prompt)
+    return apart
+
+
 def _spent_tokens(body: bytes) -> dict[str, Any] | None:
     """The usage an answer reports: a stream's last `data:` line holding one, or the JSON body's."""
     lines = [line[len(b"data:"):] for line in body.splitlines() if line.startswith(b"data:")]
@@ -255,25 +273,30 @@ def _spent_tokens(body: bytes) -> dict[str, Any] | None:
             details = usage.get("prompt_tokens_details")
             cached = details.get("cached_tokens") if isinstance(details, dict) else None
             return {"input_tokens": usage.get("prompt_tokens"),
-                    "output_tokens": usage.get("completion_tokens"), "cached_tokens": cached or 0}
+                    "output_tokens": _output_tokens(usage), "cached_tokens": cached or 0}
     return None
 
 
 class _ChargedStream:
-    """Passes an answer on and, once it ended or was closed, settles its cost from its usage."""
+    """Passes an answer on and, once it is whole, settles its cost from its usage. A stream may
+    report running usage, so one cut short stays at its largest cost."""
 
     def __init__(self, response: Any, spending: ModelSpending, held: Held) -> None:
         self._spending, self._held = spending, held
         self._body: bytes | None = None
-        self._settled = False
+        self._whole = self._settled = False
         self._read = _CapturedStream(response, self)
 
     @property
     def finished(self) -> bool:
         return self._body is not None
 
-    def finish(self, body: bytes = b"", **_: Any) -> None:
+    def finish(self, body: bytes = b"", *, error: BaseException | None = None,
+               complete: bool = True) -> None:
         self._body = body
+        self._whole = (error is None and complete) or any(
+            line.startswith(b"data:") and line[len(b"data:"):].strip() == b"[DONE]"
+            for line in body.splitlines())
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         async for chunk in self._read:
@@ -290,7 +313,7 @@ class _ChargedStream:
         if self._settled or self._body is None:
             return
         self._settled = True
-        if (tokens := _spent_tokens(self._body)) is not None:
+        if self._whole and (tokens := _spent_tokens(self._body)) is not None:
             await self._spending.settle(self._held, **tokens)
 
 
@@ -310,7 +333,7 @@ async def _send(inner: Any, request: Any, spending: ModelSpending | None) -> Any
         return await inner.handle_async_request(request)
     try:
         response = await inner.handle_async_request(request)
-    except (httpx.ConnectError, httpx2.ConnectError):
+    except _NEVER_CONNECTED:
         await spending.give_back(held)
         raise
     if 400 <= response.status_code < 500:
@@ -422,6 +445,9 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                     _dispatch(self._inner, request, self._spending), left)
             else:
                 response = await _dispatch(self._inner, request, self._spending)
+        except SpendingRefusedError:
+            budget.release(reservation)  # it never left, so it wrote nothing
+            raise
         except BaseException:
             budget.charge_indeterminate(reservation)
             budget.release(reservation)

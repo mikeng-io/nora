@@ -284,25 +284,32 @@ cached_input = 0.03
 output = 2.50
 ```
 
-The prices here are examples: take them from the provider's own price list. A
-model that runs at home is written as three zeros, and is then neither counted
-nor refused.
+The prices here are examples: take them from the provider's own price list, and
+write the higher price where it has tiers, such as for long requests. A model
+that runs at home is written as three zeros, and is then neither counted nor
+refused.
 
 - **Before a call** its largest possible cost is added: every byte of the
   request as one input token, and its whole output ceiling. The usage in the
   answer then replaces it. A killed call, a timeout, a broken stream or an answer
   without usage stays at the largest cost. A call the provider itself refused
   (HTTP 4xx), or that could not connect, costs nothing. A picture or a video holds
-  far more than it will cost until its answer arrives.
+  far more than it will cost until its answer arrives. Some providers bill a
+  picture at a flat rate, which can be above what its bytes hold: a small one may
+  then pass the limit by that difference.
 - **At `background_share`** reflection, reviews, sub-agents, reading social posts,
   filling the search index and what a reflection planned by itself stop.
-  Conversation and reminders go on until the limit.
+  Conversation and reminders go on until the limit. A reminder somebody asked for
+  in passing, which a reflection and not the turn itself wrote down, counts as the
+  reflection's plan and stops at the share.
 - **At the limit**, or when the count cannot be reached, no paid call starts. A
   higher limit counts from the next call after a restart; otherwise the next
   month does.
-- **What tells the operator:** one log line at the share and one at the limit,
-  `nora_model_spending_limit_ratio` (1 is the limit) and
-  `nora_model_calls_refused_total` by reason.
+- **What tells the operator:** a log line when the costs pass the share, and one
+  when a call is refused because its largest cost did not fit, with the sum so
+  far. Set the alarm on `nora_model_calls_refused_total`, by reason, and not on
+  `nora_model_spending_limit_ratio`: calls are refused before the ratio reaches 1,
+  and it moves with the calls in flight.
 
 The limit does not cover search, maps and other services billed by request. It
 cannot count making pictures, video or speech, so it does not start together with
