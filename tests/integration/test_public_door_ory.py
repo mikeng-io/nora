@@ -116,6 +116,7 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
             operation = {"id": str(uuid.uuid4()), "kind": "turn_off_recognition"}
             told = {"contract": "files", "collection": "references", "kind": "content_changed"}
             async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as page:
+                assert page.status == 200
                 async with world.http.post(f"{world.base}/v1/management/operations",
                                            json=operation, headers=world.headers) as resp:
                     assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
@@ -123,6 +124,8 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
                     async for raw in page.content:
                         if raw.startswith(b"data:") and json.loads(raw[5:]) == told:
                             break
+                    else:
+                        pytest.fail("the page closed and never heard it")
 
             assert await own(world) == ("ok", "off")
         async with engine.connect() as conn:
