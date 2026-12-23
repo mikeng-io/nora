@@ -562,13 +562,7 @@ class AnalyticsConfig(BaseModel):
 
     enabled: bool = False
     tick_seconds: float = Field(default=120.0, gt=0)
-    safety_lag: int = Field(default=600, ge=1)
-    settled_seconds: float = Field(default=900.0, ge=0)
-    # Fires at lag 0 on purpose, because labelling is recency-gated.
-    max_age_seconds: float = Field(default=86_400.0, gt=0)
     batch_limit: int = Field(default=400, ge=1)
-    backfill_batch_limit: int = Field(default=20_000, ge=1)
-    backfill_threshold: int = Field(default=4_000, ge=1)
     grace_seconds: float = Field(default=60.0, ge=0)
     stay_radius_m: float = Field(default=120.0, gt=0)
     stay_min_dwell_seconds: float = Field(default=600.0, gt=0)
@@ -594,9 +588,6 @@ class AnalyticsConfig(BaseModel):
     corridor_cluster_batch_limit: int = Field(default=500, ge=1)
     # A solitary stray fix would contribute a fabricated zero-speed sample.
     min_trip_fixes: int = Field(default=2, ge=2)
-    # Bound a stuck driving flag by elapsed fix time. A silent device cannot advance
-    # that clock, so settlement then depends on a gap when fixes resume.
-    max_trip_duration_seconds: float = Field(default=10800.0, gt=0)
     # Stay radius (120 m) plus resting-scatter median (~50 m); the wander radius merges neighbours.
     colocation_radius_m: float = Field(default=150.0, gt=0)
     # ...and they overlap at least this long: the stay's own min dwell, so a
@@ -1917,6 +1908,13 @@ class Config(BaseModel):
                         "working_set_max_items", "working_set_max_chars"):
                 if key in standing:
                     raise ValueError(f"[standing] {key} has been removed; delete the key")
+        analytics = data.get("analytics")
+        if isinstance(analytics, dict):
+            for key in ("safety_lag", "settled_seconds", "max_age_seconds",
+                        "backfill_batch_limit", "backfill_threshold",
+                        "max_trip_duration_seconds"):
+                if key in analytics:
+                    raise ValueError(f"[analytics] {key} has been removed; delete the key")
         renamed_keys = {"index": {"drain_seconds": "refresh_seconds"}}
         if "memory_index" in data:
             values = data["memory_index"]

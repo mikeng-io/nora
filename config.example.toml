@@ -696,14 +696,9 @@ refresh_timeout_seconds = 8
 [analytics]
 enabled = false
 # tick_seconds = 120
-# safety_lag = 600            # unprocessed fixes (not messages) held back
-# settled_seconds = 900       # no new fix for this long closes a stay
 
-# max_age_seconds = 86400     # force-process after this age even at lag 0
-# batch_limit = 400           # steady-state batch size
-# backfill_batch_limit = 20000
+# batch_limit = 400           # positions read at a time
 
-# backfill_threshold = 4000
 # grace_seconds = 60
 # stay_radius_m = 120
 
@@ -724,8 +719,7 @@ enabled = false
 # corridor_min_samples = 3         # similar trips needed before a corridor is named; counted across cycles
 
 # corridor_cluster_batch_limit = 500 # unclustered trips re-clustered per pass; must be >= corridor_min_samples or startup refuses; cost grows quadratically
-# min_trip_fixes = 3               # shorter runs between stays are noise, not trips
-# max_trip_duration_seconds = 10800 # force-settle a trip past this span, even mid-drive
+# min_trip_fixes = 2               # shorter runs between stays are noise, not trips
 
 # colocation_radius_m = 150.0          # two members' stays within this are together
 # colocation_min_overlap_seconds = 600 # ...for at least this long
