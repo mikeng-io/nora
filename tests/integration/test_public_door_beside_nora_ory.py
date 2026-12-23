@@ -67,10 +67,15 @@ async def beside(
 
 
 async def _answered_once(world: Beside, text: str) -> None:
-    """The person's line, her one line answering it and the one turn it was owed, ended."""
+    """The person's line, her one line answering it and the one turn it was owed, ended; the
+    door's line is held and placed in the graph as hers is."""
     lines, turns = await world.portal_rows()
     assert [line["body"] for line in lines] == [text, f"reply-to-{text}"]
     assert [turn["state"] for turn in turns] == ["done"]
+    placed = {tuple(row[name] for name in (
+        "unit", "origin_room", "direct_owner", "state", "rev_config", "rev_policy"))
+        for row in lines}
+    assert len(placed) == 1 and all(next(iter(placed)))
 
 
 async def test_a_person_signs_in_at_the_door_and_is_answered_there_by_nora(
