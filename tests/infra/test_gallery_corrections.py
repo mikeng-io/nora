@@ -273,7 +273,8 @@ async def _seen_near(world: GalleryWorld, item: str, picture: str) -> Sighting:
 async def test_not_me_leaves_a_reference_they_confirmed(world: GalleryWorld) -> None:
     await done(thats_me(world, await dinner(world, item="mine")))
     [own] = await rows(world, FACE_REFERENCE)
-    key = await dinner(world)
+    await world.post("dinner", "cy")
+    [key] = [held["id"] for held in await world.items() if not held["people"]]
     await world.world.sightings.record(
         FRIENDS, [await _seen_near(world, "dinner", own["picture_sha256"])])
     assert len(await sightings(world)) == 2

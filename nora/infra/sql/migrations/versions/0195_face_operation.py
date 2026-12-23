@@ -1,5 +1,6 @@
 """Add append-only `face_operation`, one record for each time a person says that a face is theirs,
-refuses a name or removes a reference."""
+refuses a name or removes a reference, and `learned` to `face_reference`: whether Nora's own
+learning bears it out, as it does every one held so far."""
 
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.add_column("face_reference", sa.Column(
+        "learned", sa.Boolean, nullable=False, server_default=sa.true()))
     op.create_table(
         "face_operation",
         sa.Column("actor", sa.Text, nullable=False),
@@ -56,3 +59,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("face_operation")
+    op.drop_column("face_reference", "learned")

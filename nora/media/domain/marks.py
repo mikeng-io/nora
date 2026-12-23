@@ -98,7 +98,7 @@ def _given(
 ) -> dict[int, str]:
     """Which face `decide` gives to which of `people` by its index; a possible one if asked."""
     # Only its person is told a possible one, so what they claimed elsewhere may say it.
-    held = [ref if only_sure else replace(ref, confirmed=False)
+    held = [ref if only_sure else replace(ref, learned=True)
             for person in people for ref in references.get(person, ())]
     return {
         answer.faces[0][1]: answer.nearest.person

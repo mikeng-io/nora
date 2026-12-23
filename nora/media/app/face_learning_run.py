@@ -199,25 +199,34 @@ class LearningRun:
     ) -> None:
         """Replace everyone's references and end the sightings that rested on a lost one."""
         nameable = {p.ids[0] for p in people.values() if p.standing == "nameable"}
-        new = [ref for person, refs in learned.references.items() if person in nameable
-               for ref in refs]
         confirmed = [own for ref, own in held if ref.face.confirmed and own.person in nameable]
+        given = {(person, ref.face.key): ref for person, refs in learned.references.items()
+                 if person in nameable for ref in refs}
+        claims = {(own.person, own.face.key) for own in confirmed}
+        new = [ref for which, ref in given.items() if which not in claims]
         for person in sorted(nameable):
-            own_word = [own for own in confirmed if own.person == person]
-            kept = {own.face.picture: own.face for own in own_word}
+            # Each face they confirmed, and whether this run, if it could weigh it, bears it out.
+            own_word = [(own, (person, own.face.key) in given
+                         if own.face.matcher == settings.matcher else own.learned)
+                        for own in confirmed if own.person == person]
+            kept = {own.face.picture for own, _ in own_word}
+            fallen = {own.face.picture for own, borne_out in own_word
+                      if own.learned and not borne_out}
             # Without what others confirmed: their claims take no reference and no name from them.
-            known = [*new, *(own for own in own_word if own.face.matcher == settings.matcher)]
-            faces = [as_learned(face, confirmed=True) for face in kept.values()]
+            known = [*new, *(own for own, _ in own_word if own.face.matcher == settings.matcher)]
+            faces = [as_learned(own.face, confirmed=True, learned=borne_out)
+                     for own, borne_out in own_word]
             faces += [as_learned(ref.face) for ref in new
                       if ref.person == person and ref.face.picture not in kept]
             before = [own for _, own in held
                       if own.person == person and own.face.matcher == settings.matcher]
-            still = {own.face.picture for own in before if own.face.picture in kept
-                     or self._names(own.face, known, settings) == person}
+            still = {own.face.picture for own in before if own.face.picture not in fallen
+                     and (own.face.picture in kept
+                          or self._names(own.face, known, settings) == person)}
             lost = len(still) < len({own.face.picture for own in before})
             if lost and unsure:
                 continue  # Something was not seen, so whoever would lose one stays as they were.
-            still |= {face.picture_sha256 for face in faces}
+            still |= {face.picture_sha256 for face in faces} - fallen
             if lost:
                 # Ended before too, so a crash between the two leaves the next run the same loss.
                 await self._sightings.retire_unsupported(unit, person, still=still)

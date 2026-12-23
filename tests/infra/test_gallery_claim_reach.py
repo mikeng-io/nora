@@ -10,9 +10,12 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.sightings import Sighting
 from nora.infra.sql.schema import FACE_REFERENCE, SOCIAL_ITEM
 from nora.media.app.face_learning_run import RunLimits
 from nora.media.app.marks import by_person
+from nora.media.domain.face_references import LearnedFace
+from nora.media.domain.faces import Learning, Reference
 from nora.media.domain.gallery import MediumKey, decode_medium
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, gallery_world
 from tests.infra.recognition_world import learn_here
@@ -20,6 +23,7 @@ from tests.infra.test_gallery_corrections import (
     BEA,
     CY,
     LEFT,
+    RIGHT,
     STRANGER,
     dinner,
     done,
@@ -64,11 +68,17 @@ async def test_a_claimed_face_is_named_only_there_and_in_the_claimers_own_posts(
     claimed = await dinner(world, face)
     await done(thats_me(world, claimed))
     assert await marks(world, claimed, "ada") == [("recognised", "cy")]
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    [held] = await rows(world, FACE_REFERENCE)
+    assert (held["confirmed"], held["learned"]) == (True, False)
 
     elsewhere = await posted(world, "elsewhere", "ada", face)
     assert await world.world.sighted("elsewhere") == []
     assert await marks(world, elsewhere, "ada") == [("unnamed", None)]
     assert await marks(world, elsewhere) == [("maybe_you", "cy")], "told to nobody else"
+
+    late = Sighting(await world.world.graph_id("elsewhere"), "cy", held["picture_sha256"], "m")
+    assert await world.world.sightings.record(FRIENDS, [late]) == 0, "compared before a run ended"
 
     own = await posted(world, "own", "cy", face)
     assert await marks(world, own, "ada") == [("recognised", "cy")]
@@ -150,13 +160,15 @@ async def test_what_somebody_loses_is_judged_without_what_others_claimed(
                         SOCIAL_ITEM.c.media_ref == nearest["picture_sha256"])
     await done(thats_me(world, MediumKey(post["id"], 1).encode()))
 
-    async def _without_it(faces: Any, settings: Any, **evidence: Any) -> Any:
+    async def _claimed_instead(faces: Any, settings: Any, **evidence: Any) -> Any:
+        """The run drops that reference of ada's and bears out cy's claim on the same face."""
         learned = await learn_here(faces, settings, **evidence)
-        return replace(learned, references={person: tuple(
-            ref for ref in refs if ref.face.picture != nearest["picture_sha256"])
-            for person, refs in learned.references.items()})
+        [face] = {face for face in faces if face.picture == nearest["picture_sha256"]}
+        return replace(learned, references={
+            "ada": tuple(ref for ref in learned.references["ada"] if ref.face != face),
+            "cy": (Reference("cy", face),)})
 
-    assert await world.world.learning(_without_it).run(FRIENDS) == "complete"
+    assert await world.world.learning(_claimed_instead).run(FRIENDS) == "complete"
     assert await world.world.sighted("party") == ["ada"]
     assert await world.world.sighted("party", state="retired") == []
 
@@ -171,3 +183,84 @@ async def test_what_somebody_confirmed_takes_the_place_of_nothing_learned(
     assert await world.world.learning().run(FRIENDS) == "complete"
     held = [r["confirmed"] for r in await rows(world, FACE_REFERENCE)]
     assert (held.count(False), held.count(True)) == (20, 2)
+
+
+@pytest.mark.parametrize(("face", "named"), [(0, ["cy"]), (1, [])])
+async def test_confirming_a_face_she_had_learned_narrows_nothing(
+    world: GalleryWorld, face: int, named: list[str],
+) -> None:
+    picture = await world.post("mine", "cy", world.pictured((LEFT, CY), (RIGHT, STRANGER)))
+    await world.world.references.replace(FRIENDS, "cy", [LearnedFace(
+        vector=CY, matcher=world.world.finder.fingerprint, picture_sha256=picture,
+        source="instagram:mine", source_at=world.world.now, quality={"index": 0})])
+    [key] = [held["id"] for held in await world.items()]
+    await done(thats_me(world, key, face=face))
+    await posted(world, "after", "ada", (CY, STRANGER)[face])
+    assert await world.world.sighted("after") == named
+
+
+async def _claims(world: GalleryWorld, count: int) -> list[str]:
+    """`count` pictures of cy, who never posts, in others' posts on separate days, each claimed."""
+    world.world.limits = RunLimits(recent_items=0)
+    await world.world.history("ada", "bea")
+    keys = []
+    for n in range(count):
+        data = world.pictured((LEFT, world.world.album.photo("cy")))
+        await world.post(f"claimed-{n}", ("ada", "bea")[n % 2], data, ago=24 * n + 12)
+        [post] = await rows(world, SOCIAL_ITEM, SOCIAL_ITEM.c.item_id == f"claimed-{n}",
+                            SOCIAL_ITEM.c.unit == FRIENDS)
+        keys.append(MediumKey(post["id"], 1).encode())
+        await done(thats_me(world, keys[-1]))
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    return keys
+
+
+async def _named(world: GalleryWorld, item: str) -> list[str]:
+    """Whom a new picture of cy in a post of ada's names."""
+    await posted(world, item, "ada", world.world.album.photo("cy"))
+    return await world.world.sighted(item)
+
+
+async def test_enough_claims_teach_her_somebody_who_never_posts_until_they_do_not(
+    world: GalleryWorld,
+) -> None:
+    keys = await _claims(world, 12)
+    assert await _named(world, "while") == ["cy"]
+    await done(world.say("cy", "refuse_name", keys[0]))
+    lost = next(iter(world.world.blobs.blobs))
+    kept = world.world.blobs.blobs.pop(lost)
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    assert await _named(world, "unsure") == ["cy"], "what she could not see takes nothing away"
+    world.world.blobs.blobs[lost] = kept
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    assert await world.world.sighted("while") == [] == await _named(world, "since")
+    assert await marks(world, keys[1], "ada") == [("recognised", "cy")]
+
+
+async def test_one_claim_fewer_teaches_her_nobody(world: GalleryWorld) -> None:
+    await _claims(world, 11)
+    assert await _named(world, "after") == []
+
+
+async def test_a_run_bears_out_only_the_face_it_weighed(world: GalleryWorld) -> None:
+    key = await dinner(world)
+    await done(thats_me(world, key))
+
+    async def _said_of_another_meanwhile(faces: Any, *_: Any, **evidence: Any) -> Learning:
+        [claim] = evidence["confirmed"]
+        [face] = [face for face in faces if face.key == (claim.picture, claim.index)]
+        await done(thats_me(world, key, face=1))
+        return Learning({"cy": (Reference("cy", face),)}, {})
+
+    assert await world.world.learning(_said_of_another_meanwhile).run(FRIENDS) == "complete"
+    [held] = await rows(world, FACE_REFERENCE)
+    assert (held["quality"]["index"], held["learned"]) == (1, False)
+
+
+async def test_a_run_leaves_what_another_matcher_bore_out(world: GalleryWorld) -> None:
+    await done(thats_me(world, await dinner(world)))
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(FACE_REFERENCE).values(matcher="older", learned=True))
+    assert await world.world.learning().run(FRIENDS) == "complete"
+    [held] = await rows(world, FACE_REFERENCE)
+    assert held["learned"], "its numbers cannot be compared with this one's"

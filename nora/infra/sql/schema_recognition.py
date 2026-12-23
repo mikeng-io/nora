@@ -47,6 +47,7 @@ FACE_REFERENCE = sa.Table(
     sa.Column("source_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("quality", pg.JSONB, nullable=False),
     sa.Column("confirmed", sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column("learned", sa.Boolean, nullable=False, server_default=sa.true()),
     sa.Column(
         "created_at", sa.DateTime(timezone=True), nullable=False,
         server_default=sa.text("clock_timestamp()"),

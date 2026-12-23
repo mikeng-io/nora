@@ -91,15 +91,23 @@ tags anyone for her to begin. She already holds the evidence:
   posts may not be read cannot be weighed; the clear lead is then the only guard.
 - **A person's own word outranks what she learned**, and is optional. *That's me* names them in
   that picture's post and counts as one more post of theirs, which learning never takes away.
-  By itself it reaches no further than that same picture and the posts of its own person, under any
-  of their ids: nobody can check whose face was claimed, and the face of somebody who is off, or of
-  a stranger, would otherwise carry the claimer's name wherever it appears. What Nora learned
-  herself is compared everywhere. A claim takes no place from a learned reference, and what anyone
-  loses when she learns is judged without what others claimed. Elsewhere it can only tell its own
-  person that a face may be theirs.
-  *Not me* takes the name off that picture for good. Where the name was a sighting it also removes
-  the reference that sighting came nearest to, unless they had confirmed that one; where it was
-  only possible it removes nothing. A sighting that its own person disputes or forgets is a *not
+- **How far a reference reaches depends on what Nora learned, not on who confirmed it.** What her
+  own learning bears out is compared everywhere. A face its person only claimed reaches that same
+  picture and their own posts, under any of their ids, and elsewhere can only tell them that a face
+  may be theirs. Nobody can check whose face was claimed, and the face of somebody who is off, or of
+  a stranger, would otherwise carry the claimer's name wherever it appears.
+  - Confirming what she had learned narrows nothing. A claim is borne out when she learns its face
+    as that person's, and no longer when a later run, having seen everything, does not; what it
+    named in others' posts goes then too. So somebody who seldom posts is learned from enough
+    separate pictures they claimed.
+  - A claim takes no place from a learned reference, and what anyone loses when she learns is judged
+    without what others claimed.
+  - Two limits remain. False claims on enough separate occasions weigh like as many posts: they can
+    leave the face's real owner unlearned, and then teach Nora that face as the claimer's. In the
+    claimer's own posts a claimed face may carry their name from the first.
+- ***Not me* takes the name off that picture for good.** Where the name was a sighting it also
+  removes the reference that sighting came nearest to, unless they had confirmed that one; where it
+  was only possible it removes nothing. A sighting that its own person disputes or forgets is a *not
   me* for the pictures of that post; somebody else's dispute is not.
 - **The later word stands.** Only the person takes back their own *not me*, by saying *that's me*
   of the same picture, and the other way round. Learning, naming and the operator, who may correct

@@ -202,13 +202,14 @@ class _Run:
     def references(
         self, person: str, faces_in: list[Face], group: tuple[list[float], int]
     ) -> tuple[Reference, ...]:
-        """At most `max_references` clear pictures of the person, one per occasion, recent first.
-        One they confirmed is kept already, and takes the place of none."""
+        """At most `max_references` clear pictures of the person, one per occasion, recent first,
+        and then every one they confirmed: those are kept already, and take the place of none."""
         s = self.settings
         centre = [x / group[1] for x in group[0]]
         best: dict[str, tuple[float, Face]] = {}
+        confirmed: list[Face] = []
         for face in faces_in:
-            if not self.is_evidence_of(face, person) or person in self.confirmers.get(face.key, ()):
+            if not self.is_evidence_of(face, person):
                 continue
             if (
                 face.size_px < s.reference_min_size_px
@@ -217,12 +218,16 @@ class _Run:
                 continue
             if face.sharpness < s.reference_min_sharpness:
                 continue
+            if person in self.confirmers.get(face.key, ()):
+                confirmed.append(face)
+                continue
             occasion = self.occasion[face.occasion]
             closeness = math.sumprod(face.vector, centre)
             if occasion not in best or closeness > best[occasion][0]:
                 best[occasion] = (closeness, face)
         newest = sorted((f for _, f in best.values()), key=lambda f: (f.at, f.order), reverse=True)
-        return tuple(Reference(person=person, face=f) for f in _spread(newest, s.max_references))
+        return tuple(Reference(person=person, face=f) for f in (
+            *_spread(newest, s.max_references), *confirmed))
 
 
 def _spread(newest_first: list[Face], limit: int) -> list[Face]:

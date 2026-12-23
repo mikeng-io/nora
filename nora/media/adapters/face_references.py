@@ -50,11 +50,18 @@ class FaceReferenceErasure:
             await publish(conn, references_changed(person_ids[0]))
 
 
+def _same_face(face: LearnedFace) -> sa.ColumnElement[bool]:
+    """Whether a reference is of `face`, not of another one in its picture."""
+    return sa.and_(_R.picture_sha256 == face.picture_sha256, _R.matcher == face.matcher,
+                   _R.quality["index"].as_integer() == face.quality.get("index"))
+
+
 def _row(unit: str, person_id: str, face: LearnedFace) -> dict[str, Any]:
     return {
         "id": uuid4(), "unit": unit, "person_id": person_id, "vector": list(face.vector),
         "matcher": face.matcher, "picture_sha256": face.picture_sha256, "source": face.source,
         "source_at": face.source_at, "quality": dict(face.quality), "confirmed": face.confirmed,
+        "learned": face.learned,
     }
 
 
@@ -62,7 +69,7 @@ def _reference(row: Any) -> FaceReference:
     face = LearnedFace(
         vector=tuple(float(x) for x in row.vector), matcher=row.matcher,
         picture_sha256=row.picture_sha256, source=row.source, source_at=row.source_at,
-        quality=dict(row.quality), confirmed=row.confirmed,
+        quality=dict(row.quality), confirmed=row.confirmed, learned=row.learned,
     )
     return FaceReference(id=row.id, unit=row.unit, person_id=row.person_id, face=face)
 
@@ -121,7 +128,7 @@ class SqlFaceReferences:
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
     ) -> int:
         """`replace` inside the caller's transaction, under the person's lock. A confirmed one is
-        the person's word: it stands as it is now, whatever `faces` was made from."""
+        the person's word: it stands as it is now, and `faces` say only whether it is learned."""
         if not await self._holdable(conn, unit, ids):
             return 0
         refused = await self._refused_on(conn, ids)
@@ -131,6 +138,10 @@ class SqlFaceReferences:
         said = {picture for picture, confirmed in before if confirmed} - refused
         await conn.execute(sa.delete(FACE_REFERENCE).where(
             ours, ~(_R.confirmed & _R.picture_sha256.in_(said))))
+        for face in faces:
+            if face.confirmed:  # Said again of another face meanwhile, it is not the one weighed.
+                await conn.execute(sa.update(FACE_REFERENCE).where(
+                    ours, _R.confirmed, _same_face(face)).values(learned=face.learned))
         new = [face for face in faces
                if not face.confirmed and face.picture_sha256 not in refused | said]
         if new:
@@ -212,25 +223,34 @@ class SqlFaceReferences:
         if not await self._holdable(conn, unit, ids):
             return None
         i = SOCIAL_ITEM.c
-        shown = await conn.scalar(sa.select(i.media_ref).where(i.unit == unit, i.graph_id == item))
+        shown = (await conn.execute(
+            sa.select(i.media_ref, i.person).where(i.unit == unit, i.graph_id == item))).first()
+        if shown is None:
+            return None
+        pictures = (shown.media_ref or "").split(",")
+        # What was only claimed reaches no further here than when the faces were compared.
+        near = shown.person in ids or reference in pictures
         rests = await conn.scalar(sa.select(sa.exists().where(
-            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference)))
+            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference,
+            sa.or_(_R.learned, sa.literal(near)))))
         refused = await self._refused_on(conn, ids)
-        return ids if rests and refused.isdisjoint((shown or "").split(",")) else None
+        return ids if rests and refused.isdisjoint(pictures) else None
 
     async def confirm(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], face: LearnedFace,
     ) -> bool:
-        """*That's me*: `face` is the person's one reference from its picture in `unit`, and takes
-        their refusal of that picture back. False when nothing may be held of them there."""
+        """*That's me*: `face` is the person's one reference from its picture in `unit`, learned
+        if it was before, and takes their refusal of that picture back. False when nothing may be
+        held of them there."""
         if not await self._holdable(conn, unit, ids):
             return False
         await conn.execute(sa.delete(FACE_REFUSAL).where(
             _X.person_id.in_(ids), _X.picture_sha256 == face.picture_sha256))
-        await conn.execute(sa.delete(FACE_REFERENCE).where(
-            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == face.picture_sha256))
-        await conn.execute(
-            sa.insert(FACE_REFERENCE).values(_row(unit, ids[0], replace(face, confirmed=True))))
+        gone = await conn.scalars(sa.delete(FACE_REFERENCE).where(
+            _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == face.picture_sha256,
+        ).returning(sa.and_(_R.learned, _same_face(face))))
+        await conn.execute(sa.insert(FACE_REFERENCE).values(_row(
+            unit, ids[0], replace(face, confirmed=True, learned=any(gone)))))
         await publish(conn, references_changed(ids[0]))
         return True
 

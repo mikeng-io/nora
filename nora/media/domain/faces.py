@@ -62,16 +62,16 @@ class Face:
 @dataclass(frozen=True, slots=True)
 class Reference:
     """A face of one person; `face` says which picture and occasion it came from, and
-    `confirmed` that it is theirs on their own word, which nobody can check."""
+    `learned` whether Nora's own learning bears it out, or only its person's word does."""
 
     person: str
     face: Face
-    confirmed: bool = False
+    learned: bool = True
 
     def reaches(self, face: Face) -> bool:
-        """Whether it may say whose `face` is: a claim does in that same picture and in its own
-        person's posts, what Nora learned everywhere. Both name people by their canonical id."""
-        return (not self.confirmed or face.poster == self.person
+        """Whether it may say whose `face` is: a mere claim does in that same picture and in its
+        person's own posts, what is learned everywhere. Both name people by their canonical id."""
+        return (self.learned or face.poster == self.person
                 or face.picture == self.face.picture)
 
 

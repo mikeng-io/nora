@@ -22,8 +22,8 @@ MemberUnits = Callable[[str], Awaitable[tuple[str, ...]]]
 @dataclass(frozen=True)
 class LearnedFace:
     """One reference a learning run gives a person: its numbers, the matcher that made them,
-    the picture's hash, the item or post it came from and when, how good the crop was, and
-    whether the person confirmed it."""
+    the picture's hash, the item or post it came from and when, how good the crop was, whether
+    the person confirmed it, and whether what Nora learned bears it out."""
 
     vector: tuple[float, ...]
     matcher: str
@@ -32,6 +32,7 @@ class LearnedFace:
     source_at: datetime
     quality: Mapping[str, float | int | bool]
     confirmed: bool = False
+    learned: bool = True
 
     def __post_init__(self) -> None:
         if len(self.vector) != FACE_VECTOR_LENGTH:
@@ -90,11 +91,11 @@ class SightingsOnConnection(Protocol):
         ...
 
 
-def as_learned(face: Face, *, confirmed: bool = False) -> LearnedFace:
+def as_learned(face: Face, *, confirmed: bool = False, learned: bool = True) -> LearnedFace:
     """A face as it is stored, with what a later run weighs about it."""
     return LearnedFace(
         vector=face.vector, matcher=face.matcher, picture_sha256=face.picture,
-        source=face.occasion, source_at=face.at, confirmed=confirmed, quality={
+        source=face.occasion, source_at=face.at, confirmed=confirmed, learned=learned, quality={
             "index": face.index, "alone": face.alone, "size_px": face.size_px,
             "detector_score": face.detector_score, "sharpness": face.sharpness,
         },
@@ -111,4 +112,4 @@ def as_reference(stored: FaceReference, person: str) -> Reference:
         size_px=int(quality.get("size_px", 1)),
         detector_score=float(quality.get("detector_score", 0.0)),
         sharpness=float(quality.get("sharpness", 0.0)),
-    ), confirmed=held.confirmed)
+    ), learned=held.learned)
