@@ -67,46 +67,50 @@ scales on demand.
 
 4. **Low-cost always-on base: two minimal ECS Fargate tasks.**
    - **One minimal Fargate task for persistent platform bridges** (Signal, Discord Gateway,
-     WhatsApp, Instagram) with durable storage for bridge journals and Signal device state, and
-     zero model logic.
-   - **One minimal Fargate task for the self-hosted Ory stack** (Kratos, Keto and,
-     once client sign-in ships, Hydra; VPC-local on AWS),
-     avoiding external cross-cloud hops on every room admission check. Ory shares Nora's database.
-     Nothing in the installed settings polls it, because no Kratos courier runs, but the services'
-     health check must ask whether they are alive and not whether they are ready: the readiness
-     check queries the database every few seconds and would keep it awake. An installation that
-     runs a courier gives Ory a small store of its own. **Ory Network** remains an
-     optional cloud-portable alternative for operators willing to accept its non-AWS hosting and
-     non-SLA tier trade-offs.
+     Telegram, WhatsApp, Instagram) with durable storage for bridge journals and Signal device
+     state, and zero model logic.
+   - **One minimal Fargate task for the self-hosted Ory stack** (Kratos, Keto and, once client
+     sign-in ships, Hydra; VPC-local on AWS), keeping the services themselves in AWS. Ory uses the
+     same database server as Nora (a Neon project or an Aurora cluster), each service with its own
+     database and role. Nothing in the installed settings polls it, because no Kratos courier runs,
+     but the services' health check must ask whether they are alive and not whether they are ready:
+     the readiness check queries the database every few seconds and would keep it awake. **Ory
+     Network** remains an optional cloud-portable alternative for operators willing to accept its
+     non-AWS hosting and non-SLA tier trade-offs.
    - **Functions stay outside the private network** and reach the two tasks through an API Gateway
      HTTP API with a private link, which lets only calls signed by the right AWS role through. The
-     tasks have no port open to the internet. Only the functions that need Kratos's admin or Keto's write
-     routes may call them. The bridge task has a database role that sees only its own tables.
+     tasks have no port open to the internet. Only the functions that need Kratos's admin or Keto's
+     write routes may call them. The bridge task has a database role that sees only its own tables.
 5. **Direct per-room intake, single Engagement SQS FIFO queue, and event-driven waking.**
    - Because each platform bridge in Fargate Task #1 already drains its per-room durable journal in
-     order, it posts normalized events sequentially per room to **`POST /v1/intake`**, a
+     order, it posts normalized events sequentially per room to **`intake`**, a
      Lambda function of the API ([0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). Intake
      commits the message or edit to PostgreSQL (~50 ms) and returns immediately — preserving strict
      per-room arrival order without an Ingest SQS queue or a second cold-start hop, while never
      waiting on an in-flight model turn (`docs/design/platform/README.md`).
    - Work is recorded in PostgreSQL first. After the commit a **wake** is sent: "there is work of
      this kind under this key, due then". It carries no content and decides nothing, so a wake too
-     many finds nothing and ends. At home it nudges the loop that exists.
+     many finds nothing and ends. Each wake has an id of its own, so the queue never takes a second
+     one for a repeat. At home it nudges the loop that exists.
    - Every intake event sends its wake onto **one Engagement SQS FIFO queue**
      (`MessageGroupId = room_id`), because intake cannot know yet whether a reply is needed. The
      durable `bridge_work` rows remain the authority for retry and outage waiting, so SQS
      receive-count DLQs never drop human input during an outage. Everything else uses schedules or
      a plain queue.
-   - One invocation does one piece of work and ends. It never reports success while its key has
-     unfinished work, unless it has set a wake for the earliest time that work can be taken. It
-     renews its message's visibility beside the room's hold, so a killed turn is taken up again
-     within minutes. Work that kills its process again and again is retired when it is claimed.
+   - One invocation does one piece of work, at most one turn with its ingest, and ends. It frees
+     expired leases first. It never reports success while its key has unfinished work, unless it has
+     set a wake for the earliest time that work can be taken. It renews its message's visibility
+     beside the room's hold, so that a killed turn is taken up again within minutes; this is to be
+     proven on AWS. Work that kills its process again and again is retired when it is claimed. A
+     finishing reflection wakes the units that wait for a place.
    - The change feed (`nora/infra/sql/changes.py`) holds a `LISTEN` connection, which keeps the
      database awake and is lost when a function freezes. This ADR proposes no live stream on AWS:
      a client that cannot hold a connection asks at intervals
      ([conventions](../design/api/conventions.md)).
-   - The bridges hand events over through `intake` ([contracts](../design/api/contracts.md)). At
-     home that way is a setting, and Redis is still the default.
+   - The Signal, Discord and Telegram bridges can hand events over through `intake`
+     ([contracts](../design/api/contracts.md)); it is a setting, and at home Redis stays the
+     default. The WhatsApp and Instagram bridges speak only Redis, and must move to `intake`
+     before this lane can run them.
    - **EventBridge Scheduler** drives mutable due intentions, reminders, and scheduled reviews
      (which may be revised or dropped in PostgreSQL before due time), with one schedule for each
      unit, set to its next instant. It replaces every in-process
@@ -117,38 +121,45 @@ scales on demand.
 6. **Full serverless cognition and API compute on AWS Lambda.**
    - **Unified API:** The unmodified `aiohttp` v1 API runs on **Standard AWS Lambda** via **AWS
      Lambda Web Adapter** (API Gateway / Function URLs act strictly as HTTP transport; Nora's doors
-     decide access per [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). `intake`
-     is a function of its own, which only the bridge's role may call.
+     decide access per [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). The
+     private door that takes the bridges' events is a function of its own, which only the bridge's
+     role may call; people's own `intake` operations stay on the public door.
    - **Engagement, reflection and sub-agent jobs are ordinary functions**, which may run for 30
      minutes. Nora's rows already are the checkpoints, and a due time with a wake is the
-     pause. A reflection or a job gets 25 minutes; what it has not finished stays claimed
-     work for the next pass. Of 1,357 reflections logged during the backfill, on another model, the
-     longest took 14.7 minutes.
+     pause. A reflection or a job gets 25 minutes. What a reflection has not finished stays
+     claimed work for the next pass; a job that does not finish ends there, and the person is
+     told. Of 1,357 reflections logged during the backfill, on another model, the longest took
+     14.7 minutes; passes that failed or were cut off were not logged, and how long jobs take is
+     not known.
    - **A result is recorded before it is delivered.** A finished job writes its result on its own
      row; delivering it is separate, ordinary work. An uncertain send is read back, never replayed.
    - **Lambda Durable Functions are not used at first.** Started from a queue they last 30 minutes
-     in all, and splitting a pass into replayable steps means rewriting it. They stay an option for
-     passes that prove longer. If used, their history is transient checkpoint state, never Nora's
-     memory.
-7. **Strictly separated AWS Lambda MicroVMs for trusted vs. untrusted delegated work.**
-   - **Trusted sub-agent MicroVMs** (holding model and database access) and **untrusted computer /
-     worker MicroVMs** (holding **zero** Nora credentials, enforcing deny-by-default egress over
-     Lambda MicroVM's public-internet default, and persisting scope workspaces outside the 8-hour
-     MicroVM lifespan via external storage sync) use separate container images, IAM roles, and
-     Lambda Network Connectors (`docs/design/security/README.md`).
+     in all (started asynchronously, up to a year), and splitting a pass into replayable steps means
+     rewriting it. They stay an option for passes that prove longer. If used, their history is
+     transient checkpoint state, never Nora's memory.
+7. **The computer's untrusted work runs apart, in AWS Lambda MicroVMs.**
+   - Sub-agent jobs hold model and database access and run in ordinary functions (Decision 6).
+   - The computer's and its workers' MicroVMs hold **zero** Nora credentials, enforce
+     deny-by-default egress over Lambda MicroVM's public-internet default, and persist scope
+     workspaces outside the 8-hour MicroVM lifespan via external storage sync. They never share
+     an image, an IAM role or a Lambda Network Connector with trusted work
+     (`docs/design/security/README.md`).
 8. **Neon or Aurora PostgreSQL Serverless v2, with direct `asyncpg` connections (no pooler, no RDS
    Proxy).**
    - The operator is considering Neon because it is free at small scale, and wants Aurora offered
-     as an option (2026-12-22). This ADR proposes that whoever deploys Nora chooses. Nora receives
-     an ordinary PostgreSQL address and holds no code for either vendor.
+     as an option (2026-12-22). This ADR proposes that whoever deploys Nora chooses. On Neon,
+     Nora receives an ordinary PostgreSQL address. Functions outside the private network
+     reach Aurora through its internet gateway, which accepts short-lived AWS sign-ins and no
+     password, so Aurora needs a change in how Nora connects, kept in an adapter.
    - On Neon she uses the direct address: its transaction pooler carries neither `LISTEN` nor
      session locks. Neon also suspends an idle database and drops its connections, so nothing
      may depend on a connection staying open.
    - Nora connects directly over wire-protocol `asyncpg`, closes a connection after use, and
      verifies the server's certificate, because the database is reached over the internet.
      Concurrency is capped **where the queue starts functions**, sized to the database's connection
-     limit (Aurora's for its ACU range, or the Neon compute's), so elastic bursts cannot exhaust
-     connections and nothing is throttled into a long wait. An ingest needs two connections at once.
+     limit (Aurora's for its ACU range, or the Neon compute's), so a burst of turns cannot exhaust
+     connections and nothing is throttled into a long wait. `intake` and the public door start
+     outside that queue and need a cap of their own. An ingest needs two connections at once.
    - The operator's trial starts on Neon, with made-up data (2026-12-23).
    - Dropping RDS Proxy removes its fixed hourly floor, enables Aurora `0 ACU` auto-pause (when
      nothing polls the cluster or keeps a connection to it open), preserves
@@ -156,7 +167,8 @@ scales on demand.
      advisory locks and `nextval`.
 9. **Models from any provider; Bedrock is one of them** (operator, 2026-12-23). An installation on
    AWS chooses its models as one at home does. With another provider its key is kept as a secret and
-   the words of a turn go to that provider. What follows holds where Bedrock is chosen.
+   what the models are given goes to that provider: turns, what a reflection reads, and the text
+   to be embedded. What follows holds where Bedrock is chosen.
    - A native Strands `BedrockModel` (Converse API) adapter behind `nora/agent/factory.py` replaces
      static API keys with IAM/SigV4 auth (`Nova 2 Lite` lacks OpenAI Chat Completions, and
      `Ergo-1.0` rejects `reasoning_effort="none"`).
@@ -174,15 +186,16 @@ scales on demand.
       instead of Prometheus scraping. Metrics are never sent one by one as custom CloudWatch
       metrics, which are billed for each.
     - Remaining surfaces — voice, social and presence pollers, embedding worker, retention sweeps,
-      and the computer job queue — are mapped under `docs/operations/` before the AWS lane moves
-      out of `proposed`. The first version has conversation, memory, reminders, reflection, web
-      search and the web app. It leaves out voice, location, presence, the social pollers, the
-      computer, group music, face recognition, and reading pictures, sound and video (operator,
-      2026-12-23). The operator's trial starts with Telegram, where Nora cannot see who is in a
-      group.
-11. **A limit on what the models may cost** (operator, 2026-12-23: $100 a month for the
-    operator's trial). The installation sets it and Nora keeps it: at the limit no paid model call starts until the
-    next month. An AWS budget only warns.
+      and the computer job queue — are mapped under `docs/operations/` before the AWS lane moves out
+      of `proposed`. The first version has conversation, memory, reminders, reflection, web search
+      and the web app. It leaves out voice, location, presence, the social pollers, the computer,
+      group music, game and music activity, face recognition, and reading pictures, sound and video
+      (operator, 2026-12-23). The operator's trial starts with Telegram, where Nora cannot see who
+      is in a group.
+11. **A monthly spending limit that Nora keeps.** The operator set $100 a month for the trial
+    (2026-12-23). It is read here as the cost of model calls, the part Nora can stop; AWS, the
+    database and web search come on top. The installation sets the limit, and when it is reached no
+    paid model call starts until the next month. An AWS budget only warns.
 
 ## Consequences
 
@@ -191,13 +204,14 @@ scales on demand.
 - Moving the room slot to a PostgreSQL lease and making boot recovery peer-safe strengthens correctness
   even for local upgrades and multi-worker testing.
 - Dropping RDS Proxy and running Ory on a minimal VPC-local Fargate task cuts fixed monthly floor
-  costs while keeping identity inside AWS and letting the database pause when idle.
+  costs while letting the database pause when idle.
 
 **Worse**
 
-- **On Neon, Nora's memory leaves the operator's cloud account.** Every message, claim and profile
-  is then held by a company other than AWS, a wider step than the trace custody in Decision 3.
-  Whoever chooses Neon accepts that; Aurora avoids it.
+- **On Neon, Nora's memory leaves the operator's cloud account.** Every message, claim and profile,
+  and the sign-in identities and permissions Ory keeps, are then held by a company other than AWS, a
+  wider step than the trace custody in Decision 3. Whoever chooses Neon accepts that; Aurora avoids
+  it.
 - **Not a zero-dollar idle floor, and direct connections have a price.** Two
   minimal Fargate tasks (bridges + Ory) and their addresses cost about $25 a month when nobody
   talks (list prices, December 2026). Scaling the database to `0 ACU` trades its floor for
@@ -208,10 +222,15 @@ scales on demand.
   the addresses that may connect only on its larger plans.
 - **The inner doors have public addresses.** AWS refuses every caller it cannot verify, so a
   mistake in those permissions exposes them where a private network would not.
-- **Nora can fall silent before the month ends**, when the spending limit is reached.
+- **Nora can stop answering before the month ends.** At 30 calls and 10 reflections a day the
+  estimate on Bedrock is $107 of model calls a month, above the trial's limit.
+- **Some things come later than at home.** Work whose wake was lost waits for the sweep, up to an
+  hour. A reply on the web app can show 15 seconds late, and an open page keeps the database awake.
 - **Prerequisite core work before serverless passes.** Slim composition entrypoints (splitting
-  `nora/app/composition.py`), a Postgres room-slot lease, peer-safe boot recovery, configurable
-  vector widths, and a native Strands `BedrockModel` adapter must land before the AWS lane works.
+  `nora/app/composition.py`), a Postgres room-slot lease, peer-safe boot recovery, connections
+  that close after use and verify the server, migrations as a deploy step, a narrow database role
+  for the bridges, health checks that leave the database asleep, the spending limit, and
+  configurable vector widths where the chosen embedder needs them.
 - **Regional and language constraints on Bedrock.** Nova Multimodal Embeddings currently pins the
   embedding Region to `us-east-1` (or GovCloud), and Nova/Ergo quality on Traditional Chinese and
   Cantonese mixed chats is unverified until replay evals run.
@@ -224,7 +243,7 @@ scales on demand.
 
 - **Double-SQS ingest (Ingest SQS FIFO + separate Ingest Lambda before Engagement SQS FIFO).**
   Adds an avoidable cold-start hop on the chat hot path when each platform bridge already drains
-  its per-room journal sequentially and can call `POST /v1/intake` directly.
+  its per-room journal sequentially and can call `intake` directly.
 - **AWS Step Functions (ASL JSON) for pass orchestration.** Leaks Python cognitive loop wiring into
   external AWS-only JSON and charges per state transition ($25/M on Standard workflows) where
   ordinary functions over Nora's own rows keep orchestration in Python and locally testable.
@@ -242,8 +261,7 @@ scales on demand.
   transaction-scoped settings, is writer-only, and imposes 1 MiB response and 64 KB row caps.
 - **Amazon Bedrock AgentCore Memory.** Violates Nora's invariant that the Cognitive Graph is her
   only memory (`docs/design/cognition/storage.md`).
-- **Live mid-flight Lambda-to-MicroVM migration.** Fragile and risks replaying side effects;
-  replaced by `t=0` external MicroVM dispatch for potentially long tools.
+- **Live mid-flight Lambda-to-MicroVM migration.** Fragile and risks replaying side effects.
 - **API Gateway as a second authorization authority.** Violates
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md).
 - **A separate AWS fork of Nora.** Doubles governance and evaluation cost and risks cognitive drift.
@@ -257,6 +275,7 @@ Two comparisons stay open for measurement rather than premature rejection:
 - **Single Fargate core + MicroVM computer** as the low-churn operational baseline against full
   serverless passes. The lane itself is serverless; this is only what it is measured against.
 
+Nothing is created on AWS without a cost estimate and the operator's yes (operator, 2026-12-22).
 Three bounded probes gate moving the AWS bindings from `proposed` to `accepted`:
 1. **Local two-process probe (zero AWS cost):** hold a room slot in process A while running a
    reflection write, proactive pass, and peer cold boot in process B to verify the lease and
@@ -267,6 +286,7 @@ Three bounded probes gate moving the AWS bindings from `proposed` to `accepted`:
    `pg_trgm` warm-up latency (with Ory on the same cluster) vs. a `0.5 ACU` floor.
    Repeat the store suite on a Neon direct address: a suspend drops the connections, the pool
    reconnects, and a lease taken before the suspend still stands.
-3. **Bedrock model and recall replay (eval budget required), for an installation that
-   chooses it:** replay recorded Cantonese / Traditional Chinese and multimodal cases on `Nova` + `Ergo` + `Nova Multimodal Embeddings`
-   against Nora's current baseline (with Cohere Embed 4 as fallback if CJK recall lags).
+3. **Bedrock model and recall replay (eval budget required), for an installation that chooses it:**
+   replay recorded Cantonese / Traditional Chinese and multimodal cases on `Nova` + `Ergo` + `Nova
+   Multimodal Embeddings` against Nora's current baseline (with Cohere Embed 4 as fallback if CJK
+   recall lags).
