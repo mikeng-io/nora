@@ -243,6 +243,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.skill_reads", "loaded_answers"),
     ("nora.memory.adapters.lesson_tally", "rebuild_skill_tallies"),
     ("nora.memory.adapters.lesson_tally", "skills_to_recount"),
+    # The same counts for a member's read, on its snapshot: every verdict and deed passes that
+    # member's row rule before it counts, and only the two counts leave.
+    ("nora.memory.adapters.lesson_tally", "skill_tally_within"),
 } | {
     # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
     ("nora.memory.adapters.support_revocation", name)

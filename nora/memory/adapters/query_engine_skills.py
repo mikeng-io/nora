@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 
 import sqlalchemy as sa
@@ -9,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.skill_admission import SKILL_PART, SkillContent, skill_content
 
 LiveSkill = tuple[str, SkillContent, tuple[str, ...]]
@@ -56,4 +60,50 @@ async def live_skills(
     return [
         (row.id, content, tuple(dict.fromkeys(cited.get(row.id, ()))))
         for row in found if (content := skill_content(row.content)) is not None
+    ]
+
+
+async def grounded_skills(
+    session: SqlGraphRead, rows: list[LiveSkill], size: int, limit: int,
+    shows: Callable[[GraphRow], bool],
+) -> list[tuple[GraphRow, LiveSkill]]:
+    """Of `rows`, at most `limit` whose own row and every row cited along its revisions the
+    session may open, read at most `size` rows at a time; one citing more is listed nowhere
+    rather than unchecked. A read that fails raises."""
+    found: list[tuple[GraphRow, LiveSkill]] = []
+    batch: list[LiveSkill] = []
+    held = 0
+    for row in rows:
+        keys = len(row[2]) + 1
+        if keys > size:
+            continue
+        if held + keys > size:
+            found.extend(await _grounded(session, batch, shows))
+            if len(found) >= limit:
+                return found[:limit]
+            batch, held = [], 0
+        batch.append(row)
+        held += keys
+    found.extend(await _grounded(session, batch, shows))
+    return found[:limit]
+
+
+async def _grounded(
+    session: SqlGraphRead, rows: list[LiveSkill], shows: Callable[[GraphRow], bool],
+) -> list[tuple[GraphRow, LiveSkill]]:
+    if not rows:
+        return []
+    wanted = tuple(dict.fromkeys(key for id_, _, cited in rows for key in (id_, *cited)))
+    result = await session.open_rows(wanted, projection="structure")
+    if result.status != "ok":
+        raise RetrievalUnavailableError(result.cause or "learned_skills_unread")
+    # A forgotten or deleted row proves nothing about who may read the skill.
+    present = {
+        row.graph_id: row for row in result.values
+        if not row.revoked and not row.deleted_source and row.state != "tombstoned"
+    }
+    return [
+        (head, row) for row in rows
+        if (head := present.get(row[0])) is not None and head.state == "live" and shows(head)
+        and row[2] and all(key in present for key in row[2])
     ]
