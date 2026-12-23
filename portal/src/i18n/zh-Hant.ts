@@ -86,7 +86,7 @@ export const hant: Catalogue = {
   "read.options": "選項",
   "read.words": "內容",
   "read.this": "這部分",
-  "read.extra": "你可以在這裏回答的問題",
+  "read.extra": "回答的方式",
   "read.partly": "還有一些內容未能在這裏顯示。",
   "read.room": "這個聊天室",
   "read.nora": "Nora 的狀態",

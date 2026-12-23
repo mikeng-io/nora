@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./client";
-import { submit } from "./submit";
+import { settled, submit } from "./submit";
 
 type Reply = { status?: number; body?: object };
 const sent: { id: string; kind: string; to: string; as: string }[] = [];
@@ -54,8 +54,23 @@ test("an unanswered off is not taken for the one that is asked after it was turn
   expect(same()).toEqual([0, 1, 2]);
 });
 
-test("one that Nora twice cannot tell of is let go, so that it can still be done", async () => {
+test("where the record can stay open for good, one that Nora twice cannot tell of is let go, so that it can still be done", async () => {
   replies = [unsure, unsure, done];
   for (let i = 0; i < 3; i++) await end("d");
   expect(same()).toEqual([0, 0, 2]);
+});
+
+test("a song or a belief that Nora cannot tell of stays the same operation until she can", async () => {
+  replies = [unsure, unsure, unsure, done, unsure, unsure, done];
+  for (let i = 0; i < 4; i++) await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", song: "s" });
+  for (let i = 0; i < 3; i++) await submit("/v1/intake/operations", "ines", { kind: "dispute", unit: "u", subject: "tea" });
+  expect(same()).toEqual([0, 0, 0, 0, 4, 4, 4]);
+});
+
+test("what was seen done though it was not answered is a new operation when it is asked again", async () => {
+  replies = [unsure, done];
+  await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", song: "t" });
+  settled("/v1/music/operations", "ines", { song: "t", unit: "u", kind: "add" });
+  await submit("/v1/music/operations", "ines", { kind: "add", unit: "u", song: "t" });
+  expect(same()).toEqual([0, 1]);
 });

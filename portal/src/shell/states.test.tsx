@@ -68,12 +68,12 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "threads", draw: () => <ThreadsPage />, main: /^(rooms|threads,)/,
     whole: { late: [["Threads"]], nothing: ["Nothing is going on that Nora holds open."], unread: ["Threads"] },
-    parts: { late: [], nothing: [], unread: Array(6).fill("What you can answer here") },
+    parts: { late: [], nothing: [], unread: Array(6).fill("The ways to answer") },
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />, main: /^thread,/,
     whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
-    parts: { late: [], nothing: [], unread: ["What you can answer here"] },
+    parts: { late: [], nothing: [], unread: ["The ways to answer"] },
   },
   {
     page: "the map's words", draw: () => <Panel />,

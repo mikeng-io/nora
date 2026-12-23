@@ -1,4 +1,4 @@
-import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { listen, live } from "./changes";
 
@@ -29,7 +29,7 @@ beforeEach(() => {
   client.setQueryData(["claims"], "held");
   stop = listen(client);
 });
-afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { stop(); vi.restoreAllMocks(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const notice = (kind = "content_changed") => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "graph", collection: "messages", kind }) });
 const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
 
@@ -152,22 +152,55 @@ test("a page nobody looks at holds no stream", () => {
   expect(Stream.all[1]!.readyState).toBe(Stream.CLOSED);
 });
 
-test("with whatever may no longer be seen, the rooms and what Nora believes are read again: they keep their place until she answers, and go when she cannot", async () => {
-  const lost = () => Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"documents","kind":"access_changed"}' });
-  let answer: () => Promise<string[]> = async () => ["hikers", "flat"];
-  const rooms = new QueryObserver(client, { queryKey: ["rooms"], queryFn: () => answer(), retry: false, staleTime: Infinity }), off = rooms.subscribe(() => {});
+/** A read that a page shows, with what it answers next. */
+async function shown(key: string[], first: string[]) {
+  const answer = { next: async (): Promise<string[]> => first };
+  const read = new QueryObserver(client, { queryKey: key, queryFn: () => answer.next(), retry: false, staleTime: Infinity }), off = read.subscribe(() => {});
   await vi.advanceTimersByTimeAsync(0);
-  let say = (_: string[]) => {};
-  answer = () => new Promise((go) => { say = go; });
-  lost();
-  // What no page shows need not stand anywhere until then.
-  expect([rooms.getCurrentResult().data, client.getQueryData(["claims"])]).toEqual([["hikers", "flat"], undefined]);
-  say(["flat"]);
+  return { answer, off, data: () => read.getCurrentResult().data };
+}
+const never = () => new Promise<string[]>(() => {});
+const lose = () => Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"documents","kind":"access_changed"}' });
+
+test("with whatever may no longer be seen the rooms go at once, and offline too, where no answer can come", async () => {
+  const rooms = await shown(["rooms"], ["hikers", "flat"]), claims = await shown(["claims", "unit"], ["tea"]);
+  // A page listens for the way back.
+  client.mount();
+  onlineManager.setOnline(false);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  lose();
+  expect([rooms.data(), claims.data()]).toEqual([undefined, undefined]);
+  rooms.answer.next = async () => ["flat"];
+  onlineManager.setOnline(true);
   await vi.advanceTimersByTimeAsync(0);
-  expect(rooms.getCurrentResult().data).toEqual(["flat"]);
-  answer = async () => { throw new Error("away"); };
-  lost();
+  expect(rooms.data()).toEqual(["flat"]);
+  rooms.off(); claims.off();
+  client.unmount();
+});
+
+test("the beliefs keep their place while they are read again, but no longer than two seconds and not past a read that fails", async () => {
+  const claims = await shown(["claims", "unit"], ["tea", "run"]);
+  // One that no page shows need not stand anywhere until then.
+  client.setQueryData(["claims", "other"], "held");
+  claims.answer.next = async () => { await new Promise((go) => setTimeout(go, 1_500)); return ["run"]; };
+  lose();
+  await vi.advanceTimersByTimeAsync(1_400);
+  expect([claims.data(), client.getQueryData(["claims", "other"])]).toEqual([["tea", "run"], undefined]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(claims.data()).toEqual(["run"]);
+  claims.answer.next = never;
+  lose();
+  await vi.advanceTimersByTimeAsync(1_900);
+  // What the page writes there itself is no answer.
+  client.setQueryData(["claims", "unit"], ["run"]);
+  expect(claims.data()).toEqual(["run"]);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(claims.data()).toBeUndefined();
+  claims.answer.next = async () => ["run"];
+  await client.resetQueries({ queryKey: ["claims"] });
+  claims.answer.next = async () => { throw new Error("away"); };
+  lose();
   await vi.advanceTimersByTimeAsync(0);
-  expect(rooms.getCurrentResult()).toMatchObject({ data: undefined, status: "error" });
-  off();
+  expect(claims.data()).toBeUndefined();
+  claims.off();
 });

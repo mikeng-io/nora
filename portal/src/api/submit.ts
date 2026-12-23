@@ -15,9 +15,17 @@ type Try = { id: string; open: boolean };
 /** Those tries by person and all they are about, then by kind. */
 const unheard = new Map<string, Map<string, Try>>();
 
+const matter = (door: Door, person: string, rest: object) => JSON.stringify([door, person, Object.entries(rest).sort()]);
+
+/** What was asked has been seen done, though no answer told so: asked again, it is meant anew. */
+export function settled<D extends Door>(door: D, person: string, asked: Asked<D>) {
+  const { kind, ...rest } = asked as { kind: string };
+  unheard.get(matter(door, person, rest))?.delete(kind);
+}
+
 /** Does it in this person's name. The very same asked again after no answer is the same operation; after any other answer it is a new one. */
 export async function submit<D extends Door>(door: D, person: string, asked: Asked<D>): Promise<Act & { payload?: Payload<D> }> {
-  const { kind, ...rest } = asked as { kind: string }, about = JSON.stringify([door, person, rest]);
+  const { kind, ...rest } = asked as { kind: string }, about = matter(door, person, rest);
   const before = unheard.get(about)?.get(kind), id = before?.id ?? crypto.randomUUID();
   // Taken out until it is known to be unanswered, so that two pressed at once are two.
   unheard.get(about)?.delete(kind);
@@ -27,8 +35,8 @@ export async function submit<D extends Door>(door: D, person: string, asked: Ask
     const done = await acted<Payload<D>>(Promise.resolve(answer as { data?: { outcome: Said<D>["outcome"]; payload?: Payload<D> | null }; error?: unknown; response: Response }));
     const open = ((answer.data ?? answer.error) as { outcome?: string } | undefined)?.outcome === "uncertain";
     if (done.reason === "needs_proof") keep(false);
-    // Told so twice of one id, she will never say more of it, and only a new one can still get it done.
-    else if (done.outcome === "unavailable") { if (!open || !before?.open) keep(open); }
+    // Only the record of management may stay open for good: told so twice of one id, a new one can still get it done. Elsewhere the same id settles it.
+    else if (done.outcome === "unavailable") { if (!(door === "/v1/management/operations" && open && before?.open)) keep(open); }
     // This may have undone an earlier try of another kind, so that one asked again is meant anew.
     else if (done.outcome === "complete") unheard.delete(about);
     return done;

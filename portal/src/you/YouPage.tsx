@@ -42,12 +42,16 @@ const BELIEFS = 9;
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
-  const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const read = useMemo(() => rooms.data && unitsOf(rooms.data.payload?.items ?? []), [rooms.data]);
+  // The rooms are let go of with anything that is lost. The beliefs go by a rule of their own, so meanwhile they stand without the rooms' names.
+  const last = useRef<string[]>([]);
+  if (read) last.current = read.map((u) => u.id);
+  const units = read ?? (rooms.isPending ? last.current.map((id) => ({ id, rooms: [] })) : []);
   return (
     <div className="in wide">
       <Portrait />
       <ReadNotice error={rooms.error} what={t("read.beliefs")} />
-      {rooms.isPending && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
+      {rooms.isPending && !units.length && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 ? u.rooms.join(" · ") : null} />)}
       <div className="panes">
         <Choices />
@@ -88,6 +92,9 @@ function settle(next: HTMLElement | null | undefined) {
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   const [kept, setKept] = useState<Kept>(new Map());
   const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
+  // Once Nora's list was let go of, what the page kept of it goes too.
+  const gone = claims.data === undefined;
+  useEffect(() => { if (gone) setKept(new Map()); }, [gone]);
   const keep = (claim: Claim, wrong: boolean | null) => setKept((was) => new Map([...was].filter(([id]) => id !== claim.id).concat(wrong === null ? [] : [[claim.id, { claim, wrong }]])));
   return (
     <>
@@ -134,12 +141,12 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
       const next = kind === "dispute" ? last.current : (slips[at + 1] ?? slips[at - 1])?.querySelector<HTMLElement>("[aria-expanded]") ?? document.querySelector<HTMLElement>("main button");
       // Nora said that she hides it, so it is not shown again either where she cannot be read right after.
       client.setQueryData(q.claims(claim.unit).queryKey, without(claim.id));
-      flushSync(() => keep(kind === "dispute" ? true : null));
+      flushSync(() => keep(slip.current && kind === "dispute" ? true : null));
       settle(next);
       if (kind === "forget" && talk.about.get()?.id === claim.id) talk.about.set(null);
       // What rests on it may not stay on another page either.
       for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
-    } else keep(wrong || unheard.current.size ? wrong : null);
+    } else keep(slip.current && (wrong || unheard.current.size) ? wrong : null);
     await client.invalidateQueries({ queryKey: ["claims"] });
   };
   return (
