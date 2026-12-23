@@ -11,7 +11,7 @@ let root: Root | undefined;
 /** And whether there are earlier lines, which cannot be read. */
 let down = false, before = false, ill: [id: string, state: string][] = [];
 /** What else can be read of her, by its path, and what was asked for. */
-let more: Record<string, object[] | object> = {}, asked: string[] = [];
+let more: Record<string, object[] | object | "ill" | "never"> = {}, asked: string[] = [];
 
 /** The conversation on a page, over a room of these lines; `takes` is her outcome for a message. */
 async function page(room: Item[], takes: (op: Op, nth: number) => string = () => "complete") {
@@ -26,6 +26,8 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
     if (down || r.url.includes("cursor=")) return answer({ outcome: "unavailable", payload: null }, 503);
     const path = new URL(r.url).pathname.replace("/v1/", ""), found = more[path];
     asked.push(path);
+    if (found === "never") return new Promise<Response>(() => {});
+    if (found === "ill") return answer({ outcome: "unavailable", payload: null }, 503);
     if (found) return answer({ outcome: "ok", payload: Array.isArray(found) ? { items: found, order: "x", complete: true, next_cursor: null } : found });
     if (!path.endsWith("graph/messages")) return answer({ outcome: "nothing_found", payload: null });
     const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, sent_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
@@ -450,4 +452,40 @@ test("opening the conversation about nothing leaves what is being typed, and wha
   await type(c.el, "");
   await act(async () => askAbout(null));
   expect(about(c)).toBeUndefined();
+});
+
+const HIKERS = [{ id: "r", name: "Hikers", platform: "signal", unit: "u" }], DINNER = [{ id: "t", text: "Dinner on Friday", people: [] }];
+const list = (c: { el: HTMLElement }) => c.el.querySelector(".points");
+/** Outside of `act`, which forgets what is still to be drawn when something in it fails. */
+const comes = (is: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((go) => setTimeout(go, 20)); }); is(); });
+/** Whether the key was left to the box. */
+const key = async (el: HTMLElement, name: string) => { let left = false; await act(async () => { left = el.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); }); return left; };
+
+test.each([["nothing by that name", []], ["names that are still to come", "never"], ["names that cannot be read", "ill"]] as const)("with %s, the list closes and the key does what it does without it", async (_, documents) => {
+  more = { "management/rooms": HIKERS, "graph/threads": DINNER, "files/documents": documents };
+  const c = await page([]);
+  await type(c.el, "write to @nobody");
+  await comes(() => expect(list(c)).not.toBeNull());
+  expect([await key(c.el, "Tab"), list(c)]).toEqual([true, null]);
+  await type(c.el, "write to @nobody2");
+  await comes(() => expect(list(c)).not.toBeNull());
+  await key(c.el, "Enter");
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "write to @nobody2" }]));
+});
+
+test("where the list has something, Enter chooses it and sends nothing", async () => {
+  more = { "management/rooms": HIKERS, "graph/threads": DINNER, "files/documents": [] };
+  const c = await page([]);
+  await type(c.el, "why @din");
+  await comes(() => expect(list(c)?.textContent).toContain("Dinner on Friday"));
+  await key(c.el, "Enter");
+  expect([about(c), c.posts]).toEqual(["About Dinner on Friday", []]);
+});
+
+test.each([["more is still to come", "never", "Still loading"], ["some could not be read", "ill", "Some of the names"]] as const)("below what was found the list says that %s", async (_, documents, says) => {
+  more = { "management/rooms": HIKERS, "graph/threads": DINNER, "files/documents": documents };
+  const c = await page([]);
+  await type(c.el, "why @din");
+  await comes(() => expect([...c.el.querySelectorAll(".points .jn")].map((n) => n.textContent)).toEqual(["Dinner on Friday"]));
+  await comes(() => expect(list(c)!.lastElementChild!.textContent).toContain(says));
 });

@@ -16,9 +16,9 @@ import { Avatar, platformName, useNames } from "./people";
 export type Known = { kind: "thread" | "person" | "place" | "room" | "document"; id: string; name: string; note: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search">; /** Whether Nora can be asked about it. */ asks: boolean };
 
 /** Everything the person may see, by name, for whoever looks for one: what the jump box goes to and `@` points at. Of the kinds asked for: whether some are still to come, and why others cannot be read. */
-export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", "place", "room", "document"]): { known: Known[]; waits: boolean; error: unknown } {
+export function useNamed(kinds: readonly Known["kind"][] = ["thread", "person", "place", "room", "document"]): { known: Known[]; waits: boolean; error: unknown; /** Nora gave some of them and said that there are more. */ partly: boolean } {
   const { known, reads } = useAll(), all = kinds.map((kind) => reads[kind]), errors = all.map((r) => r.error).filter(Boolean);
-  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)) ?? errors[0] };
+  return { known, waits: all.some((r) => !r.answered && !r.error), error: errors.find((e) => !(e instanceof Unserved)) ?? errors[0], partly: all.some((r) => r.partly) };
 }
 
 /** The short form of a document's id, by which Nora's links and cards name it. */
@@ -39,7 +39,7 @@ function useAll() {
   const written = useQuery(q.documents);
   const documents = written.data?.payload?.items;
   const map = useQuery(q.mapPlaces);
-  const { items: threads, error, all } = useThreads();
+  const { items: threads, error, all, partly } = useThreads();
   const week = useWeek();
   const known = useMemo((): Known[] => [
     ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } }, asks: askable.thread(th) })),
@@ -51,8 +51,8 @@ function useAll() {
     ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: <UsersRound className="i" aria-hidden="true" />, to: { to: "/rooms/$id", params: { id: r.id } }, asks: false })),
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } }, asks: askable.document(d) })),
   ], [threads, persons, week, rooms, documents, names]);
-  const read = (r: { error: unknown; data?: unknown }) => ({ error: r.error, answered: !!r.data });
-  return { known, reads: { thread: { error, answered: all }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
+  const read = (r: { error: unknown; data?: { payload: unknown } | undefined }) => ({ error: r.error, answered: !!r.data, partly: (r.data?.payload as { complete?: boolean } | null | undefined)?.complete === false });
+  return { known, reads: { thread: { error, answered: all, partly }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
 }
 
 /** Those whose name or kind holds every word typed: first what is called just that, then what begins so, then what has a word that does. */

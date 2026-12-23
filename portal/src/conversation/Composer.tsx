@@ -2,7 +2,8 @@ import { ComposerPrimitive, ThreadPrimitive, useAuiState, unstable_useTriggerPop
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, FileText, MapPin, Reply, UserRound, X } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { sampled } from "../api/demo";
 import { api, read } from "../api/client";
 import { refers } from "../api/messages";
@@ -64,6 +65,7 @@ export function Composer() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   // Before anything was said the conversation has examples of its own.
   const empty = useAuiState((s) => s.thread.isEmpty);
+  const idle = useRef<(() => void) | null>(null);
   return (
     <ComposerPrimitive.TriggerPopoverRoot>
       <ComposerPrimitive.Root className="comp">
@@ -71,7 +73,7 @@ export function Composer() {
           <ArrowDown className="i" aria-hidden="true" />
           <Wrote />
         </ThreadPrimitive.ScrollToBottom>
-        <Pointing />
+        <Pointing idle={idle} />
         {me && !empty && (
           <div className="sug">
             {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
@@ -97,7 +99,7 @@ export function Composer() {
             <AtSign className="i" aria-hidden="true" />
           </button>
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
-          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
+          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
           {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
           <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")} onPointerDown={(e) => e.preventDefault()}>
             <ArrowUp className="i" aria-hidden="true" />
@@ -121,8 +123,8 @@ function deal<T extends { kind: string }>(all: T[], most = 7): T[] {
 }
 
 /** Typing @ names what the message is about, out of what this person may see. */
-function Pointing() {
-  const [{ known, waits, error }, setNamed] = useState<ReturnType<typeof useNamed>>({ known: [], waits: true, error: null });
+function Pointing({ idle }: { /** Closes the list while there is nothing in it to choose, for it would keep the keys that send a message or leave the box. */ idle: RefObject<(() => void) | null> }) {
+  const [{ known, waits, error, partly }, setNamed] = useState<ReturnType<typeof useNamed>>({ known: [], waits: true, error: null, partly: false });
   // They are many reads, so nothing is read before somebody types an @.
   const typed = unsent.use().draft.includes("@");
   const adapter = useMemo((): TriggerAdapter => ({
@@ -137,8 +139,9 @@ function Pointing() {
         removeOnExecute
         onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
       />
+      <Idle idle={idle} />
       <ComposerPrimitive.TriggerPopoverItems>
-        {(items) => (items.length ? <>{items.map((item, index) => {
+        {(items) => <>{items.map((item, index) => {
           const record = known.find((r) => r.id === item.id && r.kind === item.type);
           return (
             <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index} data-kind={item.type} data-first={items[index - 1]?.type !== item.type || undefined} style={{ "--n": items.length - 1 - index } as CSSProperties}>
@@ -147,7 +150,14 @@ function Pointing() {
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        })}<InSight /></> : waits ? <Waiting what={t("read.names")} many={1} /> : error ? <ReadNotice error={error} what={t("read.names")} /> : <p className="small soft">{t("talk.pointNone")}</p>)}
+        })}
+          <InSight />
+          {/* What is found already does not stand as if it were all. */}
+          {error ? <ReadNotice error={error} what={t("read.names")} />
+            : waits ? (items.length ? <p className="small soft">{t("read.coming", { what: t("read.names") })}</p> : <Waiting what={t("read.names")} many={1} />)
+            : partly ? <p className="small soft">{t("read.partly")}</p>
+            : !items.length && <p className="small soft">{t("talk.pointNone")}</p>}
+        </>}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
   </>;
@@ -155,10 +165,16 @@ function Pointing() {
 
 /** Reads the names there are to point at, and gives those of what she can be asked about. The list is another at every drawing, so what it is given to must not draw this again. */
 const Names = memo(function Names({ give }: { give: (named: ReturnType<typeof useNamed>) => void }) {
-  const { known, waits, error } = useNamed(KINDS.filter(refers));
-  useEffect(() => give({ known: known.filter((r) => r.asks), waits, error }), [known, waits, error, give]);
+  const { known, waits, error, partly } = useNamed(KINDS.filter(refers));
+  useEffect(() => give({ known: known.filter((r) => r.asks), waits, error, partly }), [known, waits, error, partly, give]);
   return null;
 });
+
+function Idle({ idle }: { idle: RefObject<(() => void) | null> }) {
+  const { open, items, close } = usePopover();
+  useEffect(() => { idle.current = open && !items.length ? close : null; });
+  return null;
+}
 
 /** The row that the arrow keys are on is always in sight. */
 function InSight() {

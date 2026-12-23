@@ -778,6 +778,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .points button[data-highlighted]:not([data-kind=person]) .jm { background: var(--copper); color: var(--on-copper); }
 @keyframes dealt { from { opacity: 0; transform: translateY(18px) scale(.96); } }
 .points p { padding: 12px; }
+.points .note { margin: 8px 0 0; } .points .note button { width: auto; flex: none; animation: none; }
 .say { display: flex; align-items: flex-end; gap: 4px; background: var(--raised); border: 1px solid var(--p9); border-radius: 24px; padding: 4px; }
 .say:focus-within { outline: 2px solid var(--copper); outline-offset: 1px; }
 .say textarea { flex: 1; min-width: 0; border: 0; background: none; resize: none; outline: 0; padding: 8px 0 8px 14px; min-height: 40px; line-height: 24px; font-size: 16px; }
