@@ -17,6 +17,8 @@ import yaml
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
+#: Nora's own image, which deploy/aws builds on. The pinned Dockerfile of this repository makes it.
+OWN = "${NORA_IMAGE}"
 FROM = re.compile(
     r"^FROM\s+(?:--\S+\s+)?(?P<image>\S+)(?:\s+AS\s+(?P<alias>\S+))?\s*$", re.I | re.M
 )
@@ -43,7 +45,8 @@ def test_every_from_is_pinned_to_a_digest():
         for match in FROM.finditer(path.read_text(encoding="utf-8")):
             image, alias = match["image"], match["alias"]
             is_stage = image.lower() in stages
-            if not is_stage and image.lower() != "scratch" and not PINNED.search(image):
+            made_here = is_stage or image.lower() == "scratch" or image == OWN
+            if not made_here and not PINNED.search(image):
                 unpinned.append(f"{path.relative_to(ROOT)}: FROM {image}")
             if alias:
                 stages.add(alias.lower())

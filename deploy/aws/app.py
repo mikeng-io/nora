@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 from aws_cdk import (
     App,
+    CfnCustomResource,
     CfnOutput,
     CfnParameter,
     Duration,
@@ -22,6 +23,7 @@ from aws_cdk import aws_apigatewayv2_integrations as integrations
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_ecs as ecs
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda as functions
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secrets
@@ -29,7 +31,8 @@ from aws_cdk import aws_servicediscovery as discovery
 
 app = App(outdir="cdk.out", analytics_reporting=False)
 # The other synthesizers name roles or a bucket that only a bootstrapped account has.
-stack = Stack(app, "Nora", synthesizer=LegacyStackSynthesizer())
+stack = Stack(app, "Nora", synthesizer=LegacyStackSynthesizer(),
+              suppress_template_indentation=True)
 
 files = s3.Bucket(
     stack, "Files",
@@ -58,7 +61,7 @@ def rights(name: str, on_the_bucket: list[str], on_a_file: list[str]) -> iam.Man
 write = rights(
     "FilesWrite", ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
     ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"])
-door = rights(
+door_files = rights(
     "FilesDoor", ["s3:ListBucket"],
     ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"])
 
@@ -70,7 +73,7 @@ bucket = "{files.bucket_name}"
 """, description="What goes into config.toml, in place of any [media.rustfs] already there.")
 CfnOutput(stack, "WritePolicy", value=write.managed_policy_arn,
           description="Attach it to the role Nora runs as.")
-CfnOutput(stack, "DoorPolicy", value=door.managed_policy_arn,
+CfnOutput(stack, "DoorPolicy", value=door_files.managed_policy_arn,
           description="Attach it to the role of the public door, if it has its own.")
 
 # --- Sign-in: Ory Kratos and Keto, in one task that only signed calls reach.
@@ -319,8 +322,74 @@ CfnOutput(stack, "SignInPolicy",
               f"{method}/{door}/*" for door, methods in ORDINARY.items() for method in methods
           )).managed_policy_arn,
           description="Lets a role check sessions and rights.")
+sign_in_admin = callers("SignInAdmin", "*")
 CfnOutput(stack, "SignInAdminPolicy",
-          value=callers("SignInAdmin", "*").managed_policy_arn,
+          value=sign_in_admin.managed_policy_arn,
           description="Lets a role also make and change people and rights.")
+
+# --- Nora's own image, as functions outside the network.
+
+image = CfnParameter(
+    stack, "ImageUri",
+    description="Nora's image for functions, in this account's own registry and this Region.")
+nora_files = CfnParameter(
+    stack, "NoraFiles", allowed_pattern="arn:.+:secretsmanager:.+",
+    description="The ARN of the secret that holds Nora's four files.")
+function_log = logs.LogGroup(
+    stack, "FunctionLog", retention=logs.RetentionDays.ONE_MONTH,
+    removal_policy=RemovalPolicy.RETAIN)
+
+
+def function(
+    name: str, *command: str, seconds: int, memory: int = 1769,
+    rights: list[iam.IManagedPolicy] | None = None, environment: dict[str, str] | None = None,
+) -> functions.CfnFunction:
+    """One command of Nora's image, with a role of its own: her files, the database, its log."""
+    role = iam.Role(
+        stack, f"{name}Role", assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        managed_policies=rights, inline_policies={"Own": iam.PolicyDocument(statements=[
+            iam.PolicyStatement(
+                actions=["secretsmanager:GetSecretValue"],
+                resources=[nora_files.value_as_string, database_address.secret_arn]),
+            iam.PolicyStatement(
+                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                resources=[function_log.log_group_arn])])})
+    return functions.CfnFunction(
+        stack, name, package_type="Image", architectures=["arm64"], role=role.role_arn,
+        code=functions.CfnFunction.CodeProperty(image_uri=image.value_as_string),
+        image_config=functions.CfnFunction.ImageConfigProperty(command=list(command)),
+        memory_size=memory, timeout=seconds,
+        logging_config=functions.CfnFunction.LoggingConfigProperty(
+            log_group=function_log.log_group_name),
+        environment=functions.CfnFunction.EnvironmentProperty(variables={
+            "FILES_SECRET": nora_files.value_as_string,
+            "DATABASE_SECRET": database_address.secret_arn,
+            "BUCKET": files.bucket_name, "SIGN_IN": api.api_endpoint, **(environment or {})}))
+
+
+# CloudFormation calls it for each new image and shows its answer, before the others change.
+migrate = function("Migrate", "migrate", seconds=600)
+schema = CfnCustomResource(
+    stack, "Schema", service_token=migrate.attr_arn, service_timeout=660)
+schema.add_property_override("Image", image.value_as_string)
+
+# No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
+door = function(
+    "PublicDoor", "public-door", seconds=60, rights=[door_files, sign_in_admin],
+    # A whole answer may be 6 MB; one that is streamed, 200 MB.
+    environment={"AWS_LWA_INVOKE_MODE": "response_stream"})
+door.add_resource_dependency(schema)
+address_of_door = functions.CfnUrl(
+    stack, "PublicDoorUrl", target_function_arn=door.attr_arn, auth_type="NONE",
+    invoke_mode="RESPONSE_STREAM")
+# Both are asked of a caller, and anybody may be one: Nora's door decides who gets in.
+functions.CfnPermission(
+    stack, "PublicDoorAnybody", function_name=door.attr_arn, principal="*",
+    action="lambda:InvokeFunctionUrl", function_url_auth_type="NONE")
+functions.CfnPermission(
+    stack, "PublicDoorByUrl", function_name=door.attr_arn, principal="*",
+    action="lambda:InvokeFunction", invoked_via_function_url=True)
+CfnOutput(stack, "PublicDoorAddress", value=address_of_door.attr_function_url,
+          description="Where Nora's web API answers.")
 
 app.synth()
