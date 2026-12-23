@@ -104,11 +104,6 @@
   },
   "internal_docstrings": 1
  },
- "nora/agent/relay.py": {
-  "functions": {
-   "Relay.send": 145
-  }
- },
  "nora/agent/shared_state.py": {
   "functions": {
    "read_shared": 232

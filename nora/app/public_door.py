@@ -50,6 +50,7 @@ from nora.conversation import (
     DeviceNotifications,
     LineFileReads,
     LookedAt,
+    SqlDrafts,
     SqlOwedTurns,
     SqlPortalLines,
     holds_direct,
@@ -174,6 +175,9 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     people: DoorPeople
+    drafts: SqlDrafts
+    #: Whether a Nora on this database says approved drafts.
+    drafts_sent: bool
     music: Any = None
     places: Any = None
     #: Passes the web app's crash reports on to Sentry; None lets each one go.
@@ -425,6 +429,7 @@ def _parts(
         fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(
             engine, shared.managed, room_label=functools.partial(room_label, policy)),
+        drafts=SqlDrafts(engine), drafts_sent=cfg.cards.enabled,
         music=wires["music"].door(
             engine, member_units=access.member_units,
             names=wires["music"].person_names(shared.managed.bindings.person),
@@ -474,7 +479,7 @@ def public_door(parts: DoorParts) -> web.Application:
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, people=parts.people, notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
-        issuer=parts.issuer,
+        issuer=parts.issuer, drafts=parts.drafts,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -493,6 +498,7 @@ def public_door(parts: DoorParts) -> web.Application:
         social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer,
         sent_files=parts.uploads and parts.uploads.sent,
+        drafts=parts.drafts, drafts_sent=parts.drafts_sent,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

@@ -279,6 +279,10 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'computer/adapters/tools/sandbox.py': {'_make_computer_edit.computer_edit runtime.edit': 1},
  'computer/adapters/tools/transfer.py': {'_copy_in_put runtime.put': 1},
  'computer/wire.py': {"_scoped_computer_queues._reconcile_scope lifecycle.request 'observe'": 1},
+ # A draft's change notice is queued on the change's own transaction, part of that act.
+ 'conversation/adapters/drafts_store.py': {'SqlDrafts.add publish': 1, '_change publish': 1,
+                                           'SqlDrafts._remove sa.delete DRAFTS': 1,
+                                           'SqlDrafts._remove publish': 1},
  'conversation/adapters/tools/replies.py': {'_make_react_to_message.react_to_message deliverer.react': 1,
                                             '_make_relay_text.relay_text relay.send': 1},
  # Her line is the act; the wordless notice that rings a device about it settles nothing.

@@ -1,4 +1,5 @@
-"""Reads admitted site by site: backfill and wake bookkeeping, replay as-of, series completion.
+"""Reads admitted site by site: backfill and wake bookkeeping, replay as-of, series completion,
+drafts.
 
 Each admitted site names its statement and the fingerprint of the function that owns it, so
 any edit to that function fails the gate until the site is reviewed and pinned again.
@@ -331,6 +332,25 @@ SERIES_SITES: dict[Site, tuple[str, str]] = {
          "the series count."),
     )
 }
+_DRAFTS = "nora.conversation.adapters.drafts_store"
+#: A draft's only graph read: whether the message that asked for it may still be read.
+DRAFT_SITES: dict[Site, tuple[str, str]] = {
+    Site(_DRAFTS, "SqlDrafts._one", "30765582909b37f4fe85"): (
+        "9fb15d807d16e52b82b2",
+        "Reads one of a person's own drafts; a waiting one only while the message that asked "
+        "for it may be read. Returns the draft, never the message.",
+    ),
+    Site(_DRAFTS, "SqlDrafts.page", "b094bc7126e2fc1a55c9"): (
+        "ec3c7678e9edee990336",
+        "Pages a person's own drafts under the same test of each asking message; returns "
+        "drafts, never a message.",
+    ),
+    Site(_DRAFTS, "_stands", "4a07b6ad930da2c683ed"): (
+        "bf5f03ca9943e0a3a0af",
+        "Tests that the asking message, found by its id, is live, visible and not forgotten; "
+        "one yes or no inside a draft's own statement.",
+    ),
+}
 _WAKE = "nora.memory.adapters.wake_claims"
 WAKE_SITES: dict[Site, tuple[str, str]] = {
     Site(_WAKE, "spent_triggers", "4ca434d4783648219b42"): (
@@ -381,7 +401,7 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("nora.memory.adapters.review_grades", "check_grade",
          "9d829b6a1a03017a859f"): "d79cad7000ab44264bbe",
 }
-REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | WAKE_SITES
+REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | DRAFT_SITES | WAKE_SITES
 
 
 def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
@@ -389,7 +409,7 @@ def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | N
     owner, proof = REVIEWED_SITES[site]
     assert node_fingerprint(site.module, site.symbol, load) == owner == entry["owner"], site
     assert entry["proof"] == proof, site
-    if site in AS_OF_SITES | SERIES_SITES:
+    if site in AS_OF_SITES | SERIES_SITES | DRAFT_SITES:
         assert entry["guard"] == "guarded", site
     elif entry["guard"] != "guarded":
         excuse = WAKE_EXCUSE if site in WAKE_SITES else BACKFILL_EXCUSE

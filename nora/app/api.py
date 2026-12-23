@@ -24,12 +24,16 @@ from nora.conversation import (
     DeviceNotifications,
     DirectAccess,
     DirectChangeAudience,
+    DraftChangeAudience,
+    Drafts,
     LookedAt,
     OwedTurns,
     PortalLines,
     SentFiles,
     TranscriptRows,
+    approval_operations_route,
     bridge_event_operations_route,
+    drafts_route,
     message_operations_route,
     messages_route,
     notified_device_operations_route,
@@ -378,6 +382,7 @@ def public_routes(
     places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
+    drafts: Drafts | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -409,13 +414,8 @@ def public_routes(
                 named_viewable_rooms, topology=topology, authority=authority),
         ))
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
-        if (
-            presence is None
-            or presence_circles is None
-            or location_unit is None
-            or topology is None
-            or authority is None
-        ):
+        if (presence is None or presence_circles is None or location_unit is None
+                or topology is None or authority is None):
             raise ValueError(
                 "presence, presence_circles, location_unit, topology and authority "
                 "must be provided together"
@@ -452,6 +452,10 @@ def public_routes(
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
         bindings=bindings, topology=topology, authority=authority,
     )
+    routes += _draft_routes(
+        drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
+        authority=authority, room_label=room_label, primary_room=primary_room,
+    )
     routes += _management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
         statement_reads=statement_reads, statements=statements, roster_services=roster_services,
@@ -483,6 +487,23 @@ def _message_routes(
             graph=graph, documents=documents, bindings=bindings, topology=topology,
             authority=authority, primary_unit=primary_unit, screen=screen),
     ),)
+
+
+def _draft_routes(
+    *, drafts: Drafts | None, direct_access: DirectAccess | None,
+    screen: Callable[[str], str | None] | None, topology: TopologySource | None,
+    authority: AuthorityService | None, room_label: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """The drafts made for a person, or none where the door has no store of them."""
+    if drafts is None:
+        return ()
+    if direct_access is None or screen is None or topology is None or authority is None:
+        raise ValueError("drafts, direct_access, screen, topology and authority go together")
+    return (drafts_route(
+        drafts=drafts, access=direct_access, screen=screen, room_label=room_label,
+        primary_room=primary_room,
+        viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority)),)
 
 
 def _music_and_places(
@@ -597,10 +618,12 @@ def public_operations(
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
     places: DoorPlaces | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
+    drafts: Drafts | None = None, drafts_sent: bool = False,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements` and `codes`; a portal message is unavailable until `portal_answered`, a reply
-    without `transcript` and `screen` too, and one with files without `sent_files`."""
+    without `transcript` and `screen` too, one with files without `sent_files`, and an approval
+    until `drafts_sent`."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if (bindings is None or sessions is None or statements is None
@@ -657,6 +680,11 @@ def public_operations(
             lines=portal_lines, access=direct_access, primary_unit=primary_unit,
             answered=portal_answered, transcript=transcript, screen=screen, files=sent_files,
         ))
+    if drafts is not None:
+        if direct_access is None or screen is None:
+            raise ValueError("drafts, direct_access and screen go together")
+        routes.append(approval_operations_route(
+            drafts=drafts, access=direct_access, screen=screen, sent=drafts_sent))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(
@@ -691,9 +719,9 @@ def live_changes(
     health_timeout: float = 5.0,
     backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
 ) -> ChangesRoute:
-    """The change stream: documents, direct lines with the direct access, holdings with the member
-    graph, and `music`, `people` and `places` when given. `looked_at` is told of each browser
-    holding a stream; its one listening connection lives as long as the door."""
+    """The change stream: documents, direct lines and drafts with the direct access, holdings with
+    the member graph, and `music`, `people` and `places` when given. `looked_at` is told of each
+    browser holding a stream; its one listening connection lives as long as the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ChangeFeed, ChangeAudience] = {
         ChangeFeed.FILES: DocumentChangeAudience(named_rooms)}
@@ -701,6 +729,7 @@ def live_changes(
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
         audiences[ChangeFeed.LINES] = DirectChangeAudience(direct_access, primary_unit)
+        audiences[ChangeFeed.DRAFTS] = DraftChangeAudience(direct_access)
     if thread_graph is not None:
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         audiences[ChangeFeed.HOLDINGS] = HoldingChangeAudience(thread_graph(access), access)

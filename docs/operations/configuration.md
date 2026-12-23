@@ -260,6 +260,14 @@ settings. It records and she acts:
   Off, her tools and instructions are unchanged, and the door still shows the cards of
   earlier lines. A place on a card is looked up through `[route]`; without it, a card
   that names one is left out and her words go alone.
+- **Drafts.** With `[cards] enabled = true`, Nora can propose the words for another
+  room, the door serves them to the person who asked, and the Nora that is running
+  sends them once that person approves. It is off by default and needs `[api.public]`
+  enabled: without the door nobody could approve one. Off, she has no such tool, her
+  other tools and instructions are unchanged, and the door still shows a person their
+  earlier drafts but takes no approval. A draft waits 24 hours; an approved one that
+  has not left within 10 minutes is reported as not sent. While it is on, a draft
+  is removed 30 days after it ended.
 
 **Crash reports of the web app** go to Sentry only when `[obs.errors]` has both
 `enabled = true` and `page_faults = true`, and the variable its `dsn_env` names

@@ -438,6 +438,18 @@ async def test_the_senders_hold_identity_toml_as_their_direct_message_allowlist(
     assert deps.registry.adapters["signal"]._sender._dm_recipients == frozenset({"+852111"})
 
 
+async def test_drafts_are_composed_only_while_cards_are_on(cfg):
+    """One setting decides both halves: whether she may propose words, and whether approved ones
+    are sent."""
+    quiet = {"heartbeat.enabled": False}
+    off = await build_dependencies(override_config(cfg, quiet))
+    assert off.drafts is None and "draft_create" not in off.engagement._tool_registry.budgets()
+
+    on = await build_dependencies(override_config(
+        cfg, {**quiet, "cards.enabled": True, "api.public.enabled": True}))
+    assert on.drafts is not None and "draft_create" in on.engagement._tool_registry.budgets()
+
+
 async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     import shutil
 

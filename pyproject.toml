@@ -158,7 +158,7 @@ warn_unused_ignores = true
 # imported module and inflate the count (see the issue).
 [[tool.mypy.overrides]]
 module = [
-    "nora.domain.*", "nora.config", "nora.config_google_cloud", "nora.config_identity",
+    "nora.domain.*", "nora.config", "nora.config_cards", "nora.config_google_cloud", "nora.config_identity",
     "nora.config_models", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards",
     "nora.app.*", "nora.infra.*", "nora.presence.*",

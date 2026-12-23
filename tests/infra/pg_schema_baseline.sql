@@ -422,6 +422,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -494,6 +495,7 @@ ADD CONSTRAINT dispute_pkey PRIMARY KEY (id);
 ADD CONSTRAINT doctrine_revision_pkey PRIMARY KEY (id);
 ADD CONSTRAINT document_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT documents_pkey PRIMARY KEY (id);
+ADD CONSTRAINT drafts_pkey PRIMARY KEY (id);
 ADD CONSTRAINT dream_schedule_state_pkey PRIMARY KEY (adaptor_name, scope_id);
 ADD CONSTRAINT entity_merged_into_fkey FOREIGN KEY (merged_into) REFERENCES public.legacy_entity(id);
 ADD CONSTRAINT entity_pkey PRIMARY KEY (id);
@@ -970,6 +972,7 @@ ALTER TABLE ONLY public.document_operation
 ALTER TABLE ONLY public.document_revision
 ALTER TABLE ONLY public.document_state
 ALTER TABLE ONLY public.documents
+ALTER TABLE ONLY public.drafts
 ALTER TABLE ONLY public.dream_schedule_state
 ALTER TABLE ONLY public.edge
 ALTER TABLE ONLY public.edge
@@ -1770,6 +1773,10 @@ CONSTRAINT ck_document_revision_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_document_revision_spec_size CHECK ((octet_length((spec)::text) <= 1048576))
 CONSTRAINT ck_document_state_set_by CHECK ((length(set_by) > 0)),
 CONSTRAINT ck_document_state_state CHECK ((state = ANY (ARRAY['active'::text, 'archived'::text, 'deleted'::text])))
+CONSTRAINT ck_drafts_approval CHECK ((((approval_id IS NULL) = (approved_at IS NULL)) AND ((approval_id IS NULL) OR (state <> ALL (ARRAY['waiting'::text, 'lapsed'::text]))) AND ((approval_id IS NOT NULL) OR (state = ANY (ARRAY['waiting'::text, 'lapsed'::text, 'uncertain'::text]))) AND ((claimed_at IS NOT NULL) OR (state <> ALL (ARRAY['sending'::text, 'sent'::text, 'uncertain'::text]))))),
+CONSTRAINT ck_drafts_open CHECK ((open_until > made_at)),
+CONSTRAINT ck_drafts_said CHECK (((length(asker) > 0) AND (length(said_as) > 0) AND (length(body) > 0))),
+CONSTRAINT ck_drafts_state CHECK ((((state = ANY (ARRAY['waiting'::text, 'approved'::text, 'sending'::text, 'sent'::text, 'uncertain'::text])) AND (reason IS NULL)) OR ((state = 'lapsed'::text) AND (reason = ANY (ARRAY['expired'::text, 'replaced'::text, 'said'::text]))) OR ((state = 'refused'::text) AND (reason = ANY (ARRAY['not_allowed'::text, 'guard'::text, 'unreachable'::text])))))
 CONSTRAINT ck_edge_basis CHECK ((basis = ANY (ARRAY['observed'::text, 'computed'::text, 'inferred'::text, 'committed'::text]))),
 CONSTRAINT ck_edge_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_edge_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2564,6 +2571,9 @@ CREATE INDEX idx_document_act_destination ON public.nora_act USING btree (destin
 CREATE INDEX idx_document_state_latest ON public.document_state USING btree (document_id, id);
 CREATE INDEX idx_documents_creator ON public.documents USING btree (created_by);
 CREATE INDEX idx_documents_room ON public.documents USING btree (platform, conversation_id);
+CREATE INDEX idx_drafts_asker ON public.drafts USING btree (asker, made_at DESC, id DESC);
+CREATE INDEX idx_drafts_owed ON public.drafts USING btree (approved_at) WHERE (state = ANY (ARRAY['approved'::text, 'sending'::text]));
+CREATE INDEX idx_drafts_waiting ON public.drafts USING btree (open_until) WHERE (state = 'waiting'::text);
 CREATE INDEX idx_edge_dst ON public.edge USING btree (dst_id, type);
 CREATE INDEX idx_edge_src ON public.edge USING btree (src_id, type);
 CREATE INDEX idx_entity_name_trgm ON public.legacy_entity USING gin (name public.gin_trgm_ops);
@@ -2821,6 +2831,7 @@ CREATE TABLE public.document_operation (
 CREATE TABLE public.document_revision (
 CREATE TABLE public.document_state (
 CREATE TABLE public.documents (
+CREATE TABLE public.drafts (
 CREATE TABLE public.dream_schedule_state (
 CREATE TABLE public.edge (
 CREATE TABLE public.entity (
@@ -3254,6 +3265,8 @@ CREATE UNIQUE INDEX uq_activity_event_graph ON public.activity_event USING btree
 CREATE UNIQUE INDEX uq_activity_session_graph ON public.activity_session USING btree (unit, graph_id);
 CREATE UNIQUE INDEX uq_cognition_wake_outcome_wake ON public.cognition_wake_outcome USING btree (wake_id);
 CREATE UNIQUE INDEX uq_computer_sessions_open_scope ON public.computer_sessions USING btree (scope) WHERE (status = 'open'::text);
+CREATE UNIQUE INDEX uq_drafts_approval ON public.drafts USING btree (asker, approval_id) WHERE (approval_id IS NOT NULL);
+CREATE UNIQUE INDEX uq_drafts_waiting ON public.drafts USING btree (asker, platform, conversation_id) WHERE (state = 'waiting'::text);
 CREATE UNIQUE INDEX uq_entry_live_subject ON public.notebook_entry USING btree (unit, subject) WHERE (NOT retired);
 CREATE UNIQUE INDEX uq_entry_revision_seq ON public.notebook_entry_revision USING btree (entry_id, seq);
 CREATE UNIQUE INDEX uq_graph_deed_pass_room ON public.graph_deed USING btree (unit, pass_id, room_key);
@@ -4452,6 +4465,8 @@ anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
 anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
 announced_at timestamp with time zone NOT NULL,
 applied integer DEFAULT 0 NOT NULL,
+approval_id uuid,
+approved_at timestamp with time zone,
 array_to_string(sent || digest, ','), true);
 artifact_id text,
 artifact_id text,
@@ -4477,6 +4492,7 @@ as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
+asker text NOT NULL,
 assembled_sha256 text,
 asserted_at bigint NOT NULL,
 asserted_at bigint,
@@ -4633,6 +4649,7 @@ body text NOT NULL,
 body text NOT NULL,
 body text NOT NULL,
 body text NOT NULL,
+body text NOT NULL,
 body text,
 body text,
 body text,
@@ -4714,6 +4731,7 @@ claim_id text NOT NULL,
 claim_id text NOT NULL,
 claimant text NOT NULL,
 claimed timestamp with time zone NOT NULL,
+claimed_at timestamp with time zone,
 client_sign_ins_ended bigint DEFAULT '0'::bigint NOT NULL,
 clock timestamp with time zone NOT NULL,
 closed_at bigint,
@@ -4827,6 +4845,7 @@ context_sha256 text DEFAULT ''::text NOT NULL,
 continuation_calls integer NOT NULL,
 contract integer NOT NULL,
 contradiction integer NOT NULL,
+conversation_id text NOT NULL,
 conversation_id text NOT NULL,
 conversation_id text NOT NULL,
 conversation_id text NOT NULL,
@@ -5445,6 +5464,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5774,6 +5794,7 @@ m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,
 made_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+made_at timestamp with time zone NOT NULL,
 manifest_status text NOT NULL,
 matcher text NOT NULL,
 mean_arrival_minute double precision,
@@ -5805,6 +5826,7 @@ mentions_json text,
 merged_into text
 message_id bigint CONSTRAINT graph_arrival_message_id_not_null NOT NULL,
 message_id bigint NOT NULL,
+message_id bigint,
 message_id bigint,
 message_id integer NOT NULL,
 message_id integer NOT NULL,
@@ -6076,6 +6098,7 @@ op text NOT NULL,
 open integer DEFAULT 0 NOT NULL,
 open integer DEFAULT 0 NOT NULL,
 open_stay jsonb,
+open_until timestamp with time zone NOT NULL,
 opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
@@ -6386,6 +6409,7 @@ platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
+platform text NOT NULL,
 platform text,
 platform text,
 platform_message_id text,
@@ -6455,6 +6479,7 @@ reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
+reason text,
 reason text,
 reason text,
 reason text,
@@ -7034,6 +7059,7 @@ row_key text NOT NULL,
 rows_query constant text := CASE TG_OP
 run_at_ms bigint NOT NULL,
 s.image)::text))
+said_as text NOT NULL,
 sample_count integer DEFAULT 0,
 sample_count integer DEFAULT 0,
 sample_count integer NOT NULL,
@@ -7107,6 +7133,7 @@ set_by text NOT NULL,
 settled timestamp with time zone,
 settled_at bigint,
 settled_at timestamp with time zone,
+settled_at timestamp with time zone,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
@@ -7162,6 +7189,7 @@ source)
 source, p_build
 source, source, p_build
 source_at timestamp with time zone NOT NULL,
+source_conversation_id text NOT NULL,
 source_digest text NOT NULL,
 source_digest text NOT NULL,
 source_excerpt text,
@@ -7181,6 +7209,7 @@ source_kind text CONSTRAINT presence_derived_places_kind_not_null NOT NULL,
 source_kind text CONSTRAINT relation_evidence_source_kind_not_null NOT NULL,
 source_kind text CONSTRAINT social_item_kind_not_null NOT NULL,
 source_medium text[] DEFAULT '{}'::text[] NOT NULL,
+source_platform text NOT NULL,
 source_position bigint,
 source_position bigint,
 source_read_revision text
@@ -7270,6 +7299,7 @@ state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'prepared'::text NOT NULL,
+state text DEFAULT 'waiting'::text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,

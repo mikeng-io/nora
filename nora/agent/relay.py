@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from ..domain.identity import room_handle
@@ -15,15 +16,47 @@ from ..domain.models import PersonRef
 from ..domain.self_presence import KnownRoom, TransportState, platform_name
 from ..language.presence_render import state_phrase
 from ..policy import Conversation, Policy
-from .egress import internal_span, scan_reply
+from .egress import internal_span, kept_from, scan_reply
+from .markdown import render_markdown
 
 log = logging.getLogger("nora.agent.relay")
 
 RELAY_METRIC = "nora_relay_total"
+#: The ends of a relay's turn that prove the room heard nothing: it never tried the platform, or
+#: it was not run. Any other but `sent` is not known.
+UNSENT = "failed_unsent"
+_NOTHING_SAID = frozenset({UNSENT, "failed_policy"})
+
+
+def failed_as(outcome: str, kind: str, deliverer: Any) -> str:
+    """How a turn that delivered nothing ended: a relay's that never tried the platform, as when
+    a guard refused its words, proves it. One cut off by its deadline proves nothing: its send may
+    still be under way."""
+    unsent = kind == "relay" and (deliverer is None or not deliverer.attempted)
+    return UNSENT if unsent and outcome != "failed_timeout" else outcome
 
 
 def _key(name: str) -> str:
     return " ".join(name.split()).casefold()
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why nothing may be passed on: a code, and what the model is told."""
+
+    code: str
+    answer: dict
+
+
+@dataclass(frozen=True)
+class Cleared:
+    """A relay every check that needs no transport allowed: both rooms, and the words under the
+    requester's name."""
+
+    source: Conversation
+    destination: Conversation
+    requester: PersonRef
+    outbound: str
 
 
 class Relay:
@@ -40,8 +73,11 @@ class Relay:
         transport: Callable[[str], Awaitable[TransportState]],
         metrics: Any = None,
         content_checks: bool = True,
+        drafts: Any = None,
     ) -> None:
         self._content_checks = content_checks
+        # Where words wait for their asker's approval (`SqlDrafts`); None while drafts are off.
+        self.drafts = drafts
         self._policy = policy
         self._access = access
         # Read current transport state within its deadline. Unknown cannot establish availability.
@@ -59,13 +95,13 @@ class Relay:
         if self._metrics is not None:
             self._metrics.inc(RELAY_METRIC, outcome=outcome)
 
-    def _refuse(self, outcome: str, note: str) -> dict:
+    def _refuse(self, outcome: str, note: str) -> Refusal:
         self._count(outcome)
-        return {"status": "refused", "note": note}
+        return Refusal(outcome, {"status": "refused", "note": note})
 
     async def _room_admission(
         self, destination: Conversation, requester: PersonRef
-    ) -> dict | None:
+    ) -> Refusal | None:
         """The selected backend's room gate: the refusal on a deny, `None` on an allow."""
         verdict = await self._access.permitted(
             platform=destination.platform,
@@ -75,11 +111,11 @@ class Relay:
         if verdict.allowed:
             return None
         if verdict.verdict is Verdict.UNAVAILABLE:
-            return {
+            return Refusal("access_unavailable", {
                 "status": "unavailable",
                 "note": "I can't check whether you're in that room right now. "
                         "Say it didn't go rather than guessing.",
-            }
+            })
         return self._refuse(
             "not_allowed_there",
             "They're not in that room themselves, so I won't speak into it for "
@@ -107,20 +143,20 @@ class Relay:
             _key(c.platform), _key(platform_name(c.platform)),
         })
 
-    def _refused_before(self, body: str, from_platform: str) -> dict | None:
-        """The refusals that need no room: nothing to say, or said in the portal."""
+    def _refused_before(self, body: str, from_platform: str, draft: bool) -> Refusal | None:
+        """The refusals that need no room: nothing to say, or said in the portal and no draft."""
         if not body:
             return self._refuse(
                 "empty", "There was nothing to pass on. Say so rather than sending nothing."
             )
-        if from_platform == PORTAL:
-            # Nothing said in a portal room leaves it: relaying from there comes later.
+        if from_platform == PORTAL and not draft:
+            # Only words their holder approved leave a portal room: relaying comes later.
             return self._refuse(
                 "from_portal", "I can't pass things on from here yet. Say so plainly.",
             )
         return None
 
-    async def send(
+    async def clear_to_send(
         self,
         *,
         room: str,
@@ -128,10 +164,14 @@ class Relay:
         requester: PersonRef | None,
         from_platform: str,
         from_conversation_id: str,
-    ) -> dict:
-        """Relay `text` into the named room of the source unit, as `requester`."""
+        draft: bool = False,
+        asked: str = "",
+    ) -> Cleared | Refusal:
+        """Check `requester` may say `text` in the named room of the source unit, whatever the
+        state of its platform. `draft`: they approve these words themselves; `asked` is the
+        message in which they asked for them."""
         body = (text or "").strip()
-        if (refused := self._refused_before(body, from_platform)) is not None:
+        if (refused := self._refused_before(body, from_platform, draft)) is not None:
             return refused
         if requester is None:
             return self._refuse(
@@ -167,13 +207,19 @@ class Relay:
             )
         if len(matches) > 1:
             self._count("ambiguous_room")
-            return {
+            return Refusal("ambiguous_room", {
                 "status": "ambiguous",
                 "rooms": [room_handle(room_key(c.platform, c.primary_id)) for c in matches],
                 "note": "Several rooms fit that network. Ask which room they mean; "
                         "nothing was sent.",
-            }
+            })
         destination = matches[0]
+        if draft and not destination.label.strip():
+            # They approve it by the room's name, so one without a name cannot be shown to them.
+            return self._refuse(
+                "unnamed_room",
+                "That room has no name I could show them, so I can't prepare words for it. Say so.",
+            )
 
         if (destination.platform, destination.primary_id) == (source.platform, source.primary_id):
             return self._refuse(
@@ -188,13 +234,18 @@ class Relay:
         # Build attribution here so model instructions cannot suppress it.
         outbound = f"{requester.name}: {body}"
         if kind := (internal_span(outbound)
+                    or (kept_from(outbound, location=destination.location, asked=asked)
+                        if draft else None)
                     or scan_reply(outbound, content_checks=self._content_checks)):
             log.warning("relay blocked by egress scan (%s)", kind)
             return self._refuse(
                 "egress_blocked",
                 "There's something in that I can't repeat into another room. Say so.",
             )
+        return Cleared(source, destination, requester, outbound)
 
+    async def _down(self, destination: Conversation) -> dict | None:
+        """What to say when the destination's platform is not up, else None."""
         # Read per call, never cached: a network that was up when the turn began
         # can be down by the time she relays.
         state = await self._transport(destination.platform)
@@ -217,6 +268,60 @@ class Relay:
                         "was sent. Tell them here it didn't go; do not say it "
                         f"went or promise it will.{later}",
             }
+        return None
+
+    async def say_approved(
+        self, *, room: str, text: str, requester: PersonRef, from_platform: str,
+        from_conversation_id: str, say: Callable[[Cleared], Awaitable[str]],
+    ) -> str:
+        """Relay words their requester approved: the same checks as `send`, made again now, then
+        `say` in the destination's slot, with no model. What `say` returned, else why it was not
+        asked: a refusal's code, `transport_down` or `busy`."""
+        cleared = await self.clear_to_send(
+            room=room, text=text, requester=requester, from_platform=from_platform,
+            from_conversation_id=from_conversation_id, draft=True)
+        if isinstance(cleared, Refusal):
+            return cleared.code
+        destination = cleared.destination
+        if await self._down(destination) is not None:
+            return "transport_down"
+        key = (destination.platform, destination.primary_id)
+        if self._slots is None or not self._slots.try_acquire(key):
+            return "busy"
+        try:
+            outcome = await say(cleared)
+        finally:
+            self._slots.release_and_dispatch(key)
+        self._count("ok" if outcome == "sent" else "failed")
+        return outcome
+
+    async def _end_draft(
+        self, room: Conversation, requester: PersonRef, text: str, outcome: str,
+    ) -> None:
+        """A draft of words that went out, or may have, must not say them again."""
+        if self.drafts is None or outcome in _NOTHING_SAID:
+            return
+        try:
+            person = requester.person_id
+            await self.drafts.said(
+                frozenset({person, *await self._access.former_persons(person)}),
+                room.platform, room.primary_id, render_markdown(text).text, known=outcome == "sent")
+        except Exception as exc:  # noqa: BLE001 — the relay is over; never log the words
+            log.error("draft not ended after its relay: %s", type(exc).__name__)
+
+    async def send(
+        self, *, room: str, text: str, requester: PersonRef | None, from_platform: str,
+        from_conversation_id: str,
+    ) -> dict:
+        """Relay `text` into the named room of the source unit, as `requester`."""
+        cleared = await self.clear_to_send(
+            room=room, text=text, requester=requester, from_platform=from_platform,
+            from_conversation_id=from_conversation_id)
+        if isinstance(cleared, Refusal):
+            return cleared.answer
+        destination = cleared.destination
+        if (down := await self._down(destination)) is not None:
+            return down
 
         if self._speak is None or self._slots is None or self._occasion_for is None:
             self._count("no_adapter")
@@ -238,11 +343,15 @@ class Relay:
             outcome = await self._speak(
                 self._occasion_for(
                     destination=destination,
-                    requester=requester,
-                    text=outbound,
+                    requester=cleared.requester,
+                    text=cleared.outbound,
                     from_platform=from_platform,
                 )
             )
+            await self._end_draft(destination, cleared.requester, text, outcome)
+        except BaseException:
+            await self._end_draft(destination, cleared.requester, text, "")
+            raise
         finally:
             # One call in a `finally` (the tag path's and the tick's rule): a
             # turn that dies must not strand whatever queued behind it.

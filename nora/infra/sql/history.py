@@ -277,6 +277,7 @@ DEFERRED: dict[str, str] = {}
 
 #: Not copied into a restore, each with why.
 NOT_RESTORED: dict[str, str] = {
+    "drafts": "words waiting for their asker's approval in the portal; no turn reads them",
     "file_uploads": "files no message has taken yet, let go within a day; no turn reads them",
     "music_lists": "a group's live music, played from the portal; no turn reads it",
     "music_songs": "the songs a group's music found and played; no turn reads them",

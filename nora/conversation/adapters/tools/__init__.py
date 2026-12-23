@@ -29,6 +29,9 @@ def build(deps):
     from nora.conversation.adapters.tools.replies import _make_message_send
 
     message_send = _make_message_send(deps)
+    from nora.conversation.adapters.tools.drafts import _make_draft_create
+
+    draft_create = _make_draft_create(deps)
     from nora.conversation.adapters.tools.replies import _make_gif_search
 
     gif_search = _make_gif_search(deps)
@@ -43,4 +46,5 @@ def build(deps):
         _spec("observation_query", observation_query),
         _spec("message_send", message_send),
         _spec("gif_search", gif_search),
+        _spec("draft_create", draft_create),
     )

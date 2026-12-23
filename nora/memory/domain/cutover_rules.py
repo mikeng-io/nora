@@ -100,6 +100,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "computer_exports", "computer_sessions", "computer_tasks", "config_revision",
     "consolidation_watermark", "culture", "culture_revision", "decision_log", "deploy_revision",
     "doctrine_revision", "document_operation", "document_revision", "document_state", "documents",
+    "drafts",
     "dream_schedule_state", "event_revision", "event_rsvps", "events", "exchange_observation",
     "extraction", "extraction_attempt", "extraction_claim", "extraction_queue", "face_reference",
     "face_refusal", "fact",

@@ -2,10 +2,11 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from nora.agent.relay import Relay
+from nora.agent.relay import UNSENT, Relay
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.fire import relay_occasion
 from nora.app.raw_clients import _AgentCompletionClient
+from nora.conversation.adapters.drafts_store import SqlDrafts
 from nora.conversation.adapters.tools import build as _build
 from nora.domain.quote_window import QuoteWindow
 
@@ -80,7 +81,7 @@ class RelayWiring:
 
 
 async def relay(
-    access, allowlist, content_checks, metrics, presence_reader, slots, fire_path
+    access, allowlist, cfg, content_checks, engine, metrics, presence_reader, slots, fire_path
 ) -> RelayWiring:
     # Relay through a destination fire turn so the message follows the normal links and is audited
     # where it lands. The fire path dependency is circular.
@@ -88,10 +89,9 @@ async def relay(
         fp = fire_path()
         if fp is None:
             # Every occasion needs a fire path, and this deployment has none
-            # (compute off). `failed_error` is
-            # what `room_send` turns into an honest «I couldn't».
+            # (compute off). `room_send` turns this into an honest «I couldn't».
             log.warning("relay asked to speak with no fire path wired")
-            return "failed_error"
+            return UNSENT
         return await fp.speak(occasion)
 
     relay = Relay(
@@ -106,5 +106,6 @@ async def relay(
         # are one read of one mapping, never two opinions.
         transport=presence_reader.state,
         content_checks=content_checks,
+        drafts=SqlDrafts(engine) if cfg.cards.enabled else None,
     )
     return RelayWiring(relay=relay)

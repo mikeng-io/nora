@@ -70,6 +70,8 @@ class ProfileReadResult(Protocol):
 
     def origin_marker(self, row: RetrievedRow) -> str: ...
 
+    def from_direct_room(self, row: RetrievedRow) -> bool: ...
+
 
 class GraphProfileReader(Protocol):
     """Read the requested subjects' graph profiles within a turn's scope."""

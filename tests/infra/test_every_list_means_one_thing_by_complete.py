@@ -10,10 +10,13 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 from nora.app.api import build_public_door, private_routes, public_routes
+from nora.conversation.app.drafts import DraftReads
+from nora.conversation.domain.drafts import Draft, DraftRoom
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import room_handle
 from nora.domain.managed import room_scope_id
@@ -35,7 +38,7 @@ from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import ROOM, UNIT
-from tests.unit.test_direct_transcript_reads import hit
+from tests.unit.test_direct_transcript_reads import FakeDirectAccess, hit
 from tests.web.past_days_world import HEADERS as PAST_HEADERS
 from tests.web.past_days_world import build_world, hour
 from tests.web.test_computer_exports_api_v1 import PDF, _Files
@@ -309,6 +312,35 @@ async def _places(_env: dict[str, Any]) -> list[Page]:
         read = await reads.list("alice", cursor=cursor, limit=1)
         assert read.payload is not None, read
         return read.payload.complete, read.payload.next_cursor
+
+    return await _follow(fetch)
+
+
+class _Made:
+    """Three waiting drafts, in the store's order and after a place in it."""
+
+    drafts = tuple(Draft(id=uuid4(), asker=A, said_as="Ada", source=DraftRoom("portal", A),
+                         room=DraftRoom("signal", "generated-room"), text=f"Draft {n}",
+                         made_at=ago(hours=n), open_until=NOW, state="waiting")
+                   for n in (1, 2, 3))
+
+    async def page(self, _askers: Any, *, before: Any, limit: int) -> tuple[Draft, ...]:
+        left = [d for d in self.drafts if before is None or (d.made_at, d.id) < before]
+        return tuple(left[:limit])
+
+
+async def _drafts(_env: dict[str, Any]) -> list[Page]:
+    async def rooms(_person: str) -> Any:
+        return SimpleNamespace(rooms=frozenset())
+
+    made: Any = _Made()
+    reads = DraftReads(
+        drafts=made, access=FakeDirectAccess(), viewer_access=rooms, screen=lambda _text: None)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_drafts(A, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
     return await _follow(fetch)
 
 
@@ -319,6 +351,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "messages"): _messages,
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
+    ("graph", "drafts"): _drafts,
     ("music", "songs"): _songs,
     ("presence", "stays"): partial(_past_day, collection="stays"),
     ("presence", "trips"): partial(_past_day, collection="trips"),

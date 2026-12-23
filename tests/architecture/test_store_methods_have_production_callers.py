@@ -256,6 +256,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
+        "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # A group's music's list change and its store share these with other stores.
@@ -281,8 +282,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "cancel",
         # The portal's record store answers a room's files by owner, and the cleaning of unsent
         # files shares its sweep and its question with the message record's and the stories'.
-        "external_file_rows", "media_rows", "held_elsewhere", "prune_all",
-        "revisions",
+        "external_file_rows", "media_rows", "held_elsewhere", "revisions",
         # The graph embedding tick shares its name with other workers.
         "run_once",
         # The stored channel directory answers the port the Discord directories answer.

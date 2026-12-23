@@ -51,6 +51,7 @@ class Change:
 
 FilesCollection = Literal["documents", "revisions"]
 LinesCollection = Literal["messages"]
+DraftsCollection = Literal["drafts"]
 HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
 PlacesCollection = Literal["places"]
@@ -69,6 +70,7 @@ class ChangeFeed(StrEnum):
 
     FILES = ContractName.FILES.value
     LINES = ContractName.GRAPH.value
+    DRAFTS = "graph.drafts"
     HOLDINGS = "graph.holdings"
     MUSIC = ContractName.MUSIC.value
     PLACES = ContractName.PRESENCE.value
@@ -124,13 +126,15 @@ class ChangeShape:
 
 
 # Any role may NOTIFY, so a payload outside these shapes is unreadable. Scopes: files (platform,
-# conversation id); lines, whose; music, a unit; places, a unit or a circle and a unit; holdings,
-# a unit and each row's member inputs (`holding_notices`); the last three, `management_notice`.
+# conversation id); lines and drafts, whose; music, a unit; places, a unit or a circle and a unit;
+# holdings, a unit and its rows' member inputs (`holding_notices`); the rest, `management_notice`.
 CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
     ChangeFeed.FILES: ChangeShape(
         ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
     ChangeFeed.LINES: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
+    ChangeFeed.DRAFTS: ChangeShape(
+        ContractName.GRAPH, frozenset(get_args(DraftsCollection)), range(1, 2)),
     ChangeFeed.HOLDINGS: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(HoldingsCollection)),
         range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
@@ -180,6 +184,11 @@ def management_notice(
     if scope is None:
         raise ValueError("a notice names one place, and collections told to the same people")
     return Change(ContractName.MANAGEMENT, tuple(sorted(set(collections))), scope)
+
+
+def draft_change(asker: str) -> Change:
+    """The change a new or changed draft publishes; whoever asked for it is the scope."""
+    return Change(ContractName.GRAPH, ("drafts",), (asker,))
 
 
 def encode_change(change: Change) -> str:

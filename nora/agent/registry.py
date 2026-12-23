@@ -13,6 +13,7 @@ from strands.tools.decorator import FunctionToolMetadata
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import (
+    CARD_TOOLS,
     COMPUTER_TOOLS,
     DOCUMENT_TOOLS,
     GRAPH_PASS_TOOLS,
@@ -194,8 +195,7 @@ class ToolRegistry:
         graph_retrieval: Any = None,
         engagement_graph_retrieval: Any = None,
         intention_admission: Any = None,
-        # `graph_dispute` writes through the first, `recognition_cancel` through the second, which
-        # is None while nobody is recognised; None withholds its tool from every turn.
+        # None withholds `graph_dispute`, or `recognition_cancel` while nobody is recognised.
         memory_intake: Any = None, recognition_off: Any = None, cards: Any = None,
         # Typed observation reads; None withholds them, not the message Record read.
         observations: Any = None,
@@ -233,6 +233,7 @@ class ToolRegistry:
             | (frozenset() if video is not None else VIDEO_TOOLS)
             | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
             | ({"recognition_cancel"} if recognition_off is None else set())
+            | (CARD_TOOLS if relay is None or relay.drafts is None else frozenset())
             | GRAPH_PASS_TOOLS | ({"graph_dispute"} if memory_intake is None else set())
         )
         self._subagent = subagent
@@ -332,6 +333,8 @@ class ToolRegistry:
         budgets = dict(NATIVE_TOOL_BUDGETS)
         # Overlay explicit overrides so unspecified tools retain their catalog budgets.
         budgets.update(self._budget_overrides)
+        for name in CARD_TOOLS & self._withheld:
+            del budgets[name]  # a veto shows the model every key
         for name in allowed_mcp:
             group = self._mcp_tools.get(name)
             if group is None:
@@ -500,6 +503,8 @@ class ToolRegistry:
                 names[spec.name] = frozenset(
                     name for name in params if name not in _SPECIAL_TOOL_PARAMS
                 )
+            for name in CARD_TOOLS & self._withheld:
+                names.pop(name, None)  # it has no budget either, so the guard knows none of it
             self._param_names = names
         return self._param_names
 

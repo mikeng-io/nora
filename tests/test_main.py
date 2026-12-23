@@ -727,15 +727,24 @@ class _OwedReadings:
         return None
 
 
+class _Drafts:
+    async def send_forever(self) -> None:
+        return None
+
+    async def prune_all(self) -> int:
+        return 0
+
+
 @pytest.mark.parametrize("loop", [
-    "_Codes.send_forever", "_OwedReadings.run", "LinkNotices.send_forever", "prune_loop"])
+    "_Codes.send_forever", "_OwedReadings.run", "_Drafts.send_forever",
+    "LinkNotices.send_forever", "prune_loop"])
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
 def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
     deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
                            otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None,
                            managed_services=SimpleNamespace(bindings=None, links=None),
                            registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
-                           lapsed_files=object())
+                           lapsed_files=object(), drafts=_Drafts())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))

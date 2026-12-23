@@ -11,6 +11,11 @@ from nora.conversation.adapters.bridge_event import (
 from nora.conversation.adapters.card_pictures import (
     card_pictures_blob_route as card_pictures_blob_route,
 )
+from nora.conversation.adapters.drafts_api import (
+    approval_operations_route as approval_operations_route,
+)
+from nora.conversation.adapters.drafts_api import drafts_route as drafts_route
+from nora.conversation.adapters.drafts_store import SqlDrafts as SqlDrafts
 from nora.conversation.adapters.line_files import line_files_blob_route as line_files_blob_route
 from nora.conversation.adapters.notified_devices import SqlNotifiedDevices as SqlNotifiedDevices
 from nora.conversation.adapters.notified_devices import SqlOpenPortals as SqlOpenPortals
@@ -29,6 +34,7 @@ from nora.conversation.adapters.web_push import WebPush as WebPush
 from nora.conversation.app.asked_about import about_names as about_names
 from nora.conversation.app.asked_about import about_reader as about_reader
 from nora.conversation.app.audience import DirectChangeAudience as DirectChangeAudience
+from nora.conversation.app.audience import DraftChangeAudience as DraftChangeAudience
 from nora.conversation.app.audience import holds_direct as holds_direct
 from nora.conversation.app.card_pictures import CardPictureReads as CardPictureReads
 from nora.conversation.app.device_notices import DeviceNotices as DeviceNotices
@@ -39,6 +45,11 @@ from nora.conversation.app.open_portals import LookedAt as LookedAt
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
+from nora.conversation.domain.drafts import Draft as Draft
+from nora.conversation.domain.drafts import DraftReason as DraftReason
+from nora.conversation.domain.drafts import DraftRoom as DraftRoom
+from nora.conversation.domain.drafts import Drafts as Drafts
+from nora.conversation.domain.drafts import StoredState as StoredState
 from nora.conversation.domain.line_files import is_line_file_key as is_line_file_key
 from nora.conversation.domain.portal_message import ATTACHMENTS_MAX as ATTACHMENTS_MAX
 from nora.conversation.domain.portal_message import PortalLines as PortalLines

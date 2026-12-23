@@ -100,6 +100,83 @@
     "title": "AccountItem",
     "type": "object"
    },
+   "ApprovalOperationItem": {
+    "description": "One approval of the draft `subject`, or why it changed nothing. `state` is how the draft\nstands now, null where there is no such draft of the caller's.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "approval",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_draft",
+         "draft_not_waiting",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "waiting",
+         "approved",
+         "sent",
+         "lapsed",
+         "refused",
+         "uncertain"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "State"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "ApprovalOperationItem",
+    "type": "object"
+   },
    "Attached": {
     "additionalProperties": false,
     "description": "A file sent with a message, by the key it was put under at `PUT /v1/files/blobs/{key}`.\n`voice` says it was spoken into the client as a voice note, not picked as a file.",
@@ -490,6 +567,7 @@
           "files.publish",
           "files.restore",
           "files.revise",
+          "intake.approval",
           "intake.dispute",
           "intake.forget",
           "intake.message",
@@ -1048,6 +1126,143 @@
      "author"
     ],
     "title": "DocumentRevisionItem",
+    "type": "object"
+   },
+   "DraftItem": {
+    "description": "Words Nora proposes to say in a room for the caller. The room hears `said_as: text`.\n`text` is null where Nora may not say it, `room` where the caller may not view the room.",
+    "properties": {
+     "approved_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Approved At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "made_at": {
+      "format": "date-time",
+      "title": "Made At",
+      "type": "string"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message"
+     },
+     "platform": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Platform"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "expired",
+         "replaced",
+         "said",
+         "not_allowed",
+         "guard",
+         "unreachable"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "said_as": {
+      "title": "Said As",
+      "type": "string"
+     },
+     "settled_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Settled At"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "approved",
+       "sent",
+       "lapsed",
+       "refused",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "text",
+     "said_as",
+     "room",
+     "platform",
+     "state",
+     "made_at",
+     "until"
+    ],
+    "title": "DraftItem",
     "type": "object"
    },
    "ExportBlobRef": {
@@ -3480,6 +3695,45 @@
      "complete"
     ],
     "title": "PagePayload[DocumentRevisionItem]",
+    "type": "object"
+   },
+   "PagePayload_DraftItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DraftItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[DraftItem]",
     "type": "object"
    },
    "PagePayload_ExportItem_": {
@@ -7291,6 +7545,34 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "approval_operations.approval": {
+    "additionalProperties": false,
+    "description": "Typed request body for `approval`: the caller tells Nora to say a draft of theirs, as it\nstands and once. A draft never changes, so its id names its exact words and room.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "approval",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "format": "uuid",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "ApproveDraftOperation",
+    "type": "object"
+   },
    "changes.files_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `files` changed.",
@@ -7327,6 +7609,7 @@
     "properties": {
      "collection": {
       "enum": [
+       "drafts",
        "holdings",
        "messages",
        "threads"
@@ -8351,6 +8634,118 @@
     ],
     "type": "object"
    },
+   "drafts.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DraftItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[DraftItem]",
+    "type": "object"
+   },
+   "drafts.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_DraftItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[DraftItem]]",
+    "type": "object"
+   },
    "file_uploads.envelope": {
     "properties": {
      "from": {
@@ -8944,6 +9339,9 @@
         "$ref": "#/components/schemas/MessageOperationItem"
        },
        {
+        "$ref": "#/components/schemas/ApprovalOperationItem"
+       },
+       {
         "$ref": "#/components/schemas/PlaceOperationItem"
        },
        {
@@ -8987,7 +9385,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, PlaceOperationItem]]",
+    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -9007,6 +9405,9 @@
         "$ref": "#/components/schemas/MessageOperationItem"
        },
        {
+        "$ref": "#/components/schemas/ApprovalOperationItem"
+       },
+       {
         "$ref": "#/components/schemas/PlaceOperationItem"
        },
        {
@@ -9050,7 +9451,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, PlaceOperationItem]]",
+    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PlaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.stop": {
@@ -15107,6 +15508,218 @@
     ]
    }
   },
+  "/v1/graph/drafts": {
+   "get": {
+    "description": "The caller's own drafts, newest first. `approved` is on its way; `sent`, `lapsed`, `refused` and `uncertain` are how a draft ended.",
+    "operationId": "list_drafts",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/drafts.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/drafts.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "drafts",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-name": "drafts",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/drafts/{id}": {
+   "get": {
+    "operationId": "get_drafts",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/drafts.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/drafts.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "drafts",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "item",
+    "x-nora-name": "drafts",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/graph/holdings": {
    "get": {
     "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
@@ -15824,6 +16437,7 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "approval": "#/components/schemas/approval_operations.approval",
           "dispute": "#/components/schemas/intake_operations.dispute",
           "forget": "#/components/schemas/intake_operations.forget",
           "message": "#/components/schemas/message_operations.message",
@@ -15846,6 +16460,9 @@
          },
          {
           "$ref": "#/components/schemas/message_operations.message"
+         },
+         {
+          "$ref": "#/components/schemas/approval_operations.approval"
          },
          {
           "$ref": "#/components/schemas/place_operations.save_place"
@@ -16016,6 +16633,7 @@
      "forget",
      "stop",
      "message",
+     "approval",
      "save_place",
      "rename_place",
      "remove_place"
