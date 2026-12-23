@@ -41,9 +41,11 @@ export function SettingsPage() {
               {Object.entries(LANGUAGES).map(([tag, name]) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
             </Select>
           </Row>
-          <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
-            <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
-          </Row>
+          {sampled && (
+            <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
+              <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
+            </Row>
+          )}
           <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
             <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
           </Row>

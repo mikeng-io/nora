@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Schemas } from "../api/client";
 
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
 // The glass controls as plain ones: what is tried here is what they are given and what they do.
@@ -14,23 +15,27 @@ vi.mock("glisse", () => ({
 let root: Root | undefined, box: HTMLElement;
 type Recognition = { state: string; since: string | null } | null;
 type Reply = { status: number; body: unknown };
+type Sent = { id: string; kind: string; unit?: string; subject?: string };
 /** While set, the code is not answered until it resolves. */
 let checking: Promise<void> | null = null;
 
 /** The page over the sample, whose own identity and operations answer as told. */
-async function open(first: Recognition, replies: Reply[] = []) {
+async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas["ClaimItem"][]) {
   const { api } = await import("../api/client");
   const { YouPage } = await import("./YouPage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
-  const held = { recognition: first, who: "person-you", silent: false }, sent: { id: string; kind: string }[] = [];
+  const held = { recognition: first, who: "person-you", silent: false, beliefs }, sent: Sent[] = [];
   const get = api.GET.bind(api), post = api.POST.bind(api);
   vi.spyOn(api, "GET").mockImplementation(((path: string, ...rest: unknown[]) => path === "/v1/management/identities"
     ? held.silent ? Promise.reject(new Error("no answer")) : Promise.resolve({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: held.who, display_name: "Ines", recognition: held.recognition }] } }, response: new Response() })
-    : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
-  vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: { id: string; kind: string } }) => {
+    : path === "/v1/graph/claims" && beliefs
+      ? Promise.resolve(held.beliefs ? { data: { outcome: held.beliefs.length ? "ok" : "nothing_found", when: "2026-12-01T00:00:00Z", payload: held.beliefs.length ? { items: held.beliefs, complete: true, next_cursor: null, order: "asserted_at desc,id" } : null }, response: new Response() } : { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) })
+      : (get as (...a: unknown[]) => unknown)(path, ...rest)) as never);
+  vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: Sent; params: { header: { "Nora-Person": string } } }) => {
     if (path === "/v1/sign-in/session" && checking) return checking.then(() => (post as (...a: unknown[]) => unknown)(path, init));
-    if (path !== "/v1/management/operations") return (post as (...a: unknown[]) => unknown)(path, init);
+    if (path !== "/v1/management/operations" && path !== "/v1/intake/operations") return (post as (...a: unknown[]) => unknown)(path, init);
+    expect(init.params.header["Nora-Person"]).toBe("person-you");
     sent.push(init.body);
     const { status, body } = replies.shift()!, response = new Response(null, { status });
     return Promise.resolve(status < 400 ? { data: body, response } : { error: body, response });
@@ -41,9 +46,10 @@ async function open(first: Recognition, replies: Reply[] = []) {
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><YouPage /><ProofAsked /></QueryClientProvider>));
   await sees(() => expect(["success", "error"]).toContain(client.getQueryState(["recognition"])?.status));
+  if (beliefs) await sees(() => expect(box.querySelectorAll(".slip")).toHaveLength(beliefs.length));
   // An answer is told to the page a moment after it came.
   await act(async () => { await new Promise((told) => setTimeout(told)); });
-  return { held, sent, session };
+  return { held, sent, session, client };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
@@ -193,4 +199,113 @@ test("where nobody is recognised there is nothing to switch", async () => {
   await open({ state: "not_started", since: null });
   expect(lever()).toBeNull();
   expect(box.textContent).toContain("This Nora recognises nobody in pictures");
+});
+
+/* What its person says about a belief. */
+
+const belief = (id: string, text: string, day: number, more: Partial<Schemas["ClaimItem"]> = {}): Schemas["ClaimItem"] => ({
+  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, window_end: null,
+  sources: [{ text: "as they said it", said_at: `2026-11-${day}T09:00:00Z`, said_by: null }], ...more,
+});
+const TEA = belief("tea", "You drink tea.", 20), RUN = belief("run", "You run on Tuesdays.", 15), CAT = belief("cat", "You have a cat.", 10);
+const slips = () => [...box.querySelectorAll(".slip .belief")].map((b) => b.textContent);
+const slip = (text: string) => [...box.querySelectorAll(".slip")].find((s) => s.querySelector(".belief")!.textContent === text)!;
+const inSlip = (text: string, name: string) => [...slip(text).querySelectorAll("button")].find((b) => b.textContent === name);
+const HERS = "You said this is wrong", OTHERS = "Somebody else says this is wrong", silence: Reply = { status: 503, body: { outcome: "uncertain" } };
+const off = { state: "off", since: null };
+
+test("a belief called wrong is told to Nora and stays in its place, marked, though she hides it", async () => {
+  const { held, sent, client } = await open(off, [done], [TEA, RUN, CAT]);
+  client.setQueryData(["graph"], "as it was");
+  held.beliefs = [TEA, CAT];
+  inSlip(RUN.text!, "That's wrong")!.focus();
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  expect(sent).toEqual([{ id: expect.any(String), kind: "dispute", unit: "unit-sample", subject: "run" }]);
+  await sees(() => expect(client.isFetching({ queryKey: ["claims"] })).toBe(0));
+  expect(slips()).toEqual([TEA.text, RUN.text, CAT.text]);
+  expect(inSlip(RUN.text!, "That's wrong")).toBeUndefined();
+  expect(document.activeElement).toBe(inSlip(RUN.text!, "Forget"));
+  expect(client.getQueryData(["graph"])).toBeUndefined();
+});
+
+test("what was called wrong can still be forgotten, and then nothing of it is left", async () => {
+  const { held, sent } = await open(off, [done, done], [TEA, RUN]);
+  held.beliefs = [TEA];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(slip(RUN.text!).textContent).toContain(HERS));
+  await press(inSlip(RUN.text!, "Forget"));
+  await press(inSlip(RUN.text!, "Forget it"));
+  await sees(() => expect(slips()).toEqual([TEA.text]));
+  expect(sent.map((s) => [s.kind, s.subject])).toEqual([["dispute", "run"], ["forget", "run"]]);
+  expect(sent[0]!.id).not.toBe(sent[1]!.id);
+});
+
+test("forgetting is asked once more, with the keyboard on the safe answer, and gives it back when it is left", async () => {
+  const { sent } = await open(off, [], [TEA]);
+  await press(inSlip(TEA.text!, "Forget"));
+  expect(document.activeElement).toBe(inSlip(TEA.text!, "Keep it"));
+  await press(inSlip(TEA.text!, "Keep it"));
+  expect(document.activeElement).toBe(inSlip(TEA.text!, "Forget"));
+  expect(sent).toEqual([]);
+});
+
+test("forgetting asks who is there, goes on by itself, and leaves the keyboard at the next belief", async () => {
+  const { held, sent } = await open(off, [asks, done], [TEA, RUN]);
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
+  await write("acct", "+85200000000");
+  await send();
+  await sees(() => expect(box.querySelector("#code")).not.toBeNull());
+  expect(slips()).toContain(TEA.text);
+  held.beliefs = [RUN];
+  await write("code", "246810");
+  await send();
+  await sees(() => expect(slips()).toEqual([RUN.text]));
+  expect(new Set(sent.map((s) => s.id)).size).toBe(1);
+  expect(document.activeElement).toBe(inSlip(RUN.text!, "Why?"));
+});
+
+test("a try that got no answer says so, and the next one is the same operation", async () => {
+  const { sent } = await open(off, [silence, done], [TEA]);
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")?.textContent).toContain("Nora did not answer"));
+  expect(slip(TEA.text!).textContent).not.toContain(HERS);
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).textContent).toContain(HERS));
+  expect(sent[0]!.id).toBe(sent[1]!.id);
+});
+
+test("a try that was refused changes nothing, and the next one is a new operation", async () => {
+  const { sent } = await open(off, [{ status: 200, body: { outcome: "rejected" } }, done], [TEA]);
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).querySelector("[role=alert]")?.textContent).toContain("Nothing changed"));
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).textContent).toContain(HERS));
+  expect(sent[0]!.id).not.toBe(sent[1]!.id);
+});
+
+test("what was done stands when the beliefs cannot be read right after, and when none is left", async () => {
+  const { held, client } = await open(off, [done, done], [TEA, RUN]);
+  held.beliefs = undefined;
+  await press(inSlip(TEA.text!, "Forget"));
+  await press(inSlip(TEA.text!, "Forget it"));
+  await sees(() => expect(client.getQueryState(["claims", "unit-sample"])?.status).toBe("error"));
+  expect(slips()).toEqual([RUN.text]);
+  held.beliefs = [];
+  await press(inSlip(RUN.text!, "That's wrong"));
+  await sees(() => expect(client.getQueryState(["claims", "unit-sample"])?.status).toBe("success"));
+  expect(slips()).toEqual([RUN.text]);
+  expect(slip(RUN.text!).textContent).toContain(HERS);
+});
+
+test("a belief somebody else questions says that, and its person can still call it wrong", async () => {
+  const { held } = await open(off, [done], [{ ...TEA, state: "disputed", disputed_at: "2026-11-21T09:00:00Z" }]);
+  expect(slip(TEA.text!).textContent).toContain(OTHERS);
+  expect(slip(TEA.text!).textContent).not.toContain(HERS);
+  held.beliefs = [];
+  await press(inSlip(TEA.text!, "That's wrong"));
+  await sees(() => expect(slip(TEA.text!).textContent).toContain(HERS));
+  expect(slip(TEA.text!).textContent).not.toContain(OTHERS);
 });

@@ -2,10 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, ScanFace, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
 import { Switch } from "glisse";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { refers } from "../api/messages";
 import { acted, api, type Schemas } from "../api/client";
+import { sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
@@ -60,12 +61,25 @@ export function YouPage() {
   );
 }
 
+/** What became of the beliefs their person spoke about on this visit: called wrong, or forgotten. */
+type Own = ReadonlyMap<string, Claim | null>;
+
+/** Nora hides both at once. What was called wrong stays where it was for this visit, so that it can still be forgotten. */
+function withOwn(said: Schemas["claims.list"], own: Own): Schemas["claims.list"] {
+  if (!own.size) return said;
+  const items = [...(said.payload?.items ?? []).filter((c) => !own.has(c.id)), ...[...own.values()].filter((c) => c !== null)];
+  items.sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));
+  return { ...said, payload: { complete: true, next_cursor: null, order: "default", ...said.payload, items } };
+}
+
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
 function Beliefs({ unit, named }: { unit: string; named: string | null }) {
+  const [own, setOwn] = useState<Own>(new Map());
+  const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Schemas["claims.list"]) => withOwn(said, own), [own]) });
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={useQuery(q.claims(unit))} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
+      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={t("you.noBeliefs")}>{({ items }) => GROUPS.map((g) => {
         const held = items.filter(g.holds);
         return held.length > 0 && (
           <section className={`held ${g.how}`} key={g.title}>
@@ -73,7 +87,9 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
               <span className="tile">{g.mark}</span>
               <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
             </header>
-            <ul className="slips">{held.map((c) => <Belief key={c.id} claim={c} />)}</ul>
+            <ul className="slips">{held.map((c) => (
+              <Belief key={c.id} claim={c} wrong={own.has(c.id)} onDone={(kind) => setOwn((was) => new Map(was).set(c.id, kind === "forget" ? null : c))} />
+            ))}</ul>
           </section>
         );
       })}</Held>
@@ -81,23 +97,46 @@ function Beliefs({ unit, named }: { unit: string; named: string | null }) {
   );
 }
 
-function Belief({ claim }: { claim: Claim }) {
+/** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
+function Belief({ claim, wrong, onDone }: { claim: Claim; wrong: boolean; onDone: (kind: "dispute" | "forget") => void }) {
   const [open, setOpen] = useState(false);
-  const [forgetting, setForgetting] = useState(false);
+  const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useAct();
-  const disputed = claim.state === "disputed";
+  const client = useQueryClient(), slip = useRef<HTMLLIElement>(null), last = useRef<HTMLButtonElement>(null);
+  /** The try that got no answer may have been carried out, so the next one is the same operation. */
+  const unheard = useRef<{ dispute?: string; forget?: string }>({});
+  const tell = async (kind: "dispute" | "forget") => {
+    const id = (unheard.current[kind] ??= crypto.randomUUID());
+    const done = await act(async (person) => {
+      const told = await withProof(() => acted(api.POST("/v1/intake/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind, unit: claim.unit, subject: claim.id } })));
+      if (told.outcome !== "unavailable") delete unheard.current[kind];
+      return told;
+    });
+    if (done) {
+      // The button that was pressed goes, so the keyboard moves to what is next to it.
+      const next = kind === "dispute" ? last.current : (slip.current?.nextElementSibling ?? slip.current?.previousElementSibling)?.querySelector<HTMLElement>("[aria-expanded]");
+      if (document.activeElement === document.body || slip.current?.contains(document.activeElement)) next?.focus({ preventScroll: true });
+      onDone(kind);
+      // What rests on it may not stay on another page either.
+      for (const key of ["graph", "thread"]) void client.resetQueries({ queryKey: [key] });
+    }
+    await client.invalidateQueries({ queryKey: ["claims"] });
+  };
   return (
-    <li className="slip" data-disputed={disputed || undefined}>
-      <p className={disputed ? "belief gone" : "belief"}>{claim.text}</p>
-      <div className="whence small soft swap" key={claim.state}>
-        {disputed ? t("you.disputed") : (
-          <>
-            {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
-            <span>{claim.room ?? t("you.privately")}</span>
-            <span className="ago">{age(claim.asserted_at)}</span>
-          </>
-        )}
+    <li className="slip" ref={slip}>
+      <p className={wrong ? "belief gone" : "belief"}>{claim.text}</p>
+      <div role="status">
+        <div className="whence small soft swap" key={String(wrong)}>
+          {wrong ? t("you.disputed") : (
+            <>
+              {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
+              <span>{claim.room ?? t("you.privately")}</span>
+              <span className="ago">{age(claim.asserted_at)}</span>
+            </>
+          )}
+        </div>
       </div>
+      {!wrong && claim.state === "disputed" && <p className="small soft">{t("you.questioned")}</p>}
       <div className="why" data-open={open} inert={!open}>
         <div>
           <ul>
@@ -122,14 +161,14 @@ function Belief({ claim }: { claim: Claim }) {
       <div className="r">
         <button className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}<ChevronDown className="i turn" aria-hidden="true" /></button>
         <span className="sp" />
-        {!disputed && !forgetting && <button className="b q sm" disabled={busy} onClick={() => void act(() => proposed.dispute(claim.id))}>{t("you.wrong")}</button>}
+        {!wrong && !forgetting && <button className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
         {forgetting ? (
           <>
-            <button className="b q sm" onClick={() => setForgetting(false)}>{t("you.keep")}</button>
-            <button className="b bad sm" disabled={busy} onClick={() => void act(() => proposed.forget(claim.id))}>{t("you.forgetConfirm")}</button>
+            <button className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
+            <button className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
           </>
         ) : (
-          <button className="b q sm" onClick={() => setForgetting(true)}>{t("you.forget")}</button>
+          <button ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
         )}
       </div>
     </li>
@@ -291,10 +330,12 @@ function Passkeys() {
           )}
         </Row>
       ))}</Held>
-      <button className="b" disabled title={t("you.addPasskeyLater")}>
-        <KeyRound className="i" aria-hidden="true" />
-        {t("you.addPasskey")}
-      </button>
+      {sampled && (
+        <button className="b" disabled title={t("you.addPasskeyLater")}>
+          <KeyRound className="i" aria-hidden="true" />
+          {t("you.addPasskey")}
+        </button>
+      )}
     </Pane>
   );
 }
