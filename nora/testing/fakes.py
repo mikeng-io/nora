@@ -362,7 +362,7 @@ class FakeRecordStore:
         )
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         if self.fail_on_recent:
@@ -371,7 +371,8 @@ class FakeRecordStore:
             return []
         matching = [
             r for r in self.rows
-            if r["conversation_id"] == conversation_id and r["ts"] >= since_ts
+            if (r["platform"], r["conversation_id"]) == (platform, conversation_id)
+            and r["ts"] >= since_ts
             and (as_of_ms is None or r["ts"] < as_of_ms + 1)
             and not r["is_nora"] and r["media_json"] is not None
             and r["id"] not in self.hidden_ids
@@ -380,7 +381,7 @@ class FakeRecordStore:
         return [self._transcript_row(r, as_of_ms=as_of_ms) for r in matching[:limit]]
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Mirrors `SqlRecordStore.external_file_rows`, hidden rows excluded;
@@ -391,7 +392,8 @@ class FakeRecordStore:
             return []
         matching = [
             r for r in self.rows
-            if r["conversation_id"] == conversation_id and r["ts"] >= since_ts
+            if (r["platform"], r["conversation_id"]) == (platform, conversation_id)
+            and r["ts"] >= since_ts
             and (as_of_ms is None or r["ts"] < as_of_ms + 1)
             and not r["is_nora"] and r.get("external_files_json") is not None
             and r["id"] not in self.hidden_ids

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from nora.domain.lineage import PORTAL
 from nora.domain.media import TranscriptKind
 from nora.domain.models import TranscriptRow
 from nora.domain.ports import RecordStore
@@ -46,6 +47,30 @@ class PortalRoomRecords:
                 conversation_id=conversation_id, before_ts=before_ts, limit=limit,
                 as_of_ms=as_of_ms, kind=kind)
         return await self._window(limit, before_ts, as_of_ms, kind)
+
+    async def media_rows(
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
+        as_of_ms: int | None = None,
+    ) -> list[TranscriptRow]:
+        if (platform, conversation_id) != (PORTAL, self._conversation_id):
+            return await self._store.media_rows(
+                platform=platform, conversation_id=conversation_id, since_ts=since_ts,
+                limit=limit, as_of_ms=as_of_ms)
+        # ponytail: her own files count towards `limit`; a query of its own past a thousand.
+        rows = await self._window(limit, None, as_of_ms, "media")
+        return [row for row in reversed(rows) if row.ts >= since_ts and not row.is_nora]
+
+    async def external_file_rows(
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
+        as_of_ms: int | None = None,
+    ) -> list[TranscriptRow]:
+        if (platform, conversation_id) != (PORTAL, self._conversation_id):
+            return await self._store.external_file_rows(
+                platform=platform, conversation_id=conversation_id, since_ts=since_ts,
+                limit=limit, as_of_ms=as_of_ms)
+        rows = await self._window(limit, None, as_of_ms, "all")
+        return [row for row in reversed(rows)
+                if row.ts >= since_ts and not row.is_nora and row.external_files_json]
 
     async def _window(
         self, limit: int, before_ts: int | None, as_of_ms: int | None, kind: TranscriptKind,

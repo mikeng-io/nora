@@ -147,6 +147,7 @@ def _make__media_search_room(deps):
         try:
             reach = await room_sightings(
                 store,
+                platform=room.platform,
                 conversation_id=bound_conversation_id,
                 now_ms=_now_ms(),
                 days=span,

@@ -335,7 +335,7 @@ class RoomSightings:
 
 
 async def room_sightings(
-    store: RecordStore, *, conversation_id: str, now_ms: int,
+    store: RecordStore, *, platform: str, conversation_id: str, now_ms: int,
     window: int = 0, days: int = ROOM_MEDIA_DAYS,
     media: MediaObjectStore | None = None,
 ) -> RoomSightings:
@@ -352,7 +352,7 @@ async def room_sightings(
     }
     # Over-fetch by one: a full answer means there may be more behind it.
     fetched = await store.media_rows(
-        conversation_id=conversation_id, since_ts=now_ms - days * _MS_PER_DAY,
+        platform=platform, conversation_id=conversation_id, since_ts=now_ms - days * _MS_PER_DAY,
         limit=ROOM_MEDIA_ROWS + 1, as_of_ms=now_ms,
     )
     truncated = len(fetched) > ROOM_MEDIA_ROWS

@@ -560,7 +560,7 @@ class _NoStore:
         return []
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ):
         return []

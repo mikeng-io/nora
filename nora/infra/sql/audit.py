@@ -420,7 +420,7 @@ class SqlRecordStore:
                                   as_of_ms=as_of_ms, kind=kind)
 
     async def media_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Bound both posts and edits by the caller's instant so historical media reads cannot
@@ -428,9 +428,8 @@ class SqlRecordStore:
         if limit <= 0:
             return []
         where = [
-            MESSAGES.c.conversation_id == conversation_id,
-            MESSAGES.c.ts >= since_ts,
-            MESSAGES.c.is_nora == 0,
+            MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == conversation_id,
+            MESSAGES.c.ts >= since_ts, MESSAGES.c.is_nora == 0,
             # NULL, never [], means Nora holds nothing for this row.
             MESSAGES.c.media_json.is_not(None),
         ]
@@ -448,7 +447,7 @@ class SqlRecordStore:
         return with_reactions([self._row(r) for r in rows], states)
 
     async def external_file_rows(
-        self, *, conversation_id: str, since_ts: int, limit: int,
+        self, *, platform: str, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """See `nora.domain.ports.RecordStore.external_file_rows`. The
@@ -456,9 +455,8 @@ class SqlRecordStore:
         if limit <= 0:
             return []
         where = [
-            MESSAGES.c.conversation_id == conversation_id,
-            MESSAGES.c.ts >= since_ts,
-            MESSAGES.c.is_nora == 0,
+            MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == conversation_id,
+            MESSAGES.c.ts >= since_ts, MESSAGES.c.is_nora == 0,
             MESSAGES.c.external_files_json.is_not(None),
         ]
         if as_of_ms is not None:

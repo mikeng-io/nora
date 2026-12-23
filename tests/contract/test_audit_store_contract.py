@@ -12,6 +12,7 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.external_files import ExternalFileRef
 from nora.domain.media import MediaBlob
 from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage, Quote, RowEdit
 from nora.domain.ports import RecordStore
@@ -123,6 +124,21 @@ def _with_media(conv="g1", ts=1, sha="ab" * 32, sender="+852111") -> NormalizedM
     )
 
 
+G1 = {"platform": "signal", "conversation_id": "g1"}
+
+
+async def test_the_media_and_links_of_a_room_are_not_those_of_its_namesake_elsewhere(store):
+    """Two platforms may give a room the same id; one room never holds the other's files."""
+    link = ExternalFileRef("google_drive", "fixture-file", "u1", label="Google Doc link")
+    for platform, ts in (("signal", 10), ("telegram", 20)):
+        await store.append(message=dataclasses.replace(
+            _with_media(ts=ts, sha=f"{ts:064x}"), platform=platform, external_files=(link,)))
+    for read in (store.media_rows, store.external_file_rows):
+        assert [r.ts for r in await read(**G1, since_ts=0, limit=9)] == [10]
+        assert [r.ts for r in await read(**{**G1, "platform": "telegram"},
+                                         since_ts=0, limit=9)] == [20]
+
+
 async def test_media_rows_reach_past_the_recent_window_newest_first(store):
     """Find held attachments beyond the ordinary transcript window."""
     await store.append(message=_with_media(ts=10, sha="01" * 32))
@@ -134,13 +150,14 @@ async def test_media_rows_reach_past_the_recent_window_newest_first(store):
     await store.append(message=_with_media(ts=35, sha="05" * 32), is_nora=True)
     assert [r.ts for r in await store.recent(conversation_id="g1", limit=3)] == [42, 43, 44]
 
-    rows = await store.media_rows(conversation_id="g1", since_ts=20, limit=10)
+    rows = await store.media_rows(**G1, since_ts=20, limit=10)
     assert [r.ts for r in rows] == [30, 20]
     assert all(r.media_json for r in rows)
-    assert [r.ts for r in await store.media_rows(conversation_id="g1", since_ts=0, limit=2)] \
+    assert [r.ts for r in await store.media_rows(**G1, since_ts=0, limit=2)] \
         == [30, 20]
-    assert await store.media_rows(conversation_id="g1", since_ts=0, limit=0) == []
-    assert await store.media_rows(conversation_id="nope", since_ts=0, limit=5) == []
+    assert await store.media_rows(**G1, since_ts=0, limit=0) == []
+    assert await store.media_rows(platform="signal", conversation_id="nope",
+                                  since_ts=0, limit=5) == []
 
 
 _FILE_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
@@ -165,12 +182,12 @@ async def test_file_links_are_stored_beside_the_row_and_read_back(store):
 
     recent = await store.recent(conversation_id="g1", limit=10)
     assert [r.external_files_json for r in recent][:2] == [expected, None]
-    rows = await store.external_file_rows(conversation_id="g1", since_ts=0, limit=10)
+    rows = await store.external_file_rows(**G1, since_ts=0, limit=10)
     assert [r.ts for r in rows] == [30, 10]
     assert rows[1].external_files_json == expected
     assert [r.ts for r in await store.external_file_rows(
-        conversation_id="g1", since_ts=20, limit=10)] == [30]
-    assert await store.external_file_rows(conversation_id="g1", since_ts=0, limit=0) == []
+        **G1, since_ts=20, limit=10)] == [30]
+    assert await store.external_file_rows(**G1, since_ts=0, limit=0) == []
 
 
 async def test_recent_is_scoped_to_the_conversation(store):
