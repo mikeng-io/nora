@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { answered, demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { fileItem, files } from "./files";
 import { healthList, interruptionList } from "./health";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
@@ -49,14 +50,17 @@ export const routes: [string, RegExp, Handler][] = [
     return json(found ? ok(found) : nothing());
   }],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
-  ["GET", /^\/v1\/files\/documents$/, () => json(merged.documents())],
+  ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active"))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
-    const body = (await r.json()) as { query: string };
-    return json(merged.documentSearch(body.query));
+    const body = (await r.json()) as { query: string; state: string };
+    return json(merged.documentSearch(body.query, body.state));
   }],
+  ["POST", /^\/v1\/files\/operations$/, async (_m, r) => json(merged.changeDocument((await r.json()) as Parameters<typeof merged.changeDocument>[0]))],
+  ["GET", /^\/v1\/files\/exports$/, () => json(files())],
+  ["GET", /^\/v1\/files\/exports\/([^/]+)$/, (m) => json(fileItem(decodeURIComponent(m[1]!)) ?? nothing())],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as { id: string; kind: "end_session"; subject: string } | { id: string; kind: "turn_off_recognition" | "turn_on_recognition" };
     if (op.kind !== "end_session") {

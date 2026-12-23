@@ -27,6 +27,10 @@ export const sampleState = {
   recognition: { state: "on", since: null } as { state: "on" | "off"; since: string | null },
   signedInAgain: false,
   looks: new Map<string, Look>(),
+  /** What was put away, taken away or brought back while the page was open. */
+  documents: new Map<string, "active" | "archived" | "deleted">(),
+  /** For each document the versions that were made current again, in that order. */
+  restored: new Map<string, number[]>(),
 };
 
 const listeners = new Set<(topic: Topic) => void>();

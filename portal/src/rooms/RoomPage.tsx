@@ -30,7 +30,7 @@ export function RoomPage({ id }: { id: string }) {
   const files = useQuery(q.files);
   const r = room.data?.payload;
   const docs = documents.data?.payload?.items.filter((d) => d.room === r?.name) ?? [];
-  const roomFiles = files.data?.payload?.filter((f) => f.room === r?.name) ?? [];
+  const roomFiles = files.data?.payload?.items.filter((f) => f.room && f.room === r?.name) ?? [];
   return (
     <div className="in wide">
       <Link to="/circle" className="back" viewTransition>
@@ -83,11 +83,11 @@ export function RoomPage({ id }: { id: string }) {
                   ))}
                   {roomFiles.map((f) => (
                     <li key={f.id}>
-                      <Link className="li" to="/documents" search={{ tab: "files" }}>
+                      <Link className="li" to="/artifacts/$id" params={{ id: f.id }} viewTransition>
                         <Paperclip className="i" aria-hidden="true" />
                         <div>
-                          <b>{f.name}</b>
-                          <div className="small soft">{clock(f.at)}</div>
+                          <b>{f.title}</b>
+                          <div className="small soft">{clock(f.created_at)}</div>
                         </div>
                       </Link>
                     </li>

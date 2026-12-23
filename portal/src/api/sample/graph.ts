@@ -179,7 +179,7 @@ function tell(now: Date): HoldingWhole[] {
     add({ kind: "item", form: "message", by: you.id }, at);
     add({ kind: "item", form: "message", by: nora.id }, at + 40_000);
   }
-  for (const d of documents(now).payload!.items) {
+  for (const d of documents("active", now).payload!.items) {
     add({ kind: "item", form: "message", text: `I put it on one page: ${d.title}.`, by: nora.id, room: roomOf(d.room) }, Date.parse(d.created_at));
   }
 

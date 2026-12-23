@@ -125,6 +125,14 @@ const STORED: Record<string, { props: object; children: object[] }> = {
       ] },
     ],
   },
+  "doc-rota": {
+    props: { title: "Who cleans what", subtitle: "Until the new flatmate moves in" },
+    children: [
+      { type: "Section", props: { title: "Every week" }, children: [
+        { type: "Table", props: { columns: ["What", "Who"], rows: [["Kitchen", "Ines"], ["Bathroom", "Theo"], ["Stairs", "whoever is home on Saturday"]] } },
+      ] },
+    ],
+  },
   "doc-kyoto": {
     props: { title: "Kyoto in March", subtitle: "Five days, mostly on foot" },
     children: [

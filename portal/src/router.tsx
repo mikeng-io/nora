@@ -21,6 +21,7 @@ import { YouPage } from "./you/YouPage";
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
 const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
+const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
@@ -105,9 +106,20 @@ const documents = createRoute({
   path: "/documents",
   staticData: { called: "nav.documents" },
   loader: () => DocumentsPage.preload?.(),
-  validateSearch: (s: Record<string, unknown>): { tab?: "files" } => (s.tab === "files" ? { tab: "files" } : {}),
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived" } => (s.tab === "files" || s.tab === "archived" ? { tab: s.tab } : {}),
   component: function Documents() {
     return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
+  },
+});
+/** The address that Nora gives for a file in a chat. */
+const file = createRoute({
+  getParentRoute: () => frame,
+  path: "/artifacts/$id",
+  staticData: { called: "files.tab" },
+  loader: () => FilePage.preload?.(),
+  component: function File() {
+    const { id } = file.useParams();
+    return <FilePage key={id} id={id} />;
   },
 });
 const document_ = createRoute({
@@ -138,7 +150,7 @@ const status = createRoute({ getParentRoute: () => frame, path: "/status", stati
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage, status]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, file, you, settings, manage, status]),
 ]);
 
 export const router = createRouter({
