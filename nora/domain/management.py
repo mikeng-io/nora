@@ -363,10 +363,9 @@ class LinkRefusal:
 
 @dataclass(frozen=True)
 class Unlink:
-    """`unlink_account`: the person the holder believes this exact account is
-    bound to, so a drifted or already-changed binding revalidates instead of
-    detaching what the holder never saw. `brought_by` names the link that brought the account
-    in, when an account held before it does the unlinking."""
+    """`unlink_account`: the person the holder believes this exact account is bound to, so a
+    changed binding is not detached unseen. `brought_by` names the link that brought the
+    account in, when an account held before it does the unlinking."""
 
     expected_person: str
     brought_by: str | None = None

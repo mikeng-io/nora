@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -86,19 +87,14 @@ async def test_a_lapsed_request_is_no_longer_open_and_an_old_one_is_not_looked_a
 
 
 async def test_two_senders_send_each_notice_once(processes, world):
-    class _Delivery:
-        def __init__(self) -> None:
-            self.sent: list[str] = []
+    sent: list[str] = []
 
-        def holds(self, account: Any) -> bool:
-            return True
-
-        async def deliver(self, account: Any, text: str) -> bool:
-            self.sent.append(account.account_id)
-            return True
+    async def _deliver(account: Any, _text: str) -> bool:
+        sent.append(account.account_id)
+        return True
 
     await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
-    delivery = _Delivery()
+    delivery = SimpleNamespace(holds=lambda _account: True, deliver=_deliver)
     senders = [LinkNotices(bindings, links, delivery) for bindings, links in processes]
     await asyncio.gather(*(sender.send_owed() for sender in senders * 2))
-    assert sorted(delivery.sent) == sorted([world.ada_account, world.ben_account])
+    assert sorted(sent) == sorted([world.ada_account, world.ben_account])

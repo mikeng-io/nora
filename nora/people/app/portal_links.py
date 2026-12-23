@@ -256,9 +256,8 @@ class PortalLinks:
     async def _unlink_right(
         self, standing: _Standing, account: ManagedAccount,
     ) -> tuple[bool, str | None]:
-        """Whether the session's own account may unlink `account`, and by which link if it is
-        another. A passkey proves no account, so it unlinks nothing by itself."""
-        if standing.account is None:
+        """Whether the session's own account may unlink `account`, and by which link if another."""
+        if standing.account is None:  # a passkey proves no account
             return False, None
         if standing.account.account_id == account.account_id:
             return True, None

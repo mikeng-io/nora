@@ -122,8 +122,7 @@ class LinkNotices:
             log.warning("a link notice was not sent")
 
     async def _claim(self, link: PendingLink, side: LinkSide) -> bool:
-        """Whether this process is the one to send it. One that dies after claiming leaves it
-        unsent, never sent twice."""
+        """Whether this process sends it: one that dies after claiming leaves it unsent."""
         record = OperationRecord(
             f"link-notice:{link.request_id}:{side.value}:{link.state.value}", _KIND,
             OperationJournalState.COMPLETE, MappingProxyType({}), outcome="complete")
