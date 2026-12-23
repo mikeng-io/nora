@@ -101,10 +101,12 @@ downloaded in the portal, with its name, who sent it and when.
 - **What its sender meant to vanish is not among them**: the files of a message with a timer, or
   of one that opens a single time, are neither listed nor sent, though the record holds them. The
   message's own envelope says so. WhatsApp's from before its bridge passed this on do not, and
-  their files stay listed.
-- **One its sender took off by editing the message is gone.** The newest edit's files are compared
-  with the original's. Where the two cannot settle which were kept, none of them is shown and the
-  list says it is not complete.
+  Telegram's never carry such a mark: their files stay listed.
+- **One its sender took off by editing the message is gone.** Only Discord lets an edit take a
+  file away: there the newest edit's files are compared with the original's, and where the two
+  cannot settle which were kept, none of them is shown and the list says it is not complete. An
+  edit on Signal, WhatsApp or Instagram changes the words alone and leaves every file. Nora takes
+  in no edits from Telegram.
 - **One odd row takes nothing else away.** What cannot be read is passed over, and the page that
   passed it over says it is not complete.
 - **Who hears that something changed** follows who may see it: a group room's, whoever may view

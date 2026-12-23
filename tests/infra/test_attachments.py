@@ -58,6 +58,7 @@ OPAQUE = "application/octet-stream"
 SIGNAL, TELEGRAM = ("signal", "SAME"), ("telegram", "SAME")
 MOVED, MOVED_NOW = ("telegram", "-100"), ("telegram", "-200")
 ELSEWHERE = ("signal", "ELSEWHERE")
+DISCORD, WHATSAPP, INSTAGRAM = (("discord", "7/8"), ("whatsapp", "8@g.us"), ("instagram", "9"))
 ADA_DIRECT, BEN_DIRECT = ("signal", "+85200000001"), ("signal", "+85200000002")
 
 POLICY = """
@@ -80,6 +81,8 @@ unit = "{unit}"
 """ for (platform, room), also, label, unit in (
     (SIGNAL, [], "On Signal", "u1"), (TELEGRAM, [], "On Telegram", "u1"),
     (MOVED, [MOVED_NOW[1]], "Moved", "u1"), (ELSEWHERE, [], "Elsewhere", "u2"),
+    (DISCORD, [], "On Discord", "u1"), (WHATSAPP, [], "On WhatsApp", "u1"),
+    (INSTAGRAM, [], "On Instagram", "u1"),
 ))
 IDENTITY = """
 [persons.p1]
@@ -138,9 +141,11 @@ class World:
                 media_blobs=(MediaBlob(sha, kind, len(data), name), *more)),
             person_id=by, is_nora=nora, delivery_status=DeliveryStatus.SENT)
 
-    async def edit(self, message: int, raw: dict[str, Any]) -> None:
+    async def edit(
+        self, message: int, raw: dict[str, Any], room: tuple[str, str] = SIGNAL,
+    ) -> None:
         await self.records.append_edit(message_id=message, message=NormalizedMessage(
-            *SIGNAL, "group", "sender-p2", None, int(self.now.timestamp() * 1000), "new words",
+            *room, "group", "sender-p2", None, int(self.now.timestamp() * 1000), "new words",
             raw))
 
     async def store(self, message: int, **columns: Any) -> None:
@@ -515,10 +520,6 @@ def _ids(*ids: int) -> dict[str, Any]:
     return {"attachment_ids": list(ids), "sticker_ids": []}
 
 
-def _sent(*ids: str) -> list[dict[str, str]]:
-    return [{"id": one} for one in ids]
-
-
 @pytest.mark.parametrize(("sent", "edited", "left", "complete"), [
     (_ids(1, 2), _ids(1, 2), ["first", "second"], True),
     (_ids(1, 2), _ids(2), ["second"], True),
@@ -528,27 +529,41 @@ def _sent(*ids: str) -> list[dict[str, str]]:
     (_ids(1, 2, 3), _ids(1, 2), [], False),  # One was never held: nobody knows which.
     ({}, _ids(1), [], False),
     (_ids(1, 2), {}, [], False),
-    (_signal(attachments=_sent("a", "b")),
-     _signal("editMessage", attachments=_sent("a", "b")), ["first", "second"], True),
-    (_signal(attachments=_sent("a", "b")),
-     _signal("editMessage", attachments=_sent("b")), ["second"], True),
-    (_signal(attachments=_sent("a", "b")), _signal("editMessage"), [], False),
 ])
 async def test_a_file_its_sender_took_off_by_an_edit_is_gone(
     world: World, heard: _Heard, sent: dict[str, Any], edited: dict[str, Any], left: list[str],
     complete: bool,
 ) -> None:
     second = MediaBlob(await world.blobs.put(data=b"second"), "text/plain", 6, "second")
-    message = await world.send(SIGNAL, name="first", more=(second,), raw=sent)
+    world.scopes["p1"] = scopes(DISCORD)
+    message = await world.send(DISCORD, name="first", more=(second,), raw=sent)
     before = {i["name"]: (i["id"], i["blob"]["key"]) for i in await world.items()}
     await _published(world, heard)
-    await world.edit(message, _ids())  # Only the newest edit counts.
-    await world.edit(message, edited)
+    await world.edit(message, _ids(), DISCORD)  # Only the newest edit counts.
+    await world.edit(message, edited, DISCORD)
     page = (await world.list())["payload"]
     assert ([i["name"] for i in page["items"]], page["complete"]) == (left, complete)
     for name in set(before) - set(left):
         await world.nowhere(before[name])
-    assert set(await _published(world, heard)) == {_change("u1", *SIGNAL, lost=True)}
+    assert set(await _published(world, heard)) == {_change("u1", *DISCORD, lost=True)}
+
+
+@pytest.mark.parametrize(("room", "sent", "edited"), [
+    (SIGNAL, _signal(attachments=[{"id": "a"}]), _signal("editMessage")),
+    (SIGNAL, _signal(attachments=[{"id": "a"}]), _signal("editMessage", attachments=[{"id": "b"}])),
+    (WHATSAPP, {"media": [{"kind": "document"}]}, {"edit_of": "M1", "media": []}),
+    (INSTAGRAM, {"media": {"kind": "file"}}, {"kind": "edit", "text": "new words"}),
+])
+async def test_an_edit_of_the_words_alone_leaves_the_file_where_it_was(
+    world: World, room: tuple[str, str], sent: dict[str, Any], edited: dict[str, Any],
+) -> None:
+    world.scopes["p1"] = scopes(room)
+    message = await world.send(room, raw=sent)
+    keys = await world.keys()
+    await world.edit(message, edited, room)
+    page = (await world.list())["payload"]
+    assert ([i["name"] for i in page["items"]], page["complete"]) == (["plan.pdf"], True)
+    assert await world.keys() == keys
 
 
 @pytest.mark.parametrize(("name", "kind"), [
@@ -557,8 +572,12 @@ async def test_a_file_its_sender_took_off_by_an_edit_is_gone(
 async def test_a_name_the_database_cannot_read_is_recorded_without_it(
     world: World, name: str, kind: str,
 ) -> None:
-    await world.send(SIGNAL, name=name, kind=kind)
-    assert [i["name"] for i in await world.items()] == ["ab.pdf"]
+    await world.send(SIGNAL, name=name, kind=kind, raw={"name": "a\x00\x00b", "word": "\\u0000"})
+    page = (await world.list())["payload"]
+    assert ([i["name"] for i in page["items"]], page["complete"]) == (["ab.pdf"], True)
+    async with world.engine.connect() as conn:
+        raw = json.loads(await conn.scalar(sa.select(MESSAGES.c.raw_json)) or "")
+    assert (raw["name"], raw["word"]) == ("ab", "\\u0000")
 
 
 @pytest.mark.parametrize("columns", [
@@ -660,6 +679,24 @@ async def test_a_walk_gives_every_file_once_newest_first(world: World) -> None:
     first = (await world.list(limit=1))["payload"]["next_cursor"]
     refused = await world.get(f"/v1/files/attachments?unit=u2&cursor={first}", "p1")
     assert refused.status == 400
+
+
+async def test_each_read_is_planned_for_its_own_reader(world: World) -> None:
+    """A plan for any reader reads every message, and Postgres would turn to one by itself."""
+    await world.send(SIGNAL)
+    item, _ = await world.keys()
+    modes: list[str] = []
+
+    def before(conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if "jsonb_array_elements" in statement:
+            modes.append(conn.exec_driver_sql("SHOW plan_cache_mode").scalar())
+
+    sa.event.listen(world.engine.sync_engine, "before_cursor_execute", before)
+    await world.items()
+    await world.one(item)
+    assert modes and set(modes) == {"force_custom_plan"}
+    async with world.engine.connect() as conn:
+        assert await conn.scalar(sa.text("SHOW plan_cache_mode")) == "auto"
 
 
 # -- who is told ------------------------------------------------------------------------------

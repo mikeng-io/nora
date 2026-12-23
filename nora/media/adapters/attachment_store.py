@@ -29,6 +29,8 @@ from nora.media.domain.carried import still_carried
 _M = MESSAGES.c
 #: How a message is registered: under this, and a digest.
 _ITEM = "item:"
+#: From its sixth use on a connection Postgres would plan for any reader, and read every message.
+_OWN_PLAN = sa.text("SET LOCAL plan_cache_mode = force_custom_plan")
 
 
 def _listed() -> Any:
@@ -119,7 +121,8 @@ def _file(row: Any) -> tuple[SentFile | None, bool]:
     if not row.readable:
         return None, False
     if row.edit is not None:
-        kept = still_carried(row.original, row.edit, held=row.held, position=row.position)
+        kept = still_carried(row.platform, row.original, row.edit,
+                             held=row.held, position=row.position)
         if not kept:
             return None, kept is not None
     blob, group = row.blob, row.conversation_type == "group"
@@ -151,6 +154,7 @@ class SqlAttachments:
             _M.conversation_type == "dm", _M.unit.in_(sorted(scope.direct_units)),
             _M.direct_owner.is_(None), _M.person_id.in_(sorted(scope.owners)))
         async with self._engine.connect() as conn:
+            await conn.execute(_OWN_PLAN)
             rows = (await conn.execute(_admitted(scope, limit + 1, *which))).all()
             missing = (await conn.execute(unowned.limit(1))).first() is not None
         last = rows[limit - 1] if len(rows) > limit else None
@@ -162,6 +166,7 @@ class SqlAttachments:
 
     async def file(self, scope: FileScope, key: FileKey) -> SentFile | None:
         async with self._engine.connect() as conn:
+            await conn.execute(_OWN_PLAN)
             row = (await conn.execute(_admitted(
                 scope, 1, _M.graph_id == _ITEM + key.message,
                 sa.literal(key.position) == _POSITION))).one_or_none()
