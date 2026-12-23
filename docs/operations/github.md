@@ -12,8 +12,7 @@ secret scanning/push protection, private vulnerability reports, branch protectio
 and tag rules. No paid Advanced Security subscription, larger runner, external
 scanner subscription or deployment runner is required. Standard public runner
 minutes are free; Actions artifacts/cache and larger runners have separate billing.
-The site build retains its artifact for seven days; no custom
-dependency caches are uploaded. GitGuardian is an existing
+No custom dependency caches are uploaded. GitGuardian is an existing
 optional integration, not a required paid dependency.
 
 References: [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions),
