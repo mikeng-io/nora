@@ -326,9 +326,12 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
     assert verdict["timeout-minutes"] == 3
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
+    from scripts import ci_plan
+
+    # A release waits this long for the run, so every job at its limit still ends in time.
     assert sum(jobs[job]["timeout-minutes"] for job in (
-        "complete-plan", "complete-shard", "complete-record", "complete-verdict",
-    )) <= 20
+        "classify", "complete-plan", "complete-shard", "complete-record", "complete-verdict",
+    )) * 60 <= ci_plan._RELEASE_WAIT_SECONDS
 
 
 def test_complete_durations_reach_the_report_without_gating_the_verdict():

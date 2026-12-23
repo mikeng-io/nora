@@ -10,10 +10,9 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
-import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
@@ -382,7 +381,7 @@ def _covered(selected, node_file: str) -> bool:
     )
 
 
-def escape_lines(failed: list[str], selected) -> list[str]:
+def escape_lines(failed: list[str], selected, cause: str | None = None) -> list[str]:
     """Each post-merge failure and whether the merged diff's selection ran it.
 
     A test red on master that the diff's selection skipped is an escape — the
@@ -393,64 +392,12 @@ def escape_lines(failed: list[str], selected) -> list[str]:
         "### Escape report",
         f"failed tests: {len(failed)}, escapes (red, not selected): {len(escapes)}",
     ]
+    if cause:
+        lines.append(f"the change counts as selecting every test: {cause}")
     for node in failed:
         mark = "ESCAPED" if node in escapes else "selected"
         lines.append(f"- `{node}` — {mark}")
     return lines
-
-
-def _node_path(classname: str) -> str:
-    parts = classname.split(".")
-    for i, part in enumerate(parts):
-        if part.startswith("test_"):
-            return "/".join(parts[: i + 1]) + ".py"
-    return "/".join(parts) + ".py"
-
-
-def _junit_failures(directory: Path) -> list[str]:
-    failed = []
-    for report in sorted(directory.glob("*.xml")):
-        for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- owned pytest JUnit reports
-            if any(child.tag in ("failure", "error") for child in case):
-                file = case.get("file") or _node_path(case.get("classname", ""))
-                failed.append(f"{file}::{case.get('name', '')}")
-    return failed
-
-
-def _escape(repo: Path, event: dict) -> list[str]:
-    """Selection the merged diff would have had, versus what actually failed.
-
-    The record just written by this run's full suite reflects the MERGED tree;
-    the pull request would have used the previous one, so the escape check
-    fetches the newest matching artifact (this run's upload happens later) and
-    puts the fresh record back afterwards.
-    """
-    from scripts.fixture_record import RECORD_NAME
-
-    with tempfile.TemporaryDirectory(dir=repo) as directory:
-        stashed: dict[Path, Path] = {}
-        try:
-            for name in (testmon_record.DB_NAME, RECORD_NAME):
-                fresh, stash = repo / name, Path(directory) / name
-                if fresh.is_file():
-                    fresh.rename(stash)
-                stashed[fresh] = stash
-            testmon_record.fetch(repo)
-            testmon_record.fetch_fixtures(repo)
-            try:
-                paths = changed_paths(event, repo)
-                selected = affected_tests.select(paths, repo) if paths else affected_tests.ALL
-            except Exception as exc:  # noqa: BLE001 - never report a made-up selection
-                return [
-                    "### Escape report",
-                    f"unavailable: could not reconstruct the merged diff's selection ({exc})",
-                ]
-            return escape_lines(_junit_failures(repo / "backend-results"), selected)
-        finally:
-            for fresh, stash in stashed.items():
-                fresh.unlink(missing_ok=True)
-                if stash.is_file():
-                    stash.rename(fresh)
 
 
 def verify(plan: dict[str, bool], needs: dict, jobs: tuple[str, ...] = JOBS) -> bool:
@@ -562,21 +509,34 @@ def _check_ledger(repo: Path, base: str) -> int:
     return int(bool(errors))
 
 
-def _change_reached(repo: Path):
+def _change_reached(repo: Path) -> tuple[list[str] | str, str | None]:
+    """What the change under this run selects from the records its base had, and why ALL."""
+    from scripts import ci_affected
+
     event_name = os.environ.get("GITHUB_EVENT_NAME")
     if event_name == "schedule":
-        return affected_tests.ALL
+        return affected_tests.ALL, "a scheduled run has no change"
     if event_name == "push":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        paths = changed_paths(event, repo)
+        base, paths = event["before"], changed_paths(event, repo)
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
         paths = affected_tests.git_changed_paths(repo, base)
-    testmon_record.fetch(repo)
-    if any(affected_tests.needs_record(path) for path in paths):
-        testmon_record.fetch_fixtures(repo)
-    return affected_tests.select(paths, repo)
+    return ci_affected.selection_before(repo, paths, base)
+
+
+def _escape_report(
+    attempts: list[ci_ledger.Results],
+    selection: Callable[[], tuple[list[str] | str, str | None]],
+) -> list[str]:
+    failed = sorted({node for report in attempts for node in report.failed})
+    if not failed:
+        return []
+    try:
+        return escape_lines(failed, *selection())
+    except Exception as exc:  # noqa: BLE001 - never report a made-up selection
+        return ["### Escape report", f"unavailable: the change's selection failed ({exc})"]
 
 
 def _write_run_report(lines: list[str]) -> None:
@@ -620,9 +580,11 @@ def _verify_complete(
     attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt, sharded=sharded)
     selection = functools.cache(lambda: _change_reached(repo))
     verdict = ci_ledger.compare_attempts(
-        attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
+        attempts, entries, lambda node: _covered(selection()[0], node.split("::", 1)[0]),
     )
     lines = ci_ledger.verdict_lines(verdict)
+    if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
+        lines.extend(_escape_report(attempts, selection))
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
         try:
             lines.extend(_candidate_lines(repo, attempts, entries))
@@ -744,9 +706,6 @@ def main() -> int:
         blocked = codeql_findings(event, repo, repo / ".codeql-results")
         print(f"CodeQL findings above threshold on added PR lines: {blocked}")
         return 1 if blocked else 0
-    if sys.argv[1:] == ["escape"]:
-        print("\n".join(_escape(repo, event)))
-        return 0
     paths: list[str] = []
     docs: list[str] = []
     eligible = False

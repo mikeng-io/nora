@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
@@ -16,16 +17,21 @@ PLAN_FILE = "plan.json"
 REPORTS = "backend-reports"
 SHARD_JOB = "affected-shard"
 PLAN_JOB = "affected-plan"
+FIXTURE_RECORD = "fixture record"
 
 
-def _fetch_records(repo: Path) -> list[str]:
+def _fetch_records(repo: Path, within: str | None = None) -> list[str]:
     """Install master's records for this tree; name each one that could not be fetched."""
     missing = []
-    if testmon_record.fetch(repo) is None:
+    if testmon_record.fetch(repo, within=within) is None:
         missing.append("dependency record")
-    if testmon_record.fetch_fixtures(repo) is None:
-        missing.append("fixture record")
+    if testmon_record.fetch_fixtures(repo, within=within) is None:
+        missing.append(FIXTURE_RECORD)
     return missing
+
+
+def _fetch_earlier(repo: Path, within: str | None = None) -> None:
+    testmon_record.fetch_fixtures(repo, within=within, earlier=True)
 
 
 def _hosted_durations(repo: Path) -> object:
@@ -37,6 +43,7 @@ def _hosted_durations(repo: Path) -> object:
 @dataclass(frozen=True)
 class Sources:
     fetch_records: Callable[[Path], list[str]] = _fetch_records
+    fetch_earlier: Callable[[Path], None] = _fetch_earlier
     durations: Callable[[Path], object] = _hosted_durations
     select: Callable[[list[str], Path], list[str] | str] = affected_tests.select
     release: Callable[[Path, dict], bool] = ci_plan.release_eligible
@@ -87,11 +94,24 @@ def _all_cause(paths: list[str]) -> str:
     return "the selector returned ALL"
 
 
+def selection_before(
+    repo: Path, paths: list[str], base: str,
+) -> tuple[list[str] | str, str | None]:
+    """What a pull request with this diff would select from the records `base` had, and why ALL."""
+    return _select(repo, paths, Sources(
+        fetch_records=functools.partial(_fetch_records, within=base),
+        fetch_earlier=functools.partial(_fetch_earlier, within=base),
+    ))
+
+
 def _select(repo: Path, paths: list[str], sources: Sources) -> tuple[list[str] | str, str | None]:
     missing = sources.fetch_records(repo)
     needing = [path for path in paths if affected_tests.needs_record(path)]
     if missing and needing:
         return affected_tests.ALL, f"{' and '.join(missing)} unavailable for {needing[0]}"
+    if FIXTURE_RECORD in missing:
+        # Nothing here changes code a test runs, and what a test opens outlives a package bump.
+        sources.fetch_earlier(repo)
     try:
         selection = sources.select(paths, repo)
     except Exception as exc:  # noqa: BLE001 -- a selector failure never narrows the run
