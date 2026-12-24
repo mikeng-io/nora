@@ -129,6 +129,12 @@ def create_sql_engine(
     return engine
 
 
+def reading(engine: AsyncEngine) -> AsyncEngine:
+    """`engine`'s own connections, for reads whose statements each stand alone: nothing is begun or
+    ended around them, which saves two of three trips. Never for a write or a snapshot."""
+    return engine.execution_options(isolation_level="AUTOCOMMIT")
+
+
 def _close_after_use(_connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
     """Close a returned connection; its pool entry stays and opens a new one when next used."""
     entry.invalidate()

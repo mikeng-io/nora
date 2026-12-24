@@ -35,6 +35,7 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
     Verdict,
     check_denied,
@@ -80,6 +81,22 @@ from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
+
+
+def _sender(
+    person_id: str, standing: PersonStanding | None, blocked: frozenset[Subject],
+) -> Identity | CheckResult:
+    """The person's current identity, or the answer that stands in front of the contract."""
+    canonical = person_id if standing is None else standing.person.person_id
+    if standing is not None and standing.held:
+        return check_unavailable("identity-publication-pending")
+    if blocked & {Identity(person_id), Identity(canonical)}:
+        return check_unavailable(AUTHORITY_BLOCKED)
+    if standing is None:
+        return check_denied("unknown-person")
+    if standing.person.lifecycle is PersonLifecycle.SUSPENDED:
+        return check_denied("person-suspended")
+    return Identity(canonical)
 
 
 class AuthorityService:
@@ -171,14 +188,14 @@ class AuthorityService:
         blocked = await self._statements.blocked_subjects()
         if ANYONE in blocked:  # it may reach every asker
             return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
-        senders: dict[str, Identity | CheckResult] = {}
+        people = {q.person_id for q in questions if q.person_id is not None}
+        standings = await self._bindings.standings_of(people) if people else {}
+        senders = {person: _sender(person, standings.get(person), blocked) for person in people}
         addresses: dict[Scope, ResourceAddress | None] = {}
         results: list[CheckResult] = []
         asked: dict[int, Question] = {}
         for index, question in enumerate(questions):
             person_id = question.person_id
-            if person_id is not None and person_id not in senders:
-                senders[person_id] = await self._sender(person_id, blocked)
             if question.scope not in addresses:
                 addresses[question.scope] = await self._topology.address_of(question.scope)
             sender = senders[person_id] if person_id is not None else None
@@ -194,22 +211,6 @@ class AuthorityService:
         for index, answer in zip(asked, answers, strict=True):
             results[index] = answer
         return tuple(results)
-
-    async def _sender(
-        self, person_id: str, blocked: frozenset[Subject]
-    ) -> Identity | CheckResult:
-        """The person's current identity, or the answer that stands in front of the contract."""
-        canonical = await self._bindings.canonical_person(person_id)
-        if await self._bindings.identity_held(canonical or person_id) is not False:
-            return check_unavailable("identity-publication-pending")
-        if blocked & {Identity(person_id), Identity(canonical or person_id)}:
-            return check_unavailable(AUTHORITY_BLOCKED)
-        lifecycle = await self._bindings.person_lifecycle(canonical) if canonical else None
-        if canonical is None or lifecycle is None:
-            return check_denied("unknown-person")
-        if lifecycle is PersonLifecycle.SUSPENDED:
-            return check_denied("person-suspended")
-        return Identity(canonical)
 
     async def apply(self, op: Operation) -> Outcome:
         try:
