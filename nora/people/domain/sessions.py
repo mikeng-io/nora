@@ -81,6 +81,10 @@ class Issuer(Protocol):
         every token with `approval`."""
         ...
 
+    async def accept_app(self, *, challenge: str, name: str) -> tuple[Outcome, str | None]:
+        """Tell an app who the person is, by the number made for it and `name`, and no more."""
+        ...
+
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:
         """Refuse it."""
         ...

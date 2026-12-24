@@ -41,8 +41,10 @@ ADR 0015), with `room_list` and `transcript_read` as siblings in `not_tools`.
   with two or more of the unit's rooms, and on another network's room.
 - A unit with two labelled Signal rooms loads.
 - A room with no label is refused.
+- Discovered channels that share a name, with each other or with a listed room, are all
+  admitted, each under its own label.
 - `message_send` resolves name, then a unique network; returns `ambiguous` with
-  the candidates' names for a network with several; returns the same unknown
+  the candidates for a network with several or a name several rooms share; returns the same unknown
   refusal for another unit's room and for no room.
 - A send between two rooms on one platform is not refused as the same room;
   a send to the source room itself is.

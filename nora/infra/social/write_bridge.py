@@ -1,7 +1,7 @@
 """Isolated authenticated write boundary for mutative social acts.
 
 Enforces a frozen WRITE_ALLOWLIST, Bearer auth, signed single-use ActionToken checks,
-per-account/per-verb rate limits and a durable account-wide halt. Shared-session limitation
+durable per-account, per-verb ceilings and a durable account-wide halt. Shared-session limitation
 (Instagram): this isolates the protocol surface, not the session, which the read and message
 routes also use; a checkpoint earned here stops them too.
 """
@@ -188,7 +188,8 @@ class SocialWriteBridge:
         self._backend = backend
         self._clock = clock
         self._nonces = nonces
-        self._limiter = limiter or ActionRateLimiter(rate_limits, clock=clock, sleep=sleep)
+        self._limiter = limiter or ActionRateLimiter(
+            rate_limits, path=nonces.path, clock=clock, sleep=sleep)
         # ponytail: process memory; a restart forgets every act, and a forgotten act stays
         # uncertain rather than failed. Keep it in the nonce ledger if that ever matters.
         self._progress: dict[str, ActProgress] = {}
@@ -475,7 +476,10 @@ class SocialWriteBridge:
             )
         except HaltStoreError:
             log.exception("a halt could not be stored; every account is denied until recovery")
-        log.error("social write bridge activated durable account-wide halt reason=%s", reason)
+        log.error(
+            "social write bridge activated durable account-wide halt reason=%s. It stops social "
+            "acts only: reads and messages use the same login, so a checkpoint has stopped them "
+            "too until a person logs in again", reason)
 
     @staticmethod
     def _error(status: int, code: str) -> web.Response:

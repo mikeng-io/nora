@@ -225,6 +225,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
     # A deleting forget reads the ids of the touches it removes, for the support recount.
     ("nora.memory.adapters.memory_intake", "_touches_of"),
+    # What is planned for a day: the poller's rhythm takes one boolean of it, and the operator's
+    # nightly check only the ids of pairs. No row goes to a model or a member.
+    ("nora.memory.adapters.open_events", "open_events"),
     # Counts today's reserved acts and folds deeds from stored pass items; no model read.
     ("nora.memory.adapters.act_store", "SqlActStore.count_since"),
     ("nora.memory.adapters.act_store", "_settled_deed_id"),
@@ -331,6 +334,8 @@ WRITE_SQL_OWNERS = {
     ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
     ("nora.media.adapters.gallery_store", "SqlGallery.showing"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
+    # Which recorded items the poller may still give their file: the item keys alone.
+    ("nora.infra.sql.social_item_writes", "SocialItemWrites.without_file"),
     # Whose choice to ask before a read: the posters' ids alone.
     ("nora.infra.sql.social_choice_store", "SqlSocialChoiceStore._posters"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),

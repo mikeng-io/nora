@@ -73,7 +73,6 @@ def prove_spike_scope_discovery(sites: Counter[Site], load: Callable[[str], str 
     assert sites == Counter(dict.fromkeys(SPIKE_SITES, 1))
     assert source and _fingerprint(ast.parse(source)) == _SPIKE_SOURCE
 _ASSESS_CLI = {
-    ("nora.app.assess_dq.happened_place_mismatch", "nora.app.assess_dq.run_deterministic_checks"),
     ("nora.app.assess_dq.rollup_rebuild_divergence", "nora.app.assess_dq.run_deterministic_checks"),
     ("nora.app.assess_dq.run_deterministic_checks", "nora.app.assess_run.run_nightly"),
     ("nora.app.assess_run.run_nightly", "nora.app.cli.cmd_assess_run_nightly"),
@@ -323,10 +322,9 @@ def is_off_e6(site: Site, load: Callable[[str], str | None]) -> bool:
         return _snapshot_cli_only(load) if site == _SNAPSHOT_PLAN else _analytics_cli_only(load)
     if is_uncomposed_legacy_reader(site, load):
         return True
-    if site in {
-        Site("nora.app.assess_dq", "happened_place_mismatch", "17e730e7d3bc5bad68db"),
-        Site("nora.app.assess_dq", "rollup_rebuild_divergence._select", "35dea6547ef5a568e0e4"),
-    }:
+    if site == Site(
+        "nora.app.assess_dq", "rollup_rebuild_divergence._select", "35dea6547ef5a568e0e4",
+    ):
         return _assess_cli_only(load)
     if site == Site("nora.infra.sql.standing", "_derived", "45663beb3b0c474a044c"):
         return _legacy_standing_read_only(load)

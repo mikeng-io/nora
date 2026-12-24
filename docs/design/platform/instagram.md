@@ -22,7 +22,8 @@ share the session and the upstream gateway, not their interfaces. Every
 Instagram capability crosses the bridge: there is no second client, credential
 or fallback integration whose failure could pass for a different answer. The
 messaging adapter cannot fetch a profile and the social reader cannot send a
-room message.
+room message. [Social actions](../social/actions.md) are a third interface,
+behind a bearer that opens nothing else.
 
 Inside the bridge, domain values and errors, use cases, the gateway and the
 transport are separate; raw upstream responses never become its contract, and

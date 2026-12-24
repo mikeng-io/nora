@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0212_answers_kept_by_a_restore"
-down_revision = "0211_presence_person_indexes"
+revision = "0214_answers_kept_by_a_restore"
+down_revision = "0213_channel_category"
 branch_labels = None
 depends_on = None
 

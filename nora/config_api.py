@@ -1,10 +1,12 @@
-"""The `[api]` settings: the public door a process of its own serves, the notices to devices, and
-the services the installation registers on Nora's private door."""
+"""The `[api]` settings: the public door a process of its own serves, the notices to devices, the
+apps that learn from Nora's issuer who somebody is, and the services the installation registers on
+her private door."""
 
 from __future__ import annotations
 
 import base64
 import binascii
+import re
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -24,6 +26,7 @@ from nora.domain.api import (
     ServiceRegistration,
     recognise_services,
 )
+from nora.domain.authentication import App
 from nora.infra.push_keys import load_private_key
 
 OPERATOR_TOKEN_NAME = "NORA_OPERATOR_TOKEN"  # noqa: S105 — a secret's name, not its value
@@ -82,6 +85,42 @@ class PublicDoorConfig(BaseModel):
         return self
 
 
+class AppConfig(BaseModel):
+    """One app that learns who somebody is, named by its client id: what people call it, the
+    address its page is at, and the one address the issuer sends them back to."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(min_length=1, max_length=64)
+    url: str
+    redirect_url: str
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("name must not be blank")
+        return value.strip()
+
+    @field_validator("url", "redirect_url")
+    @classmethod
+    def _address(cls, value: str, info: ValidationInfo) -> str:
+        parsed = urlsplit(value)
+        # What the issuer sends back is a code: over plain http only to this very machine.
+        here = parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}
+        if (not (parsed.scheme == "https" or here) or not parsed.hostname or "@" in parsed.netloc
+                or "#" in value or "\\" in value or value != value.strip()
+                or any(ch.isspace() or not ch.isprintable() for ch in value)):
+            raise ValueError(f"{info.field_name} must be an https URL without credentials "
+                             "or fragment")
+        return value
+
+
+def _host_of(url: str) -> tuple[str | None, int]:
+    parsed = urlsplit(url)
+    return parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
 class NotificationsConfig(BaseModel):
     """`[api.notifications]`: telling a device that Nora wrote to the portal, off unless enabled.
     The key pair is the installation's own; `private_key_env` names the private half."""
@@ -120,7 +159,29 @@ class ApiConfig(BaseModel):
 
     public: PublicDoorConfig = PublicDoorConfig()
     notifications: NotificationsConfig = NotificationsConfig()
+    apps: dict[str, AppConfig] = Field(default_factory=dict)
     services: dict[str, ServiceConfig] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _apps_can_be_told(self) -> ApiConfig:
+        if not self.apps:
+            return self
+        issuer = (self.public.issuer_url or self.public.url).rstrip("/")
+        if not issuer or issuer != self.public.portal_origin:
+            raise ValueError("[api.apps] needs [api.public] url, and the issuer at portal_origin")
+        if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) for name in self.apps):
+            raise ValueError("an [api.apps] id is lower-case letters, digits and hyphens")
+        # The issuer makes a person's number out of this host, so two apps on one would share it.
+        hosts = [_host_of(app.redirect_url) for app in self.apps.values()]
+        if len(hosts) != len(set(hosts)):
+            raise ValueError("each of [api.apps] needs a redirect_url on a host of its own")
+        # A page there acts with the session of whoever opens it, and a cookie knows no port.
+        own = {urlsplit(url).hostname for url in (self.public.portal_origin, self.public.url)}
+        if any(urlsplit(url).hostname in own
+               for app in self.apps.values() for url in (app.url, app.redirect_url)):
+            raise ValueError("an [api.apps] address must not be on the portal's own host, "
+                             "whatever its port")
+        return self
 
     @model_validator(mode="after")
     def _registrations_hold(self) -> ApiConfig:
@@ -157,6 +218,11 @@ class ApiConfig(BaseModel):
                              "give the operator a token of its own")
         recognise_services((registration, credentials.get(env, ""))
                            for registration, env in self.registrations())
+
+    def named_apps(self) -> tuple[App, ...]:
+        """The apps the installation names."""
+        return tuple(App(client_id=client_id, name=app.name, url=app.url,
+                         redirect_url=app.redirect_url) for client_id, app in self.apps.items())
 
     def registrations(self) -> tuple[tuple[ServiceRegistration, str], ...]:
         """Each service's registration with the secret name of its recogniser."""

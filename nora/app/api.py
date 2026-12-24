@@ -48,6 +48,7 @@ from nora.documents import (
     documents_route,
 )
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
+from nora.domain.authentication import App
 from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
@@ -227,14 +228,13 @@ def build_public_door(
     issuer: Issuer | None = None,
     issuer_url: str | None = None,
     resource_url: str | None = None,
-    fresh_proof_seconds: float | None = None,
-    statements: StatementRecord | None = None,
+    fresh_proof_seconds: float | None = None, statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
-    identities: RoomHolds | None = None,
+    identities: RoomHolds | None = None, apps: Sequence[App] = (),
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
     of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
-    `issuer` adds its tokens for `resource_url`, hand-offs and metadata naming `issuer_url`."""
+    `issuer` adds its tokens for `resource_url`, metadata naming `issuer_url` and its hand-offs."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
@@ -299,7 +299,7 @@ def build_public_door(
     if (issuer is not None and issuer_url and resource_url and portal_origin
             and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
-            app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
+            app, issuer=issuer, portal_origin=portal_origin, audience=resource_url, apps=apps,
             bindings=bindings, kinds=frozenset(f"{o.contract.value}.{spec.kind}"
                                                for o in operations for spec in o.kinds),
             fresh_proof=FreshProof(

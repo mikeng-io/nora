@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from bisect import insort
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
@@ -20,12 +21,17 @@ WakeBrake = (
     Literal["single_flight", "concurrency", "cooldown", "backoff", "empty", "waiting"]
     | SourceBrake
 )
-WakeFailure = Literal["error", "cancelled", "timeout", "bound", "room_busy"]
+#: `access_unread`: rights or membership could not be read, so nothing was tried.
+WakeFailure = Literal["error", "cancelled", "timeout", "bound", "room_busy", "access_unread"]
 WAKE_CLOCK_KINDS = ("deadline",)
 #: A due look at what she already holds: it joins the next wake, or starts one after the sweep.
 WAITING_CLOCK_KINDS = ("review_time", "valid_to")
 #: The rule of every stimulus no configured source rule names.
 DEFAULT_RULE = "default"
+
+
+#: Why a claim closed without its stimulus being shown: the wake's room or unit may not read it.
+OUTSIDE_SCOPE = "outside_reading_scope"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +40,10 @@ class WakeClosed:
     observed: tuple[tuple[str, str], ...] = ()
     #: Claimed stimuli the wake could not show: given back and counted, each on its own.
     left_out: tuple[GraphStimulus, ...] = ()
+    #: Claimed stimuli this wake's scope may not read: closed with that reason, never retried.
+    unreadable: tuple[GraphStimulus, ...] = ()
+    #: Some membership could not be read, so what was left out spends no attempt.
+    access_unread: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +177,17 @@ class WakeHistory:
     latest_settled: datetime | None = None
     # Keyed by room scope and rule: a direct room spends apart from its unit (None).
     triggers: Mapping[tuple[str | None, str], RuleTriggers] = field(default_factory=dict)
+    # Inputs an outage of access gave back, by stimulus key: when, and after how many tries.
+    deferred: Mapping[tuple[str, str, str], tuple[datetime, int]] = field(default_factory=dict)
+
+    def ready(self, stimulus: GraphStimulus, policy: WakePolicy) -> datetime:
+        """When a wake may take `stimulus`: once due and, after an outage, past its own pause."""
+        back = self.deferred.get((stimulus.kind, stimulus.graph_id, stimulus.occurrence))
+        if back is None:
+            return stimulus.eligible_at
+        settled, tries = back
+        return max(stimulus.eligible_at,
+                   settled + _after(_backoff(policy, tries), strictly=False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +200,8 @@ class WakeDecision:
 
 
 def _backoff(policy: WakePolicy, attempts: int) -> float:
-    return min(policy.backoff_max_seconds, policy.cooldown_seconds * 2 ** (attempts - 1))
+    # A long outage counts on; past 32 doublings the pause is the longest anyway.
+    return min(policy.backoff_max_seconds, policy.cooldown_seconds * 2 ** min(attempts - 1, 32))
 
 
 def _after(seconds: float, *, strictly: bool) -> timedelta:
@@ -195,7 +217,7 @@ _Trigger: TypeAlias = tuple[int, datetime, WakeReason]
 
 
 class _Group:
-    """One source rule's waiting stimuli, added in arrival order."""
+    """One source rule's waiting stimuli."""
 
     def __init__(self, rule: SourceWakeRule, policy: WakePolicy) -> None:
         self.rule = rule
@@ -219,9 +241,9 @@ class _Group:
             due = at + self._sweep
             self._clock = due if self._clock is None else min(self._clock, due)
             return
-        self._arrivals.append(at)
+        insort(self._arrivals, at)  # one given back joins late, with its own older instant
         # Judged per stimulus: the default rule also groups passive feeds, which are never urgent.
-        if self._cue is None and self._policy.urgent(stimulus):
+        if (self._cue is None or at < self._cue) and self._policy.urgent(stimulus):
             self._cue = at
         if stimulus.kind in WAKE_CLOCK_KINDS:
             self._clock = at if self._clock is None else min(self._clock, at)
@@ -363,11 +385,12 @@ def _admissions(
             rule, history.triggers.get((room, key)), policy,
         ))]) for key, rule in rules.items()
     }
+    pending = sorted(pending, key=lambda waiting: history.ready(waiting[0], policy))
     groups: dict[str, _Group] = {}
     attempts = arrived = 0
     at = max(min(released.values()), _unit_opens(history, policy, 0) or now)
     while True:
-        while arrived < len(pending) and pending[arrived][0].eligible_at <= at:
+        while arrived < len(pending) and history.ready(pending[arrived][0], policy) <= at:
             stimulus, failed = pending[arrived]
             arrived += 1
             key, rule = policy.rule_of(stimulus)
@@ -377,7 +400,7 @@ def _admissions(
             if key not in groups:
                 groups[key] = _Group(rule, policy)
             groups[key].add(stimulus)
-        following = pending[arrived][0].eligible_at if arrived < len(pending) else None
+        following = history.ready(pending[arrived][0], policy) if arrived < len(pending) else None
         opens = _unit_opens(history, policy, attempts) or now
         changes = [
             max(at, opens, released[key], since)
@@ -403,7 +426,7 @@ def next_wake(
     pending = sorted(pending, key=lambda waiting: waiting[0].eligible_at)
 
     def decide(at: datetime) -> tuple[WakeDecision, tuple[GraphStimulus, ...]]:
-        batch = tuple((s, n) for s, n in pending if s.eligible_at <= at)
+        batch = tuple((s, n) for s, n in pending if history.ready(s, policy) <= at)
         eligible = tuple(s for s, _ in batch)
         return decide_wake(
             eligible, history, at, policy, attempts=policy.attempts(batch), room=room,

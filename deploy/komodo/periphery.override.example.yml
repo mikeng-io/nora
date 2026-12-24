@@ -3,7 +3,7 @@
 # NORA_RUNTIME_ROOT must be the existing runtime directory, not a fresh directory.
 services:
   periphery:
-    image: nora-komodo-periphery:2.3.3-python
+    image: nora-komodo-periphery:2.4.0-python
     volumes:
       - "${NORA_RUNTIME_ROOT:?}:${NORA_RUNTIME_ROOT:?}:ro"
       # Same host inode, not merely the same pathname in a different namespace.

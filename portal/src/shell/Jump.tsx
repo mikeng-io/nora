@@ -1,10 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
-import { CalendarPlus, CornerDownRight, FileText, Images, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
+import { CalendarPlus, CornerDownRight, FileText, Gamepad2, Images, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { startAdding } from "../circle/moment";
 import { askAbout, toTalk } from "../conversation/state";
 import { add } from "../conversation/unsent";
+import { useApps } from "../game/apps";
 import { t } from "../i18n";
+import { galleryOpen } from "../pictures/data";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Reaching, Spool } from "./icons";
@@ -102,7 +104,7 @@ function Box() {
 
 function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known, "kind">)[] } {
   const navigate = useNavigate(), me = useMe()?.person.id;
-  const manages = useManageNamed();
+  const manages = useManageNamed(), plays = useApps().length > 0;
   return useMemo(() => {
     const viewTransition = true;
     // The one who looks is found as the page of their own.
@@ -110,9 +112,10 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
     const pages = [
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
-      { id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) },
+      ...(galleryOpen ? [{ id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) }] : []),
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "music", name: t("nav.music"), mark: icon(Music2), go: () => void navigate({ to: "/music", viewTransition }) },
+      ...(plays ? [{ id: "game", name: t("nav.game"), mark: icon(Gamepad2), go: () => void navigate({ to: "/game", viewTransition }) }] : []),
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
       { id: "you", name: t("nav.you"), mark: icon(UserRound), go: () => void navigate({ to: "/you", viewTransition }) },
       ...(manages ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),
@@ -124,5 +127,5 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
     return { pages, records };
-  }, [known, me, manages, navigate]);
+  }, [known, me, manages, plays, navigate]);
 }

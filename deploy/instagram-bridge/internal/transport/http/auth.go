@@ -33,3 +33,21 @@ func RequireToken(token string) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// RequireTokens gives each bearer its own surface: `social` answers the write bearer alone, and
+// `all` everybody else, behind the shared one. Without a write bearer of its own, `social` is
+// served to nobody.
+func RequireTokens(shared, write string, all, social http.Handler) http.Handler {
+	rest := RequireToken(shared)(all)
+	if write == "" || write == shared {
+		return rest
+	}
+	want := []byte("Bearer " + write)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) == 1 {
+			social.ServeHTTP(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	})
+}

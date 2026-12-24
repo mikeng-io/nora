@@ -1,7 +1,11 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, read, type Schemas } from "../api/client";
+import { sampled } from "../api/demo";
 import { inLanguage } from "../i18n";
 import { now } from "../now";
+
+/** Whether anything leads to the pictures. With real data they are kept back until the operator opens them; the page itself stays whole. */
+export const galleryOpen = sampled;
 
 export type Item = Schemas["MediaItem"];
 /** What the page shows, as its address holds it. The words somebody looks for stay out of it. */

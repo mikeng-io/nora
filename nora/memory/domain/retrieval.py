@@ -64,6 +64,7 @@ class RetrievalScope:
     whole_unit: bool = False
     document_rooms: frozenset[str] = frozenset()
     play_audience: frozenset[str] | None = None
+    unsettled: frozenset[str] = frozenset()  # existing channels the unit has no room for now
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +230,10 @@ class SearchMatches:
     raw_fallback: bool
     filtered_overflow: bool = False
     unavailable_inputs: bool = False
+
+
+#: Causes of an unavailable read that say who may read could not be told, not that nobody may.
+ACCESS_UNREAD = frozenset({"access_view_unavailable", "anchor_identity_unavailable"})
 
 
 class RetrievalUnavailableError(Exception):

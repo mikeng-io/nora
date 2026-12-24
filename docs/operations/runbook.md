@@ -59,6 +59,8 @@ To tell "quiet" from "broken":
    back by who is in the room is no failure: it is looked at every five minutes
    and never parked, and the `pass_id` of its claim begins with `held:`. `stopped:` marks
    one whose process ended in the turn; it counts nothing and is tried at once.
+   `unread:` marks a reflection's input given back because rights or membership could not be
+   read: `deferred` counts those tries, each longer apart, and the input is never parked for them.
 
    ```bash
    curl -s http://127.0.0.1:9100/metrics \
@@ -1245,68 +1247,108 @@ The host social bridge remains outside the Komodo release path.
 ### The social write bridge
 
 `social_engage` and `social_relation` (off by default, `[social.actions]`) act only through
-a second, authenticated bridge. No unit or container runs it yet, and
-**`instagram-bridge` does not serve the `/social` write routes it needs**. The write bridge is
-told so by leaving `NORA_INSTAGRAM_WRITE_ROUTES` unset, and then answers every like, save,
-follow and request action `unsupported` without calling `instagram-bridge` at all. Enabling
-`[social.actions]` before those routes exist changes nothing on Instagram.
+a second, authenticated bridge, the container `nora-social-write`. **It likes and unlikes.** Every
+other action (save, follow, requests, comment, post) is refused as `unsupported` before Instagram
+is asked, so leave `tier2_enabled` off.
 
-```bash
-python -m nora.infra.social.write_bridge_server      # 127.0.0.1:19827
-```
+**One login carries her messages, her reading and this.** The write bridge isolates who may ask
+for a write, not what the session can do. A checkpoint earned by a like also stops her Instagram
+messages and reads, and halting likes does not repair them: a person must log in again.
 
-It refuses to start unless each of these is set, and unless every token and secret differs:
+**Switching it on.** An installed release runs the bridge, from Nora's own image, while the host's
+`config.toml` has `[social.actions] enabled = true`. The installed wrapper needs the version that
+knows it ([release deployment](../../deploy/komodo/README.md#the-social-write-bridge)).
 
-| variable | what it is |
-|---|---|
-| `NORA_SOCIAL_WRITE_TOKEN` | the bearer Nora sends; the same value in her `.env` |
-| `NORA_SOCIAL_ACTION_SECRET` | the key her per-act tokens are signed with; the same value in her `.env` |
-| `NORA_SOCIAL_RECOVERY_TOKEN` | clears a halt; never give it to Nora |
-| `NORA_SOCIAL_WRITE_STATE_DIR` | a durable directory for `halts.json`, its marker and `nonces.sqlite3` |
-| `NORA_INSTAGRAM_BRIDGE_URL` | the instagram-bridge, which holds the session |
-| `NORA_INSTAGRAM_WRITE_TOKEN` | the bearer sent to `instagram-bridge`; see below |
+1. Add four values to `secret.toml`, each from its own `openssl rand -hex 32`:
 
-`NORA_INSTAGRAM_WRITE_ROUTES=1` is optional and says that `instagram-bridge` serves the
-`/social` routes. Do not set it before it does.
+   | variable | what it is |
+   |---|---|
+   | `NORA_SOCIAL_WRITE_TOKEN` | the bearer Nora sends to the write bridge |
+   | `NORA_SOCIAL_ACTION_SECRET` | the key her per-act tokens are signed with |
+   | `NORA_SOCIAL_RECOVERY_TOKEN` | clears a halt; only the write bridge holds it, never Nora |
+   | `NORA_INSTAGRAM_WRITE_TOKEN` | the bearer the write bridge sends to `instagram-bridge`; not the shared bridge token |
 
-**`instagram-bridge` has one bearer, and checks it before the route.** Every path, `/health`
-and unknown ones included, answers a plain `401 unauthorized` to a wrong bearer. Only then does
-a missing route answer 404. It has no separate token for writes: the only one it accepts is its
-shared `NORA_BRIDGE_API_TOKEN`. So with the routes switched on:
+2. In `config.toml`:
+
+   ```toml
+   [social.actions]
+   enabled = true
+   enabled_networks = ["instagram"]
+   tier1_enabled = true
+   permitted_rooms = ["<conversation id>"]
+   permitted_callers = ["<person id>"]
+   ```
+
+   `write_bridge_url` already names the container. Leave `proactive_like_enabled` off until likes
+   asked for have worked for a while.
+3. Request a reload of `config.toml` and `secret.toml`
+   ([how](../../deploy/komodo/README.md#runtime-state-and-secret-handling)) and deploy. A missing
+   or repeated value refuses the deploy before anything changes, at `social-write-validation`.
+   `instagram-bridge` restarts once, because it learns the new bearer.
+
+If it fails after the containers began to change, the attempt stays recorded, and switching off
+again is refused as well. Read why it failed, then clear the record under the deploy lock
+([how](../../deploy/komodo/README.md#failure-and-recovery)) and deploy once more.
+
+Switched off again, the container goes, `instagram-bridge` forgets the bearer, and the volume
+`social-write-state` keeps the halt, the spent tokens and the day's count. Switching off while a like
+is under way leaves the halt marker, so the account is halted when it is switched on again
+(`halt_store_unreadable` below).
+
+**A first live test** is one like and one unlike, on a post of your own test account or of a
+member who agreed. The two calls to Instagram are built from how its web client is known to
+behave, and nobody has confirmed them.
+
+1. In a permitted room, as a permitted person, send `like https://www.instagram.com/p/<code>/` as
+   the whole message. She says that she liked it. Look at the post in a browser: her account is
+   among the likes.
+2. Read `docker logs --since 5m instagram-bridge` and the halt below. Stop here on any
+   `needs_human`, `writes_blocked` or `http_429`, and when she says that the outcome is unknown.
+3. Check that she still answers in an Instagram chat.
+4. An hour later send `unlike` with the same link, and look again.
+
+**Limits**, for each account, for likes and unlikes separately: 10 in an hour, 30 in a day, at
+least 10 s apart with up to 4 s of chance. A call that would have to stand in line is refused
+(`rate_limited`), never queued. They are constants in `nora/domain/social_actions.py`, counted in
+`nonces.sqlite3`, so a restart or a release opens no fresh hour or day. Her own likes have a
+smaller allowance besides, `proactive_like_daily_budget`.
+
+**What `instagram-bridge` answers.** It serves `/social` to the write bearer and nothing else to
+it; the shared bearer gets 404 there.
 
 | `instagram-bridge` answers | the act reads | what to do |
 |---|---|---|
-| 401 or 403 | `auth_failed` | give `NORA_INSTAGRAM_WRITE_TOKEN` the bearer that bridge accepts |
-| 404, 405 or 501 without a `not_found` code | `unsupported` | that bridge does not serve the route; unset `NORA_INSTAGRAM_WRITE_ROUTES` |
-| no connection | `unavailable` | start it or correct `NORA_INSTAGRAM_BRIDGE_URL` |
+| 401 | `auth_failed` | give both containers the same `NORA_INSTAGRAM_WRITE_TOKEN` |
+| 404 without a code, or 501 | `unsupported` | an action it does not perform; for a like, a post whose code is longer than 11 characters (some links to private posts), a bearer equal to the shared one, or an older bridge |
+| 409, 429, or 403 with `writes_blocked` | `account_halted` | see the halt below |
+| 422 | `refused` | Instagram said no; nothing happened |
+| 503 with `unavailable`, or no connection | `unavailable` | nothing was sent; it is starting or reconnecting |
 
-`NORA_SOCIAL_WRITE_BRIDGE_HOST` and `NORA_SOCIAL_WRITE_BRIDGE_PORT` change the bind. Run one
-process per state directory: spacing and the hourly ceiling are held in its memory.
+The routes: `POST /social/actions` with `{account, operation, canonical_target_id}` answers
+`{"ok": true}`; `GET /social/state?account=&canonical_target_id=post:<code>` answers
+`{"liked": bool}`. A failure is `{"error": {"code": …}}`.
 
-The routes it calls: `POST /social/actions` with `{account, operation, canonical_target_id}`
-answers `{"ok": true}`; `GET /social/state?account=&canonical_target_id=` answers
-`{"following": bool, "requested": bool}`; `GET /social/requests?account=&limit=` answers
-`{"items": [{"username": …}]}`. A failure is `{"error": {"code": …}}`.
-
-**Instagram has one session, and this does not split it.** The write bridge isolates who may
-ask for a write, not what the session can do: reads, messages and writes all use the one
-login in `instagram-bridge`. A checkpoint earned by a like also stops reads and messages,
-and halting writes here does not repair them.
-
-**A lost answer** stays uncertain. `GET /v1/actions/{act_id}` says what became of an act:
+**A lost answer** is settled by reading the post back: liked now is done. Otherwise it stays
+uncertain and is never sent again. `GET /v1/actions/{act_id}` says what became of an act:
 `in_flight`, `done`, `not_done`, `uncertain` (the platform never answered) or `unknown` (not seen
-since this process started). Nora calls a follow or unfollow failed only on `not_done`.
+since this process started). Nora calls an act failed only on `not_done`.
 
-**A halt** follows a checkpoint, a challenge, a login request or a 429, whether it answers an
-act, a state check or the request list. It covers every verb on the account, survives a restart, and ends only by hand. Log in again in the VNC Chrome
-first, then:
+**A halt** follows a checkpoint, a challenge, a login request, an action block or a 429, whether it
+answers an act or a state check. It covers every verb on the account, survives a restart, and ends
+only by hand. Log in again in the VNC Chrome first, then:
 
 ```bash
-curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" http://127.0.0.1:19827/v1/halt/primary
-curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" \
+docker exec nora-social-write sh -c 'curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" \
+  http://127.0.0.1:19827/v1/halt/primary'
+docker exec nora-social-write sh -c 'curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" \
   -d "{\"recovery_token\": \"$NORA_SOCIAL_RECOVERY_TOKEN\"}" \
-  http://127.0.0.1:19827/v1/halt/primary/recover
+  http://127.0.0.1:19827/v1/halt/primary/recover'
 ```
+
+An action block or a 429 (`writes_blocked`, `http_429`) also latches every write off in
+`instagram-bridge`, its public replies included, as a block earned by a reply stops likes. Give
+the account time, then remove `writes_blocked` from `state/instagram/comments.json` with that bridge
+stopped, and only then recover here.
 
 `halt_store_unreadable` means the stored halts cannot be trusted, so every account is halted
 and `/v1/health` answers 503. There are two causes:

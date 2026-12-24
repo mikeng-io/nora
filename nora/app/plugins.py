@@ -30,6 +30,12 @@ def plugin_skill_dirs(cfg: Config, core_dir: Path) -> list[Path]:
     return skill_dirs(cfg.active_plugins, core_dir)
 
 
+def plugin_rail_lines(cfg: Config) -> tuple[Any, ...]:
+    """The railway lines the enabled plugins know, for the ride guessed on a past trip."""
+    return tuple(line for active in cfg.active_plugins if active.plugin.rail_lines is not None
+                 for line in active.plugin.rail_lines())
+
+
 def plugin_geocoder(
     cfg: Config, environ: Mapping[str, str], cache_store: Any, area_screen: Callable[..., Any],
 ) -> Any:

@@ -123,7 +123,7 @@ var (
 	// ErrWritesBlocked is the persisted latch (CommentLedger.Block): Instagram
 	// answered a write with an action-block signal, and every later write is
 	// refused until an operator clears `writes_blocked` in comments.json.
-	ErrWritesBlocked = errors.New("comment writes are latched off after instagram signalled an action block; an operator must clear writes_blocked in comments.json")
+	ErrWritesBlocked = errors.New("writes are latched off after instagram signalled an action block; an operator must clear writes_blocked in comments.json")
 	// ErrNotPosted marks a write failure where Instagram ANSWERED with a
 	// refusal (a 4xx, or a 200 carrying "status":"fail"), so the comment is
 	// known not to exist. Every other failure is ambiguous: the comment may

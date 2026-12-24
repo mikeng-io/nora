@@ -21,6 +21,8 @@ urls:
     verification: http://127.0.0.1:4455/sign-in/issuer/code
     # Where an approved device's browser ends, with the client's id as `client_id`.
     success: http://127.0.0.1:4455/sign-in/issuer/approved
+  # Where a request ends that cannot be sent back to who made it.
+  error: http://127.0.0.1:4455/sign-in/issuer/error
 # Clients register themselves: a registration grants nothing until a person
 # approves it in the browser.
 oidc:
@@ -28,11 +30,23 @@ oidc:
     enabled: true
     default_scope:
       - offline_access
+  # An app is told a number made for it instead of the person's id. The salt goes into every such
+  # number: another one makes everybody a stranger to every app.
+  subject_identifiers:
+    supported_types:
+      - public
+      - pairwise
+    pairwise:
+      salt: nora-dev-hydra-pairwise-salt-not-for-production
+# A client that keeps no secret proves by PKCE that a code is its own; Nora checks it too.
+oauth2:
+  pkce:
+    enforced_for_public_clients: true
 # Published in the issuer's metadata, so a client finds where to register.
 webfinger:
   oidc_discovery:
     client_registration_url: http://127.0.0.1:4444/oauth2/register
-# Development and CI only: a fixed, published value that protects nothing.
+# Development and CI only: fixed, published values that protect nothing, the salt above too.
 secrets:
   system:
     - nora-dev-hydra-system-secret-not-for-production

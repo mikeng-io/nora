@@ -68,6 +68,11 @@ class SqlSocialChoiceStore(SqlSocialStreamStore):
     async def unperceived(self, *, since: datetime, limit: int) -> list[Unperceived]:
         return await (await self._asked()).unperceived(since=since, limit=limit)
 
+    async def without_file(self, *, network: str, item_ids: Sequence[str]) -> frozenset[str]:
+        store = await self._asked(await self._posters(
+            SOCIAL_ITEM.c.network == network, SOCIAL_ITEM.c.item_id.in_(item_ids)))
+        return await store.without_file(network=network, item_ids=item_ids)
+
     async def still_readable(self, *, network: str, item_id: str, person: str) -> bool:
         return not await self._off_item(network, item_id)
 
