@@ -12,7 +12,13 @@ from nora.infra.sql.migrations_runner import alembic_config, run_migrations
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.claim_parts import ClaimParts
-from tests.infra.test_graph_propose import claim_payload, propose, wake_scope
+from tests.infra.test_graph_propose import (
+    about,
+    claim_payload,
+    propose,
+    topic,
+    wake_scope,
+)
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -48,6 +54,20 @@ async def test_a_name_is_stored_with_its_claim_and_its_correction_has_only_its_o
             {**claim_payload(content="Left the bakery"), "op": "revise", "base": stored["id"]}])
     [revised] = second["operations"]
     assert (await _parts(scenario))[revised["id"]] == ("live", None, None, None, None)
+
+
+async def test_a_release_is_a_subject_with_parts_like_a_person(scenario):
+    await scenario.item("observed-source")
+    parts = {"title": "Release 8.0.3", "summary": "Built; the client has yet to agree.",
+             "attribute": "status", "value": "Waiting for approval"}
+    with wake_scope("observed-source"):
+        told = await propose(scenario, [
+            {**topic("release"), "name": "Release 8.0.3"},
+            claim_payload(content="The release is built and waits.", about=[about("release")],
+                          **parts)])
+    assert told["status"] == "ok"
+    [stored] = (await _parts(scenario)).values()
+    assert stored == ("live", *parts.values())
 
 
 async def test_a_forgotten_claim_takes_its_name_and_value_with_it(scenario):

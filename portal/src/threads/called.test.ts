@@ -16,7 +16,7 @@ test("a clause too long for a line is cut between two words, and one without gap
 });
 
 test("a short name goes before the note, and nothing is made up where both are withheld", () => {
-  expect([called({ title: "Barbecue", text: "A long note, with more" }), called({ title: null, text: null })]).toEqual(["Barbecue", null]);
+  expect([called({ title: "Barbecue", text: "A long note, with more" }), called({ title: "Release 8.0.3", text: "It is built, and waits" }), called({ title: null, text: null })]).toEqual(["Barbecue", "Release 8.0.3", null]);
 });
 
 test("a group of many rooms is called by the first of them and how many more there are", () => {

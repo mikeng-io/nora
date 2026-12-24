@@ -93,8 +93,9 @@ _INSTANT_FIELDS = frozenset(
 #: The parts of a claim beside its content, for any subject: a person, a group, a place, a project.
 _PART_FIELDS = {
     "title": (
-        "What the claim is called: a few words, in the language of content, without clock times, "
-        "evidence or doubt. Send it with every fact, trait, guess and situation."
+        "What the claim is called: a few words, such as Dinner on Saturday or Release 8.0.3, in "
+        "the language of content, without clock times, evidence or doubt. "
+        "Send it with every fact, trait, guess and situation."
     ),
     "summary": (
         "What holds now, in one or two plain sentences, without quotes, clock times or who said "
@@ -102,9 +103,11 @@ _PART_FIELDS = {
     ),
     "attribute": (
         "For a fact about one subject: which attribute it states, with its value. Use other when "
-        "no word fits, and none for what connects two subjects."
+        "no word fits, and none for what connects two subjects. role is what somebody or "
+        "something does for others, constraint a limit to keep to, instruction what somebody "
+        "asks of you."
     ),
-    "value": "The attribute's value alone, in a few words.",
+    "value": "The attribute's value alone, in a few words: No meat, or Waiting for approval.",
 }
 
 

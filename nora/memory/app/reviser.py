@@ -52,7 +52,8 @@ For a note whose part is fact, when it states one attribute of one subject, also
 - attribute: one of {", ".join(ATTRIBUTES)}. role is what somebody or something does for others, \
 instruction what somebody asks of the assistant, constraint a limit to keep to. Give none for \
 what connects two subjects, such as a relationship or ownership.
-- value: that attribute's value alone, a few words, at most {VALUE_MAX} characters.
+- value: that attribute's value alone, a few words, at most {VALUE_MAX} characters. \
+Examples: No meat; Waiting for approval.
 
 Write in the language the note is mostly written in.
 Answer with JSON alone: \

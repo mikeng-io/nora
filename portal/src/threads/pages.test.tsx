@@ -71,7 +71,7 @@ afterEach(async () => {
 
 test("a reminder that is due by itself is told in its row, in what comes next and on its own page", async () => {
   await show(() => <ThreadsPage />);
-  await sees(() => expect(titles()).toHaveLength(6));
+  await sees(() => expect(titles()).toHaveLength(7));
   const row = [...box.querySelectorAll(".threads .row")].find((r) => r.textContent!.includes("passport"))!;
   expect([row.querySelector(".will-t")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00$/), true]);
   expect(box.querySelector(".steps")!.textContent).toContain("Remind you to renew your passport before Kyoto");

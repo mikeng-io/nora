@@ -8,7 +8,8 @@ from __future__ import annotations
 from typing import Final
 
 OTHER: Final = "other"
-#: What can be said of any subject: a person, a group, a place, a project, a thing.
+#: What can be said of any subject. A person's constraint is "no meat", a release's "only after the
+#: client agrees"; a group has a status as a project has.
 CORE: Final = ("alias", "location", "role", "date", "status", "constraint", "instruction")
 #: Only what the core cannot say, by the kind of subject. Who belongs to whom, and what to whom,
 #: is no attribute: it connects two subjects.

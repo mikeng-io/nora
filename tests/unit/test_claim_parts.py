@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from nora.memory.domain.admission_proposals import CreateClaim, Revise
-from nora.memory.domain.attributes import ATTRIBUTES, OTHER
+from nora.memory.domain.attributes import ATTRIBUTES, CORE, OTHER
 from nora.memory.domain.claim_parts import unknown_attribute
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from tests.infra.test_pass_leftovers import CONTEXT
@@ -41,6 +41,22 @@ def test_a_part_that_does_not_fit_is_left_out_and_its_claim_is_kept(fields, kept
     claim = _parsed(**fields)
     assert isinstance(claim, CreateClaim) and claim.content == NOTE
     assert (claim.title, claim.summary, claim.attribute, claim.value) == kept
+
+
+@pytest.mark.parametrize("word,persons,projects", [
+    ("alias", "Kit", "Heron"),
+    ("location", "Near the harbour", "The client's office"),
+    ("role", "Keeps the goal", "The version clients get"),
+    ("date", "Wedding on 3 May", "14 January"),
+    ("status", "On parental leave", "Waiting for approval"),
+    ("constraint", "No meat", "Only after the client agrees"),
+    ("instruction", "No reminders before nine", "Report on Fridays, in English"),
+])
+def test_each_core_word_says_something_of_a_person_and_of_a_project(word, persons, projects):
+    assert word in CORE
+    for value in (persons, projects):
+        claim = _parsed(title="Generated", attribute=word, value=value)
+        assert (claim.attribute, claim.value) == (word, value)
 
 
 def test_only_a_word_the_vocabulary_lacks_is_counted_as_unknown():
