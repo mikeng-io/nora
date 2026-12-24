@@ -524,8 +524,8 @@ async def _image_create__store_blob(c):
             None,
             {
                 "status": "held_for_review",
-                "note": held_note(
-                    c.deliverer, "The image is ready. Delivery is on hold. Do not make it again."),
+                "note": "The image is ready. " + held_note(
+                    c.deliverer, "Delivery is on hold. Do not make it again."),
             },
         )
     if not c.sent:
