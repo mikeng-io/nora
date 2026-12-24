@@ -63,7 +63,8 @@ async def _fixes(
     after = EventPosition(begin, 0)
     while person_ids and (page := await store.fixes_since(
             person_ids=person_ids, after=after, through_ms=now, limit=_PAGE)):
-        found |= {event.fix.ts: event.fix for event in page}
+        for event in page:
+            found.setdefault(event.fix.ts, event.fix)
         after = page[-1].position
     return [found[ts] for ts in sorted(found)]
 
