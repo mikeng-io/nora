@@ -22,6 +22,7 @@ from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_STAYS,
+    ROLLUP_BUILD,
     ROLLUP_RESPONSE,
     SOCIAL_ITEM,
 )
@@ -468,9 +469,13 @@ class AggregateWrites:
     async def retire_missing_build(
         self,
         conn: AsyncConnection,
-        previous: int,
         new: int,
     ) -> None:
+        """Retire what the build `new` no longer has, from whichever older build it is live. What
+        a build begun after it has stays live for that one's own switch to judge. An earlier one
+        still marked as being computed may have been killed, and would keep its rows for good."""
+        building = set((await conn.execute(sa.select(ROLLUP_BUILD.c.id).where(
+            ROLLUP_BUILD.c.status == "building", ROLLUP_BUILD.c.id > new))).scalars())
         for name in COMPUTED_TABLES:
             table = METADATA.tables[name]
             newer = table.alias("newer")
@@ -484,7 +489,7 @@ class AggregateWrites:
                 (
                     await conn.execute(
                         sa.select(table).where(
-                            table.c.build_id == previous,
+                            table.c.build_id != new,
                             table.c.state == "live",
                             table.c.graph_id.is_not(None),
                             ~produced,
@@ -494,4 +499,8 @@ class AggregateWrites:
                 .mappings()
                 .all()
             )
-            await self.retire(conn, table, rows)
+            # Retiring a row retires its copy in every build, so once is enough: by the newest.
+            held = {(row["unit"], row["graph_id"]) for row in rows if row["build_id"] in building}
+            left = {key: row for row in sorted(rows, key=lambda row: row["build_id"])
+                    if (key := (row["unit"], row["graph_id"])) not in held}
+            await self.retire(conn, table, left.values())
