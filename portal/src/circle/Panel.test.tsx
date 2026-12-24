@@ -385,7 +385,7 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   // Somebody changed it meanwhile: what was seen is not what would be removed.
   page.sampleState.places.set("place-coffee", { ...page.sampleState.places.get("place-coffee")!, revision: 9 });
   await press(button("Remove"));
-  expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12)? Nora stops using it too.");
+  expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12, Crag club)? Nora stops using it too.");
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")?.textContent).toMatch(/^This place was changed meanwhile/)), 3_000);
   await vi.waitFor(() => act(async () => expect(client.getQueryData<{ payload: { items: { id: string; revision: number }[] } }>(["map", "places"])!.payload.items.find((p) => p.id === "place-coffee")!.revision).toBe(9)), 3_000);
@@ -410,7 +410,7 @@ test("a place is saved for everybody in the group, who are told of before; asked
   await show(page);
   await says("Lucky Noodles");
   await pinned(page, "place", [...samplePlace("pitch").at]);
-  await says("Everybody in your group (Sunday hikers, Flat 12) will see this place: its name, your note, where it is, and that you saved it.");
+  await says("Everybody in your group (Sunday hikers, Flat 12, Crag club) will see this place: its name, your note, where it is, and that you saved it.");
   expect([box.querySelector("#add-room"), box.querySelector("#add-day"), button("Tell Nora")]).toEqual([null, null, undefined]);
   await type("#add-name", " Court\u200b two ");
   await press(button("Save the place"));
@@ -589,16 +589,14 @@ test("where the room an event was for goes, it is never asked in another by itse
   expect(words()).not.toContain("not there for you any more");
   await press(button("Tell Nora"));
   await says("Nora has it");
-  expect([said.length, said[0]!.includes("Flat 12")]).toEqual([1, true]);
+  expect([said.length, said[0]!.includes("#general in Crag club")]).toEqual([1, true]);
 });
 
 test("rooms of one name are told apart by server, platform or group, in the choice and in what Nora is told", async () => {
   const page = await load(), said: string[] = [];
   await hearing(said);
-  const place = (id: string, kind: string, name: string, parent: string | null) => ({ id, kind, name, parent, actions: ["manage_grants"], origin: "declared", platform: "discord", listing: null, settings: null });
-  await roomsAre(page, ([first]) => [["r1", "u1", "Trips", "discord"], ["r2", "u1", "Trips", "discord"], ["r3", "u2", "Trips", "signal"], ["r4", "u3", "Trips", "discord"], ["r5", "u3", "Cooks", "discord"], ["r6", "u4", "Trips", "discord"], ["r7", "u4", "Runners", "discord"]]
-    .map(([id, unit, name, platform]) => ({ ...first!, id: id!, unit: unit!, name: name!, platform })));
-  await answering(page, /^\/v1\/management\/resources$/, () => listOf([place("s1", "space", "Crag club", null), place("s2", "space", "Book club", null), place("r1", "room", "Trips", "s1"), place("r2", "room", "Trips", "s2")]));
+  await roomsAre(page, ([first]) => [["r1", "u1", "Trips", "discord", "Crag club"], ["r2", "u1", "Trips", "discord", "Book club"], ["r3", "u2", "Trips", "signal"], ["r4", "u3", "Trips", "discord"], ["r5", "u3", "Cooks", "discord"], ["r6", "u4", "Trips", "discord"], ["r7", "u4", "Runners", "discord"]]
+    .map(([id, unit, name, platform, server = null]) => ({ ...first!, id: id!, unit: unit!, name: name!, platform, server })));
   await show(page);
   await says("Theo");
   await pinned(page, "event", await nowhere());

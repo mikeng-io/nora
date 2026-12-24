@@ -38,6 +38,7 @@ from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.testing.standings import StandingsOneByOne
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
@@ -92,7 +93,7 @@ def _screen():
     return lambda text: scan_reply(text, content_checks=False) or guard.check(text)
 
 
-class _Bindings:
+class _Bindings(StandingsOneByOne):
     """Names of active people, as the managed binding store answers them."""
 
     async def canonical_person(self, person: str) -> str | None:

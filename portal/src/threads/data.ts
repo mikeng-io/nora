@@ -7,12 +7,13 @@ import { called } from "./called";
 
 export type Unit = { id: string; rooms: string[] };
 
-/** The units the person may view, each named by its rooms, since a unit has no name of its own. */
-export function unitsOf(rooms: { unit: string; name: string | null }[]): Unit[] {
+/** The units the person may view, each named by its rooms, since a unit has no name of its own. A server's rooms go by the server, once. */
+export function unitsOf(rooms: { unit: string; name: string | null; server?: string | null }[]): Unit[] {
   const byUnit = new Map<string, string[]>();
   for (const r of rooms) {
     const names = byUnit.get(r.unit) ?? [];
-    if (r.name) names.push(r.name);
+    const name = r.server ?? r.name;
+    if (name && !names.includes(name)) names.push(name);
     byUnit.set(r.unit, names);
   }
   return [...byUnit].map(([id, names]) => ({ id, rooms: names }));

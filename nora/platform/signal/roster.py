@@ -44,7 +44,7 @@ class SignalRoster:
             return Roster(available=False)
         for group in groups:
             if group.id == conversation_id:
-                return Roster(available=True, members=group.members)
+                return Roster(available=True, members=group.members, room_name=group.name)
         log.warning(
             "roster unavailable: signal-cli did not list conversation %s at all "
             "(stale group state? see CLAUDE.md constraint 3)", conversation_id,

@@ -16,6 +16,7 @@ import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
+import { ThisNora } from "./ThisNora";
 import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
@@ -37,6 +38,8 @@ export function ManagePage({ view }: { view: View }) {
   useEffect(() => { if (!chosen && top) setChosen(top); }, [chosen, top]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
+  // To anybody else nothing says that there is such a part.
+  const runs = places.some((p) => p.primary && p.actions.length > 0), shown = view === "nora" && !runs ? "people" : view;
   return (
     <div className="in wide manage-page">
       <div className="top">
@@ -47,14 +50,14 @@ export function ManagePage({ view }: { view: View }) {
         {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => setChosen(tops.find((u) => u.id === id)!)} />}
       </div>
       {(top || managed.isPending) && <nav className="tabs" aria-label={t("manage.title")}>
-        {VIEWS.map((v) => (
+        {VIEWS.filter((v) => v !== "nora" || runs).map((v) => (
           <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
             {t(`manage.tab.${v}`)}
           </Link>
         ))}
       </nav>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : shown === "nora" ? <ThisNora /> : shown === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
       {!top && managed.isSuccess && <p><Link to="/you" className="b">{t("manage.toYou")}</Link></p>}
     </div>
   );

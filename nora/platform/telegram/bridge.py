@@ -332,6 +332,7 @@ class TelegramBridge:
         app.router.add_get("/v1/actions/{aid}", self.get_action)
         app.router.add_get("/v1/self", self.get_self)
         app.router.add_get("/v1/health", self.get_health)
+        app.router.add_post("/v1/reads", self.post_read)
         return app
 
     async def get_metrics(self, _req: web.Request) -> web.Response:
@@ -365,6 +366,25 @@ class TelegramBridge:
             "journal": "failed" if self.state == "journal_failed" else "ok",
             "queue": {"published": self._publisher.offset},
         }, self._publisher))
+
+    async def post_read(self, req: web.Request) -> web.Response:
+        """A group's title. Its members are never available: a bot cannot list them."""
+        try:
+            body = await req.json()
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return web.json_response({"error": "body must be JSON"}, status=400)
+        params = body.get("params") if isinstance(body, dict) else None
+        chat_id = params.get("conversation_id") if isinstance(params, dict) else None
+        if (not isinstance(chat_id, str) or not chat_id.lstrip("-").isdecimal()
+                or body.get("op") != "roster"):
+            return web.json_response({"error": "unknown read"}, status=404)
+        try:
+            chat = await self.api.call("getChat", {"chat_id": int(chat_id)}, timeout=10)
+        except (BotApiRefusedError, BotApiUnreachableError, BotApiUncertainError):
+            chat = None
+        title = chat.get("title") if isinstance(chat, dict) else None
+        return web.json_response({"available": False, "members": [],
+                                  "name": title if isinstance(title, str) else ""})
 
     async def post_action(self, req: web.Request) -> web.Response:
         try:

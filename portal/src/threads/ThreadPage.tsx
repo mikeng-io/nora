@@ -15,6 +15,7 @@ import { useNow } from "../now";
 import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { age, clock } from "../time";
 import { beyond, called, threadName } from "./called";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
@@ -38,7 +39,7 @@ const ended = (how: string) => (OUTCOME[how] ? t(OUTCOME[how]) : how);
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
   const thread = useQuery(threadQuery(id));
-  const names = useNames();
+  const names = useNames(), roomName = useRoomName();
   const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
@@ -76,7 +77,7 @@ export function ThreadPage({ id }: { id: string }) {
           <div className="meta" style={{ margin: "12px 0 28px" }}>
             <Avatars people={head.people} />
             <span>{names(head.people)}</span>
-            {head.room && <span className="tag">{head.room.name ?? t("room.unnamed")}</span>}
+            {head.room && <span className="tag">{roomName(head.room)}</span>}
             {span && <span>{span}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             {head.kind === "situation" && !over && <span>{aged(head)}</span>}

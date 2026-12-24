@@ -19,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, METADATA, ROLLUP_BUILD
 from nora.memory.domain.holdings import FORMS, NOT_SENT
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+from nora.testing.standings import StandingsOneByOne
 from tests.infra.test_graph_holdings import (
     NOW,
     SENTENCE,
@@ -327,7 +328,7 @@ async def test_a_claims_line_lands_on_a_row_of_the_read_and_one_outside_keeps_it
 async def test_an_author_who_can_no_longer_be_named_is_not_from_outside(scenario, aiohttp_client):
     """`by` says `unnamed`, never null, for a person the bindings no longer name."""
 
-    class _OnlyB:
+    class _OnlyB(StandingsOneByOne):
         async def canonical_person(self, person: str) -> str | None:
             return person if person == B else None
 

@@ -3,17 +3,26 @@ public door, the file server and its relay only while `[api.public]` is enabled.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import shutil
+import sys
 import time
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
 import yaml
 
 from scripts import komodo_deploy, release_bundle, secret_delivery
-from tests.unit.test_installed_ory import DOCKER_CLI, ORY_SECRETS, today_env
+from tests.unit.test_installed_ory import (
+    DOCKER_CLI,
+    ISSUER_SECRETS,
+    ORY_SECRETS,
+    git,
+    today_env,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PORTAL = {"public-door", "portal", "portal-relay"}
@@ -44,7 +53,9 @@ class Host:
     """A host with the wrapper installed: Compose reads the files for real, and every command that
     would change something is recorded and answered as Docker answers it."""
 
-    def __init__(self, directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, directory: Path, monkeypatch: pytest.MonkeyPatch,
+                 wrapper: ModuleType = komodo_deploy) -> None:
+        self.wrapper = wrapper
         self.runtime, self.control = directory / "runtime", directory / "control"
         self.runtime.mkdir()
         self.control.mkdir()
@@ -53,14 +64,14 @@ class Host:
         self.models: list[dict[str, Any]] = []
         self.answers: dict[str, str] = {}
         self.unwell: dict[str, Any] = {}
-        self._run = komodo_deploy.run
+        self._run = wrapper.run
         shutil.copy(ROOT / "scripts/verify-deploy.py", self.control)
-        monkeypatch.setattr(komodo_deploy, "__file__", str(self.control / "komodo_deploy.py"))
-        monkeypatch.setattr(komodo_deploy, "run", self.run)
+        monkeypatch.setattr(wrapper, "__file__", str(self.control / "komodo_deploy.py"))
+        monkeypatch.setattr(wrapper, "run", self.run)
         monkeypatch.setattr(time, "sleep", lambda _seconds: None)
         self.credentials = {
             **today_env((ROOT / "docker-compose.yml").read_text(), self.runtime), **ORY_SECRETS,
-            "NORA_ACCESS_READER_DB_PASSWORD": "generated-reader",
+            **ISSUER_SECRETS, "NORA_ACCESS_READER_DB_PASSWORD": "generated-reader",
             MODEL_KEY: "generated-model-key", "GENERATED_FILES_KEY": "generated$files"}
 
     def configure(self, text: str) -> None:
@@ -74,8 +85,8 @@ class Host:
         path.write_text(json.dumps(self.tree))
         self.calls.clear()
         self.models.clear()
-        komodo_deploy.apply_release(["docker", "compose", "-p", PROJECT, "-f", str(path)],
-                                    self.manifest, self.runtime, PROJECT)
+        self.wrapper.apply_release(["docker", "compose", "-p", PROJECT, "-f", str(path)],
+                                   self.manifest, self.runtime, PROJECT)
         return self.models[-1]
 
     def stage(self, name: str) -> list[list[str]]:
@@ -181,6 +192,60 @@ def test_switched_on_it_adds_the_door_the_file_server_and_its_relay(host: Host, 
     joined = {name: set(service["networks"]) for name, service in model["services"].items()}
     assert joined["public-door"] == {"nora", "face-recogniser", "portal"} | (
         {"ory"} if ory else set())
+
+
+WITH_ISSUER = f"""{ON}url = "{ORIGIN}"
+[identity.managed]
+deploy_ory = true
+hydra_admin_url = "http://hydra:4445"
+"""
+INSTALLED = {
+    f"{part}-{stage}": answer for part, network in (("ory", "ory"), ("issuer", "ory-issuer"))
+    for stage, answer in (("network", f"generated_{network}"), ("find-db", "database"), (
+        "db-endpoint", json.dumps({f"generated_{network}": {"Aliases": ["db"]}})))}
+
+
+@DOCKER_CLI
+def test_with_an_issuer_the_door_reaches_it_and_the_file_server_a_relay_to_its_public_side(
+    host: Host,
+):
+    host.answers = INSTALLED
+    host.configure(WITH_ISSUER)
+    model = host.deploy()
+    services = model["services"]
+    joined = {name: set(service.get("networks") or {}) for name, service in services.items()}
+    # Whoever reaches its admin port can answer the issuer for anybody.
+    assert {name for name, networks in joined.items() if "ory-issuer" in networks} == {
+        *komodo_deploy.ISSUER_SERVICES, "db", "nora", "public-door", "portal-issuer"}
+    assert joined["portal-issuer"] == {"portal", "ory-issuer"}
+    assert joined["portal"] == {"portal"}
+    assert services["portal"]["environment"]["NORA_ISSUER_ROUTES"] == "/etc/caddy/issuer.caddy"
+    assert not services["portal-issuer"].get("environment")
+    for stage in ("pull", "recreate"):
+        [command] = host.stage(stage)
+        assert "portal-issuer" in command
+    order = [stage for stage, _ in host.calls]
+    assert order.index("issuer-ready") < order.index("recreate")
+
+
+@DOCKER_CLI
+def test_an_issuer_removed_from_beside_the_web_app_leaves_nothing_of_the_release_on_its_network(
+    host: Host,
+):
+    host.configure(ON)
+    host.answers = {"issuer-find-containers": "hydra\nrelay", "issuer-network": "generated_issuer",
+                    "issuer-find-endpoint": "attached"}
+    model = host.deploy()
+    assert "portal-issuer" not in model["services"]
+    assert "NORA_ISSUER_ROUTES" not in model["services"]["portal"]["environment"]
+    # The relay goes by its label with the issuer's own containers, and the door is taken off.
+    assert host.tree["x-nora-portal-issuer"]["services"]["portal-issuer"]["labels"] == {
+        "io.nora.release.portal": "true", "io.nora.release.issuer": "true"}
+    assert {word.rpartition("=")[2] for command in host.stage("issuer-find-endpoint")
+            for word in command if "compose.service=" in word} == {"db", "nora", "public-door"}
+    order = [stage for stage, _ in host.calls]
+    assert (order.index("issuer-remove-containers") < order.index("issuer-detach")
+            < order.index("issuer-remove-network") < order.index("recreate"))
 
 
 @DOCKER_CLI
@@ -320,3 +385,66 @@ def test_the_presence_service_is_given_the_key_it_asks_for_under_any_name():
     config = {"presence": {"directory_key_env": "RENAMED", "password_env": "LOGIN",
                            "refresh_url": "http://generated.invalid"}}
     assert secret_delivery.service_references(config)["presence"] == {"RENAMED", "LOGIN"}
+
+
+# The first and the last wrapper that know the web app and no issuer. A host keeps the one it has
+# until somebody replaces it by hand, while each new release's Compose file reaches it by itself.
+OLDER_WRAPPERS = {"older-wrapper": "1a2bfaaf9c5886f987061ed964cfaaf80b9c2580",
+                  "last-wrapper": "84df90cc72f3fc86ca86398719847a257d58b601"}
+ISSUER_SECTIONS = ("x-nora-issuer", "x-nora-portal-issuer")
+
+
+def _older_wrapper(
+    revision: str, directory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> ModuleType:
+    """The wrapper of that revision with the credentials file installed beside it."""
+    loaded = {}
+    for name in ("secret_delivery", "komodo_deploy"):
+        path = directory / f"{name}.py"
+        path.write_text(git("show", f"{revision}:scripts/{name}.py"))
+        spec = importlib.util.spec_from_file_location(f"older_{name}", path)
+        assert spec is not None and spec.loader is not None
+        loaded[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loaded[name])
+    monkeypatch.setitem(sys.modules, "secret_delivery", loaded["secret_delivery"])
+    return loaded["komodo_deploy"]
+
+
+@DOCKER_CLI
+@pytest.mark.parametrize("web", [False, True], ids=["no-web", "web"])
+@pytest.mark.parametrize("ory", [False, True], ids=["no-ory", "ory"])
+@pytest.mark.parametrize("issuer", [False, True], ids=["no-issuer", "issuer"])
+@pytest.mark.parametrize("older", [None, *OLDER_WRAPPERS.values()],
+                         ids=["this-wrapper", *OLDER_WRAPPERS])
+def test_a_release_deploys_with_the_wrapper_a_host_has_and_adds_no_issuer_unasked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: str | None, issuer: bool,
+    ory: bool, web: bool,
+):
+    host = Host(tmp_path, monkeypatch,
+                _older_wrapper(older, tmp_path, monkeypatch) if older else komodo_deploy)
+    host.answers = INSTALLED if ory else {}
+    if not issuer:  # then nobody has given it any credentials either
+        host.credentials = {k: v for k, v in host.credentials.items() if k not in ISSUER_SECRETS}
+    admin = 'hydra_admin_url = "http://hydra:4445"\n' if issuer else ""
+    host.configure(f'''{ON.replace("true", str(web).lower())}url = "{ORIGIN}"
+[identity.managed]
+deploy_ory = {str(ory).lower()}
+{admin}''')
+
+    def installed() -> tuple[dict[str, Any], list[list[str]]]:
+        model = host.deploy()
+        return ({part: value for part, value in model.items() if not part.startswith("x-")},
+                [command[command.index(stage):] for name, stage in (("pull", "pull"), (
+                    "recreate", "up")) for command in host.stage(name)])
+
+    released = installed()
+    for section in ISSUER_SECTIONS:
+        host.tree.pop(section, None)
+    if issuer and ory and not older:  # the one case in which an issuer is asked for and known
+        host.configure((host.runtime / "config.toml").read_text().replace(admin, ""))
+        added = set(released[0]["services"]) - set(installed()[0]["services"])
+        assert added == {*komodo_deploy.ISSUER_SERVICES, *(["portal-issuer"] if web else [])}
+    else:
+        assert released == installed()
+        assert "ory-issuer" not in released[0]["networks"]
+        assert "portal-issuer" not in released[0]["services"]

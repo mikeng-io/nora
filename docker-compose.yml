@@ -399,6 +399,10 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   nora:
+    # Never swapped, like the door and the database: the first page after an idle hour took seconds
+    # while 85 % of the door was on the disk. Twice what each was seen to use at most.
+    mem_limit: 3g
+    memswap_limit: 3g
     build:
       context: .
       # network: host is REQUIRED, not a preference — BuildKit's default bridge
@@ -729,6 +733,8 @@ services:
   presence:
     image: nora:latest
     container_name: presence
+    mem_limit: 512m
+    memswap_limit: 512m
     restart: unless-stopped
     # The image's ENTRYPOINT is `uv run --no-sync python -m nora` (the daemon) —
     # a compose `command:` would be appended to THAT as subcommand args, so the
@@ -935,8 +941,8 @@ services:
       - "--port"
       - "8080"
     cpus: 1.5  # it works through a backlog for hours, and people wait for the rest of the machine
-    mem_limit: 4g
-    memswap_limit: 4g
+    mem_limit: 5500m  # it holds 4.5 GB while it works, 4.8 at most
+    memswap_limit: 5500m
     volumes:
       - ${EMBEDDER_MODELS_DIR:-./models/embedder}:/models:ro
     healthcheck:
@@ -1089,6 +1095,8 @@ services:
   # (migrations, the one-time load, backups, the `nora groups` CLI) in without
   # exposing it off the box.
   db:
+    mem_limit: 4g
+    memswap_limit: 4g  # a cache that was swapped out is read from the disk twice
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     restart: unless-stopped
@@ -1439,6 +1447,7 @@ x-nora-portal:
       security_opt: [no-new-privileges:true]
       pids_limit: 512
       mem_limit: 2g  # it checks up to four files of 100 MB at once, and takes in four more
+      memswap_limit: 2g  # never swapped, like `nora`
       healthcheck:
         # Ready: its database has the schema, and Kratos and Keto answer.
         test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9111/ready"]
@@ -1706,7 +1715,7 @@ x-nora-ory:
         REVOKE CONNECT ON DATABASE keto FROM kratos;
         SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
           FROM pg_roles
-         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')
+         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
         \gexec
         COMMIT;
         SQL
@@ -2130,3 +2139,163 @@ x-nora-ory:
 
           }
         }
+
+# The issuer, Ory Hydra: materialised beside x-nora-ory once hydra_admin_url names it. Apart from
+# it, so that a wrapper that knows no issuer installs the rest as before. Only Nora and the
+# database share its network, because whoever reaches its admin port can answer for anybody.
+x-nora-issuer:
+  services:
+    hydra-provision:
+      image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+      labels: &issuer-label
+        io.nora.release.issuer: "true"
+      networks: [ory-issuer]
+      environment:
+        PGHOST: db
+        PGUSER: nora
+        PGDATABASE: nora
+        PGPASSWORD: ${POSTGRES_PASSWORD:-}
+        PGSSLMODE: disable
+        PGCONNECT_TIMEOUT: "5"
+        ORY_HYDRA_DB_PASSWORD: ${ORY_HYDRA_DB_PASSWORD:-}
+      configs:
+        - source: hydra-provision
+          target: /etc/ory/provision.sh
+      entrypoint: ["/bin/sh", "/etc/ory/provision.sh"]
+
+    hydra-migrate:
+      image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+      labels: *issuer-label
+      networks: [ory-issuer]
+      environment:
+        DSN: &hydra-dsn ${ORY_HYDRA_DSN:-postgres://hydra:${ORY_HYDRA_DB_PASSWORD:-}@db:5432/hydra?sslmode=disable}
+      entrypoint: ["hydra", "migrate", "sql", "up", "-e", "--yes"]
+
+    hydra:
+      image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+      labels: *issuer-label
+      networks: [ory-issuer]
+      restart: unless-stopped
+      environment:
+        DSN: *hydra-dsn
+        SECRETS_SYSTEM: ${ORY_HYDRA_SECRET_SYSTEM:-}
+        SECRETS_COOKIE: ${ORY_HYDRA_SECRET_COOKIE:-}
+        OIDC_SUBJECT_IDENTIFIERS_PAIRWISE_SALT: ${ORY_HYDRA_PAIRWISE_SALT:-}
+        # The wrapper writes the issuer's URL here, from the host's config.toml.
+        URLS_SELF_ISSUER: ""
+      configs:
+        - source: ory-hydra
+          target: /etc/hydra/hydra.yaml
+      command: ["serve", "all", "-c", "/etc/hydra/hydra.yaml"]
+      healthcheck:
+        test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4445/health/ready"]
+        interval: 2s
+        timeout: 3s
+        retries: 30
+
+    db:
+      networks: [nora, ory-issuer]
+    nora:
+      networks: [ory-issuer]
+
+  networks:
+    ory-issuer:
+      internal: true
+
+  configs:
+    hydra-provision:
+      content: |
+        # No shell tracing: psql's password prompts consume the cleartext locally.
+        set -eu
+        psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT 'CREATE ROLE hydra'
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hydra')
+        \gexec
+        ALTER ROLE hydra LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+        SELECT 'CREATE DATABASE hydra OWNER hydra'
+         WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'hydra')
+        \gexec
+        BEGIN;
+        ALTER DATABASE hydra OWNER TO hydra;
+        REVOKE CONNECT ON DATABASE hydra FROM PUBLIC;
+        -- Ory's own provisioning has closed the other databases to everybody else.
+        REVOKE CONNECT ON DATABASE nora FROM hydra;
+        COMMIT;
+        SQL
+
+        # A successful SCRAM login proves the existing verifier already matches.
+        # \password encrypts on the client before issuing ALTER ROLE.
+        if PGPASSWORD="$$ORY_HYDRA_DB_PASSWORD" psql -X -w -q \
+          "user=hydra dbname=hydra require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
+          exit
+        fi
+        printf '%s\n%s\n' "$$ORY_HYDRA_DB_PASSWORD" "$$ORY_HYDRA_DB_PASSWORD" |
+          psql -X -w -v ON_ERROR_STOP=1 \
+            -c "SET password_encryption = 'scram-sha-256'" -c "\password hydra"
+
+    ory-hydra:
+      content: |
+        serve:
+          public:
+            host: 0.0.0.0
+            port: 4444
+          admin:
+            host: 0.0.0.0
+            port: 4445
+          cookies:
+            same_site_mode: Lax
+        log:
+          # At info the address of every request is written, and what it asks with it.
+          level: warn
+          leak_sensitive_values: false
+        # Pages of the portal, on whose origin the issuer is.
+        urls:
+          login: /sign-in/issuer/login
+          consent: /sign-in/issuer/consent
+          error: /sign-in/issuer/error
+        # An app is told a number made for it instead of the person's id. Nobody registers a client
+        # but the operator: dynamic registration stays off, which is Hydra's default.
+        oidc:
+          subject_identifiers:
+            supported_types:
+              - public
+              - pairwise
+        # An app keeps no secret, so it proves by PKCE that a code is its own; Nora checks it too.
+        oauth2:
+          pkce:
+            enforced_for_public_clients: true
+        sqa:
+          opt_out: true
+
+# The way from the web app to the issuer, which the wrapper adds while both are installed. A section
+# of its own: an installed wrapper takes each section it knows whole, and an older one knows no issuer.
+x-nora-portal-issuer:
+  services:
+    public-door:
+      networks: [ory-issuer]
+    portal:
+      environment:
+        - NORA_ISSUER_ROUTES=/etc/caddy/issuer.caddy
+
+    # Hydra answers its public and its admin side in one container. The file server, which reads
+    # what strangers send, is not to reach the admin side, so this forwards the public port and no
+    # other.
+    portal-issuer:
+      image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+      container_name: nora-portal-issuer
+      labels:  # both, so it goes with whichever of the two is switched off
+        io.nora.release.portal: "true"
+        io.nora.release.issuer: "true"
+      restart: unless-stopped
+      networks: [portal, ory-issuer]
+      command:
+        - TCP-LISTEN:4444,fork,reuseaddr,backlog=64,max-children=100,rcvbuf=65536,sndbuf=65536
+        - TCP:hydra:4444,rcvbuf=65536,sndbuf=65536
+      user: "65532:65532"
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 160
+      mem_limit: 128m
+      logging: *portal-logging

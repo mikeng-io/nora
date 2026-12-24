@@ -6,7 +6,7 @@ import { announce, sampleState } from "./state";
 
 type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
-const members: Record<string, { id: string; name: string }[]> = { [rooms.hikers.id]: [mei, ravi, theo, you].sort((a, b) => a.name.localeCompare(b.name)), [rooms.flat.id]: [you, theo] };
+const members: Record<string, { id: string; name: string }[]> = { [rooms.hikers.id]: [mei, ravi, theo, you].sort((a, b) => a.name.localeCompare(b.name)), [rooms.flat.id]: [you, theo], [rooms.crag.id]: [mei, theo, you] };
 
 const identity = ({ id, name }: { id: string; name: string }): S["IdentityItem"] => ({
   id, name, self: id === you.id, look: sampleState.looks.get(id) ?? null,

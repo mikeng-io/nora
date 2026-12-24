@@ -9,6 +9,7 @@ import { addresses } from "../conversation/lines";
 import { Brand } from "../gate/Brand";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { age, calendarDay, clock } from "../time";
 import type { Noted } from "./called";
 import { Note } from "./Note";
@@ -74,8 +75,9 @@ function Group({ group, open }: { group: Seen[]; open: ((id: string) => void) | 
 }
 
 function Where({ room }: { room: Schemas["RoomRef"] }) {
+  const roomName = useRoomName();
   const platform = useQuery(q.rooms).data?.payload?.items.find((r) => r.id === room.id)?.platform;
-  return <span className="in-room">{platform && <Brand of={platform} />}{room.name ?? t("room.unnamed")}</span>;
+  return <span className="in-room">{platform && <Brand of={platform} />}{roomName(room)}</span>;
 }
 
 function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | undefined }) {

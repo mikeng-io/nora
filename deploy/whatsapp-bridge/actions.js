@@ -374,7 +374,7 @@ export function createV1(deps) {
               const forms = [phone && phoneForm(phone), lid && lidForm(lid)].filter(Boolean);
               if (forms.length) members.push(forms);
             }
-            return sendJson(res, 200, { available: true, members });
+            return sendJson(res, 200, { available: true, members, name: meta?.subject || '' });
           }
           return sendJson(res, 404, { error: 'unknown read' });
         }

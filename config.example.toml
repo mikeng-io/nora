@@ -832,7 +832,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # timeout_seconds = 5.0
 
-# hydra_admin_url = "http://hydra:4445"   # the issuer of client sign-ins; unset: there are none
+# hydra_admin_url = "http://hydra:4445"   # the issuer; unset: none. deploy_ory installs one only where
+# the host here is exactly `hydra`; any other is an issuer that runs elsewhere.
 
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
 
@@ -900,7 +901,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # [api.apps.<client id>] — an app on a host of its own, such as a game, that learns who somebody is;
 # none by default. Needs [api.public] url, with the issuer at portal_origin, and the same client
-# registered there (docs/design/api/callers.md).
+# registered there: "Letting an app know who somebody is" in docs/operations/ory.md.
 
 # [api.apps.example-game]
 # name = "Example Game"

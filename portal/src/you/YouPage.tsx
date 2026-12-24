@@ -13,6 +13,7 @@ import { parts, t, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { withProof } from "../shell/proof";
 import { beyond, called, groupName } from "../threads/called";
+import { useRoomName } from "../shell/rooms";
 import { useUnits } from "../threads/data";
 import { Evidence } from "../threads/Evidence";
 import { First } from "../shell/First";
@@ -142,6 +143,7 @@ const sure = ({ part, reasoning, confidence }: Claim) => parts([
 
 /** One belief: what it says at a glance, and under it her whole note with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
 function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
+  const roomName = useRoomName();
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useActHere(), said = useId();
@@ -188,7 +190,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
           <p className="small soft">{sure(claim)}</p>
           <p className="whence small soft">
             {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
-            <span>{claim.room ? claim.room.name ?? t("room.unnamed") : t("you.privately")}</span>
+            <span>{claim.room ? roomName(claim.room) : t("you.privately")}</span>
             <span className="ago">{age(claim.asserted_at)}</span>
           </p>
           {claim.sources.length > 0 && <div className="from-where">

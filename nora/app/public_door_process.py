@@ -342,6 +342,7 @@ class PublicDoorProcess:
     async def _boot_reads(self, parts: DoorParts) -> None:
         await parts.shared.managed.access.refresh_aliases(ttl_seconds=0)
         await self.refresh_rooms()
+        await parts.room_names.refresh()
 
     async def refresh_rooms(self) -> None:
         """Read again which rooms the policy's Discord servers have."""
@@ -367,6 +368,8 @@ class PublicDoorProcess:
             await reload.apoll()
             # After the policy, so a server it has just named is read in the same round.
             await self.refresh_rooms()
+            if self._running is not None:
+                await self._running.parts.room_names.refresh()
 
     async def shutdown(self) -> None:
         """Close the streams with the listener, then what the parts built, then the pool."""

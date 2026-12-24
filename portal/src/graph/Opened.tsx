@@ -7,6 +7,7 @@ import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
 import { Evidence, type Seen } from "../threads/Evidence";
 import { Note } from "../threads/Note";
+import { useRoomName } from "../shell/rooms";
 import { clock } from "../time";
 import { labelOf } from "../you/profile";
 import { cutOf, type Held } from "./holdings";
@@ -21,7 +22,7 @@ const BEYOND = 50;
 /** A row that is read: its words in the middle, what it rests on before it and what came of it after. The threads of the picture run between them. */
 export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Knot; open: (k: Knot) => void; /** Missing when there is no picture to tell it on. */ tell?: (k: Knot) => void; close: () => void }) {
   const r = knot.row;
-  const words = useRowWords(), names = useNames();
+  const words = useRowWords(), names = useNames(), roomName = useRoomName();
   const title = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [knot]);
@@ -54,7 +55,7 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
             <div className="gabout">
               {r.kind !== "item" && <span className="small soft">{t("graph.about")}</span>}
               {r.people.map((p) => <Link key={p.id} className="chip" to="/people/$id" params={{ id: p.id }} viewTransition>{names([p])}</Link>)}
-              {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name ?? t("graph.room")}</Link>}
+              {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name ? roomName(r.room) : t("graph.room")}</Link>}
             </div>
           )}
           <div className="gacts">

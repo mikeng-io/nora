@@ -15,9 +15,11 @@ from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.herself_api import Herself, herself_routes
-from nora.app.installation_api import InstallationItem, installations_route
+from nora.app.installation_api import InstallationItem
+from nora.app.management_routes import management_routes
 from nora.app.queues_api import queues_route
-from nora.app.status_api import RecordedHealth, recorded_health_route
+from nora.app.setup_api import Setup
+from nora.app.status_api import RecordedHealth
 from nora.computer import (
     computer_exports_route,
 )
@@ -107,24 +109,17 @@ from nora.people import (
     identify_bearer,
     identify_operator,
     identify_person_token,
-    identities_route,
     links_route,
-    manage_people_routes,
     management_operations_route,
     named_viewable_rooms,
     one_question,
     proof_steps,
     proofs_route,
     provider_sign_in_steps,
-    read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
-    resources_route,
-    rooms_route,
     sign_in_routes,
     sign_in_steps,
-    statements_route,
-    subjects_route,
     unavailable_sign_in_steps,
     viewer_scopes,
 )
@@ -151,10 +146,10 @@ PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
 
 # Keep-alives inside a proxy's 60 s idle limit; a check every 10 s answered within 5, so a lost
 # room is told, or an ended session closes the stream, within 15 s; an hour's life; a person's
-# few devices, well under the door.
+# devices and the pages they just left, which are told late, well under the door.
 LIVE_CHANGE_TIMINGS = ChangeTimings(
     keepalive=15.0, decide=1.0, check=10.0, check_timeout=5.0, life=3600.0,
-    per_person=4, total=256, slow_bound=32,
+    per_person=12, total=256, slow_bound=32,
 )
 
 
@@ -365,6 +360,7 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    server_label: Callable[[str, str], str] | None = None,
     primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
@@ -389,7 +385,7 @@ def public_routes(
     places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
-    drafts: Drafts | None = None,
+    drafts: Drafts | None = None, setup: Setup | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -463,11 +459,12 @@ def public_routes(
         drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
         authority=authority, room_label=room_label, primary_room=primary_room,
     )
-    routes += _management_routes(
+    routes += management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+        server_label=server_label, statement_reads=statement_reads, statements=statements,
+        roster_services=roster_services,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
-        people=people, recognition=recognition, social=social,
+        people=people, recognition=recognition, social=social, setup=setup,
     )
     routes += _music_and_places(music, places, room_label, primary_room)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
@@ -543,60 +540,6 @@ def _member_graph_routes(
             graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
     if offers is not None:
         routes.append(offers_route(offers))
-    return routes
-
-
-def _management_routes(
-    *,
-    bindings: BindingStore,
-    topology: TopologySource | None,
-    authority: AuthorityService | None,
-    room_label: Callable[[str, str], str] | None,
-    statement_reads: StatementReads | None,
-    statements: StatementRecord | None,
-    roster_services: Mapping[str, frozenset[str]] | None,
-    recorded_health: RecordedHealth | None,
-    sessions: SessionAuthority,
-    installation: InstallationItem | None,
-    people: DoorPeople | None,
-    recognition: RecognitionOperations | None,
-    social: SocialChoiceOperations | None,
-) -> list[CollectionRoute[Any]]:
-    """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
-    reach = None if people is None else people.reach
-    routes: list[CollectionRoute[Any]] = [
-        identities_route(
-            bindings=bindings, recognition=recognition, social=social, people=reach)]
-    if topology is not None and authority is not None and room_label is not None:
-        routes.append(rooms_route(
-            bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-            people=reach,
-        ))
-    if topology is not None and authority is not None:
-        routes.append(resources_route(topology=topology, authority=authority))
-    if recorded_health is not None:
-        if topology is None or authority is None:
-            raise ValueError("recorded_health, topology and authority go together")
-        routes.append(recorded_health_route(
-            health=recorded_health, by_management=functools.partial(
-                read_by_management, topology=topology, authority=authority)))
-    if installation is not None:
-        routes.append(installations_route(installation))
-    if statement_reads is not None or statements is not None:
-        if statement_reads is None or statements is None or topology is None or authority is None:
-            raise ValueError("statement_reads, statements, topology and authority go together")
-        routes.append(statements_route(
-            topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings, services=roster_services,
-        ))
-        routes.append(subjects_route(
-            topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings, services=roster_services,
-        ))
-        routes += manage_people_routes(
-            topology=topology, authority=authority, reads=statement_reads, sessions=sessions,
-            services=roster_services,
-        )
     return routes
 
 

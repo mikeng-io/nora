@@ -128,6 +128,20 @@ channel id.
   captured, she sends nothing into it, and no read lists or names it. A thread whose
   privacy cannot be read is treated as private.
 
+## What a room is called
+
+A room has two names, for two readers.
+
+- **Nora's own words use its label**, which the operator chose. A renamed group changes
+  nothing she was told.
+- **People are shown what the platform calls it**: the group's own name as last seen with its
+  member list, and of a Discord channel its name with its server's beside it. The label stands
+  in only while no name was seen.
+- One rule names a room for every read of the API, so no two pages call it differently. It
+  answers for a registered room alone, and a read gives the name to whoever may be told of the
+  room, exactly as it did with the label.
+- The name decides nothing: no statement, setting or address rests on it.
+
 ## Settings
 
 A resource carries settings that describe it. Settings are not grants: who may

@@ -19,6 +19,7 @@ import { Past } from "../blocks/shared";
 import { DocumentView, readDocument } from "./render";
 import { sheetName } from "./sheet";
 import { slidesOf } from "./slides";
+import { useRoomName } from "../shell/rooms";
 
 const Deck = lazy(() => import("./Deck"));
 
@@ -26,6 +27,7 @@ const Deck = lazy(() => import("./Deck"));
 const SHORT = /^[0-9a-f]{12}$/;
 
 export default function DocumentPage({ id, version, slide }: { id: string } & Reading) {
+  const roomName = useRoomName();
   const doc = useQuery(q.document(id));
   const latest = doc.data?.payload;
   // By the short form that Nora's links give, it is only found out which document that is.
@@ -84,7 +86,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
       {shown && (
         <>
           <div className="meta tools">
-            {room && <span className="tag">{room.name ?? t("room.unnamed")}</span>}
+            {room && <span className="tag">{roomName(room)}</span>}
             {!old && d && <span>{t("documents.updated", { time: clock(d.changed_at) })}</span>}
             <span className="does">
               {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
