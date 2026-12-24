@@ -1,4 +1,4 @@
-"""The small copies in Postgres, over the posts any unit may read."""
+"""The small copies in Postgres, over the posts any unit may read and what people sent in rooms."""
 
 from __future__ import annotations
 
@@ -8,18 +8,23 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import media_changed
+from nora.infra.sql.attachment_notices import tell_small_copies
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.held_media import shown_media
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
+from nora.infra.sql.sent_media import sent_pictures
 from nora.media.adapters.held_items import SocialOff, who_is_off
+from nora.media.domain.carried import FILES_STAY, still_carried
 from nora.media.domain.small_copies import MOST_ATTEMPTS, Leaving, MadeCopy, Original
 
 _S = SMALL_COPY.c
+_ORIGINAL = (sa.column("sha256", sa.Text), sa.column("media_type", sa.Text),
+             sa.column("size", sa.BigInteger), sa.column("taken_at", sa.DateTime(timezone=True)))
 #: How long a failed original rests before it is tried again.
 _REST = timedelta(hours=1)
 #: How long a copy may be on its way in before its row counts as left by a process that stopped.
@@ -43,13 +48,26 @@ class SqlSmallCopies:
             posters = tuple(await conn.scalars(sa.select(SOCIAL_ITEM.c.person).distinct()))
         return await who_is_off(self._social_off, posters)
 
+    async def _shown(self, conn: AsyncConnection, off: set[str]) -> sa.Subquery:
+        """Every original some post or room still shows, for making a copy and letting it go."""
+        posts = shown_media(off)
+        edited = [row for row in await conn.execute(sent_pictures(FILES_STAY, edited=True))
+                  if still_carried(row.platform, row.original, row.edit, held=row.held,
+                                   position=row.position)]
+        kept = sa.values(*_ORIGINAL, name="kept").data([
+            (r.sha256, r.media_type, r.size, r.taken_at) for r in edited])
+        parts = [sa.select(*(posts.c[column.name] for column in _ORIGINAL)),
+                 sent_pictures(FILES_STAY, edited=False),
+                 *((sa.select(kept),) if edited else ())]
+        return sa.union_all(*parts).subquery("shown")
+
     async def without_copy(self, *, limit: int) -> tuple[Original, ...]:
         off, unknown = await self._posters()
-        m = shown_media(off | unknown)
-        settled = sa.exists().where(_S.original_sha256 == m.c.sha256, ~sa.and_(
-            _S.state == "failed", _S.attempts < MOST_ATTEMPTS, _long_ago(_REST)))
         before = SMALL_COPY.alias()
         async with self._engine.connect() as conn:
+            m = await self._shown(conn, off | unknown)
+            settled = sa.exists().where(_S.original_sha256 == m.c.sha256, ~sa.and_(
+                _S.state == "failed", _S.attempts < MOST_ATTEMPTS, _long_ago(_REST)))
             rows = await conn.execute(
                 sa.select(m.c.sha256, m.c.media_type, m.c.size)
                 .select_from(m.outerjoin(before, before.c.original_sha256 == m.c.sha256))
@@ -78,6 +96,7 @@ class SqlSmallCopies:
             ).values(state="kept", attempts=0).returning(_S.original_sha256))
             if made := tuple(kept):
                 await tell_media(conn, media_changed, holds_any(text_array(made)))
+                await tell_small_copies(conn, made)
 
     async def rest(self, original: str) -> None:
         async with self._engine.begin() as conn:
@@ -105,14 +124,14 @@ class SqlSmallCopies:
     async def let_go(self) -> None:
         async with self._engine.connect() as conn:
             if not await conn.scalar(sa.select(sa.exists().select_from(SMALL_COPY))):
-                return  # The common case where none are made: ask about no post.
+                return  # The common case where none are made: ask about nothing else.
         # A copy goes only when its poster is known to be off, never because nobody could say.
         off, _ = await self._posters()
-        m = shown_media(off)
-        # A set difference: NOT IN would compare every copy with every original.
-        unread = _S.original_sha256.in_(
-            sa.except_(sa.select(SMALL_COPY.alias().c.original_sha256), sa.select(m.c.sha256)))
         async with self._engine.begin() as conn:
+            m = await self._shown(conn, off)
+            # A set difference: NOT IN would compare every copy with every original.
+            unread = _S.original_sha256.in_(sa.except_(
+                sa.select(SMALL_COPY.alias().c.original_sha256), sa.select(m.c.sha256)))
             await conn.execute(sa.delete(SMALL_COPY).where(_S.state == "failed", unread))
             await conn.execute(sa.update(SMALL_COPY).where(
                 _S.state == "kept", unread).values(state="going"))

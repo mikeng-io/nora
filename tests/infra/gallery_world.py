@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from types import MappingProxyType
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -106,6 +106,8 @@ class GalleryWorld:
         self.recognition = True
         #: The connections beside the requests' own, as the public door opens one.
         self.writes: Any = None
+        #: Who may see what was sent in a room; None where only posts are in the gallery.
+        self.rooms: Any = None
         self.client: Any = None
         self._posts = 0
 
@@ -143,16 +145,19 @@ class GalleryWorld:
             told=wire.told_sightings(
                 self.engine, self.engine.get_execution_options()["item_registration"],
                 self.world.policy, self.access),
-            writes=self.writes,
+            writes=self.writes, rooms=self.rooms,
             posts=MemberPosts(
                 graph=self.graph, viewer_access=self.ask, bindings=self.bindings,
                 screen=lambda text: None,
                 standings=self._standings if self.recognition else None))
         self.routes = gallery_routes(gallery)
         self.http = await self.client(build_public_door(
-            routes=self.routes, blobs=(media_blob_route(gallery.reads),),
+            routes=self.routes, blobs=self.blob_routes(media_blob_route(gallery.reads)),
             operations=public_operations(gallery=gallery),
             metrics=self.world.metrics, bindings=self.bindings, sessions=self.sessions))
+
+    def blob_routes(self, media: Any) -> tuple[Any, ...]:
+        return (media,)
 
     async def _standings(self, unit: str, people: Any) -> Any:
         return await self.world.references.standings(unit, people)
@@ -292,6 +297,9 @@ class GalleryWorld:
         return response.status, await response.read(), response.headers
 
 
+GalleryWorldT = TypeVar("GalleryWorldT", bound=GalleryWorld)
+
+
 def told(body: Any) -> str:
     """The whole answer but when it was given and its trace."""
     return json.dumps({k: v for k, v in body.items() if k not in ("when", "trace")})
@@ -307,10 +315,12 @@ def names(item: Any) -> list[str]:
 
 
 @asynccontextmanager
-async def gallery_world(url: str, aiohttp_client: Any) -> AsyncIterator[GalleryWorld]:
+async def gallery_world(
+    url: str, aiohttp_client: Any, kind: type[GalleryWorldT] = GalleryWorld,
+) -> AsyncIterator[GalleryWorldT]:
     engine = create_sql_engine(url)
     try:
-        world = GalleryWorld(await World.agreed(engine))
+        world = kind(await World.agreed(engine))
         await world.start(aiohttp_client)
         yield world
     finally:

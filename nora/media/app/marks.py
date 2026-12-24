@@ -48,6 +48,12 @@ class UnitReferences(Protocol):
     ) -> Mapping[str, PersonStanding]: ...
 
 
+class SentPictures(Protocol):
+    async def may_see(self, viewer: str, ref: str) -> bool | None:
+        """Whether the viewer may see the room's picture `ref` names; None when it names none."""
+        ...
+
+
 @dataclass(frozen=True)
 class ShownMark:
     id: str
@@ -82,12 +88,14 @@ class _Looked:
 
 class MarkReads:
     """`look` and `references` are None while recognition is off: the names already known, and no
-    places, are all that is told."""
+    places, are all that is told. `rooms` says whether a viewer may see a picture sent in a room."""
 
     def __init__(
         self, *, store: GalleryStore, posts: PostAuthority, look: OneLook | None,
         references: UnitReferences | None, clock: Callable[[], datetime] = now_utc,
+        rooms: SentPictures | None = None,
     ) -> None:
+        self._rooms = rooms
         self._store = store
         self._posts = posts
         self._look = look
@@ -101,6 +109,10 @@ class MarkReads:
         key = decode_medium(ref)
 
         async def _work() -> tuple[Page[ShownMark], bool]:
+            if viewer is not None and key is None and self._rooms is not None and (
+                    await self._rooms.may_see(viewer, ref)):
+                # She does not look for faces there, which never says that nobody is in it.
+                return Page(items=(), order=_MARKS_ORDER, complete=False), False
             asked = await self._store.medium(key) if key is not None else None
             if viewer is None or key is None or asked is None:
                 raise NotVisible

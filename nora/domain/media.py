@@ -267,6 +267,14 @@ def is_sent_file(blob: MediaBlob) -> bool:
         ending[1] and ending[2] in PICTURE_ENDINGS)
 
 
+def is_sent_picture(blob: MediaBlob, body: str) -> bool:
+    """Whether what a message of `body` carried is a picture or a video somebody sent, by its type
+    alone: no sticker, and not the cover a shared link came with."""
+    top, subtype = parse_media_type(blob.media_type)
+    return (top in ("image", "video") and subtype != "svg+xml" and blob.role != COVER_ROLE
+            and ("sticker", blob.handle) not in placeholders_in(body))
+
+
 def ground_media_type(*, declared: str, data: bytes) -> str:
     """Refine wildcards only with matching top-level byte evidence. Preserve an uncertain
     subtype rather than guessing.

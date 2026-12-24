@@ -363,6 +363,15 @@ test("nothing is said of a source this page does not know", async () => {
   expect(all(".shot a")[1]!.getAttribute("aria-label")).toBe("Picture, 18 December, with Theo, Mei, and Ravi");
 });
 
+test("a picture sent in a chat says which one, and one sent to Nora that it was theirs", async () => {
+  const sources = [{ kind: "room", room: { id: "room:a", name: "Weekend hikes" } }, { kind: "room", room: { id: "room:b", name: null } }, { kind: "direct" }];
+  some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, items: (list as List).payload!.items.slice(0, 3).map((i, n) => ({ ...i, people: [], small: null, source: sources[n] })) } });
+  await open("/pictures");
+  const said = all(".shot a").map((a) => a.getAttribute("aria-label")!);
+  expect(["Sent in Weekend hikes", "Sent in a chat", "Sent to Nora by you"].map((from, n) => said[n]!.includes(from))).toEqual([true, true, true]);
+  expect(all(".shot .from")[0]!.textContent).toBe("Sent in Weekend hikes");
+});
+
 test("an opened picture is over a page that stands still, and a film has its small copy until it plays", async () => {
   await withFilm();
   const over = vi.spyOn(HTMLDialogElement.prototype, "showModal");

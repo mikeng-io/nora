@@ -1,5 +1,5 @@
 """Route declarations for `files/media`: the pictures and videos of the posts a unit holds, with
-the people recognised in them, and the bytes of each."""
+the people recognised in them, those people sent in its rooms, and the bytes of each."""
 
 from __future__ import annotations
 
@@ -19,9 +19,13 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.media.adapters.attachments_api import DirectSource, RoomSource
 from nora.media.app.gallery import SERVED_TYPES, GalleryReads, Named, ShownMedium
+from nora.media.app.whole_gallery import ShownItem, WholeGallery
+from nora.media.domain import sent_media
 from nora.media.domain.gallery import decode_blob
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef
+from nora.media.domain.sent_media import blob_key
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -31,27 +35,35 @@ _WORDS_MAX_LENGTH = 200
 _WORDS_MOST = 12
 
 MEDIA_DESCRIPTION = (
-    "The pictures and videos of the posts Nora holds in a unit, newest first by when each was "
-    "posted, one row for each picture or video; those of one post keep its order. With `person`, "
-    "only those that name them; somebody nobody may name answers like somebody who is in none."
+    "The pictures and videos Nora holds in a unit, newest first, one row for each: those of posts, "
+    "by when each was posted, and those people sent in the rooms the caller may view now and in "
+    "the caller's own direct rooms there, by when each was sent. Those of one post or message keep "
+    "its order. What was sent before the caller joined a room is among them; one of a message with "
+    "a timer or that opens a single time is not, nor one its sender took off again. A page may "
+    "hold fewer than `limit` and still have a cursor. With `person`, only those that name them; "
+    "somebody nobody may name answers like somebody who is in none, and nobody is named in what "
+    "was sent in a room. With `room`, only that room's; one the caller may not view answers like "
+    "one that does not exist."
 )
 
 
 class MediaListParams(BaseModel):
     """Typed query parameters for `GET /v1/files/media`: one unit, and what narrows it. A row
-    is in the window when it was posted from `since` on and before `until`."""
+    is in the window when it was posted or sent from `since` on and before `until`."""
 
     model_config = ConfigDict(extra="forbid")
 
     unit: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)]
     person: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)] | None = Field(
         None, description="Nora's own id of somebody named in the picture.")
-    since: AwareDatetime | None = Field(
-        None, description="The earliest time it was posted; that time itself is included.")
-    until: AwareDatetime | None = Field(
-        None, description="The time before which it was posted; that time itself is not included.")
+    room: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)] | None = Field(
+        None, description="A room's id, as `GET /v1/management/rooms` gives it.")
+    since: AwareDatetime | None = Field(None, description=(
+        "The earliest time it was posted or sent; that time itself is included."))
+    until: AwareDatetime | None = Field(None, description=(
+        "The time before which it was posted or sent; that time itself is not included."))
 
-    @field_validator("unit", "person")
+    @field_validator("unit", "person", "room")
     @classmethod
     def _an_id(cls, value: str | None) -> str | None:
         if value is not None and (not value.strip() or value != value.strip() or "\x00" in value):
@@ -117,12 +129,15 @@ class MediaItem(BaseModel):
     id: str
     kind: Literal["picture", "video"]
     shared_at: datetime = Field(
-        description="When it was posted, never when it was taken, which Nora does not know.")
+        description="When it was posted or sent, never when it was taken, which Nora does not "
+                    "know.")
     width: int | None = Field(
         None, description="Of the picture upright; null while nobody has measured it.")
     height: int | None = Field(
         None, description="Of the picture upright; null while nobody has measured it.")
-    source: PostSource = Field(description=(
+    source: Annotated[
+        PostSource | RoomSource | DirectSource, Field(discriminator="kind"),
+    ] = Field(description=(
         "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do "
         "not know."))
     small: MediaCopy | None = Field(
@@ -130,14 +145,17 @@ class MediaItem(BaseModel):
     seconds: float | None = Field(
         None, description="A video's length; null for a picture or when unknown.")
     people: list[PersonRef] = Field(
-        description="The people Nora is sure are in it and who may be named.")
+        description="The people Nora is sure are in it and who may be named; nobody in what was "
+                    "sent in a room.")
 
 
 class MediaDetail(MediaItem):
     """A picture or video with its own bytes, its post's caption and what Nora says it shows."""
 
-    full: MediaFile | None = Field(
-        None, description="Null when it is of a type a browser is not sent, such as HEIC.")
+    full: MediaFile | None = Field(None, description=(
+        "Null when it is of a type a browser is not sent, such as HEIC, and for a video sent in a "
+        "shared room, which may say where it was filmed. A picture sent in one is not found under "
+        "its key when its bytes still hold such notes."))
     reading: str | None = None
     caption: str | None = None
 
@@ -146,35 +164,56 @@ def _person(found: Named) -> PersonRef:
     return PersonRef(id=found.id, name=found.name)
 
 
-def _fields(shown: ShownMedium) -> dict[str, Any]:
+def _source(shown: ShownItem) -> PostSource | RoomSource | DirectSource:
+    if isinstance(shown, ShownMedium):
+        return PostSource(kind="post", network=shown.medium.network,
+                          posted_by=_person(shown.poster) if shown.poster else None)
+    if shown.room is None:
+        return DirectSource(kind="direct")
+    return RoomSource(kind="room", room=RoomRef(id=shown.room.id, name=shown.room.name))
+
+
+def _fields(shown: ShownItem) -> dict[str, Any]:
     medium, small = shown.medium, shown.medium.small
+    key, at, copy, people = (
+        (shown.medium.key.encode(), shown.medium.shared_at, shown.medium.key.blob("small"),
+         shown.people) if isinstance(shown, ShownMedium) else
+        (shown.medium.file.key.encode(), shown.medium.file.sent_at,
+         blob_key(shown.medium.file.key, "small"), ()))
     return {
-        "id": medium.key.encode(),
+        "id": key,
         "kind": "video" if medium.is_video else "picture",
-        "shared_at": medium.shared_at,
+        "shared_at": at,
         "width": medium.width,
         "height": medium.height,
-        "source": PostSource(kind="post", network=medium.network,
-                             posted_by=_person(shown.poster) if shown.poster else None),
-        "small": MediaCopy(key=medium.key.blob("small"), hash=small.sha256, width=small.width,
+        "source": _source(shown),
+        "small": MediaCopy(key=copy, hash=small.sha256, width=small.width,
                            height=small.height) if small else None,
         "seconds": medium.seconds,
-        "people": [_person(p) for p in shown.people],
+        "people": [_person(p) for p in people],
     }
 
 
-def _to_item(shown: ShownMedium) -> MediaItem:
+def _to_item(shown: ShownItem) -> MediaItem:
     return MediaItem(**_fields(shown))
 
 
-def _to_detail(shown: ShownMedium) -> MediaDetail:
+def _full(shown: ShownItem) -> MediaFile | None:
     medium = shown.medium
-    full = MediaFile(
-        key=medium.key.blob("full"), hash=medium.sha256, media_type=medium.media_type,
-        size=medium.size, width=medium.width, height=medium.height)
+    if isinstance(shown, ShownMedium):
+        key = shown.medium.key.blob("full") if medium.media_type in SERVED_TYPES else None
+        sha256, size = shown.medium.sha256, shown.medium.size
+    else:
+        key, sha256, size = shown.full, shown.medium.file.sha256, shown.medium.file.size
+    return None if key is None else MediaFile(
+        key=key, hash=sha256, media_type=medium.media_type, size=size, width=medium.width,
+        height=medium.height)
+
+
+def _to_detail(shown: ShownItem) -> MediaDetail:
     return MediaDetail(
-        **_fields(shown), reading=shown.reading, caption=shown.caption,
-        full=full if medium.media_type in SERVED_TYPES else None)
+        **_fields(shown), reading=shown.reading, full=_full(shown),
+        caption=shown.caption if isinstance(shown, ShownMedium) else None)
 
 
 def mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
@@ -188,7 +227,7 @@ def _viewer(caller: Caller) -> str:
     return caller.person_id
 
 
-def media_route(reads: GalleryReads) -> CollectionRoute[MediaItem]:
+def media_route(reads: GalleryReads | WholeGallery) -> CollectionRoute[MediaItem]:
     """Declare the `files` contract's `media` collection and its query."""
 
     async def _list(request: ReadRequest) -> Read[Page[MediaItem]]:
@@ -197,7 +236,7 @@ def media_route(reads: GalleryReads) -> CollectionRoute[MediaItem]:
             raise TypeError("list_media requires MediaListParams")
         found = await reads.list_media(
             _viewer(request.caller), unit=params.unit, person=params.person, since=params.since,
-            until=params.until, cursor=request.cursor,
+            until=params.until, cursor=request.cursor, room=params.room,
             words=params.words if isinstance(params, MediaQueryParams) else "",
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT)
         return mapped(found, lambda page: cast("Page[MediaItem]", replace(
@@ -228,10 +267,10 @@ def media_route(reads: GalleryReads) -> CollectionRoute[MediaItem]:
 
 def is_media_blob_key(key: str) -> bool:
     """Whether `key` is one the gallery gave out, among the keys of the `files` contract."""
-    return decode_blob(key) is not None
+    return decode_blob(key) is not None or sent_media.decode_blob(key) is not None
 
 
-def media_blob_route(reads: GalleryReads) -> BlobRoute:
+def media_blob_route(reads: GalleryReads | WholeGallery) -> BlobRoute:
     """Declare the bytes of a picture or video and of its small copy."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:

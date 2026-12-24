@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, TypeVar
@@ -35,15 +35,15 @@ log = logging.getLogger("nora.media.gallery")
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
 
-_MEDIA_SOURCE = "files.media"
-_BLOBS_SOURCE = "files.media_blobs"
-_ORDER = "shared_at desc,id"
+MEDIA_SOURCE = "files.media"
+BLOBS_SOURCE = "files.media_blobs"
+ORDER = "shared_at desc,id"
 #: What a browser may be handed as the picture or video it is.
 SERVED_TYPES = ("image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4")
 
 #: How many media one page of a search looks through, and how many before others get their turn.
-_LOOKED_THROUGH = 300
-_AT_ONCE = 5
+LOOKED_THROUGH = 300
+AT_ONCE = 5
 
 
 class Named(Protocol):
@@ -118,6 +118,16 @@ class ShownMedium:
 
 
 @dataclass(frozen=True)
+class LookedPosts:
+    """What a page may show of the posts, how far it looked, or None when there is no more, and
+    whether everybody it rests on could be asked about."""
+
+    items: tuple[ShownMedium, ...]
+    through: GalleryPlace | None
+    complete: bool
+
+
+@dataclass(frozen=True)
 class OpenedMedium:
     """Checked bytes and what they are, by their own signature."""
 
@@ -157,6 +167,18 @@ async def answered(
                 scope=scope, complete=complete)
 
 
+def released(raw: str | None, screen: Callable[[str], str | None]) -> str | None:
+    """Coordinates are masked whatever the content checks say; screened text is left out."""
+    masked = mask_coordinates(raw) if raw else None
+    return None if not masked or screen(masked) else masked
+
+
+def says(texts: Iterable[str | None], words: Collection[str]) -> bool:
+    """Whether every word is in the texts exactly as they are released."""
+    said = " ".join(filter(None, texts)).casefold()
+    return all(word in said for word in words)
+
+
 def posters(rows: Collection[PostMedium]) -> dict[str, str]:
     return {row.graph_id: row.poster for row in rows}
 
@@ -180,17 +202,36 @@ class GalleryReads:
 
     async def list_media(
         self, viewer: str, *, unit: str, limit: int, cursor: str | None = None,
-        person: str | None = None, since: datetime | None = None,
+        person: str | None = None, room: str | None = None, since: datetime | None = None,
         until: datetime | None = None, words: str = "",
     ) -> Read[Page[ShownMedium]]:
-        """The unit's media, newest first. `person` keeps those that name them now, and `words`
-        those whose released texts hold every one. A page looks through a bounded number: with
-        either it may be short, or empty, with a cursor."""
+        """The unit's media, newest first, as `looked` finds them; no post is in a `room`."""
+        after = GalleryPlace.parse(cursor, unit) if cursor is not None else None
+
+        async def _work() -> tuple[Page[ShownMedium], bool]:
+            if room is not None:
+                raise NotVisible
+            found = await self.looked(
+                viewer, unit=unit, limit=limit, after=after, person=person, since=since,
+                until=until, words=words)
+            return Page(
+                items=found.items, order=ORDER, complete=found.complete,
+                next_cursor=found.through.encode() if found.through is not None else None,
+            ), found.complete
+
+        return await answered(MEDIA_SOURCE, self._clock(), _work)
+
+    async def looked(
+        self, viewer: str, *, unit: str, limit: int, after: GalleryPlace | None,
+        person: str | None, since: datetime | None, until: datetime | None, words: str,
+    ) -> LookedPosts:
+        """The unit's media after `after`. `person` keeps those that name them now, and `words`
+        those whose released texts hold every one. It looks through a bounded number: with either
+        there may be few, or none, and more to come."""
         # Somebody who is off takes the same path as somebody in no picture, so that neither an
         # outage nor the time it takes tells them apart.
-        after = GalleryPlace.parse(cursor, unit) if cursor is not None else None
         wanted = tuple(word.casefold() for word in words.split())
-        most = _LOOKED_THROUGH if wanted else limit
+        most = LOOKED_THROUGH if wanted else limit
         named: tuple[str, ...] | None = None
         every = more = True
         passed: PostMedium | None = None  # Looked at last and not found.
@@ -214,36 +255,31 @@ class GalleryReads:
                     if len(found) == limit:
                         more = more or at + 1 < len(looked)
                         return tuple(found)
-                if at % _AT_ONCE == _AT_ONCE - 1:
+                if at % AT_ONCE == AT_ONCE - 1:
                     await asyncio.sleep(0)  # Others are answered meanwhile.
             if more and looked[-1] not in found:
                 passed = looked[-1]
                 found.append(passed)
             return tuple(found)
 
-        async def _work() -> tuple[Page[ShownMedium], bool]:
-            seen = await self._posts.read(viewer, unit, _rows, posters)
-            if seen is None:
-                raise NotVisible
-            if named is not None and not seen.named:
-                raise Unsettled
-            rows = seen.loaded
-            # The cursor names the last row, and may only name one this answer releases.
-            if more and rows[-1].graph_id not in seen.posts:
-                raise Unsettled
-            items = tuple(shown for row in rows if (shown := self._shown(seen, row)) is not None
-                          and row is not passed
-                          and (named is None or any(p.id in named for p in shown.people)))
-            last = GalleryPlace(unit, rows[-1].shared_at, rows[-1].key).encode() if more else None
-            complete = every and seen.complete
-            return Page(items=items, order=_ORDER, next_cursor=last, complete=complete), complete
-
-        return await answered(_MEDIA_SOURCE, self._clock(), _work)
+        seen = await self._posts.read(viewer, unit, _rows, posters)
+        if seen is None:
+            raise NotVisible
+        if named is not None and not seen.named:
+            raise Unsettled
+        rows = seen.loaded
+        # The cursor names the last row, and may only name one this answer releases.
+        if more and rows[-1].graph_id not in seen.posts:
+            raise Unsettled
+        return LookedPosts(
+            tuple(shown for row in rows if (shown := self._shown(seen, row)) is not None
+                  and row is not passed
+                  and (named is None or any(p.id in named for p in shown.people))),
+            rows[-1].place if more else None,
+            every and seen.complete)
 
     def _says(self, row: PostMedium, words: Collection[str]) -> bool:
-        """Whether every word is in the texts exactly as `get_medium` releases them."""
-        said = " ".join(filter(None, map(self._text, (row.caption, row.reading)))).casefold()
-        return all(word in said for word in words)
+        return says(map(self._text, (row.caption, row.reading)), words)
 
     def _shown(self, seen: Seen[T], row: PostMedium, *, texts: bool = False) -> ShownMedium | None:
         post = seen.posts.get(row.graph_id)
@@ -255,9 +291,7 @@ class GalleryReads:
             reading=self._text(row.reading) if texts else None)
 
     def _text(self, raw: str | None) -> str | None:
-        """Coordinates are masked whatever the content checks say; screened text is left out."""
-        masked = mask_coordinates(raw) if raw else None
-        return None if not masked or self._screen(masked) else masked
+        return released(raw, self._screen)
 
     async def get_medium(self, viewer: str, ref: str) -> Read[ShownMedium]:
         key = decode_medium(ref)
@@ -280,7 +314,7 @@ class GalleryReads:
                 raise NotVisible
             return shown, seen.complete
 
-        return await answered(_MEDIA_SOURCE, self._clock(), _work)
+        return await answered(MEDIA_SOURCE, self._clock(), _work)
 
     async def get_blob(self, viewer: str, token: str) -> Read[OpenedMedium]:
         """The bytes of a medium or of its small copy. Whether both may still be read is asked
@@ -320,4 +354,4 @@ class GalleryReads:
                 raise NotVisible
             return OpenedMedium(media_type, blob), True
 
-        return await answered(_BLOBS_SOURCE, self._clock(), _work)
+        return await answered(BLOBS_SOURCE, self._clock(), _work)

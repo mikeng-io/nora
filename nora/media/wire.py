@@ -375,43 +375,53 @@ def lapsed_files(engine, *, blobs) -> LapsedFiles | None:
 
 def gallery(
     engine, *, posts, screen, blobs, social_off, names_person, references, finder,
-    told, writes=None,
+    told, writes=None, rooms=None,
 ) -> Any:
     """The gallery for the public door. Memory gives `posts` (who may see and be named),
     `names_person` (the rule that narrows a list) and `told` (the writer of what a person says).
-    `references` is None while recognition is off. A small `engine` needs `writes` beside it."""
+    `references` is None while recognition is off. A small `engine` needs `writes` beside it.
+    `rooms` is what `room_authority` made: with it, what people sent in rooms is there too."""
     from nora.media.adapters.face_operations import SqlFaceOperations
     from nora.media.adapters.gallery_store import SqlGallery
+    from nora.media.adapters.sent_media_store import SqlSentMedia
     from nora.media.app.gallery import GalleryReads
     from nora.media.app.marks import MarkReads
     from nora.media.app.one_look import OneLook
     from nora.media.app.own_face import Gallery, OwnFaces
+    from nora.media.app.whole_gallery import WholeGallery
 
     store = SqlGallery(engine, social_off=social_off, names_person=names_person)
     look = None if references is None or blobs is None else OneLook(finder=finder, blobs=blobs)
+    reads = GalleryReads(store=store, posts=posts, screen=screen, blobs=blobs)
+    whole = None if rooms is None else WholeGallery(
+        posts=reads, store=SqlSentMedia(engine), authority=rooms, screen=screen, blobs=blobs)
     return Gallery(
-        GalleryReads(store=store, posts=posts, screen=screen, blobs=blobs),
-        MarkReads(store=store, posts=posts, look=look, references=references),
+        whole or reads,
+        MarkReads(store=store, posts=posts, look=look, references=references, rooms=whole),
         OwnFaces(store=store, posts=posts, look=look, references=references, told=told,
                  operations=None if references is None or told is None else SqlFaceOperations(
                      writes or engine, reads=engine, references=references, told=told,
                      identity_ids=references.identity_ids)))
 
 
-def attachments(
-    engine, *, rooms, ids, people, line_keys, primary_room, room_label, screen, blobs,
-) -> Any:
-    """The reads of the files people sent, for the public door: `rooms` is one person's access
-    and `ids` every id of theirs, `people` who may be named, `line_keys` what a person is shown of
-    their own direct lines."""
-    from nora.media.adapters.attachment_store import SqlAttachments
-    from nora.media.app.attachments import AttachmentReads, Authority
+def room_authority(*, rooms, ids, people, line_keys, primary_room, room_label) -> Any:
+    """Who may see what was sent in a room: `rooms` is one person's access and `ids` every id of
+    theirs, `people` who may be named, `line_keys` what a person is shown of their own direct
+    lines."""
+    from nora.media.app.room_access import Authority
 
-    return AttachmentReads(
-        store=SqlAttachments(engine), screen=screen, blobs=blobs,
-        authority=Authority(
-            rooms=rooms, ids=ids, people=people, line_keys=line_keys,
-            primary_room=primary_room, room_label=room_label))
+    return Authority(rooms=rooms, ids=ids, people=people, line_keys=line_keys,
+                     primary_room=primary_room, room_label=room_label)
+
+
+def attachments(engine, *, screen, blobs, **rooms) -> Any:
+    """The reads of the files people sent, for the public door; `rooms` as `room_authority` takes
+    it."""
+    from nora.media.adapters.attachment_store import SqlAttachments
+    from nora.media.app.attachments import AttachmentReads
+
+    return AttachmentReads(store=SqlAttachments(engine), screen=screen, blobs=blobs,
+                           authority=room_authority(**rooms))
 
 
 def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:

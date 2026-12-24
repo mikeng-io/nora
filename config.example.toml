@@ -260,8 +260,8 @@ vision_reasoning_effort = "low"
 vision_max_bytes = 8388608   # 8 MiB, ~10.7 MiB base64 body; ceiling on bytes sent to the model
 vision_timeout_seconds = 120.0
 sticker_descriptions = true
-small_copies = false          # previews of held posts for the portal's gallery; turned on, it first works
-                              # through every post already held, 20 a minute
+small_copies = false          # previews for the portal's gallery, of held posts and of what people sent in
+                              # rooms; turned on, it first works through all already held, 20 a minute
 
 comprehension = true
 comprehension_text_model = ""
