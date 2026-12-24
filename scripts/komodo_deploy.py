@@ -17,6 +17,7 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 REGISTRY = 'ghcr.io/mikeng-io/nora-'
@@ -45,6 +46,7 @@ PORTAL_LABEL = 'io.nora.release.portal=true'
 PORTAL_SERVICES = ('public-door', 'portal', 'portal-relay')
 PORTAL_ISSUER_EXTENSION = 'x-nora-portal-issuer'  # added while both are installed
 PORTAL_ISSUER = 'portal-issuer'
+ISSUER_HOST_EXTENSION = 'x-nora-issuer-host'  # the release's file server can keep it apart
 SOCIAL_WRITE_EXTENSION = 'x-nora-social-write'
 SOCIAL_WRITE_LABEL = 'io.nora.release.social-write=true'
 SOCIAL_WRITE_SERVICE = 'social-write'
@@ -172,16 +174,43 @@ def deploy_ory_enabled(config: dict) -> bool:
     return enabled
 
 
-def installed_issuer(config: dict) -> str | None:
-    """The URL of the issuer this installation runs, or None where Nora asks none here."""
+class Issuer(NamedTuple):
+    """Where the issuer is, where the portal is, and the issuer's host when that is its own."""
+
+    url: str
+    portal: str
+    host: str | None = None
+
+    def environment(self) -> dict[str, str]:
+        """What Hydra is told: its own address, and the portal's pages it sends people to."""
+        page = f'{self.portal}/sign-in/issuer/'
+        return {'URLS_SELF_ISSUER': self.url, 'URLS_LOGIN': page + 'login',
+                'URLS_CONSENT': page + 'consent', 'URLS_ERROR': page + 'error'}
+
+    def routes(self) -> list[str]:
+        """What the file server is told: which way to the issuer, and for which host."""
+        if self.host is None:
+            return ['NORA_ISSUER_ROUTES=/etc/caddy/issuer.caddy']
+        return ['NORA_ISSUER_ROUTES=/etc/caddy/issuer-host.caddy', f'NORA_ISSUER_HOST={self.host}']
+
+
+def installed_issuer(config: dict) -> Issuer | None:
+    """The issuer this installation runs, or None where Nora asks none here."""
     admin = config.get('identity', {}).get('managed', {}).get('hydra_admin_url', '')
     if urlsplit(admin).hostname != 'hydra':
         return None
     public = config.get('api', {}).get('public', {})
     url = public.get('issuer_url') or public.get('url') or ''
-    if not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', url):
+    portal = public.get('portal_origin') or url.removesuffix('/')
+    if (not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', url)
+            or not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?', portal)):
         raise ValueError('the issuer needs [api.public] url, an https origin')
-    return url
+    if url.removesuffix('/') == portal:
+        return Issuer(url, portal)
+    host = urlsplit(url).hostname
+    if host in {urlsplit(portal).hostname, urlsplit(public.get('url', '')).hostname}:
+        raise ValueError('an issuer away from portal_origin needs a host of its own')
+    return Issuer(url, portal, host)
 
 
 def validate_issuer_secrets(values: dict[str, str]) -> None:
@@ -224,7 +253,8 @@ def validate_access_reader(values: dict[str, str], config: dict) -> None:
         raise ValueError('missing or malformed NORA_ACCESS_READER_DB_PASSWORD')
 
 
-def validate_ory_credentials(values: dict[str, str], config: dict, issuer: str | None) -> None:
+def validate_ory_credentials(values: dict[str, str], config: dict,
+                             issuer: Issuer | None) -> None:
     """All that an installation with Ory needs, and the issuer's where there is one."""
     validate_ory_secrets(values)
     validate_access_reader(values, config)
@@ -259,8 +289,8 @@ def overlay_file(overlay: dict, name: str, directory: Path) -> list[str]:
     return ['-f', private.name]
 
 
-def ory_overlay(prefix: list[str], directory: Path, issuer: str | None = None) -> list[str]:
-    """Ory's part of the release as Compose files, with the issuer's where it has a URL."""
+def ory_overlay(prefix: list[str], directory: Path, issuer: Issuer | None = None) -> list[str]:
+    """Ory's part of the release as Compose files, with the issuer's where there is one."""
     model = release_model(prefix, 'ory-release-config')
     options = overlay_file(model[ORY_EXTENSION], 'ory', directory)
     if issuer is None:
@@ -268,7 +298,7 @@ def ory_overlay(prefix: list[str], directory: Path, issuer: str | None = None) -
     if ISSUER_EXTENSION not in model:
         raise ValueError('this release carries no issuer')
     overlay = model[ISSUER_EXTENSION]
-    overlay['services']['hydra']['environment']['URLS_SELF_ISSUER'] = issuer
+    overlay['services']['hydra']['environment'].update(issuer.environment())
     return [*options, *overlay_file(overlay, 'issuer', directory)]
 
 
@@ -318,14 +348,18 @@ def portal_images(overlay: dict, manifest: dict) -> dict[str, str]:
 
 
 def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[str, str],
-                 directory: Path, *, ory: bool, issuer: str | None) -> tuple[dict, list[str]]:
+                 directory: Path, *, ory: bool, issuer: Issuer | None) -> tuple[dict, list[str]]:
     """The web app's images and Compose files, with its way to the issuer where one is installed."""
     overlay = portal_overlay(release[PORTAL_EXTENSION], origin, credentials, ory=ory)
     images = portal_images(overlay, manifest)
     options = overlay_file(overlay, 'portal', directory)
     if issuer is None:
         return images, options
+    if issuer.host and not release.get(ISSUER_HOST_EXTENSION):
+        raise ValueError('this release cannot serve the issuer on a host of its own, as '
+                         '[api.public] issuer_url asks; deploy one that can')
     way = release[PORTAL_ISSUER_EXTENSION]
+    way['services']['portal']['environment'] = issuer.routes()
     relay = way['services'][PORTAL_ISSUER]['image']
     if relay != images['portal-relay']:
         raise ValueError('the issuer relay differs from the pinned one')

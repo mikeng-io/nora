@@ -1,0 +1,13 @@
+# The issuer on a host of its own: that host is the issuer's alone, with neither a page nor the API,
+# and every other host has nothing of the issuer's. The release's wrapper writes the host.
+@own host {$NORA_ISSUER_HOST}
+handle @own {
+	import /etc/caddy/issuer.caddy
+	handle {
+		respond 404
+	}
+}
+@elsewhere path /oauth2 /oauth2/* /.well-known/openid-configuration /.well-known/jwks.json
+handle @elsewhere {
+	respond 404
+}

@@ -176,7 +176,7 @@
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
-| issuer | Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in |  | [design/api/callers.md](design/api/callers.md) |
+| issuer | Ory Hydra, run by each Nora at her own public URL or at an address of its own beside it: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in |  | [design/api/callers.md](design/api/callers.md) |
 | item | an observed row of something that happened, appended once and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | judge contract | the versioned input, output and citation contract one judge follows for a run |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | judge expectation | a semantic rubric plus case note judged against the trace projection |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |

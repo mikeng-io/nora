@@ -231,13 +231,63 @@ async def test_an_approval_whose_fresh_proof_cannot_be_checked_is_unavailable_an
     app = web.Application(middlewares=[signed_in])
     register_issuer_hand_offs(app, issuer=issuer, fresh_proof=fresh_proof,  # type: ignore[arg-type]
                               portal_origin=portal, audience="https://nora.example",
-                              bindings=bindings)
+                              issuer_url="https://issuer.example", bindings=bindings)
     async with TestClient(TestServer(app)) as client:
         answer = await client.post(
             "/v1/sign-in/issuer/decision", headers={"Origin": portal},
             json={"challenge": "c", "client_id": COMMAND_LINE.client_id, "approve": True})
         assert (answer.status, await answer.json()) == (503, {"error": "unavailable"})
     assert issuer.approvals == 0
+
+
+@pytest.mark.parametrize(("leads_to", "given"), [
+    ("https://auth.example/oauth2/auth?login_verifier=v", True),
+    ("https://AUTH.example:443/oauth2/auth", True),
+    ("https://evil.example/oauth2/auth", False),
+    ("https://portal.example/oauth2/auth", False),
+    ("http://auth.example/oauth2/auth", False),
+    ("https://auth.example:8443/oauth2/auth", False),
+    ("https://auth.example.evil.example/", False),
+    ("https://auth.example@evil.example/", False),
+    ("https://evil.example\\@auth.example/", False),  # a browser goes to the first of them
+])
+@pytest.mark.parametrize(("step", "body"), [
+    ("login", {}), ("consent", {}), ("code", {"user_code": "ABCD"}),
+    ("decision", {"client_id": COMMAND_LINE.client_id, "approve": False})])
+async def test_a_way_on_is_given_only_to_the_issuer_the_settings_name(
+    step: str, body: dict[str, object], leads_to: str, given: bool,
+) -> None:
+    class Leading(_Waiting):
+        async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
+            return complete(), ASKED_BY_APP if step == "consent" else COMMAND_LINE
+
+        async def lead(self, **_: object) -> tuple[Outcome, str]:
+            return complete(), leads_to
+
+        accept_login = accept_code = accept_app = refuse_consent = lead
+
+    @web.middleware
+    async def signed_in(request: web.Request, handler: Any) -> web.StreamResponse:
+        request[CALLER_KEY] = Caller(kind=CallerKind.PERSON, person_id="person_alpha",
+                                     session_id="sess-1")
+        request[COOKIE_AUTH_KEY] = True
+        return await handler(request)
+
+    bindings = FakeBindingStore()
+    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
+    app = web.Application(middlewares=[signed_in])
+    register_issuer_hand_offs(
+        app, issuer=Leading(), portal_origin="https://portal.example",  # type: ignore[arg-type]
+        issuer_url="https://auth.example/", audience="https://portal.example",
+        bindings=bindings, apps=(APP,), fresh_proof=FreshProof(
+            bindings=bindings, sessions=FakeSessionAuthority(),
+            statements=FakeStatementRecord(), window=timedelta(minutes=5)))
+    async with TestClient(TestServer(app)) as client:
+        answer = await client.post(
+            f"/v1/sign-in/issuer/{step}", headers={"Origin": "https://portal.example"},
+            json={"challenge": "c", **body})
+        assert (answer.status, await answer.json()) == (
+            (200, {"redirect_to": leads_to}) if given else (503, {"error": "unavailable"}))
 
 
 def test_a_public_door_with_an_issuer_needs_a_fresh_proof_window() -> None:
