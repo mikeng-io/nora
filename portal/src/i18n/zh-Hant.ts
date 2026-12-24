@@ -308,7 +308,7 @@ export const hant: Catalogue = {
   "read.graph": "Nora 記着的內容",
   "graph.title": "Nora 記着的一切",
   "graph.lead": "每一針是發生過的事。線由此升起，連到她相信的和打算做的，事情辦妥便落下。",
-  "graph.coming": "正在讀取最近三個月的內容，齊全後就會顯示。",
+  "graph.coming": "正在讀取最近三個月的內容，由最新的開始。",
   "graph.leadHers": "每個結是 Nora 相信的事，每個環是她打算做的事。線連起彼此的依據，事情辦妥便落下。",
   "graph.stage": "脈絡圖。左右鍵沿時間移動，向上看由此而來的，向下看所依據的，按 Enter 打開。",
   "graph.kinds": "只看一種",

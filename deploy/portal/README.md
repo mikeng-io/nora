@@ -105,8 +105,10 @@ waiting; it is for the tunnel in front to stop one caller from taking so many.
 - **`/v1/` never answers with a page**, also when the door is away: that is a 502.
 - **A missing file under `/assets/` or `/basemap/` is a 404.** Every other address without a file is a
   page of the app. A page sent under a script's name would be kept by the browser as that script.
-- **Only files under `/assets/` are kept for good**, since their names change with their content. The map
-  is kept for a day and the rest is asked for each time, `index.html` and `worker.js` above all.
+- **Only files under `/assets/` and in the map's folder are kept for good**, since the file's name or the
+  folder's changes with its content. The rest is asked for each time, `index.html` and `worker.js` above all.
+- **A new kind of file needs an ending Cloudflare knows**, or a rule there: it goes by the ending alone. That
+  is why the map's tiles and letters end in `.bin` and its worker in `.js`, not `.mjs`.
 - **The policy names what the portal uses.** For pictures, `blob:` is the drawn maps and `data:` the
   small ones; for sound, `blob:` is the next song and `data:` the silence that lets a phone play music. A
   page that needs more changes the policy here; open it in the built app and read the browser's console.

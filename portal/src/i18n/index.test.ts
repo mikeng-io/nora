@@ -1,11 +1,12 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { cityStyle } from "../map/paper";
 import { age, clock, writtenDay } from "../time";
-import { inLanguage, language, LANGUAGES, listed, parts, setLanguage, spoken, t, tn, type Language, type MessageKey } from ".";
+import { inLanguage, language, LANGUAGES, learn, listed, parts, setLanguage, spoken, t, tn, type Language, type MessageKey } from ".";
 import { en } from "./en";
 import { hans } from "./zh-Hans";
 import { hant } from "./zh-Hant";
 
+beforeAll(async () => { await learn("zh-Hant-HK"); await learn("zh-Hans"); });
 afterEach(() => setLanguage("en"));
 const blanks = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
 
@@ -79,4 +80,17 @@ test("what writes for a language is made once for each", () => {
   const writer = inLanguage((l) => (made++, l));
   for (const l of [...Object.keys(LANGUAGES), ...Object.keys(LANGUAGES)] as Language[]) { language.set(l); expect(writer()).toBe(l); }
   expect(made).toBe(3);
+});
+
+test("the page goes on in its language until the words of the next one are here, and of two that were chosen the last one counts", async () => {
+  vi.resetModules();
+  const anew = await import(".");
+  anew.setLanguage("zh-Hans");
+  expect([anew.language.get(), anew.t("nav.threads")]).toEqual(["en", "Threads"]);
+  await vi.waitFor(() => expect([anew.language.get(), anew.t("nav.threads")]).toEqual(["zh-Hans", "事情"]));
+  anew.setLanguage("zh-Hant-HK");
+  anew.setLanguage("en");
+  await anew.learn("zh-Hant-HK");
+  await new Promise((go) => setTimeout(go));
+  expect(anew.language.get()).toBe("en");
 });

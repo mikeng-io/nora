@@ -8,6 +8,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { newCache } from "./api/cache";
+import { language, learn } from "./i18n";
 import { watched } from "./reports";
 import { placeOf, router } from "./router";
 import { takeNewer } from "./shell/newer";
@@ -22,10 +23,11 @@ if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js").t
 void import("./letters");
 
 timed(router);
-createRoot(document.getElementById("root")!, watched(router)).render(
+// Nothing is drawn before the words of the reader's own language are here, or it would stand in English for a moment.
+void learn(language.get()).then(() => createRoot(document.getElementById("root")!, watched(router)).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
-);
+));

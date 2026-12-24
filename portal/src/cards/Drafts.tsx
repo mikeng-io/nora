@@ -8,7 +8,7 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { failing } from "../people/parts";
 import { ReadNotice } from "../threads/ReadNotice";
-import { DraftWords } from "./records";
+import { DraftWords } from "./DraftWords";
 
 type Draft = Schemas["DraftItem"];
 const waits = ({ state, until }: Draft, now: string) => state === "waiting" && Date.parse(until) > Date.parse(now);

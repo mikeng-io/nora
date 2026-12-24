@@ -309,7 +309,7 @@ export const en = {
   "read.graph": "What Nora holds",
   "graph.title": "What Nora holds",
   "graph.lead": "Stitches are what happened. Threads rise from them to what she believes and means to do, and come down when it is done.",
-  "graph.coming": "Reading the last three months. The picture comes once all of it is here.",
+  "graph.coming": "Reading the last three months, the newest first.",
   "graph.leadHers": "Each knot is something Nora believes, each ring something she means to do. Threads show what rests on what, and come down when it is done.",
   "graph.stage": "The graph. Left and right go through time, up goes to what came of a thing, down to what it rests on, and Enter opens it.",
   "graph.kinds": "Show one kind",
