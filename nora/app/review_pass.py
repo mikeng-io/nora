@@ -232,13 +232,13 @@ class ReviewPass:
             opens = max(opens, previous.retry_at)
         return max(opens, now)
 
-    def _hold(self, unit: str, rows: Iterable[_Due], started: datetime) -> None:
+    def _hold(self, unit: str, rows: Iterable[_Due], since: datetime) -> None:
         """Double each row's wait per attempt. A graded row leaves the due set, and its hold."""
         held = self._held.setdefault(unit, {})
         for row in rows:
             attempts = held[row].attempts + 1 if row in held else 1
             wait = min(REVIEW_RETRY_SECONDS * 2 ** min(attempts - 1, 16), REVIEW_RETRY_MAX_SECONDS)
-            held[row] = _Held(attempts, started + timedelta(seconds=wait))
+            held[row] = _Held(attempts, since + timedelta(seconds=wait))
 
     async def _tick(self, unit: str, now: datetime) -> None:
         try:
@@ -346,17 +346,18 @@ class ReviewPass:
                 revisions = dict(due)
                 revisions.update(assembled.review_due)
                 reviewed = frozenset(revisions.items())
-                started = self._clock()
                 self._cursors[key] = assembled.review_next
                 outcome = "failed"
                 try:
-                    self._attempts[unit] = _UnitAttempt(
-                        room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
-                    )
-                    self._hold(unit, assembled.review_due, started)
                     if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
                         outcome = "closed"
                 finally:
+                    # Both waits count from the end, so a long run does not use up its own pause.
+                    ended = self._clock()
+                    self._attempts[unit] = _UnitAttempt(
+                        room, reviewed, ended + timedelta(seconds=REVIEW_RETRY_SECONDS),
+                    )
+                    self._hold(unit, assembled.review_due, ended)
                     annotate(**{"nora.outcome": outcome})
                     self._record_review(outcome, monotonic() - t0)
                 return True

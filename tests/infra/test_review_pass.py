@@ -116,7 +116,11 @@ def _review(scenario, model, *, turns=4):
         review.poll(now)
         await review.drain()
 
-    tick.next_admission = review.next_admission
+    def pass_time(by):
+        nonlocal current
+        current += by
+
+    tick.next_admission, tick.pass_time = review.next_admission, pass_time
     return tick
 
 
@@ -268,6 +272,34 @@ async def test_the_judge_is_told_of_the_grade_its_call_ends_with(scenario):
     assert refusal["status"] == "refused" and _NONE_KEPT not in refusal["note"]
     assert last["note"] == "Kept for admission when the review ends."
     assert [row.grade for row in await grade_rows(scenario)] == ["confirmed"]
+
+
+async def test_the_pause_after_a_run_that_saved_nothing_counts_from_its_end(scenario):
+    for row in ("first", "second"):
+        await scenario.claim(row, part="guess", prediction="Generated", window_end=AT)
+    long_run = timedelta(seconds=2 * REVIEW_RETRY_SECONDS)
+    model = WakeModel([], observe=lambda: review.pass_time(long_run))
+    review = _review(scenario, model)
+    await review(NOW)
+    ended = NOW + long_run
+    opens = ended + timedelta(seconds=REVIEW_RETRY_SECONDS)
+    assert await review.next_admission(UNIT, ended, opens) == (opens, "review_retry")
+    await review(opens - timedelta(seconds=1))
+    assert _shown(model) == [["first"]]
+    await review(opens)
+    assert _shown(model) == [["first"], ["second"]]
+
+
+async def test_a_row_left_ungraded_waits_from_the_end_of_each_long_run(scenario):
+    await guess(scenario)
+    model = WakeModel([], observe=lambda: review.pass_time(long_run))
+    long_run, tick = timedelta(minutes=10), NOW
+    review = _review(scenario, model)
+    for wait in (5, 10, 20):
+        await review(tick)
+        ended = tick + long_run
+        tick = ended + timedelta(minutes=wait)
+        assert await review.next_admission(UNIT, ended, tick) == (tick, "review_retry")
 
 
 @pytest.mark.parametrize("kinds", ["guesses", "one_of_each"])
