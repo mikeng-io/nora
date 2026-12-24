@@ -12,7 +12,7 @@ dependencies = [
     # whisper-large-v3-turbo-cantonese-noise-detection (MIT; fp32 CPU).
     # >=4.46.3 is the model card's tokenizer floor; the lock resolves 5.x and
     # server.py's loader is written against the 5.x API (`dtype=`).
-    "transformers>=5",
+    "transformers>=5.25.0",
     # low_cpu_mem_usage=True in from_pretrained needs accelerate.
     "accelerate>=1",
     # The whisper pipeline gets audio as a numpy array; soundfile reads the
