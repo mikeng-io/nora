@@ -461,17 +461,19 @@ door.add_resource_dependency(schema)
 open_to_all("PublicDoorAddress", door, "Where Nora's web API answers.",
             invoke_mode="RESPONSE_STREAM")
 
-# Bedrock asks for all three: the profile, the model here, and the model wherever it then runs.
-MODEL = "amazon.nova-2-lite-v1:0"
-profile = stack.format_arn(
-    service="bedrock", resource="inference-profile", resource_name=f"global.{MODEL}")
+# The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
+# the model here, and the model wherever it then runs.
+MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
+profiles = [stack.format_arn(
+    service="bedrock", resource="inference-profile", resource_name=f"global.{name}")
+    for name in MODELS]
 ask = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
 model = iam.ManagedPolicy(stack, "Model", statements=[
-    may(ask, profile),
+    may(ask, *profiles),
     may(ask, *(stack.format_arn(service="bedrock", region=region, account="",
-                                resource="foundation-model", resource_name=MODEL)
-               for region in (stack.region, "")),
-        StringEquals={"bedrock:InferenceProfileArn": profile})])
+                                resource="foundation-model", resource_name=name)
+               for name in MODELS for region in (stack.region, "")),
+        StringEquals={"bedrock:InferenceProfileArn": profiles})])
 take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
     ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
 work = function(
@@ -510,8 +512,11 @@ CfnOutput(stack, "WorkQueue", value=queue.queue_url,
 
 
 def widget(title: str, stat: str, *metrics: list) -> dict:
+    # A dot is what the line before says there: the whole template may have 51,200 bytes.
+    metrics = [["." if part == before else part for part, before in zip(line, last, strict=True)]
+               for line, last in zip(metrics, ([None] * 4, *metrics), strict=False)]
     return {"type": "metric", "width": 12, "properties": {
-        "title": title, "stat": stat, "region": "${AWS::Region}", "metrics": list(metrics)}}
+        "title": title, "stat": stat, "region": "${AWS::Region}", "metrics": metrics}}
 
 
 def of_each_function(title: str, stat: str, metric: str) -> dict:
@@ -526,8 +531,8 @@ cloudwatch.CfnDashboard(stack, "Numbers", dashboard_body=Fn.sub(json.dumps({"wid
     widget("Oldest message in the queue", "Maximum",
            ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${Name}"]),
     widget("Tokens: in, read back, kept, out", "Sum", *(
-        ["AWS/Bedrock", f"{tokens}TokenCount", "ModelId", f"global.{MODEL}"]
-        for tokens in ("Input", "CacheReadInput", "CacheWriteInput", "Output"))),
+        ["AWS/Bedrock", f"{tokens}TokenCount", "ModelId", f"global.{name}"]
+        for name in MODELS for tokens in ("Input", "CacheReadInput", "CacheWriteInput", "Output"))),
 ]}, separators=(",", ":")), {"Name": queue.queue_name}))
 
 app.synth()

@@ -601,18 +601,19 @@ turns = 8
 total_tokens = 200000
 output_tokens = 6000
 [dreamer]
-model = "global.amazon.nova-2-lite-v1:0"
+model = "global.amazon.ergo-1.0"
+reasoning_effort = "medium"
 max_tokens = 16000
 [dreamer.budgets.cognition]
 turns = 25
-total_tokens = 600000
+total_tokens = 1500000
 output_tokens = 40000
 [dreamer.budgets.review]
 turns = 15
 total_tokens = 300000
 output_tokens = 20000
 [judge]
-model = "global.amazon.ergo-1.0"
+model = "global.amazon.nova-2-lite-v1:0"
 [lessons]
 check_max_tokens = 8192
 [api.public]
