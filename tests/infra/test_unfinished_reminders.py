@@ -5,13 +5,15 @@ import asyncio
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
 from nora.app.graph_observe import graph_observe
 from nora.app.proactive_poller import ProactivePoller
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ROW, Lineage, message
-from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory import record_pass_tool
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.obs.metrics import Metrics
@@ -174,13 +176,14 @@ async def _cut_off(scenario, runner, **settings):
 
 
 class _Stopped(ScriptedRunner):
-    """A turn that has done its script and has not ended."""
+    """A turn that has looked something up and done its script, and has not ended."""
 
     def __init__(self, *scripts):
         super().__init__(*scripts)
         self.began = asyncio.Event()
 
     async def invoke(self, **call):
+        await record_pass_tool({"name": "web_search", "toolUseId": "work", "input": {}}, "ok", {})
         await super().invoke(**call)
         self.began.set()
         await asyncio.Event().wait()
@@ -194,8 +197,13 @@ async def test_a_turn_cut_off_at_the_ninth_failure_counts_none_and_is_said_after
     await _nine_failures(scenario)
     store = SqlProactiveClaims(scenario.engine)
     if ends == "a clean stop":
-        _, silent = await _cut_off(scenario, _Stopped(()))
+        runner = _Stopped(())
+        _, silent = await _cut_off(scenario, runner)
         assert silent.sent == []
+        # What the turn did before the stop is still on record, under the pass that did it.
+        async with scenario.engine.connect() as conn:
+            deeds = (await conn.scalars(sa.select(GRAPH_DEED.c.pass_id))).all()
+        assert runner.calls[0]["ctx"].tag_id in deeds
     else:
         [due] = await store.due_intentions(NOW)
         assert await store.claim(due, NOW) is not None
