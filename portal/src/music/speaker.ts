@@ -2,6 +2,7 @@
 // so it goes on while the person looks at something else or locks the screen.
 import { SignedOut } from "../api/client";
 import { askAgain, session } from "../shell/session";
+import { onlyHere } from "../shell/onlyHere";
 import { attempt, store } from "../shell/store";
 import { change, loudnessOf, pictureOf, soundOf, type Ask, type Do, type Entry, type Music } from "./data";
 
@@ -14,6 +15,7 @@ const PLAYED = "nora/played-here";
 export const before = attempt(() => ((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).type === "reload" ? sessionStorage.getItem(PLAYED) : null), null);
 /** What sounds on this device, or is held in a pause here. It is ahead of Nora's list until she has answered. */
 export const local = store<{ entry: Entry; paused: boolean } | null>(null);
+onlyHere(() => local.get()?.paused === false || owed.length > 0);
 /** What was done here and Nora refused, with how her list then stood: it is said only while that still stands. */
 export const refused = store<{ unit: string; entry: string | undefined; paused: boolean | undefined } | null>(null);
 /** A song this device went past and Nora has not answered for: `unanswered` once she was asked in vain. */

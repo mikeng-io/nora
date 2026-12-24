@@ -1,9 +1,11 @@
 import { nowMs } from "../now";
+import { onlyHere } from "../shell/onlyHere";
 import { store } from "../shell/store";
 
 /** The code that was shown for one of their accounts. Only this page's memory holds it, so that it can be looked at again after a walk through other pages, and it is never written to the device. */
 type Shown = { person: string; account: string; platform: string; code: string; until: string; /** The requests that were open already, which this code did not bring. */ beside: string[] };
 const shown = store<Shown | null>(null);
+onlyHere(() => { const code = shown.get(); return !!code && Date.parse(code.until) > nowMs(); });
 
 export const forgetCode = () => shown.set(null);
 /** A code is good for once: one that has brought its account into a request is over. */

@@ -2,7 +2,7 @@
 import type { components } from "../contract.gen";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, roomRef, rooms, UNIT } from "./common";
-import { coordinate, newestOf } from "./days";
+import { coordinate, groundAt, newestOf } from "./days";
 import { written } from "./documents";
 import { blobs } from "./pictures";
 import { announce, quiet, sampleState } from "./state";
@@ -212,7 +212,7 @@ export function positions(now = clockNow()): S["positions.list"] {
   const heard = (person: { id: string; name: string }): S["PositionItem"] => {
     const { at, place, driving, stay } = newestOf(person.id);
     const position = { coordinate: coordinate(place), taken_at: new Date(at).toISOString(), age_seconds: Math.round((now.getTime() - at) / 1000), stale: person === theo && quiet() !== null, driving };
-    return { person, sharing: "sharing", position, place: stay?.place ?? null, since: stay?.since ?? null };
+    return { person, sharing: "sharing", position, place: driving ? null : groundAt(place) ?? stay?.place ?? null, since: stay?.since ?? null, since_at_least: false };
   };
-  return ok(page([heard(you), heard(theo), heard(mei), { person: ravi, sharing: "not_sharing", position: null, place: null, since: null }]));
+  return ok(page([heard(you), heard(theo), heard(mei), { person: ravi, sharing: "not_sharing", position: null, place: null, since: null, since_at_least: false }]));
 }

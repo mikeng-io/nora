@@ -20,6 +20,9 @@ export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }:
   );
 }
 
+/** Read for the first time. One that failed and is asked again is not: what stands on the page stays where it is. */
+export const first = (read: { isLoading: boolean; isFetched: boolean }) => read.isLoading && !read.isFetched;
+
 const Thread = ({ d }: { d: string }) => <svg viewBox="0 0 96 36" fill="none" aria-hidden="true"><path d={d} /></svg>;
 
 /** A thread that was cut. */

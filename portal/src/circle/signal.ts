@@ -38,10 +38,10 @@ const LEAST = 10_000;
 export const patience = () => Math.max(LATE, LEAST * pace());
 
 /** The newest position of somebody who shares, with the stay it is in. That read says once for everyone that a stay could not be told. */
-function newestOf({ sharing, position, place, since }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Heard | null {
+function newestOf({ sharing, position, place, since, since_at_least }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Heard | null {
   if (sharing !== "sharing" || !position) return null;
-  const stay = since ? { since: Date.parse(since), place: place?.id ?? null, name: place?.name ?? null } : from.failed?.includes("presence.stays") ? undefined : null;
-  return { at: Date.parse(position.taken_at), place: point(position.coordinate), stale: position.stale, driving: position.driving === true, stay };
+  const stay = since ? { since: Date.parse(since), atLeast: since_at_least === true } : from.failed?.includes("presence.stays") ? undefined : null;
+  return { at: Date.parse(position.taken_at), place: point(position.coordinate), stale: position.stale, driving: position.driving === true, where: place ? { id: place.id ?? null, name: place.name } : null, stay };
 }
 
 export type Sharer = { person: Person; newest: Heard | null };

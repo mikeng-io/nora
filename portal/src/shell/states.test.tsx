@@ -117,7 +117,8 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Where people are", "Threads", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+    // What is coming stands above their threads, so it has its shape there first.
+    parts: { late: [["Where people are", "Events", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
   },
   {
     page: "pictures", draw: () => <PicturesPage search={{}} />,
@@ -399,11 +400,10 @@ function lost(path: RegExp) {
 }
 /** The reads in this state. */
 const reads = (that: (state: { status: string; fetchStatus: string; errorUpdateCount: number }) => boolean) => client.getQueryCache().findAll({ predicate: (query) => that(query.state) }).length;
-/** What the stylesheet puts out of sight on a narrow page. No style is loaded in a test, so its rules are read and matched against what is drawn. */
+/** What the stylesheet puts out of sight on a narrow page of a room. No style is loaded in a test, so its rules are read and matched against what is drawn. */
 function outOfSight(what: string) {
   const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const narrow = [...css.matchAll(/@container \(max-width: 639px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]).join("");
-  const unseen = [...narrow.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , sets]) => /(display:\s*none|visibility:\s*hidden)/.test(sets!)).flatMap(([, of]) => of!.split(/,(?![^()]*\))/).map((of) => of.trim()));
+  const unseen = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, of, sets]) => /\.of-room\b/.test(of!) && /(display:\s*none|visibility:\s*hidden)/.test(sets!)).flatMap(([, of]) => of!.split(/,(?![^()]*\))/).map((of) => of.trim()));
   return [...box.querySelectorAll(what)].map((el) => unseen.some((rule) => !!el.closest(rule)));
 }
 

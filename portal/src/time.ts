@@ -97,6 +97,14 @@ export function lasted(ms: number): string {
   return spans()[unit].format(Math.max(1, Math.round(ms / lengths[unit])));
 }
 
+/** How long something has gone on, short and to the minute: "1 h 20 min", "2 d 5 h". */
+export function duration(ms: number): string {
+  const minutes = Math.max(1, Math.floor(ms / MINUTE)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  if (days) return hours % 24 ? t("length.daysHours", { days, hours: hours % 24 }) : t("length.daysShort", { days });
+  if (hours) return minutes % 60 ? t("length.hoursMinutes", { hours, minutes: minutes % 60 }) : t("length.hoursShort", { hours });
+  return t("length.minutesShort", { minutes });
+}
+
 /** Only the time of day, for a list that already says which day it is. */
 export const hourMinute = (ms: number) => hm().format(ms);
 

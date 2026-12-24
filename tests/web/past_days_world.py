@@ -249,6 +249,7 @@ class World:
 async def build_world(
     engine: Any, *, episodes: Any = None, circles_fn: Callable[[], Any] | None = None,
     clock: Callable[[], datetime] = lambda: NOW, rides: RideGuesser | None = None,
+    grounds: Any = None,
 ) -> World:
     """Alice asks; Bob and Carol share circle `c1` and the one location room with her now."""
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
@@ -285,7 +286,7 @@ async def build_world(
             episodes=episodes or SqlPastDays(engine), audiences=AudienceHistory(engine),
             timezone="Asia/Hong_Kong", kept=timedelta(days=30), poll_gap_ms=900_000,
             together_radius_m=150.0, together_min_ms=600_000, rides=rides),
-        store=world.presence, bindings=bindings, clock=clock,
+        store=world.presence, bindings=bindings, clock=clock, grounds=grounds,
         named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
         current_circles=circles_fn or circles,
         location_unit=lambda platform, room: world.loc_units.get((platform, room)))

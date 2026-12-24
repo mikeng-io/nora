@@ -550,10 +550,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .cols.of-room > :first-child { display: contents; }
   .cols.of-room > :first-child > .blk { margin-top: 0; }
   .cols.of-room > :first-child > .papers { order: 1; }
-  /* What is still read above waits to be there, so that nothing under it is moved by it: the map and its people stand under the threads, the papers under the people. */
+  /* The map and its people stand under the threads here, and the papers under the people, so they wait for those. */
   .top:has(+ .of-room[data-above]) .who-here { visibility: hidden; }
-  .cols.of-room[data-above] > .side, .cols.of-room:is([data-above], [data-people]) > :first-child > .papers, .cols.of-room > :first-child > .papers:has(.tacked) ~ .papers { display: none; }
+  .cols.of-room[data-above] > .side, .cols.of-room[data-people] > :first-child > .papers { display: none; }
 }
+/* What is still read above waits to be there, so that nothing under it is moved by it: a room's papers stand under its threads, and its files under its documents. */
+.cols.of-room[data-above] > :first-child > .papers, .cols.of-room > :first-child > .papers:has(.tacked) ~ .papers { display: none; }
 .show-all { margin-top: 8px; }
 /* what no route serves yet, said once at a page's foot */
 .not-yet { margin-top: 32px; }
@@ -1533,6 +1535,18 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .plc.under span { translate: -50% 28px; }
 .plc.under i { opacity: 0; }
 .plc.mute:not(:hover) span { opacity: 0; }
+/* A place somebody is at: a lit disc that their faces stand on, and under it who, and for how long. */
+.plc u { position: absolute; left: 0; top: 14px; width: calc((var(--n) - 1) * 28px + 60px); height: 60px; translate: -50% -50%; border-radius: 99px; background: color-mix(in oklab, var(--indigo) 68%, transparent); border: 2px solid var(--indigo); box-shadow: 0 0 0 9px color-mix(in oklab, var(--indigo) 14%, transparent); opacity: 0; scale: .4; pointer-events: none; transition: opacity .32s var(--in), scale .42s var(--in), width .32s var(--in); }
+.plc.lit { z-index: 198; }
+.plc.lit u { opacity: 1; scale: 1; }
+.plc.lit span { top: 53px; display: grid; gap: 1px; padding: 5px 9px 6px; border-radius: 10px; max-width: 200px; box-shadow: 0 0 0 1px var(--p6), var(--shadow); animation: gather .32s var(--in); }
+.plc.lit b { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.plc.lit b svg { width: 18px; height: 18px; padding: 3px; border-radius: 6px; background: var(--indigo); color: var(--raised); }
+.plc.lit em { display: flex; justify-content: space-between; gap: 12px; font-style: normal; font-size: 11px; }
+.plc.lit small { font-size: inherit; color: var(--soft); font-variant-numeric: tabular-nums; }
+.plc.lit:is(:hover, [aria-pressed=true]) small { color: inherit; }
+.plc.dim { opacity: .45; }
+.pin.housed .av { box-shadow: 0 0 0 2px var(--raised); }
 .plc:hover span, .plc[aria-pressed=true] span { background: var(--ink); color: var(--p1); box-shadow: none; }
 
 .pin { width: 44px; height: 44px; padding: 0; margin: -22px 0 0 -22px; display: grid; place-items: center; transition: opacity .24s var(--in); }
@@ -1542,6 +1556,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .pin[aria-pressed=true] .av { scale: 1.15; }
 .pin .live { position: absolute; inset: -2px; border-radius: 99px; border: 2px solid oklch(var(--hue-dot) var(--h)); animation: live 2.4s ease-out infinite; }
 .pin > b, .bond > b { position: absolute; left: 50%; top: calc(100% + 1px); translate: -50% 0; padding: 2px 6px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font: 600 11px/1.3 var(--body); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.pin > b small { margin-left: 5px; font-size: inherit; font-weight: 500; color: var(--soft); } .pin[aria-pressed=true] > b small { color: inherit; }
 .pin[aria-pressed=true] > b { background: var(--ink); color: var(--p1); box-shadow: none; }
 .pin .av .eyes { transition: translate .4s var(--in); }
 /* People who are together share one outline, one pulse and one line of names. */
@@ -2452,3 +2467,32 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 }
 /* The graph's names give way to the words that explain it. */
 @container (max-width: 359px) or (max-height: 499px) { .gflag { display: none; } }
+
+/* How somebody spent their days: a column for each, the places by time, and a few plain facts. */
+.stat { --home: light-dark(#4A64A8, #7F9BDD); --away: light-dark(#C4702F, #CE8146); --travel: light-dark(#12917A, #34A78E); }
+.stat-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.stat h3 { margin: 20px 0 8px; font: 600 13px/1.3 var(--body); color: var(--soft); letter-spacing: 0; }
+.stat :is(ol, ul) { list-style: none; margin: 0; padding: 0; }
+.stat i.home { background: var(--home); } .stat i.away { background: var(--away); } .stat i.travel { background: var(--travel); }
+.stat-days { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.stat-days li { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding: 0 1px; border-radius: 6px; }
+.stat-days li:hover { background: var(--p4); }
+.stat-days .col { display: flex; flex-direction: column-reverse; gap: 2px; width: min(100%, 22px); height: 92px; border-radius: 4px; background: var(--p4); overflow: hidden; }
+.stat-days i { display: block; flex: 0 1 0; } .stat-days i[class] { min-height: 2px; }
+.stat-days small { display: flex; justify-content: center; width: 0; height: 16px; font-size: 11px; color: var(--soft); white-space: nowrap; }
+.stat-key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 10px !important; font-size: 13px; }
+.stat-key li { display: flex; align-items: center; gap: 6px; }
+.stat-key i { width: 9px; height: 9px; border-radius: 3px; }
+.stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-bars { display: grid; gap: 10px; }
+.stat-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; font-size: 14px; }
+.stat-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-bars a { color: inherit; }
+.stat-bars i { grid-column: 1 / -1; height: 8px; border-radius: 0 4px 4px 0; background: var(--home); }
+.stat-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin: 20px 0 0; }
+.stat-facts dt { font-size: 13px; color: var(--soft); }
+.stat-facts dd { margin: 2px 0 0; font: 600 20px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.stat-facts small { display: block; margin-top: 2px; font: 400 13px/1.3 var(--body); color: var(--soft); }
+.stat-with { display: grid; gap: 8px; } .stat > p { margin: 16px 0 0; }
+.stat-with li { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.stat-with span:not(.av) { flex: 1; } .stat-with .av { width: 26px; height: 26px; }

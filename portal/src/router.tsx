@@ -261,6 +261,8 @@ export const router = createRouter({
 const left = new Map<string, number>();
 /** An older version of a document is another page to read, with a place of its own, and so are the pictures of one person and the papers of one room. */
 const pageOf = ({ pathname, search }: { pathname: string; search: { version?: number; person?: string; room?: string } }) => `${pathname} ${search.version ?? ""} ${pathname === "/pictures" ? search.person ?? "" : ""} ${pathname === "/documents" ? search.room ?? "" : ""}`;
+/** Where on it a page was left, in px. */
+export const placeOf = (page: { pathname: string; search: object }) => left.get(pageOf(page)) ?? 0;
 history.scrollRestoration = "manual";
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
@@ -279,7 +281,9 @@ router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
   const own = !went && document.activeElement !== document.body;
   went = false;
   if (!fromLocation) return putBack();
-  scrollTo(0, left.get(pageOf(toLocation)) ?? 0);
+  scrollTo(0, placeOf(toLocation));
+  // Where it was left before the app was loaded anew, only the browser's step still knows.
+  if (!left.has(pageOf(toLocation))) putBack();
   if (toLocation.pathname !== fromLocation.pathname && !own) arrive();
 });
 keepPlace();

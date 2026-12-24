@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -42,6 +42,7 @@ from nora.domain.managed import (
     ManagedPerson,
     OutcomeStatus,
     PersonLifecycle,
+    PersonStanding,
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
@@ -456,7 +457,8 @@ async def test_states_staleness_driving_and_multi_circle_isolation(aiohttp_clien
     by_id = {item["person"]["id"]: item for item in body["payload"]["items"]}
     assert list(by_id) == sorted(by_id)
     for item in by_id.values():
-        assert set(item) == {"person", "sharing", "position", "place", "since"}
+        assert set(item) == {
+            "person", "sharing", "position", "place", "since", "since_at_least"}
         if item["position"] is not None:
             assert set(item["position"]) == {
                 "coordinate", "taken_at", "age_seconds", "stale", "driving",
@@ -681,11 +683,12 @@ async def test_current_circles_rechecks_canonical_identity_on_concurrent_consoli
             super().__init__()
             self.merges: list[tuple[str, str]] = []
 
-        async def person_lifecycle(self, person_id: str) -> PersonLifecycle | None:
-            if self.merges and self.merges[0][0] == person_id:
+        async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+            read = await super().standings_of(person_ids)
+            if self.merges and self.merges[0][0] in person_ids:  # right after it was read
                 former, survivor = self.merges.pop(0)
                 await self.consolidate(survivor=survivor, former=former)
-            return await super().person_lifecycle(person_id)
+            return read
 
     bindings = _MergingBindings()
     registry = FakeIdentityRegistry()

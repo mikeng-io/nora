@@ -158,8 +158,9 @@ The portal is one page that changes, never a series of pages that load.
 - **A person's own act shows at once** as being sent, and as recorded when it is. A
   refusal returns it to what it was, with the reason.
 - **What they may no longer see goes at once.** Continuity never keeps it on screen.
-- **The app opens from the device**, without waiting for the network. A newer version is
-  looked for meanwhile and taken up the next time it is opened, never in the middle of use.
+- **The app opens from the device**, without waiting for the network. A newer version is taken on by itself in
+  the same visit, with the next change of page or on coming back to one: address and place stay, and it waits
+  while somebody writes, hears music, has a window open or would lose what only that page has.
 - **The page somebody opened comes first.** What stands beside it is asked for once that page
   has what it shows, and a page is asked for as soon as somebody is on their way to it.
 

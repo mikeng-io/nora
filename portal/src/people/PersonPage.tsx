@@ -20,10 +20,11 @@ import { useMe } from "../shell/session";
 import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
-import { NotThere, Waiting } from "../shell/states";
+import { first, NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
+import { Statistics } from "./Statistics";
 
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
@@ -83,11 +84,13 @@ export function PersonPage({ id }: { id: string }) {
                   <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} of={mine ? undefined : id} linked />)}</ul>
                 </section>
               )}
-              {about}
+              {/* What is coming stands above the threads, and there may be much of it. */}
+              {first(coming) ? <section className="blk" key="coming"><Waiting what={t("read.events")} many={3} /></section> : about}
               {galleryOpen && <Strip person={id} />}
             </div>
             <div className="side">
               {track && <Today week={week} track={track} />}
+              {track && <Statistics person={id} />}
               {places.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.places")}</h2>
