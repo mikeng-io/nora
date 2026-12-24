@@ -501,8 +501,9 @@ func parseStory(ctx context.Context, raw []byte, canonical string) (domain.Story
 	// lands in is what shows whether this document marks one at all.
 	slog.InfoContext(ctx, "story audiences read", "close_friends", closeFriends,
 		"unmarked", audiences[audienceUnmarked], "other", audiences[audienceOther])
-	if closeFriends > 0 && len(audiences) == 1 {
-		// Nothing but close friends frames answers as no visible story does.
+	if closeFriends > 0 && len(out.Items) == 0 {
+		// Nothing left to show, also beside a frame without a url, answers as no
+		// visible story does: "found, but unusable" would tell that there is one.
 		return domain.Story{IGID: canonical, Items: []domain.StoryItem{}}, nil
 	}
 	// The reel's own expiry when it sent one; otherwise the latest frame's.

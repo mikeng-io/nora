@@ -483,9 +483,16 @@ func TestAStoryForCloseFriendsNeverLeavesTheBridge(t *testing.T) {
 
 func TestAStoryOfCloseFriendsFramesAloneAnswersAsNoStory(t *testing.T) {
 	none := getStory(t, newTestBridge(t, &fakeIG{StoryBody: []byte(fakeig.NoStoryJSON)}), "246967358")
-	rec := getStory(t, newTestBridge(t, markedStory(`"besties"`, `"besties"`)), "246967358")
-	if rec.Code != none.Code || rec.Body.String() != none.Body.String() {
-		t.Errorf("answered %d %s, want what no story answers: %s", rec.Code, rec.Body.String(), none.Body.String())
+	alone := markedStory(`"besties"`, `"besties"`)
+	unusable := &fakeIG{StoryBody: []byte(`{"data":{"xdt_api__v1__feed__reels_media":{"reels_media":[{
+		"id": "246967358", "user": {"pk": "246967358", "username": "nka_bpumvg"}, "items": [
+			{"pk": "1", "audience": "besties", "image_versions2": {"candidates": [{"width": 1, "url": "https://cdn/a.jpg"}]}},
+			{"pk": "2", "media_type": 1}]}]}}}`)}
+	for name, fake := range map[string]*fakeIG{"alone": alone, "beside a frame without a url": unusable} {
+		rec := getStory(t, newTestBridge(t, fake), "246967358")
+		if rec.Code != none.Code || rec.Body.String() != none.Body.String() {
+			t.Errorf("%s: answered %d %s, want what no story answers: %s", name, rec.Code, rec.Body.String(), none.Body.String())
+		}
 	}
 }
 
