@@ -14,6 +14,9 @@ BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
 IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
 
+#: The one she answers with, and the one she reflects with.
+MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
+
 
 def _only(template: dict, kind: str, starts: str = "") -> dict:
     [made] = [made for name, made in _all(template, kind).items() if name.startswith(starts)]
@@ -392,21 +395,24 @@ def test_her_spans_have_a_log_group_of_their_own_and_nothing_else_traces(templat
         assert "TracingConfig" not in each  # or AWS keeps its part of a trace somewhere else
 
 
-def test_one_page_shows_her_functions_her_queue_and_her_model(template):
+def test_one_page_shows_her_functions_her_queue_and_her_models(template):
     body, names = _only(template, "AWS::CloudWatch::Dashboard")["Properties"][
         "DashboardBody"]["Fn::Sub"]
     assert _named(template, names["Name"]) == "Queue"
-    shown = {tuple(metric) for each in json.loads(body)["widgets"]
-             for metric in each["properties"]["metrics"]}
-    model = "global.amazon.nova-2-lite-v1:0"
+    shown = set()
+    for each in json.loads(body)["widgets"]:
+        line: tuple = ()
+        for metric in each["properties"]["metrics"]:  # a dot is what the line before says there
+            line = tuple(line[at] if part == "." else part for at, part in enumerate(metric))
+            shown.add(line)
     assert shown == {
         *(("AWS/Lambda", metric, "FunctionName", f"${{{name}}}")
           for name in ("PublicDoor", "Events", "Work")
           for metric in ("Invocations", "Errors", "Duration")),
         ("AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${Name}"),
-        *(("AWS/Bedrock", metric, "ModelId", model) for metric in (
-            "InputTokenCount", "CacheReadInputTokenCount", "CacheWriteInputTokenCount",
-            "OutputTokenCount"))}
+        *(("AWS/Bedrock", metric, "ModelId", f"global.{model}") for model in MODELS
+          for metric in ("InputTokenCount", "CacheReadInputTokenCount",
+                         "CacheWriteInputTokenCount", "OutputTokenCount"))}
     assert {"PublicDoor", "Events", "Work"} <= set(template["Resources"])  # what `${…}` names
 
 
@@ -496,15 +502,15 @@ def test_recorded_work_and_the_sweep_reach_the_queue(template):
                        "MessageDeduplicationId": "<aws.scheduler.execution-id>"}
 
 
-def test_her_work_may_ask_one_model_through_its_global_profile(template):
+def test_her_work_may_ask_two_models_through_their_global_profiles(template):
     profile, models = _statements(template, "Model")
     ask = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     assert profile["Action"] == models["Action"] == ask
     here = "arn:AWS::Partition:bedrock:AWS::Region:"
-    named = "global.amazon.nova-2-lite-v1:0"
-    assert _text(profile["Resource"]) == f"{here}AWS::AccountId:inference-profile/{named}"
+    assert [_text(each) for each in profile["Resource"]] == [
+        f"{here}AWS::AccountId:inference-profile/global.{model}" for model in MODELS]
     assert [_text(each) for each in models["Resource"]] == [
-        f"{here}:foundation-model/amazon.nova-2-lite-v1:0",
-        "arn:AWS::Partition:bedrock:::foundation-model/amazon.nova-2-lite-v1:0"]
+        f"{where}foundation-model/{model}" for model in MODELS
+        for where in (f"{here}:", "arn:AWS::Partition:bedrock:::")]
     assert models["Condition"] == {
         "StringEquals": {"bedrock:InferenceProfileArn": profile["Resource"]}}

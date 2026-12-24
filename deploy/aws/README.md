@@ -132,12 +132,13 @@ total_tokens = 200000
 output_tokens = 6000
 
 [dreamer]
-model = "global.amazon.nova-2-lite-v1:0"
+model = "global.amazon.ergo-1.0"
+reasoning_effort = "medium"
 max_tokens = 16000
 
 [dreamer.budgets.cognition]
 turns = 25
-total_tokens = 600000
+total_tokens = 1500000               # with what it only reads back, which is nearly all
 output_tokens = 40000
 
 [dreamer.budgets.review]
@@ -146,7 +147,7 @@ total_tokens = 300000
 output_tokens = 20000
 
 [judge]                            # must be another model than the one that reflects
-model = "global.amazon.ergo-1.0"
+model = "global.amazon.nova-2-lite-v1:0"
 
 [lessons]
 check_max_tokens = 8192
@@ -163,12 +164,12 @@ Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her), wh
 bot. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
 there and says no reminder. A reminder also needs `proactive = true` on the room.
 
-**The stack lets her call Nova 2 Lite and no other model.** She does not start unless `[judge]` names
-another, but AWS refuses her calls to it, so every new lesson and skill is turned down and none of her
-guesses is ever graded. With the right to call it, Ergo 1.0 would cost
-[$1 for a million tokens in and $3 out](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html):
-roughly $10 a month at one reflection an hour, if each checks one lesson and guesses are graded once a
-day. That is an estimate, not a measurement.
+**The stack lets her call these two models and no other.** Nova 2 Lite answers in the room, and Ergo 1.0
+reflects. Nova is not enough for a reflection: on the same 63 made-up events it stopped at its limit
+twice, for 25 and 37 cents, and kept one poor memory. Ergo kept ten good ones and put two reminders
+right, and one whole reflection took 15 calls and about 20 cents. Nearly all it takes in is
+[read back at 3 cents a million tokens](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
+Nova checks what Ergo learned, because one model may not judge itself.
 
 In the folder with the files:
 
