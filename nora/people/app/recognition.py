@@ -6,7 +6,7 @@ more and completes. An on left pending is never applied again: it answers uncert
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -53,11 +53,13 @@ IdentityIds = Callable[[str], Awaitable[tuple[str, ...] | None]]
 @dataclass(frozen=True)
 class OwnRecognition:
     """What the holder is shown of their own recognition. `told`: they closed the notice that they
-    are included, or never needed one."""
+    are included, or never needed one. `everywhere`: False while that is so in some of their units
+    alone, and the others need their yes."""
 
     state: ShownState
     since: datetime | None
     told: bool = True
+    everywhere: bool = True
 
 
 def _now_utc() -> datetime:
@@ -124,9 +126,11 @@ class RecognitionOperations:
         erasers: Sequence[LearnedErasure],
         running: bool,
         included: Included | None = None,
+        units_of: Callable[[str], Awaitable[Collection[str]]] | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._included = included
+        self._units_of = units_of
         self._bindings = bindings
         self._choices = choices
         self._erasers = tuple(erasers)
@@ -145,11 +149,17 @@ class RecognitionOperations:
                         and bool(await self._included((ids,), None)))
             told = not included or any(
                 [await self._bindings.operation(_told(i).operation_id) for i in ids])
+            everywhere = not included or await self._included_everywhere(ids)
         except Exception as exc:  # noqa: BLE001 — unknown, never a guess
             log.error("recognition state unavailable: error=%s", type(exc).__name__)
             return None
         state, since = shown_state(choices, ids, running=self._running, included=included)
-        return OwnRecognition(state, since, told)
+        return OwnRecognition(state, since, told, everywhere)
+
+    async def _included_everywhere(self, ids: tuple[str, ...]) -> bool:
+        if self._included is None or self._units_of is None:
+            return True
+        return all([await self._included((ids,), unit) for unit in await self._units_of(ids[0])])
 
     async def submit(
         self, caller: Caller, *, kind: str, operation_id: UUID,

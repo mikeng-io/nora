@@ -6623,6 +6623,12 @@
    "RecognitionItem": {
     "description": "The holder's own answer to being recognised in pictures, and `since` when they gave it.",
     "properties": {
+     "everywhere": {
+      "default": true,
+      "description": "False while they are `included` in some of their groups alone: in the others only their own yes counts.",
+      "title": "Everywhere",
+      "type": "boolean"
+     },
      "since": {
       "anyOf": [
        {

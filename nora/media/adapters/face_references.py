@@ -32,7 +32,7 @@ from nora.media.domain.face_references import (
     ReferencesUnavailableError,
     SightingsOnConnection,
 )
-from nora.media.domain.recognition import PersonStanding
+from nora.media.domain.recognition import PersonStanding, Standing
 
 log = logging.getLogger("nora.media.face_references")
 
@@ -185,23 +185,47 @@ class SqlFaceReferences:
                 found[person_id] = PersonStanding((person_id,), "unreadable")
                 continue
             found[person_id] = PersonStanding(ids, "nameable")
+        # Asked before a connection is held, because access opens its own.
+        included, unknown = await self._included_or_unknown(
+            unit, {p.ids for p in found.values() if p.standing == "nameable"})
+        everyone = {person.ids for person in found.values()}
         try:
-            # Asked before a connection is held, because access opens its own.
-            included = await self._included_in(
-                unit, {p.ids for p in found.values() if p.standing == "nameable"})
             async with self._engine.connect() as conn:
-                agreed = await self._choices.agreed(
-                    conn, {person.ids for person in found.values()}, included=included)
-                refused = await self._refused_by(conn, {person.ids for person in found.values()})
+                agreed = await self._choices.agreed(conn, everyone, included=included)
+                may_have = agreed if not unknown else await self._choices.agreed(
+                    conn, everyone, included=unknown)
+                refused = await self._refused_by(conn, everyone)
         except Exception as exc:
             raise ReferencesUnavailableError("the choice or refusals cannot be read") from exc
-        return {
-            person_id: replace(
-                person, refused=refused[person.ids], standing="off"
-                if person.standing == "nameable" and person.ids not in agreed
-                else person.standing)
-            for person_id, person in found.items()
-        }
+
+        def _standing(person: PersonStanding) -> Standing:
+            if person.standing != "nameable" or person.ids in agreed:
+                return person.standing
+            return "unreadable" if person.ids in may_have else "off"
+
+        now = {person_id: replace(person, refused=refused[person.ids], standing=_standing(person))
+               for person_id, person in found.items()}
+        standing = {person.standing for person in now.values() if person.ids in unknown}
+        if "unreadable" in standing and all(p.standing != "nameable" for p in now.values()):
+            raise ReferencesUnavailableError("nobody who may be included can be read")
+        return now
+
+    async def _included_or_unknown(
+        self, unit: str, people: Collection[tuple[str, ...]],
+    ) -> tuple[Collection[tuple[str, ...]], Collection[tuple[str, ...]]]:
+        """Who of `people` is included, and who cannot be read, which is no reason to erase them."""
+        try:
+            return await self._included_in(unit, people), ()
+        except Exception as exc:  # noqa: BLE001 - its text may name a person
+            log.warning("recognition: who is included was not read: %s", type(exc).__name__)
+        included: set[tuple[str, ...]] = set()
+        unknown = set()
+        for ids in people:
+            try:
+                included.update(await self._included_in(unit, (ids,)))
+            except Exception:  # noqa: BLE001 - said once above
+                unknown.add(ids)
+        return included, unknown
 
     async def held(self, unit: str) -> tuple[FaceReference, ...]:
         """Every reference the unit holds, whoever may be matched now."""

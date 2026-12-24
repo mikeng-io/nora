@@ -14,7 +14,7 @@ vi.mock("glisse", () => ({
 }));
 
 let root: Root | undefined, box: HTMLElement;
-type Recognition = { state: string; since: string | null } | null;
+type Recognition = { state: string; since: string | null; everywhere?: boolean } | null;
 type Reply = { status: number; body: unknown };
 type Sent = { id: string; kind: string; unit?: string; subject?: string };
 type Key = { id: string; kind?: string; label: string | null; removable?: boolean | null; reason?: string | null };
@@ -853,6 +853,13 @@ test("without the sample there is no word of what no route serves yet", async ()
   expect(box.querySelectorAll(".unserved")).toHaveLength(0);
   vi.unstubAllEnvs();
   vi.resetModules();
+});
+
+test("whoever is included in some groups alone can say yes for the others under You", async () => {
+  const { sent } = await open({ state: "included", since: null, everywhere: false }, [done]);
+  expect(box.textContent).toContain("open to anyone");
+  await press(button("Yes, there too"));
+  expect(sent.map((s) => s.kind)).toEqual(["turn_on_recognition"]);
 });
 
 test("whoever is included sees the switch on, and turns it off like a yes", async () => {

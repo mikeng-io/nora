@@ -434,7 +434,7 @@ def _parts(
             take_files=uploads.take),
         identities=SqlRoomHolds(engine, work=True),
         recognition=recognition(
-            engine=engine, bindings=shared.managed.bindings,
+            engine=engine, bindings=shared.managed.bindings, units_of=access.member_units,
             running=cfg.media.recognition.enabled, included=included_members(cfg, access)),
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,

@@ -3,12 +3,14 @@ erases, and the naming and learning that run beside social perception."""
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 from dataclasses import dataclass
 from typing import Any
 
 from nora.domain.live import LiveSet
+from nora.persons import DIRECT_PLATFORMS
 
 log = logging.getLogger("nora.app.composition")
 
@@ -25,10 +27,22 @@ def recognition_erasers() -> tuple[Any, ...]:
 def included_members(cfg: Any, access: Any) -> Any:
     """Who counts as yes until they say no; None where everybody is asked first. Nobody is
     included where they could not sign in to the web app to turn it off."""
-    can_say_no = cfg.identity.backend == "managed" and cfg.api.public.enabled
-    if cfg.media.recognition.members != "included" or not can_say_no:
+    ways = ways_in(cfg)
+    if cfg.media.recognition.members != "included" or not ways:
         return None
-    return access.let_in
+    return functools.partial(access.let_in, ways_in=ways)
+
+
+def ways_in(cfg: Any) -> frozenset[tuple[str, str]]:
+    """What first opens the web app here: each platform with the kind of id it asks for. None
+    while the public door is off or identities come from files."""
+    if cfg.identity.backend != "managed" or not cfg.api.public.enabled:
+        return frozenset()
+    codes = cfg.otp.enabled and cfg.credentials.get(cfg.otp.secret_env, "").strip()
+    by_code = {(name, "phone") for name, platform in cfg.platforms
+               if codes and platform.enabled and name in DIRECT_PLATFORMS}
+    return frozenset(by_code | {
+        (name, "user_id") for name in cfg.identity.managed.sign_in_providers})
 
 
 def face_references(cfg: Any, engine: Any, access: Any) -> Any:
@@ -70,8 +84,9 @@ def recognition(
     if (cfg.media.recognition.members == "included"
             and included_members(cfg, access) is None):
         log.warning(
-            '[media.recognition] members = "included" waits for [api.public] enabled and '
-            '[identity] backend = "managed": nobody could turn it off yet, so everybody is asked')
+            '[media.recognition] members = "included" waits for a way to sign in: [api.public] '
+            'enabled, [identity] backend = "managed", and [otp] or a sign_in_providers entry. '
+            'Nobody could turn it off yet, so everybody is asked')
     if blobs is None:
         return RecognitionWiring()
     media = importlib.import_module("nora.media.wire")

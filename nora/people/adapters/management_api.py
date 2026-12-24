@@ -78,6 +78,8 @@ class RecognitionItem(BaseModel):
     since: datetime | None
     told: bool = Field(default=True, description="False while they are `included` and have not "
                        "closed the notice that says so: show it, then `acknowledge_recognition`.")
+    everywhere: bool = Field(default=True, description="False while they are `included` in some "
+                             "of their groups alone: in the others only their own yes counts.")
 
 
 class LookItem(BaseModel):
@@ -199,7 +201,7 @@ def _project_identity(
 ) -> IdentityItem:
     """The holder's own record, which always says their choices."""
     shown = None if own is None else RecognitionItem(
-        state=own.state, since=own.since, told=own.told)
+        state=own.state, since=own.since, told=own.told, everywhere=own.everywhere)
     social = None if social_read is None else SocialReadingItem(
         state="on" if social_read else "off")
     return IdentityItem.model_validate({

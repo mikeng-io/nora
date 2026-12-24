@@ -18,7 +18,7 @@ vi.mock("glisse", () => ({
 
 /** What waits for an answer on a page, or says there what happened. */
 const BESIDE = ["undone", "drafts", "renewed", "leave", "forgets"];
-let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
+let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean; everywhere?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
 /** The pages under the question: a full one, and what a first day shows. */
 async function open(at = "/") {
   const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
@@ -238,4 +238,23 @@ test("where Nora could not note that they were told, they are told again when th
   present({ person: people.you, operator: false });
   await open();
   expect(card()).not.toBeNull();
+});
+
+test("on a first day, when every page is still empty, they are told all the same, and nobody is asked", async () => {
+  await open("/first");
+  expect(card()).toBeNull();
+  await leave();
+  signedOut();
+  present({ person: people.you, operator: false });
+  recognition = { state: "included", since: null, told: false };
+  await open("/first");
+  expect(card()!.textContent).toContain(t("faces.included"));
+});
+
+test("somebody who is also in a group open to anyone is asked about that one beside being told", async () => {
+  recognition = { state: "included", since: null, told: false, everywhere: false };
+  await open();
+  expect(card()!.textContent).toContain(t("faces.partly"));
+  await press(t("faces.yesThere"));
+  expect([sent, card()!.textContent!.includes(t("faces.saidYes"))]).toEqual([["turn_on_recognition"], true]);
 });

@@ -10,10 +10,17 @@ from typing import Any
 import pytest
 
 from nora.access import IdentityAccess
-from nora.app.composition_recognition import included_members, recognition
+from nora.app.composition_recognition import included_members, recognition, ways_in
 from nora.config import RecognitionConfig
 from nora.domain.access_contract import ANYONE, Action, Effect, Statement
-from nora.domain.managed import ManagedPerson, PersonLifecycle, room_scope_id
+from nora.domain.identity import Identifier
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    PersonLifecycle,
+    room_scope_id,
+)
 from nora.domain.management import Scope, ScopeKind
 from nora.people import AuthorityService
 from nora.testing.grant_store import FakeGrantStore
@@ -23,18 +30,30 @@ from nora.testing.statement_record import FakeStatementRecord
 CLOSED, OPEN, ELSEWHERE = (room_scope_id("signal", f"room-{n}") for n in range(3))
 #: Who is a member of which rooms: `eli` is only in the one anyone may walk into.
 ROOMS = {"ada": (CLOSED,), "bea": (CLOSED, OPEN), "eli": (OPEN,), "sus": (CLOSED,),
-         "far": (ELSEWHERE,), "nobody": ()}
+         "far": (ELSEWHERE,), "nobody": (), "tel": (CLOSED,), "hid": (CLOSED,), "ops": (CLOSED,)}
+#: What each is known by; anybody else by a phone number on Signal.
+KNOWN_BY = {"tel": ("telegram", "user_id"), "hid": ("signal", "uuid"),
+            "ops": ("discord", "user_id")}
+BY_CODE = {("signal", "phone")}
 EVERYBODY = [(person,) for person in ROOMS]
 
 
-async def _access(action: Action = Action.SPEAK) -> tuple[IdentityAccess, FakeGrantStore]:
-    bindings, grants = FakeBindingStore(), FakeGrantStore()
+async def _access(
+    action: Action = Action.SPEAK, *, social_off: str = "",
+) -> tuple[IdentityAccess, FakeGrantStore]:
+    bindings, grants, registry = FakeBindingStore(), FakeGrantStore(), FakeIdentityRegistry()
     topology = FakeTopologySource(
         rooms={CLOSED: "friends", OPEN: "friends", ELSEWHERE: "others"},
         units={"friends": "home", "others": "home"}, workspaces={"home"})
     for person, rooms in ROOMS.items():
         bindings.people[person] = ManagedPerson(
             person, PersonLifecycle.SUSPENDED if person == "sus" else PersonLifecycle.ACTIVE)
+        platform, kind = KNOWN_BY.get(person, ("signal", "phone"))
+        bindings.accounts[person] = ManagedAccount(
+            person, person, platform, frozenset({Identifier(platform, kind, f"id-{person}")}),
+            AccountState.BOUND)
+        await registry.ensure_identity(
+            external_id=person, traits={"social": person != social_off})
         for room in rooms:
             await bindings.set_membership(
                 person_id=person, scope=Scope(ScopeKind.ROOM, room), member=True, source="sync")
@@ -43,7 +62,7 @@ async def _access(action: Action = Action.SPEAK) -> tuple[IdentityAccess, FakeGr
     await grants.rebuild(
         await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
     return IdentityAccess(
-        bindings=bindings, topology=topology, registry=FakeIdentityRegistry(),
+        bindings=bindings, topology=topology, registry=registry,
         authority=AuthorityService(bindings, FakeStatementRecord(), grants, topology)), grants
 
 
@@ -51,37 +70,72 @@ async def _access(action: Action = Action.SPEAK) -> tuple[IdentityAccess, FakeGr
 async def test_only_active_members_on_a_closed_list_of_the_unit_are_let_in(action: Action) -> None:
     access, _ = await _access(action)
     assert await access.member_units("eli") == ("friends",), "a member there all the same"
-    assert await access.let_in(EVERYBODY, "friends") == {("ada",), ("bea",)}
-    assert await access.let_in(EVERYBODY, None) == {("ada",), ("bea",), ("far",)}
+    assert await access.let_in(EVERYBODY, "friends", ways_in=BY_CODE) == {("ada",), ("bea",)}
+    assert await access.let_in(EVERYBODY, None, ways_in=BY_CODE) == {("ada",), ("bea",), ("far",)}
 
 
 async def test_nobody_is_let_in_while_access_cannot_tell() -> None:
     access, grants = await _access()
     grants.down = True
     with pytest.raises(RuntimeError, match="cannot be read"):
-        await access.let_in(EVERYBODY, "friends")
+        await access.let_in(EVERYBODY, "friends", ways_in=BY_CODE)
 
 
-def _cfg(*, members: str = "included", backend: str = "managed", door: bool = True) -> Any:
+async def test_whoever_could_not_sign_in_here_is_not_let_in() -> None:
+    access, _ = await _access()
+
+    async def let_in(*ways: tuple[str, str]) -> set[str]:
+        return {ids[0] for ids in await access.let_in(EVERYBODY, "friends", ways_in=ways)}
+
+    assert await let_in() == set()
+    assert await let_in(("whatsapp", "phone")) == set()
+    assert await let_in(("discord", "user_id")) == {"ops"}
+    assert await let_in(("signal", "phone"), ("discord", "user_id")) == {"ada", "bea", "ops"}
+
+
+async def test_whoever_turned_social_reading_off_is_not_let_in_nor_is_anybody_on_a_doubt() -> None:
+    access, _ = await _access(social_off="ada")
+    assert await access.let_in(EVERYBODY, "friends", ways_in=BY_CODE) == {("bea",)}
+    del access._registry.identities["bea"]  # type: ignore[attr-defined]
+    with pytest.raises(RuntimeError, match="choice could not be read"):
+        await access.let_in(EVERYBODY, "friends", ways_in=BY_CODE)
+
+
+def _cfg(
+    *, members: str = "included", backend: str = "managed", door: bool = True,
+    codes: bool = True, key: str = "generated", providers: tuple[str, ...] = (),
+) -> Any:
     return SimpleNamespace(
-        identity=SimpleNamespace(backend=backend),
+        identity=SimpleNamespace(
+            backend=backend, managed=SimpleNamespace(sign_in_providers=providers)),
+        otp=SimpleNamespace(enabled=codes, secret_env="KEY"),  # noqa: S106 — names a key
+        credentials={"KEY": key},
+        platforms=tuple((name, SimpleNamespace(enabled=name != "whatsapp"))
+                        for name in ("signal", "whatsapp", "telegram", "instagram")),
         api=SimpleNamespace(public=SimpleNamespace(enabled=door)),
         media=SimpleNamespace(recognition=RecognitionConfig(enabled=True, members=members)))
 
 
 @pytest.mark.parametrize(("settings", "waits"), [
     ({}, False), ({"members": "asked"}, False), ({"door": False}, True),
-    ({"backend": "file"}, True),
+    ({"backend": "file"}, True), ({"codes": False}, True), ({"key": ""}, True),
+    ({"codes": False, "providers": ("discord",)}, False),
 ])
 async def test_it_waits_until_people_can_sign_in_and_the_start_says_so_once(
     caplog: pytest.LogCaptureFixture, settings: dict[str, Any], waits: bool,
 ) -> None:
     access, _ = await _access()
     cfg = _cfg(**settings)
-    assert (included_members(cfg, access) is not None) == (settings == {})
+    assert (included_members(cfg, access) is not None) == (
+        not waits and cfg.media.recognition.members == "included")
     with caplog.at_level(logging.WARNING, logger="nora.app.composition"):
         recognition(cfg, None, access, None, None, None, None)
     assert [r.levelname for r in caplog.records] == (["WARNING"] if waits else [])
+
+
+def test_the_ways_in_are_those_that_are_on_here() -> None:
+    assert ways_in(_cfg()) == {("signal", "phone")}, "no code goes to Telegram or Instagram"
+    assert ways_in(_cfg(providers=("discord",))) == {("signal", "phone"), ("discord", "user_id")}
 
 
 def test_members_are_asked_unless_the_operator_says_otherwise() -> None:

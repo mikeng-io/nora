@@ -37,6 +37,7 @@ from nora.domain.models import (
     PersonRef,
     TranscriptRow,
 )
+from nora.domain.social_consent import known_off
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.persons import (
     Life360Membership,
@@ -512,13 +513,19 @@ class IdentityAccess:
         return frozenset(lists)
 
     async def let_in(
-        self, people: Collection[tuple[str, ...]], unit: str | None,
+        self, people: Collection[tuple[str, ...]], unit: str | None, *,
+        ways_in: Collection[tuple[str, str]],
     ) -> frozenset[tuple[str, ...]]:
-        """Which of `people`, each given by all their ids, are active members of `unit`, or of any
-        when None, on a list of a place that not just anyone may see or speak in. Files say
-        nobody; it raises when access cannot tell."""
+        """Which of `people`, by all their ids, are active members of `unit`, or of any, on a list
+        not open to just anyone, are read socially, and could sign in: `ways_in` names platforms
+        and the kind of id each asks for. Raises when any of it is unread; files say nobody."""
         if self._persons is not None:
             return frozenset()
+        off = await known_off(self.social_off_ids, {ids[0] for ids in people})
+        people = [ids for ids in people if ids[0] not in off and any(
+            (named.platform, named.kind) in ways_in
+            for account in await self._bindings.accounts_for(ids[0])
+            for named in account.identifiers)]
         lists = {ids: {scope for scope, of in await self._member_lists(ids[0])
                        if unit is None or of == unit}
                  for ids in people

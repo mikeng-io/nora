@@ -40,15 +40,21 @@ An operator may decide for a unit's members instead of asking them. The price is
 
 - **A no is always stronger**, under any id of the person and whenever it was given, also before this
   was chosen. It erases and hides as [every no does](recognition.md#boundaries), and only the person
-  takes it back. Neither a restart, another id of theirs, a link nor a restore includes them again.
+  takes it back. Neither a restart, another id of theirs, a link nor a restore includes them again. A restore
+  gives a no to every id its person had by then, and does not run past the no of somebody the dump
+  does not know, unless the operator goes back to asking.
   Somebody who comes back under an account that nothing links to them is somebody new to her.
-- **Only where people can sign in**, since nobody is included who has no place to turn it off. Until
-  then she asks, and her start says so.
+- **Only whoever could sign in here**, since nobody is included who has no place to turn it off: they are known
+  by an account that [first opens the web app](../web/sign-in.md), by a way that is on. Whoever is known by
+  another platform alone is asked like before. While no way is on, everybody is, and her start says so.
+- **Nobody whose social reading is off**, because their own posts are what she would learn them from.
 - **Only active members**, on the list of a place that not just anyone may see or speak in. Whoever is
   only in a room [open to anyone](../identity/access.md), a guest or a stranger is asked like before.
-  When she cannot tell, she learns and names nobody.
+  When she cannot tell any of this of somebody, she neither learns, names nor erases them.
 - **The web app tells instead of asking**: once, where the question would stand, that Nora recognises
-  them, with the way to turn it off beside it. No chat carries it, and nobody is reminded.
+  them, with the way to turn it off beside it. It comes on a page that is still empty too, for a newcomer
+  may have no other. No chat carries it, and nobody is reminded. Whoever is also in a group open to
+  anyone is asked there about that one, and can say yes under You.
 - Going back to asking erases whoever had not answered.
 
 ## What is measured of everybody else

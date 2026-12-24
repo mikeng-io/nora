@@ -997,6 +997,8 @@ export const hant: Catalogue = {
   "faces.included": "Nora 會在相片中認出你",
   "faces.includedHow": "她會從你在社交平台所發的內容學會你的樣貌，並在她保存的社交平台相片和影片中說出你是誰。這裡每位成員都已開啟，也可能在你首次登入之前已經開始。",
   "faces.includedOff": "關閉後，她會刪除記在你名下的樣貌，也不會在任何相片中說出你是誰。你可以隨時在「你」那一頁更改。",
+  "faces.partly": "你有些群組對任何人開放；在那裡，你同意後她才會認出你。",
+  "faces.yesThere": "同意，那裡也可以",
   "faces.understood": "知道了",
   "faces.learned": "從這些相片學會",
   "faces.notLearned": "Nora 還未學會認你的樣貌。",

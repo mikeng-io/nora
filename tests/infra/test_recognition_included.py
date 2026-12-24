@@ -192,6 +192,32 @@ async def test_when_membership_cannot_be_read_a_run_changes_nothing_and_nobody_i
     assert await world.looks("arriving") == ["unavailable"], "an outage is not nobody"
 
 
+async def test_one_who_cannot_be_read_is_not_erased_and_leaves_the_others_their_names(
+    engine: AsyncEngine,
+) -> None:
+    world = _world(engine)
+    await world.learned("ada", "bea")
+
+    async def _not_bea(people: People, unit: str | None) -> People:
+        if ("bea",) in people:
+            raise RuntimeError("generated")
+        return people
+
+    world.included = _not_bea
+    assert {person: found.standing for person, found in (
+        await world.references.standings(FRIENDS, {"ada", "bea"})).items()} == {
+        "ada": "nameable", "bea": "unreadable"}
+    await world.learning().forget(FRIENDS)
+    assert await world.held() == {"ada": 14, "bea": 14}
+    await world.post("arriving", "cy", world.picture("ada", "bea"))
+    await world.perception().tick()
+    assert await world.sighted("arriving") == ["ada"]
+
+    await world.choices.turn_off(("bea",), set_by="bea", erasers=recognition_erasers())
+    [bea] = (await world.references.standings(FRIENDS, {"bea"})).values()
+    assert bea.standing == "off", "a no needs nothing else to be read"
+
+
 def _caller(*, session: bool = True) -> Caller:
     return Caller(kind=CallerKind.PERSON, person_id="ada", **(
         {"session_id": "session"} if session else {"client_sign_in_id": "client"}))
@@ -229,6 +255,29 @@ async def test_they_are_told_once_on_every_device_and_can_turn_it_off_there(
     assert await own() == ("included", True)
     assert await say("turn_off_recognition", _caller()) is OperationOutcome.COMPLETE
     assert await own() == ("off", True)
+
+
+@pytest.mark.parametrize("closed", [("friends", "family"), ("friends",)])
+async def test_somebody_also_in_an_open_unit_reads_that_it_is_not_so_everywhere(
+    engine: AsyncEngine, closed: tuple[str, ...],
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MANAGED_PERSON).values(person_id="ada"))
+
+    async def let_in(people: People, unit: str | None) -> People:
+        return people if unit is None or unit in closed else ()
+
+    async def units_of(person_id: str) -> tuple[str, ...]:
+        return "friends", "family"
+
+    operations = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), running=True,
+                                   included=let_in, units_of=units_of)
+    found = await operations.own("ada")
+    assert found is not None
+    assert (found.state, found.everywhere) == ("included", len(closed) == 2)
+    await operations.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
+    found = await operations.own("ada")
+    assert found is not None and (found.state, found.everywhere) == ("on", True)
 
 
 async def test_being_told_is_no_answer(engine: AsyncEngine) -> None:

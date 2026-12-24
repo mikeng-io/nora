@@ -182,14 +182,15 @@ function Recognition() {
   const turn = async (to: "on" | "off") => { setLast(false); await say(to); setAsked(false); };
   return (
     <Held read={recognition} what={t("read.recognition")}>
-      {({ state, since }) => (
+      {({ state, since, everywhere }) => (
         <>
           <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")}
-            line={<>{t(`you.recognition.${state}`)}{state === "on" && since && Date.now() - Date.parse(since) < DAY && <> {t("faces.afterYes")}</>}</>}
+            line={<>{t(`you.recognition.${state}`)}{everywhere === false && <> {t("faces.partly")}</>}{state === "on" && since && Date.now() - Date.parse(since) < DAY && <> {t("faces.afterYes")}</>}</>}
           >
             {(named(state) || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={named(state)} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
           {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
+          {everywhere === false && <button className="b sm" aria-describedby="c-recognition" disabled={busy} onClick={() => void turn("on")}>{t("faces.yesThere")}</button>}
           {last && state === "off" && <p className="small" role="status">{t("faces.wasLast")}</p>}
           {asked && <Ask note={t("you.recognition.offNote")} yes={t("you.recognition.offConfirm")} no={t("you.recognition.leave")} busy={busy} onYes={() => void turn("off")} onNo={() => setAsked(false)} />}
           {failure}
