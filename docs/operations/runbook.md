@@ -792,6 +792,10 @@ asked for it, also after they had turned it off. Run it only when they asked: wi
 learned or named. It is refused where people sign in, because there only they may say yes, under You.
 What was learned of somebody before they turned it off stays erased.
 
+Nora and the public door each read `[media.recognition]` when they start. When `members` changes,
+restart both together: until then one tells people that they are included while the other still asks
+them, or learns them while the web app has not told them.
+
 `nora config set/get/unset/validate/path --config <path>` is the WRITE surface (`path` prints the resolved config location):
 schema-validated, atomic (tmp + rename), prints the diff, and prints a Compose
 restart command without executing it. Do not run that command; apply the change
@@ -1037,9 +1041,17 @@ restore is verified.
 
 What people answered to being [recognised](../design/media/consent.md#whose-yes-it-takes)
 is carried over from the replaced database, the later answer winning, so a no given after
-the dump stands. In `production` with no database to replace, those answers are lost: everybody
-the dump knows is turned off until they turn it on themselves. Somebody who joined after
-the dump and said no is not in it, so keep `[media.recognition] members = "asked"` then.
+the dump stands. It is given to every id its person had by then: accounts linked after the
+dump are separate people in it.
+
+- **Somebody who said no is not in the dump:** the script refuses before it changes anything,
+  because they would be registered anew without their no. Set `[media.recognition] members =
+  "asked"`, keep it so, and run it again with `--members-asked`.
+- **The dump is older than these answers:** they wait in the table `person_consent_kept`, and a
+  migration takes them in when Nora of a later release first starts on that database.
+- **`production` with no database to replace:** the answers are lost, and everybody the dump knows
+  is turned off until they turn it on themselves. Nobody can tell who said no and is not in it, so
+  keep `members = "asked"` then.
 
 Replacing a pre-graph database with a finished backfill copy is not a restore: follow
 [the graph cutover](graph-cutover.md).

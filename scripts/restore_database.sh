@@ -4,9 +4,10 @@
 #   restore_database.sh rehearsal --container NAME --dump FILE
 #       Restores into another Postgres container. Refuses before touching anything when
 #       NAME is the production container or serves the production server.
-#   restore_database.sh production --confirm-production CONTAINER_ID --dump FILE
+#   restore_database.sh production --confirm-production CONTAINER_ID --dump FILE [--members-asked]
 #       The operator-approved rollback. CONTAINER_ID must be the production container's
-#       full Docker ID; nothing else reaches production.
+#       full Docker ID; nothing else reaches production. --members-asked: [media.recognition]
+#       members = "asked" is set, which some restores need and then ask for.
 #
 # Production is the one container, in any state, labelled Compose project `nora`, service
 # `db`, and it must be running. The labels are fixed here: no Compose file, project setting
@@ -14,7 +15,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '4,11p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 refuse() { echo "REFUSED: $*" >&2; exit 1; }
@@ -34,12 +35,13 @@ server_id() {
 mode=${1:-}
 [ "$mode" = rehearsal ] || [ "$mode" = production ] || usage
 shift
-container="" confirm="" dump=""
+container="" confirm="" dump="" members_asked=""
 while [ $# -gt 0 ]; do
   case $1 in
     --container) container=${2:-}; shift 2 ;;
     --confirm-production) confirm=${2:-}; shift 2 ;;
     --dump) dump=${2:-}; shift 2 ;;
+    --members-asked) members_asked=1; shift ;;
     *) usage ;;
   esac
 done
@@ -89,6 +91,50 @@ want=$("${DB[@]}" pg_restore --data-only --table=alembic_version --file=- < "$du
 [ -n "$want" ] || refuse "no alembic revision in the dump"
 count_nora present
 
+# Whether somebody may be recognised never goes back to an older answer. In the database `$1`:
+answers_in() {
+  local held
+  capture held "whether $1 holds answers" "${DB[@]}" psql -U nora -d "$1" -XAtc \
+    "SELECT to_regclass('public.person_consent') IS NOT NULL"
+  [ "$held" = t ]
+}
+# Every id with the person it belongs to now, where identities are managed.
+people_in() {
+  local held
+  capture held "whether $1 manages identities" "${DB[@]}" psql -U nora -d "$1" -XAtc \
+    "SELECT to_regclass('public.managed_alias') IS NOT NULL"
+  if [ "$held" = t ]; then
+    echo "SELECT former_person_id AS id, person_id AS who FROM managed_alias
+      UNION SELECT person_id, person_id FROM managed_person"
+  else
+    echo "SELECT NULL::text AS id, NULL::text AS who WHERE false"
+  fi
+}
+
+# Whoever said no and has an id the dump does not know would be registered anew without it.
+strangers=0
+if [ "$present" = 1 ] && answers_in nora; then
+  known=$("${DB[@]}" pg_restore --data-only --table=managed_person --table=managed_alias --file=- \
+    < "$dump" | awk -F'\t' '
+      /^COPY /{on=1; at=0; list=$0; sub(/^[^(]*\(/, "", list); sub(/\).*/, "", list)
+        n=split(list, name, /, */)
+        for (i=1; i<=n; i++) if (name[i] == "former_person_id" || (name[i] == "person_id" && !at)) at=i
+        next}
+      /^\\\.$/{on=0} on && at {print $at}') || refuse "cannot read whom the dump knows"
+  people=$(people_in nora)
+  capture said_no "who said no to being recognised" "${DB[@]}" psql -U nora -d nora -XAtc \
+    "WITH people AS ($people), refused AS (SELECT DISTINCT who FROM people
+       JOIN person_consent ON person_id = id AND state = 'off')
+     SELECT id FROM people JOIN refused USING (who)"
+  strangers=$(grep -Fxv -c -f <(printf '%s\n' "$known") <<< "$said_no" || true)
+  [ -n "$said_no" ] || strangers=0
+fi
+if [ "$strangers" != 0 ] && [ -z "$members_asked" ]; then
+  refuse "$strangers id(s) of people who said no to being recognised are not in the dump, so Nora would" \
+    "not know their no when they are registered again. Set [media.recognition] members = \"asked\"" \
+    "for Nora and the public door, keep it so, and run this again with --members-asked"
+fi
+
 # The first write follows: production and the target must still be the ones checked above.
 resolve
 [ "$production $target" = "$resolved" ] || refuse "production or the target changed during the run"
@@ -109,31 +155,44 @@ capture got "the restored revision" "${DB[@]}" psql -U nora -d nora -XAtc \
   "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM alembic_version"
 [ "$got" = "$want" ] || { echo "FAILED: restored revision $got, dump has $want" >&2; exit 1; }
 
-# Whether somebody may be recognised never goes back to an older answer: a no said after the dump
-# would be lost with it. Where the answers since the dump are gone, every one of them is a no.
-answers_in() {
-  local held
-  capture held "whether $1 holds answers" "${DB[@]}" psql -U nora -d "$1" -XAtc \
-    "SELECT to_regclass('public.person_consent') IS NOT NULL"
-  [ "$held" = t ]
-}
+# Where the answers since the dump are gone, every one of them is a no.
 answers="no answers to being recognised to carry over"
-if ! answers_in nora; then
-  answers="the dump is older than the answers to being recognised: keep [media.recognition] off"
-elif [ -n "$aside" ] && answers_in "$aside"; then
+if [ -n "$aside" ] && answers_in "$aside"; then
+  # A no counts for a person under every id. Linked after the dump, those ids are separate people
+  # in it, so each of them gets the no.
+  people=$(people_in "$aside")
   said=$("${DB[@]}" psql -U nora -d "$aside" -X -v ON_ERROR_STOP=1 -c \
-    "COPY (SELECT person_id, consent, state, set_by, set_at FROM person_consent) TO STDOUT") ||
-    { echo "FAILED: the answers in $aside cannot be read" >&2; exit 1; }
-  { echo "BEGIN; CREATE TEMP TABLE said (LIKE person_consent) ON COMMIT DROP; COPY said FROM STDIN;"
-    [ -z "$said" ] || printf '%s\n' "$said"
-    printf '%s\n' '\.' "INSERT INTO person_consent (person_id, consent, state, set_by, set_at)
+    "COPY (WITH people AS ($people),
+      said AS (SELECT c.*, coalesce(who, c.person_id) AS who
+        FROM person_consent c LEFT JOIN people ON id = c.person_id),
+      refused AS (SELECT DISTINCT ON (who, consent) who, consent, set_by, set_at
+        FROM said WHERE state = 'off' ORDER BY who, consent, set_at DESC)
+      SELECT coalesce(id, who), consent, 'off', set_by, set_at
+        FROM refused LEFT JOIN people USING (who)
+      UNION SELECT person_id, consent, state, set_by, set_at FROM said
+        WHERE NOT EXISTS (SELECT FROM refused r WHERE r.who = said.who AND r.consent = said.consent)
+    ) TO STDOUT") || { echo "FAILED: the answers in $aside cannot be read" >&2; exit 1; }
+  answers="the answers to being recognised are those of $aside"
+  table=said into="CREATE TEMP TABLE said (LIKE person_consent) ON COMMIT DROP"
+  take="INSERT INTO person_consent (person_id, consent, state, set_by, set_at)
       SELECT person_id, consent, state, set_by, set_at FROM said
       ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,
         set_by = excluded.set_by, set_at = excluded.set_at
-      WHERE person_consent.set_at < excluded.set_at; COMMIT;"
+      WHERE excluded.state = 'off' OR person_consent.set_at < excluded.set_at;"
+  if ! answers_in nora; then
+    # The dump is older than the answers. They wait until a migration has made their table.
+    table=person_consent_kept into="CREATE TABLE person_consent_kept (person_id text NOT NULL, consent text NOT NULL,
+      state text NOT NULL, set_by text NOT NULL, set_at timestamptz NOT NULL)"
+    take=""
+    answers="$answers, and are taken in when Nora has migrated this database"
+  fi
+  { echo "BEGIN; $into; COPY $table FROM STDIN;"
+    [ -z "$said" ] || printf '%s\n' "$said"
+    printf '%s\n' '\.' "$take COMMIT;"
   } | "${DB[@]}" psql -U nora -d nora -X -q -v ON_ERROR_STOP=1 -f -
-  answers="the answers to being recognised are those of $aside"
-elif [ "$mode" = production ] && [ -z "$aside" ]; then
+elif ! answers_in nora; then
+  answers="the dump is older than the answers to being recognised: keep [media.recognition] off"
+elif [ "$mode" = production ]; then
   "${DB[@]}" psql -U nora -d nora -X -q -v ON_ERROR_STOP=1 -c "
     INSERT INTO person_consent (person_id, consent, state, set_by)
       SELECT person_id, 'recognition', 'off', 'operator' FROM managed_person
@@ -142,4 +201,5 @@ elif [ "$mode" = production ] && [ -z "$aside" ]; then
       WHERE state = 'on'"
   answers="answers given after the dump are lost, so nobody is recognised until they turn it on"
 fi
+[ "$strangers" = 0 ] || answers="$answers; keep [media.recognition] members = \"asked\", because $strangers id(s) of people who said no are not in it"
 echo "RESTORED $want into $mode; $kept; $answers"
