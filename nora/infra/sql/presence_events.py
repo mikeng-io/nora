@@ -260,8 +260,9 @@ async def write_citations(
     ]
     if not edges:
         return
-    await conn.execute(insert(REGISTRY).values([
+    # Rows go as separate parameter sets: a rebuild cites more than one statement can bind.
+    await conn.execute(insert(REGISTRY).on_conflict_do_nothing(), [
         {"id": edge["id"], "unit": edge["unit"], "kind": "edge", "table_name": "edge"}
         for edge in edges
-    ]).on_conflict_do_nothing())
-    await conn.execute(insert(EDGE).values(edges).on_conflict_do_nothing())
+    ])
+    await conn.execute(insert(EDGE).on_conflict_do_nothing(), edges)

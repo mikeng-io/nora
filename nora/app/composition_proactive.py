@@ -6,10 +6,9 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
+from nora.app.proactive_fire import FireAgent, FireAssembler, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.config import HeartbeatConfig
-from nora.engagement.graph_context import Assembler
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.work_nudges import nudges_of
 
@@ -18,7 +17,7 @@ def build_proactive(
     memory_wire: Any, engine: AsyncEngine, heartbeat: HeartbeatConfig,
     clock: Callable[[], datetime], slots: ConversationSlots, room: FireRoom,
     agent: FireAgent,
-    assembler: Assembler,
+    assembler: FireAssembler,
 ) -> ProactivePoller:
     claims = memory_wire.proactive_claims(engine)
     turn = ProactiveFire(
