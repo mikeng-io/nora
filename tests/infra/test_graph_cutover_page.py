@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -133,6 +134,77 @@ def test_the_conversion_digest_sees_one_changed_value_and_no_migration(database,
         assert [new.split("|")[0] for new, was in zip(now, after, strict=True) if new != was] \
             == [table]
         after = now
+
+
+def _lookups(node: dict, hashed: set[str], repeated: bool = False) -> list[dict]:
+    """The reads a plan makes once for each row of another table, not counting a hashed list."""
+    if node.get("Parent Relationship") == "SubPlan":
+        repeated = node["Subplan Name"] not in hashed
+    found = [node] if repeated and "Relation Name" in node else []
+    for child in node.get("Plans", ()):
+        inner = node["Node Type"] == "Nested Loop" and child["Parent Relationship"] == "Inner"
+        found += _lookups(child, hashed, repeated or inner)
+    return found
+
+
+def _plans(pg_admin, url: str, script: str) -> dict[str, dict]:
+    """The plan of each statement a script of the page runs, with every index it could use."""
+    sql = _sql(script)
+    setup = re.split(r"\n(?=SELECT|WITH)", sql)[0]
+    # `\\gexec` runs each statement that a query prints. Print them instead.
+    printed = _psql(pg_admin, url, sql.replace("\\gexec", ";"), "-q", "-0", "-v", "across=head")
+    statements = [line for line in printed.split("\0") if line.startswith("SELECT")]
+    if not sql.rstrip().endswith("\\gexec"):
+        statements.append("SELECT" + sql.rsplit("\nSELECT", 1)[1].rstrip().rstrip(";"))
+    # Little memory, so that a list too long to hash on the real copy isn't hashed here either.
+    planned = _psql(pg_admin, url, "\n".join((
+        setup, "SET enable_seqscan = off; SET work_mem = '64kB';",
+        *(f"EXPLAIN (FORMAT JSON) {statement};" for statement in statements),
+    )), "-q", "-0")
+    return {
+        statement: json.loads(plan)[0]["Plan"]
+        for statement, plan in zip(statements, planned.rstrip("\0").split("\0"), strict=True)
+    }
+
+
+#: Enough rows in one unit and one room that only a key finds one of them cheaply, and too many
+#: registrations for the hash table that `_plans` allows: the plans are then a big copy's.
+_MANY_0168 = """
+SET LOCAL session_replication_role = replica;
+INSERT INTO registry (id, unit, kind, table_name)
+    SELECT 'item:h' || n, 'u', 'item', 'source_health' FROM generate_series(1, 5000) n;
+INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, ts, graph_id, unit)
+    SELECT 'signal', 'r1', 'group', 'a', n, 'item:m' || n, 'u' FROM generate_series(1, 5000) n;
+INSERT INTO media_item (message_id, sha256, media_type, graph_id, unit)
+    SELECT id, 'x', 'image/png', 'item:i' || id, 'u' FROM messages;
+INSERT INTO graph_exchange (unit, graph_id, platform, conversation_id, text, first_ts, first_id,
+                            last_ts, last_id, members)
+    SELECT 'u', 'aggregate:x' || id, 'signal', 'r1', 't', ts, id, ts, id, '{}' FROM messages;
+INSERT INTO registry (id, unit, kind, table_name)
+    SELECT graph_id, unit, 'item', 'messages' FROM messages
+    UNION ALL SELECT graph_id, unit, 'item', 'media_item' FROM media_item
+    UNION ALL SELECT graph_id, unit, 'aggregate', 'graph_exchange' FROM graph_exchange;
+"""
+
+
+def test_no_script_reads_more_than_one_key_for_each_row(database, pg_admin) -> None:
+    """The real copy has ten million history rows and three million registrations."""
+    url, upgrade = database
+    upgrade("0168_document_search")
+    _execute(url, _MANY_0168)
+    for revision in ("0168_document_search", "head"):
+        upgrade(revision)
+        _psql(pg_admin, url, "ANALYZE")
+        looked_up = set()
+        for script in ("digest.sql", "rows.sql", "files.sql"):
+            for statement, plan in _plans(pg_admin, url, script).items():
+                hashed = set(re.findall(r"hashed (SubPlan \d+)", json.dumps(plan)))
+                for node in _lookups(plan, hashed):
+                    by = node.get("Index Cond", "")
+                    assert re.search(r"\b(graph_)?id = ", by), (
+                        revision, script, statement[:60], node["Relation Name"], by)
+                    looked_up.add(node["Relation Name"])
+        assert looked_up == {"registry", "messages", "media_item", "graph_exchange"}
 
 
 #: Production's shape: the renamed graph with its history, both tables the migrations shrink, a

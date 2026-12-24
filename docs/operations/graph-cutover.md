@@ -193,6 +193,9 @@ three of its columns, so a copy that holds such a block differs in that table: r
 migration that changes any other row makes the comparison fail: read it, and name its change here,
 before going on.
 
+A real copy has ten million history rows and three million registrations, so each lookup per row must
+be by a key that an index serves:
+
 ```sql
 \set ON_ERROR_STOP on
 \pset tuples_only on
@@ -240,7 +243,7 @@ SELECT format(
             AND t.image->>''table_name'' IS DISTINCT FROM ''source_health''
             AND NOT (t.table_name = ''registry'' AND EXISTS (
               SELECT FROM public.registry r WHERE r.table_name = ''source_health''
-                 AND t.row_key = jsonb_build_object(''id'', r.id, ''unit'', r.unit)))'
+                 AND r.id = t.row_key->>''id'' AND r.unit = t.row_key->>''unit''))'
        ELSE '' END,
   CASE WHEN :'across' = 'head' THEN 'HAVING count(*) > 0' ELSE '' END)
   FROM pg_tables LEFT JOIN added USING (tablename) LEFT JOIN placed USING (tablename)
@@ -264,6 +267,7 @@ the cause in code. Never delete the named rows by hand.
   work psql -d finished -X -v across=head < digest.sql > before.txt
   to_head finished
   at_head finished
+  analyze finished
   work psql -d finished -X -v across=head < digest.sql > after.txt
   test "$(work psql -d finished -XAtc "SELECT
     (SELECT count(*) FROM presence_event WHERE coverage IS NOT NULL)
