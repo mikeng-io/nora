@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence, Set
+from copy import copy
 from dataclasses import dataclass
 from typing import Any
 
@@ -119,6 +120,14 @@ class Room:
         self._tagger_card_injected = tagger_card_injected
         self._view: RoomView | None = None
         self._roster = Roster(available=False)
+        #: How many answers of this turn asked who is in the room.
+        self.asked = 0
+
+    def unread(self) -> Room:
+        """The same room before its roster was read, for a look at who is in it now."""
+        room = copy(self)
+        room._view, room._roster, room.asked = None, Roster(available=False), 0
+        return room
 
     @property
     def platform(self) -> str:
@@ -167,6 +176,7 @@ class Room:
 
     async def members(self) -> RoomView:
         """The room as the platform reports it. `available=False` if it could not be read."""
+        self.asked += 1
         if self._view is None:
             self._roster = await self._read()
             self._view = await self._resolve(self._roster)

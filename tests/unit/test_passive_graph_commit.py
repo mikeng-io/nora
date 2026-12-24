@@ -114,3 +114,28 @@ def test_a_claim_without_evidence_is_told_what_to_cite():
     assert _entry(refused, {}, claim=True)["note"] == (
         "Cite a shown observation or computation that supports the claim."
     )
+
+
+_NO_DEADLINE = {key: value for key, value in _OPEN.items() if key != "deadline"}
+
+
+@pytest.mark.parametrize(("operation", "says", "never"), [
+    pytest.param({**_OPEN, "delivery": "choose_moment"},
+                 ["Add trigger", '"kind": "time"'], ["Add deadline"], id="no-trigger"),
+    pytest.param({**_NO_DEADLINE, "delivery": "choose_moment", "trigger": _TIME},
+                 ["Add deadline"], ["Write the time", "Add trigger"], id="no-deadline"),
+    pytest.param({**_NO_DEADLINE, "delivery": "choose_moment"},
+                 ["Add deadline", "Add trigger"], [], id="neither-is-said-at-once"),
+    pytest.param({**_OPEN, "trigger": _TIME},
+                 ["when_it_comes_up takes no trigger", "choose_moment"], ["Use a time or"],
+                 id="a-trigger-that-its-delivery-does-not-take"),
+    pytest.param({**_OPEN, "deadline": "soon"},
+                 ["Write the time as an ISO 8601"], ["Add deadline"], id="a-badly-written-one"),
+])
+async def test_a_refusal_names_what_is_still_missing(operation, says, never, tool_and_admission):
+    tool, _admission = tool_and_admission
+    with act_pass(ActAuthority(_CONTEXT.unit, pass_context=_CONTEXT), shown=frozenset()):
+        result = await tool([operation])
+    note = result["operations"][0]["note"]
+    assert [part for part in says if part not in note] == []
+    assert [part for part in never if part in note] == []

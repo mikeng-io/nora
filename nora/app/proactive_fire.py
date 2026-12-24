@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
@@ -34,6 +35,7 @@ from nora.engagement.stages import deliver, invoke
 from nora.memory import (
     RECHECK_UNAVAILABLE,
     STOPPED,
+    WITNESS_GONE,
     ActAuthority,
     ActEnvelope,
     ActRefused,
@@ -42,7 +44,9 @@ from nora.memory import (
     ProactiveClaim,
     ProactiveInput,
     ReadingRoom,
+    Unfinished,
     act_pass,
+    pass_shown,
     record_pass_failure,
     record_pass_lost_tools,
     seed_pass_shown,
@@ -72,7 +76,13 @@ class DeliveryRecheck(Protocol):
 
 class _PassView(Protocol):
     @property
+    def status(self) -> str: ...
+
+    @property
     def intention_visible(self) -> bool: ...
+
+    @property
+    def witness_gone(self) -> bool: ...
 
     @property
     def shown(self) -> frozenset[str]: ...
@@ -80,11 +90,15 @@ class _PassView(Protocol):
     def render(self) -> str: ...
 
 
-class _Assembler(Protocol):
+class FireAssembler(Protocol):
     async def assemble(
         self, pass_name: Literal["proactive"], data: ProactiveInput,
         floor: Sequence[ContextBlock], scope: PassScope, now: datetime,
     ) -> _PassView: ...
+
+    async def still_visible(
+        self, ids: Iterable[str], scope: PassScope, now: datetime,
+    ) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,10 +134,19 @@ class FireAgent:
     wait_for: Callable[..., Any] = asyncio.wait_for
 
 
+@dataclass(slots=True)
+class _Ending:
+    """What a turn leaves to its settlement, however it ends."""
+
+    lost: int = 0  # tool records lost whose marker the pass could not store
+    held: bool = False  # held back: this room may not be shown it now
+
+
 class _ReplyAdmission:
     def __init__(
         self, recheck: DeliveryRecheck, acts: ActEnvelope, authority: ActAuthority,
         target: ConversationTarget, clock: Callable[[], datetime], occurrence: str,
+        still_shown: Callable[[], Awaitable[bool]],
     ) -> None:
         self._recheck = recheck
         self._acts = acts
@@ -131,7 +154,9 @@ class _ReplyAdmission:
         self._destination = room_key(target.platform, target.conversation_id)
         self._clock = clock
         self._occurrence = occurrence
+        self._still_shown = still_shown
         self.withheld = False
+        self.held = False  # withheld because the room changed: the occurrence waits
         self._stopped = False
 
     async def allowed(self) -> bool:
@@ -147,7 +172,11 @@ class _ReplyAdmission:
             intention, self._destination, self._clock(), occurrence=self._occurrence,
         )
         if result.status == "deliver":
-            return True
+            if await self._still_shown():
+                return True
+            log.info("Proactive send held back: its room changed while it was written")
+            self.withheld = self.held = True
+            return False
         if result.status == "unavailable":
             await self._acts.record_silence(
                 self._authority, reason=RECHECK_UNAVAILABLE, recheck_reason=result.reason,
@@ -163,7 +192,7 @@ class _ReplyAdmission:
 
 class ProactiveFire:
     def __init__(
-        self, room: FireRoom, agent: FireAgent, assembler: _Assembler, claims: ClaimStore,
+        self, room: FireRoom, agent: FireAgent, assembler: FireAssembler, claims: ClaimStore,
         acts: ActEnvelope, recheck: DeliveryRecheck,
         clock: Callable[[], datetime],
     ) -> None:
@@ -177,12 +206,16 @@ class ProactiveFire:
 
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None:
         agent = self._agent
+        unfinished: Unfinished = "failed"
         if target is None:
             try:
                 unit_authority = self._authority(claim, None, "")
                 await self._acts.record_silence(unit_authority, reason="no_destination")
+            except asyncio.CancelledError:
+                unfinished = "stopped"
+                raise
             finally:
-                await self._claims.settle(claim, self._clock())
+                await self._claims.settle(claim, self._clock(), unfinished=unfinished)
             return
         bind_tag_id(claim.pass_id)
         try:
@@ -193,7 +226,7 @@ class ProactiveFire:
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")
-                lost = [0]  # tool records lost whose marker the pass could not store
+                ending = _Ending()
                 try:
                     async with agent.timeout(agent.timeout_seconds):
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
@@ -201,19 +234,28 @@ class ProactiveFire:
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
-                        await self._turn(claim, ctx, authority, doctrine, adapter, identity, lost)
+                        await self._turn(
+                            claim, ctx, authority, doctrine, adapter, identity, ending,
+                        )
                 except TimeoutError:
                     await self._acts.record_failure(authority, "timeout")
                     raise
+                except asyncio.CancelledError:
+                    unfinished = "stopped"  # The process ended the turn, as a crash would.
+                    raise
                 finally:
-                    unmarked = await self._mark_lost(authority, lost[0])
+                    if ending.held and unfinished == "failed":
+                        unfinished = "held"
+                    unmarked = await self._mark_lost(authority, ending.lost)
                     settled = await agent.wait_for(
                         self._claims.settle(
                             claim, self._clock(), lost=unmarked, room=authority.room,
+                            unfinished=unfinished,
                         ),
                         timeout=agent.timeout_seconds,
                     )
-                    annotate(**{"nora.outcome": settled or "unavailable"})
+                    held = unfinished == "held" and settled == "released"
+                    annotate(**{"nora.outcome": "held" if held else settled or "unavailable"})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
@@ -281,7 +323,7 @@ class ProactiveFire:
     async def _turn(
         self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
         doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
-        lost: list[int],
+        ending: _Ending,
     ) -> None:
         agent, room = self._agent, self._room
         registry, message = agent.registry, ctx.message
@@ -313,6 +355,9 @@ class ProactiveFire:
             raise RuntimeError("a due reply requires a durable act envelope")
         admission = _ReplyAdmission(
             self._recheck, self._acts, authority, target, self._clock, claim.due.occurrence,
+            partial(
+                self._still_shown, target, destination_room, destination_room.asked, scope, live,
+            ),
         )
         with act_pass(authority, self._acts):
             try:
@@ -356,7 +401,14 @@ class ProactiveFire:
                     ), floor, scope, now,
                 )
                 if not assembled.intention_visible:
-                    raise LookupError("Due intention or trigger is unavailable in this scope")
+                    if assembled.witness_gone:  # A later item makes it due again.
+                        await self._acts.record_silence(authority, reason=WITNESS_GONE)
+                        return
+                    if assembled.status == "unavailable":
+                        raise LookupError("Due intention or trigger could not be read")
+                    log.info("Proactive occurrence held back: its room may not be shown it now")
+                    ending.held = True
+                    return
                 seed_pass_shown(assembled.shown)
                 prompt = assembled.render()
                 ok, _, reason, _, trace = await invoke.run(
@@ -379,7 +431,29 @@ class ProactiveFire:
                     if not handle.deliverer.called:
                         agent.metrics.inc("nora_proactive_silence_total", platform=platform)
             finally:
-                lost[0] = await record_pass_lost_tools()
+                ending.held = ending.held or admission.held
+                ending.lost = await record_pass_lost_tools()
+
+    async def _still_shown(
+        self, target: ConversationTarget, room: Room, asked: int, scope: PassScope,
+        before: LiveRoom,
+    ) -> bool:
+        """Whether who is in the room now may be shown all that the turn was shown."""
+        try:
+            live = await self._live_room(target, room.unread())
+            if live == before:
+                return True
+            shown = pass_shown()
+            joined = live.person_ids - before.person_ids or live.unnamed > before.unnamed
+            # What a tool answered for those who were here, as a location, cannot be asked again.
+            if not live.available or not shown or (joined and room.asked > asked):
+                return False
+            return await self._assembler.still_visible(
+                shown, replace(scope, room=replace(scope.room, live=live)), self._clock(),
+            )
+        except Exception as error:  # noqa: BLE001 - a look that fails lets nothing out
+            log.error("Room look before a proactive send failed (%s)", type(error).__name__)
+            return False
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":

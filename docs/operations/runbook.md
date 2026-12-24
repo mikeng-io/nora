@@ -53,8 +53,12 @@ To tell "quiet" from "broken":
    `graph_stimulus_claim`. A busy room leaves its due occurrence available for
    the next poll. Inspect due occurrences and their proactive claim state to
    distinguish a backlog from a completed turn. A rise in
-   `nora_proactive_stimulus_parked_total` reports occurrences parked after
-   repeated unavailable delivery rechecks.
+   `nora_proactive_stimulus_parked_total` reports occurrences parked at
+   their tenth failed pass, about nine hours after they were due. Until then a
+   failed one rests twice as long after each try and is not a backlog. One held
+   back by who is in the room is no failure: it is looked at every five minutes
+   and never parked, and the `pass_id` of its claim begins with `held:`. `stopped:` marks
+   one whose process ended in the turn; it counts nothing and is tried at once.
 
    ```bash
    curl -s http://127.0.0.1:9100/metrics \

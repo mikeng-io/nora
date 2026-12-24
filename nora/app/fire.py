@@ -25,7 +25,7 @@ from nora.agent.lineage import (
     LineagePolicy,
 )
 from nora.agent.outbound import OutboundComposer
-from nora.agent.prefill import engagement_floor
+from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.relay import failed_as
 from nora.agent.room import Room
@@ -572,7 +572,7 @@ class FirePath:
                 budgets=self._registry.budgets(),
                 terminal=self._registry.terminal_tools(), metrics=self._metrics,
                 param_names=self._registry.tool_param_names(),
-                audience=audience,
+                audience=audience, here=shown_room(ctx),
                 intent=occasion.intent,
                 cacheable_tools=self._registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,

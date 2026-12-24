@@ -13,7 +13,10 @@ from pathlib import Path
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
-from nora.config import Config, ConfigError, load
+from nora.config import Config, ConfigError, DreamerConfig, load
+
+#: The tree the running service resolves its config file's relative folders in.
+_INSTALLED = Path(__file__).resolve().parents[2]
 
 # ── deferred imports (circular-import break) ───────────────────────────────
 
@@ -236,13 +239,26 @@ def _cmd_unset(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_instruction_folders(path: Path, cfg: Config) -> None:
+    """Refuse an instruction folder that startup would not find."""
+    # A deploy validates a copy of the file outside the installed tree, so a folder also counts
+    # where it would be with the file in its installed place.
+    source = path.expanduser().read_bytes()
+    installed = load(_INSTALLED / path.name, require_secrets=False, source=source)
+    for key, default, here, there in (
+        ("[doctrine] dir", "nora/doctrine", cfg.doctrine.dir, installed.doctrine.dir),
+        ("[dreamer] dir", DreamerConfig.model_fields["dir"].default,
+         cfg.dreamer.dir, installed.dreamer.dir),
+    ):
+        if not here.is_dir() and not there.is_dir():
+            raise _cli_error(
+                f"{key}: this version has no folder {there} (the default is \"{default}\")"
+            )
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
-    _load_config(args)
     path = Path(args.config)
-    try:
-        load(path, require_secrets=False)
-    except ConfigError as exc:
-        raise _cli_error(str(exc)) from exc
+    _check_instruction_folders(path, _load_config(args))
     print(f"ok — {path} is valid")
     return 0
 

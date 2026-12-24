@@ -32,6 +32,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_DEED,
+    GRAPH_STIMULUS_CLAIM,
     INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
@@ -98,7 +99,7 @@ class ScriptedRunner:
 
 def setup(
     scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
-    roster=None, circles=(), defer_tools=False, documents=None, index=None,
+    roster=None, circles=(), defer_tools=False, documents=None, index=None, fire_timeout=None,
 ):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
@@ -108,11 +109,12 @@ def setup(
         runner.settlement_waits = getattr(runner, "settlement_waits", 0) + 1
         return await awaitable
 
+    clock = now if callable(now) else lambda: now
     rooms = tuple(replace(room, proactive=proactive) for room in scenario.policy.rooms())
     policy = Policy(rooms, _by_id={(room.platform, address): room
                                   for room in rooms for address in room.ids})
     scenario = replace(scenario, policy=policy)
-    services, act_store = wiring(scenario, clock=lambda: now)
+    services, act_store = wiring(scenario, clock=clock)
     acts = ActEnvelope(act_store)
     scope = RegistrationScope(scenario.policy, scenario.persons)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
@@ -136,16 +138,23 @@ def setup(
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
         "fixture-canary", "Nora", 16, {}, defer_tools, 4, metrics, services.revisions, None, None,
-        timeout=unbounded_timeout, wait_for=immediate_wait_for,
+        timeout=fire_timeout or unbounded_timeout, wait_for=immediate_wait_for,
     )
     assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
     turn = ProactiveFire(room, agent, assembler, claims, acts,
-                         wire.delivery_arbitration(scenario.engine, policy), lambda: now)
+                         wire.delivery_arbitration(scenario.engine, policy), clock)
     landing = ProactiveLanding(scenario.policy, access, {sender.platform})
     shared_slots = slots() if room_slots is None else room_slots
-    poller = ProactivePoller(claims, shared_slots, landing, turn, lambda: now,
+    poller = ProactivePoller(claims, shared_slots, landing, turn, clock,
                              tick_seconds=1, timeout_seconds=4)
     return poller, sender, services
+
+
+async def _rested(scenario):
+    """End the rest of a failed reminder; the clock, and so what the turn is shown, stays."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).values(
+            settled=GRAPH_STIMULUS_CLAIM.c.settled - timedelta(days=1)))
 
 
 async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario):
@@ -161,6 +170,7 @@ async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario)
     runner = RetryOnce(())
     poller, _, _ = setup(scenario, runner, defer_tools=True)
     await poller.poll()
+    await _rested(scenario)
     await poller.poll()
 
     first, second = runner.calls
@@ -533,9 +543,11 @@ async def test_a_post_withdrawn_after_it_fired_reaches_neither_the_model_nor_the
             await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
                 network="instagram", item_id="post", source_state="gone", recorded_at=DUE))
     runner = ScriptedRunner((_SEND,))
-    poller, sender, _ = setup(scenario, runner)
+    scenario, roster = _group_with_roster(scenario, (PERSON,))
+    poller, sender, _ = setup(scenario, runner, roster=roster)
     await poller.poll()
     assert (len(runner.calls), len(sender.sent)) == ((0, 0) if withdrawn else (1, 1))
+    assert [row["state"] for row in await claim_rows(scenario)] == ["closed"]
     assert withdrawn or "Generated social item" in runner.calls[0]["tag_message"]
 
 
@@ -610,6 +622,7 @@ async def test_a_released_recheck_can_deliver_once_on_a_later_poll(scenario):
     [first] = await claim_rows(scenario)
     assert sender.sent == []
 
+    await _rested(scenario)
     await worker.poll()
     [closed] = await claim_rows(scenario)
     assert (closed["state"], closed["attempts"]) == ("closed", 1)
@@ -617,21 +630,6 @@ async def test_a_released_recheck_can_deliver_once_on_a_later_poll(scenario):
     await worker.poll()
     assert len(runner.calls) == 2 and len(sender.sent) == 1
     assert await claim_rows(scenario) == [closed]
-
-
-async def test_three_unavailable_rechecks_park_the_claim(scenario):
-    await seed_due(scenario)
-    runner = ScriptedRunner((_SEND,), (_SEND,), (_SEND,))
-    worker, sender, services = setup(scenario, runner)
-    for attempt, state in enumerate(("released", "released", "parked"), 1):
-        await _unavailable_poll(scenario, worker)
-        [claim] = await claim_rows(scenario)
-        assert (claim["state"], claim["attempts"]) == (state, attempt)
-    await worker.poll()
-
-    assert len(runner.calls) == 3 and sender.sent == []
-    assert await claim_rows(scenario) == [claim]
-    assert services.metrics.get("nora_proactive_stimulus_parked_total") == 1
 
 
 async def test_restart_recovery_releases_an_incomplete_recheck_without_counting_it(scenario):

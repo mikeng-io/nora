@@ -78,6 +78,7 @@ class AnchorRead:
     whole_unit: bool = False
     standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
     standing_cut: bool = False  # that read had more rows than it kept
+    witness_gone: bool = False  # the row that made it due is gone, not only hidden here
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
@@ -93,6 +94,7 @@ class _Seeds:
     required_since: datetime | None = None
     partial: str | None = None
     gathering_triggers: tuple[tuple[str, int], ...] = ()
+    unshown_witness: str | None = None
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
@@ -134,6 +136,23 @@ class SqlPassAnchors:
             anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical, kind)
         return room, dm_rooms, anchors
 
+    async def still_visible(
+        self, ids: tuple[str, ...], unit: str, room: ReadingRoom, now: datetime,
+    ) -> bool:
+        """Whether `room` may be shown each of these rows, or nobody may any more."""
+        time, reading = GraphReadTime(now), replace(room, expected_unit=unit)
+        async with self._engine.request_snapshot():
+            async with self._engine.open_audience(
+                reading, frozenset(), time, _ANCHOR_BUDGET,
+            ) as read:
+                shown = {row.graph_id for row in await _structure(read, ids)}
+            if not (hidden := tuple(key for key in ids if key not in shown)):
+                return True
+            async with self._engine.open_mechanical(unit, time, _ANCHOR_BUDGET) as read:
+                rows = await _structure(read, hidden)
+        # A row that is not found is not known to be gone.
+        return len(rows) == len(hidden) and all(_gone(row) for row in rows)
+
     async def build(
         self,
         declaration: PassDeclaration,
@@ -151,7 +170,7 @@ class SqlPassAnchors:
         names = {"nora": scope.nora_name}
         dm_rooms: frozenset[str] = frozenset()
         wake_standing: tuple[str, ...] = ()
-        standing_cut = False
+        standing_cut = witness_gone = False
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
@@ -200,6 +219,8 @@ class SqlPassAnchors:
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
             names.update(people)
             names.update(companions)
+            if seeds.unshown_witness is not None:
+                witness_gone = await self._removed(scope.unit, seeds.unshown_witness, time)
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError) as exc:
             return AnchorRead(
                 RetrievalAnchors(),
@@ -249,8 +270,14 @@ class SqlPassAnchors:
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
-            stimulus_heads=seeds.stimulus_heads,
+            witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads,
         )
+
+    async def _removed(self, unit: str, graph_id: str, time: GraphReadTime) -> bool:
+        """Whether nobody may read the row any more, whoever is in the room."""
+        async with self._engine.open_mechanical(unit, time, _ANCHOR_BUDGET) as read:
+            rows = _records(await read.open_rows((graph_id,), projection="structure"))
+        return all(_gone(row) for row in rows)
 
     async def _gathering_seeds(
         self, queries: _AnchorQueries, triggers: tuple[tuple[str, int], ...],
@@ -349,6 +376,8 @@ class _AnchorQueries:
             (str(image.get("origin_room") or self._scope.room),),
             _identities(image),
             required_since=since,
+            unshown_witness=next(iter({*witness} - {
+                entry.graph_id for entry in related if not entry.deleted_source}), None),
         )
 
     async def wake(self, data: WakeInput) -> _Seeds:
@@ -587,6 +616,17 @@ class _AnchorQueries:
 
 
 _Row = TypeVar("_Row")
+
+
+def _gone(row: GraphRow) -> bool:
+    return row.revoked or row.deleted_source
+
+
+async def _structure(read: SqlGraphRead, ids: tuple[str, ...]) -> tuple[GraphRow, ...]:
+    size = _ANCHOR_BUDGET.anchors
+    pages = (ids[at:at + size] for at in range(0, len(ids), size))
+    return tuple([row for page in pages
+                  for row in _records(await read.open_rows(page, projection="structure"))])
 
 
 def _opened(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:

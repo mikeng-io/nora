@@ -5405,25 +5405,36 @@
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "SqlProactiveClaims.open_claims",
-    "fingerprint": "4e84dae9793226e3d086",
+    "symbol": "SqlProactiveClaims.next_free",
+    "fingerprint": "e75915ea26941453f050",
     "count": 1,
-    "owner": "4a28ac9d1a819f061d73",
+    "owner": "3533511763493c02e345",
     "tables": "graph_stimulus_claim",
     "guard": "excused",
     "excuse": "wake-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads the named unit's proactive claims that are held or were given back unfinished; returns keys and times only."
+    "proof": "Reads when the named unit's oldest held proactive claim was made; returns one time."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "_available",
-    "fingerprint": "1492637f9e13a1eb200a",
+    "symbol": "SqlProactiveClaims.next_free",
+    "fingerprint": "14678823ed7a724f5072",
     "count": 1,
-    "owner": "ecfc7e8e0b9d00c795cd",
+    "owner": "3533511763493c02e345",
+    "tables": "graph_stimulus, intention, graph_stimulus_claim",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Lists due occurrences of open, visible intentions without a proactive claim or with a released one, less a repeating look that has told its person; returns scheduling keys, the delivery room and who is owed."
+    "proof": "Reads when the named unit's resting occurrences may be tried again, from the due list's own read under the same visibility guard; one time leaves the store."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_waiting",
+    "fingerprint": "5742ea5a7d8bdf0d5202",
+    "count": 1,
+    "owner": "6ecdffb63df166a4e61c",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Lists occurrences of open, visible intentions without a proactive claim or with a released one, less a repeating look that has told its person; returns scheduling keys, the delivery room and who is owed."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

@@ -20,8 +20,8 @@ from nora.memory.adapters.ended_parents import held_intentions
 from nora.memory.domain.proactive import (
     RECHECK_UNAVAILABLE,
     DueIntention,
-    OpenClaim,
     ProactiveClaim,
+    Unfinished,
 )
 
 S = GRAPH_STIMULUS.c
@@ -32,7 +32,13 @@ _OUTCOMES = NORA_ACT_OUTCOME.c
 P = NORA_PASS_OUTPUT.c
 KEY = ("unit", "kind", "graph_id", "occurrence")
 _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "proactive")
-_RECHECK_ATTEMPT_LIMIT = 3  # Provisional until there is runtime evidence.
+#: A pass that ends without a reply outcome rests one minute, then twice as long after each
+#: further failure: tries at 0, 1, 3, 7 ... 511 minutes, so an outage of a night loses nothing.
+_FIRST_REST = timedelta(minutes=1)
+_ATTEMPT_LIMIT = 10
+#: What is given back without a failure says why in front of its pass id, `held:` or `stopped:`,
+#: so every process gives it the same rest: this one, or none.
+_HELD_REST = timedelta(minutes=5)
 
 
 def _silence(unit: sa.ColumnElement, pass_id: sa.ColumnElement, reason: sa.ColumnElement):
@@ -63,15 +69,32 @@ def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.Col
     )
 
 
-def _available(now: datetime) -> sa.Select:
+def _waiting() -> sa.Select:
     return (sa.select(S.unit, S.graph_id, S.occurrence, S.eligible_at,
                       _INTENTIONS.origin_room, _INTENTIONS.owed_to, S.source)
             .select_from(GRAPH_STIMULUS.join(
                 INTENTION, (_INTENTIONS.unit == S.unit) & (_INTENTIONS.id == S.graph_id),
             ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
-            .where(S.kind == "intention_due", S.eligible_at <= now, _INTENTIONS.state == "open",
+            .where(S.kind == "intention_due", _INTENTIONS.state == "open",
                    visible_to_reads(INTENTION), sa.or_(C.state.is_(None), C.state == "released"),
                    ~_look_told()))
+
+
+def free_at() -> sa.ColumnElement[datetime]:
+    """When an occurrence may be tried. A stop or a restart counts no failure and asks no rest,
+    since the rest of the failures before it had ended."""
+    rest = sa.literal(_FIRST_REST).op("*", return_type=sa.Interval())(
+        sa.func.power(2, C.attempts - 1))
+    released = C.state == "released"
+    return sa.case(
+        (sa.and_(released, C.pass_id.startswith("held:")), C.settled + _HELD_REST),
+        (sa.and_(released, C.attempts > 0, ~C.pass_id.startswith("stopped:")), C.settled + rest),
+        else_=S.eligible_at,
+    )
+
+
+def _available(now: datetime) -> sa.Select:
+    return _waiting().where(free_at() <= now)
 
 
 class SqlProactiveClaims:
@@ -87,6 +110,7 @@ class SqlProactiveClaims:
                 await _settle_claims(conn, now, sa.tuple_(C.unit, C.pass_id).in_(expired))
 
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]:
+        """What may be tried now. One that failed or was held back is left out while it rests."""
         async with self._engine.connect() as conn:
             rows = await conn.execute(_available(now).order_by(
                 S.eligible_at, S.unit, S.graph_id, S.occurrence,
@@ -95,14 +119,20 @@ class SqlProactiveClaims:
             return tuple(DueIntention(*row) for row in rows
                          if (row.unit, row.graph_id) not in waiting)
 
-    async def open_claims(self, unit: str) -> tuple[OpenClaim, ...]:
-        """The unit's claims that are held now, or that a pass gave back unfinished."""
+    async def next_free(self, unit: str, now: datetime, bound: timedelta) -> datetime | None:
+        """When the first of `unit`'s occurrences that cannot be tried now can be: one that
+        rests, or one whose pass has had it for less than `bound`."""
         async with self._engine.connect() as conn:
-            return tuple(OpenClaim(*row) for row in await conn.execute(sa.select(
-                C.graph_id, C.occurrence, C.claimed,
-                sa.case((C.state == "released", C.settled)),
-            ).where(C.unit == unit, C.kind == "intention_due", C.claimant == "proactive",
-                    C.state.in_(("claimed", "released")))))
+            rows = await conn.execute(_waiting().add_columns(free_at().label("free_at")).where(
+                S.unit == unit, free_at() > now,
+            ))
+            waiting = await held_intentions(conn, unit)
+            times = [row.free_at for row in rows if (row.unit, row.graph_id) not in waiting]
+            claimed = await conn.scalar(sa.select(sa.func.min(C.claimed)).where(
+                C.unit == unit, C.kind == "intention_due", C.claimant == "proactive",
+                C.state == "claimed",
+            ))
+        return min([*times, *([claimed + bound] if claimed else [])], default=None)
 
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None:
         async with self._engine.begin() as conn:
@@ -132,11 +162,13 @@ class SqlProactiveClaims:
 
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
+        unfinished: Unfinished = "failed",
     ) -> str | None:
+        """Settle a pass that ended; `unfinished` is why, should it have left no reply outcome."""
         unmarked = LostRecords(lost, room, claim.due.intention) if lost else None
         async with self._engine.begin() as conn:
             results = await _settle_claims(
-                conn, now, *_claim_key(claim), count_recheck=True, lost=unmarked,
+                conn, now, *_claim_key(claim), unfinished=unfinished, lost=unmarked,
             )
             return results[0][2] if results else None
 
@@ -151,20 +183,19 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count_recheck: bool = False, lost: LostRecords | None = None,
+    unfinished: Unfinished = "stopped", lost: LostRecords | None = None,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
-    attempts: sa.ColumnElement[int] = C.attempts
-    if count_recheck:
-        incomplete = _silence(C.unit, C.pass_id, P.silence_reason == RECHECK_UNAVAILABLE)
-        attempts = C.attempts + sa.case((~recorded & incomplete, 1), else_=0)
+    failed, mark = unfinished == "failed", f"{unfinished}:"
+    attempts = C.attempts + sa.case((~recorded, 1), else_=0) if failed else C.attempts
     updated = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(*where).values(
-        state=sa.case((recorded, "closed"), (attempts >= _RECHECK_ATTEMPT_LIMIT, "parked"),
+        state=sa.case((recorded, "closed"), (attempts >= _ATTEMPT_LIMIT, "parked"),
                       else_="released"),
         attempts=attempts,
         settled=now,
+        pass_id=C.pass_id if failed else sa.case((recorded, C.pass_id), else_=mark + C.pass_id),
     ).returning(C.unit, C.pass_id, C.state))
-    results = [(unit, pass_id, state) for unit, pass_id, state in updated]
+    results = [(unit, pass_id.removeprefix(mark), state) for unit, pass_id, state in updated]
     for unit, pass_id, _ in results:
         if lost:
             # Folding now would publish a whole-looking deed; recovery marks it first.

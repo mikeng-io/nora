@@ -9,7 +9,7 @@ import pytest
 
 from nora.agent.guards import Deliverer
 from nora.domain.models import DeliveryStatus
-from nora.domain.ports import OutboundQuote
+from nora.domain.ports import OutboundQuote, SendResult
 from nora.memory import STOPPED, ActRefused
 from nora.testing import FakeRecordStore
 from tests.unit.test_poll_tools import _Bridge, _call, _deliverer, _tools
@@ -60,3 +60,28 @@ async def test_a_vote_or_poll_of_a_stopped_matter_says_who_ended_it(doctrine):
     answer = await _call(_tools(deliverer), "poll_create", question="Who comes?",
                          options=["Me", "Not me"])
     assert answer["status"] == "held_for_review" and "stopped the matter" in answer["note"]
+
+
+class _Answers(_Bridge):
+    async def send(self, **_kw: Any) -> SendResult:
+        return self.result
+
+
+@pytest.mark.parametrize(("result", "status", "told"), [
+    pytest.param(SendResult(ok=False), "unavailable", "do not reword it", id="the-app-refused-it"),
+    # Held ends her turn, so no second answer can stand beside one that arrived.
+    pytest.param(SendResult(ok=False, uncertain=True), "held_for_review",
+                 "may or may not have reached the room", id="it-may-have-arrived"),
+])
+async def test_a_message_that_did_not_surely_go_is_no_guards_refusal(
+    doctrine, result, status, told,
+):
+    tools = _tools(_deliverer(doctrine, _Answers(result)))
+    answer = await _call(tools, "message_send", text="Dinner is at seven")
+    assert answer["status"] == status and told in answer["note"]
+
+
+async def test_words_a_guard_stopped_are_still_said_to_be_the_reason(doctrine):
+    tools = _tools(_deliverer(doctrine, _Answers()))
+    answer = await _call(tools, "message_send", text="CANARY-1")
+    assert answer["status"] == "refused" and "guard blocked" in answer["note"]

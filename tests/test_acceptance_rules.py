@@ -83,7 +83,7 @@ RULE_TESTS = {
     "R-190": "test_two_processes_never_reflect_on_one_unit_at_once",
     "R-191": "test_one_identity_sent_to_two_processes_is_never_new_twice",
     "R-192": "test_every_write_of_work_sends_a_nudge_or_says_why_not",
-    "R-193": "test_reminders_that_keep_failing_are_retried_when_the_loop_would_by_itself",
+    "R-193": "test_a_failing_reminder_is_tried_when_its_rest_ends_and_no_nudge_makes_it_sooner",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

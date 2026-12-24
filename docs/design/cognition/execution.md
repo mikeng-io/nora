@@ -203,6 +203,8 @@ writes are admitted to the copy as usual; outside the graph it holds only the
   wake goes on with the rest.
 - Input that repeatedly cannot be processed is parked for the operator, never
   silently consumed. An outage never deletes human input.
+- A failed proactive pass rests longer after each failure, so an outage
+  of a night parks no reminder.
 
 ## Tracing
 

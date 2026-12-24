@@ -51,6 +51,29 @@ def _message_budget_key(tool_input: Mapping[str, Any]) -> str:
     return "message_send"
 
 
+#: What a tool's own answer says when the call did nothing.
+_FAILED = frozenset(
+    {"refused", "bad_arguments", "unavailable", "failed", "error", "nothing_found"})
+
+_FAILED_TWICE = (
+    "This same call has now given you nothing twice, in the same way. Do something else, or say "
+    "what you could not do or find."
+)
+
+
+def _failure(result: Any) -> tuple[str, str] | None:
+    """How a call that did nothing answered, status and text, or None for any other."""
+    try:
+        text = result["content"][0]["text"]
+        if result.get("status") == "error":
+            return "error", str(text)
+        payload = json.loads(text)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    status = payload.get("status") if isinstance(payload, dict) else None
+    return (status, text) if status in _FAILED else None
+
+
 def _list_tool_names(names: Any) -> str:
     """Sort names for deterministic unknown-tool guidance."""
     ordered = sorted(names)
@@ -180,8 +203,15 @@ class ReplyGuard(HookProvider):
         self, *, conversation_id: str, budgets: Mapping[str, int],
         terminal: Collection[str], deliverer=None, metrics: Metrics,
         forced_first_tool: str | None = None,
-        param_names: Mapping[str, frozenset[str]] | None = None,
+        param_names: Mapping[str, frozenset[str]] | None = None, here: str | None = None,
+        gives_up: bool = False,
     ) -> None:
+        self._here, self._gives_up = here, gives_up
+        # Each failed call with its answer: how often it came, and after which model call last.
+        self._failures: dict[str, tuple[int, int]] = {}
+        self._stuck = False
+        # The turn was ended over one call that kept failing. Its answer is still owed.
+        self.gave_up = False
         self._conversation_id = conversation_id
         self._budgets = dict(budgets)
         self._terminal = frozenset(terminal)
@@ -397,6 +427,10 @@ class ReplyGuard(HookProvider):
             # Mark cancellation so recovery cannot deliver the SDK's synthetic assistant text.
             self.cancelled_model_call = True
             return
+        if self._stuck and not self.gave_up:
+            self.gave_up = self.cancelled_model_call = True
+            event.cancel = self._veto("same-failure", "One call failed three times the same way.")
+            return
         model = getattr(getattr(event, "agent", None), "model", None)
         # A real call from here on. Set before the `_spoke` return so a relaxed
         # call is counted like any other.
@@ -439,6 +473,11 @@ class ReplyGuard(HookProvider):
             tool_input = tool_use.get("input") or {}
             if not name:
                 return
+            if (name == "message_send" and self._here is not None
+                    and tool_input.get("room") == self._here):
+                # Her own room by its id is the same as none, for everything that reads the call.
+                tool_input = {key: tool_input[key] for key in tool_input if key != "room"}
+                event.tool_use = {**tool_use, "input": tool_input}
             message = self.evaluate(name, tool_input)
             if message:
                 event.cancel_tool = message
@@ -448,6 +487,28 @@ class ReplyGuard(HookProvider):
             self.reserve(key, ref=str(tool_use.get("toolUseId") or ""))
         except Exception:
             log.exception("ReplyGuard._before_tool raised; allowing the call")
+
+    def loop_ended(self) -> None:
+        """The next model call is the draft that answers for the loop, and is not cancelled."""
+        self._stuck = False
+
+    def _count_failure(self, event: Any, name: str, tool_input: Any) -> None:
+        """Say so when a call has failed twice alike; the third time an answering turn ends."""
+        result = getattr(event, "result", None)
+        failure = _failure(result)
+        if result is None or failure is None:
+            return
+        # A message no guard blocked fails the same way in any words: only where it goes counts.
+        unsent = name == "message_send" and failure[0] == "unavailable"
+        said = tool_input.get("room") if unsent else tool_input
+        key = json.dumps([name, said, failure], sort_keys=True, default=str)
+        times, after = self._failures.get(key, (0, 0))
+        if times and after == self._model_calls:
+            return                           # side by side: no answer was seen in between
+        self._failures[key] = (times + 1, self._model_calls)
+        if times == 1:
+            event.result = {**result, "content": [*result["content"], {"text": _FAILED_TWICE}]}
+        self._stuck |= self._gives_up and times >= 2
 
     def _after_tool(self, event) -> None:
         """Release on every exit, then charge only calls that actually ran."""
@@ -460,6 +521,7 @@ class ReplyGuard(HookProvider):
             tool_input = tool_use.get("input") or {}
             key = _message_budget_key(tool_input) if name == "message_send" else name
             self.release(key, ref=str(tool_use.get("toolUseId") or ""))
+            self._count_failure(event, name, tool_input)
             if getattr(event, "exception", None) is not None:
                 return                       # a failed call does not consume budget
             # Only cancel_message distinguishes a veto with no exception. Do not spend the terminal

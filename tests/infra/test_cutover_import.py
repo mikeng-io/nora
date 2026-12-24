@@ -490,7 +490,8 @@ async def test_import_graph_refuses_unworked_stimuli_with_counts_and_no_content(
     assert err.code == "unworked_stimuli"
     assert f"{UNIT_A}:2026-06=1(actionable=1,revoked=0,suppressed=0)" in err.details
     assert f"{UNIT_A}:2026-07=1(actionable=1,revoked=0,suppressed=0)" in err.details
-    assert f"{UNIT_B}:2026-06=1(actionable=1,revoked=0,suppressed=0)" in err.details
+    # A feed check wakes nothing, with or without an event kind.
+    assert f"{UNIT_B}:2026-06=1(actionable=0,revoked=0,suppressed=1)" in err.details
     rendered = f"{err} {' '.join(err.details)}"
     assert "Shared production message" not in rendered
     assert "Expired in production" not in rendered
@@ -510,7 +511,7 @@ async def test_import_graph_accepts_explicit_ruling_for_unworked_stimuli(cutover
     assert report.unworked_stimuli == (
         UnworkedStimulusCount(UNIT_A, "2026-06", 1),
         UnworkedStimulusCount(UNIT_A, "2026-07", 1),
-        UnworkedStimulusCount(UNIT_B, "2026-06", 1),
+        UnworkedStimulusCount(UNIT_B, "2026-06", 1, suppressed=1),
     )
     assert report.rule_counts["copy"].copied > 0
 
