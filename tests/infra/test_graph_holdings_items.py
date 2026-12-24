@@ -105,7 +105,8 @@ async def social_on(door: Door, *people: str) -> None:
 
 
 async def every_form(door: Door, scenario: Any) -> dict[str, str]:
-    """One visible row of every form, each a minute apart, and a claim citing the message."""
+    """One visible row of every form that says something, each a minute apart, a message that was
+    taken back, and a claim citing the message."""
     await social_on(door, A)
     native = await message(scenario, "item:message", at=ago(minutes=10))
     nora = await message(scenario, "item:nora-message", "Nora's words", person=None,
@@ -117,7 +118,6 @@ async def every_form(door: Door, scenario: Any) -> dict[str, str]:
             "edit": await touch(scenario, "message_edit", "item:edit", native,
                                 body="words as they stand now", at=ago(minutes=14))}
     gone = await message(scenario, "item:gone", "words taken back", at=ago(minutes=15))
-    keys["removed"] = "item:gone"
     keys["removal"] = await touch(scenario, "message_delete", "item:removal", gone,
                                   at=ago(minutes=16))
     keys["page"] = await row(scenario, "fetched_pages", "item:page", at=ago(minutes=17),
@@ -133,13 +133,15 @@ async def every_form(door: Door, scenario: Any) -> dict[str, str]:
                                at=ago(minutes=19), people=(A,), contract=1,
                                source_kind="pin", event_id="event-1", source_digest="digest-1",
                                platform="signal", account_key="account", conversation_id=ROOM,
-                               object_ref="pin-1", operation="create", actor_status="known",
+                               object_ref="pin-1", operation="add", actor_status="known",
+                               target_message_id=native,
                                received_ms=0, time_quality="bridge_local", payload={},
                                coverage={})
     keys["exchange"] = await row(scenario, "graph_exchange", "aggregate:exchange",
                                  at=ago(minutes=20), people=(A,), platform="signal",
                                  conversation_id=ROOM, first_ts=0, first_id=native, last_ts=0,
-                                 last_id=native, text="A: words said", members=["item:message"])
+                                 last_id=native, text="A: words said",
+                                 members=["item:message", "item:nora-message"])
     async with scenario.engine.begin() as conn:
         build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
             code_version="fixture", params_sha256="fixture", status="current",
@@ -151,11 +153,13 @@ async def every_form(door: Door, scenario: Any) -> dict[str, str]:
                               follows=0, responders=[A], named_persons=[], outcome="responded")
     keys["object"] = await row(scenario, "platform_object_state", "aggregate:object",
                                at=ago(minutes=22), platform="signal", account_key="account",
-                               conversation_id=ROOM, source_kind="pin", object_ref="pin-1",
-                               source_state={}, coverage={}, ordering="arrival")
+                               conversation_id=ROOM, source_kind="poll", object_ref="poll-1",
+                               source_state={"question": "Which day?"}, coverage={},
+                               ordering="arrival")
     keys["claim"] = await claim(scenario, "claim:cites", at=ago(minutes=5))
     await edge(scenario, keys["claim"], "item:message", "cites")
     await edge(scenario, keys["exchange"], "item:message", "cites")
+    await edge(scenario, keys["exchange"], "item:nora-message", "cites")
     return keys
 
 
@@ -177,7 +181,6 @@ async def test_every_form_answers_as_the_table_says(door, scenario):
         "media": ("item", "media", A, [A], group, None, "not_sent"),
         "reaction": ("item", "reaction", B, [B], group, None, "not_sent"),
         "edit": ("item", "edit", A, [A], group, None, "not_sent"),
-        "removed": ("item", "message", A, [A], group, None, "not_sent"),
         "removal": ("item", "removal", A, [A], group, None, "not_sent"),
         "page": ("item", "page", "nora", [], group, None, "not_sent"),
         "post": ("item", "post", A, [A], None, None, "not_sent"),
@@ -188,11 +191,12 @@ async def test_every_form_answers_as_the_table_says(door, scenario):
         "claim": ("claim", "situation", None, [], group, "current", "not_sent"),
     }
     assert [item["id"] for item in page["items"]] == [keys[name] for name in (
-        "claim", "message", "nora", "media", "reaction", "edit", "removed", "removal", "page",
-        "post", "change", "exchange", "count", "object")]
+        "claim", "message", "nora", "media", "reaction", "edit", "removal", "page", "post",
+         "change", "exchange", "count", "object")]
     assert by_id[keys["message"]]["at"] == _iso(ago(minutes=10))
     assert by_id[keys["claim"]]["lines"] == [{"type": "cites", "to": keys["message"]}]
-    assert by_id[keys["exchange"]]["lines"] == [{"type": "cites", "to": keys["message"]}]
+    assert by_id[keys["exchange"]]["lines"] == [
+        {"type": "cites", "to": keys[name]} for name in ("message", "nora")]
     assert all(item["text"] is None for item in page["items"])
     words = await door.payload(ids=",".join(keys.values()))
     text = {item["id"]: (item["words"], item["text"]) for item in words["items"]}
@@ -200,11 +204,24 @@ async def test_every_form_answers_as_the_table_says(door, scenario):
         keys["message"]: ("sent", "words as they stand now"),
         keys["nora"]: ("sent", "Nora's words"),
         keys["media"]: ("sent", f"a picture: {keys['media']}"),
-        keys["removed"]: ("none", None),
-        keys["exchange"]: ("none", None),
+        keys["removal"]: ("none", None),
+        keys["page"]: ("sent", "example.test/a"),
+        keys["post"]: ("sent", "a caption"),
+        keys["object"]: ("sent", "Which day?"),
+        keys["count"]: ("sent", "Nora's words"),
         keys["claim"]: ("sent", f"{SENTENCE}: {keys['claim']}"),
-        **{keys[name]: ("none", None) for name in (
-            "reaction", "edit", "removal", "page", "post", "change", "count", "object")},
+        **{keys[name]: ("sent", "words as they stand now") for name in (
+            "reaction", "edit", "change", "exchange")},
+    }
+    told = {item["id"]: {name: item[name] for name in (
+        "of", "emoji", "what", "replies", "reactions") if item[name] is not None}
+        for item in words["items"]}
+    assert {name: told[key] for name, key in keys.items() if told[key]} == {
+        "reaction": {"of": keys["message"], "emoji": "+1"},
+        "edit": {"of": keys["message"]},
+        "change": {"of": keys["message"], "what": "pinned"},
+        "count": {"of": keys["nora"], "replies": 1, "reactions": 1},
+        "object": {"what": "poll"},
     }
     detail = await door.payload(f"/{keys['message']}")
     assert (detail["text"], detail["thread"], detail["lines"]) == (
@@ -237,7 +254,7 @@ async def _hidden_items(scenario: Any, visible: str) -> None:
                await row(scenario, "graph_exchange", "aggregate:b-direct", room=DM_B,
                          people=(B,), platform="signal", conversation_id=DM_B, first_ts=0,
                          first_id=direct, last_ts=0, last_id=direct, text="B: direct words",
-                         members=["item:b-direct"])]
+                         members=["item:b-direct", "item:b-direct-media"])]
     await forget(scenario, "item:forgotten")
     for target in hidden:
         await edge(scenario, visible, target, "cites")
@@ -275,10 +292,11 @@ async def test_a_direct_rooms_words_stay_in_it_for_its_holder_alone(door, scenar
     asked = ("item:a-direct", "item:a-direct-media", "item:a-direct-reaction", shared)
     assert listed == dict.fromkeys(asked, ("not_sent", None, None))
     words = await door.payload(ids=",".join(asked))
-    # A reaction has no words to keep in the room: `none`, never `direct_room`.
+    # What was reacted to, and with what, was said in that room too.
+    assert all(item["emoji"] is None for item in words["items"])
     assert {item["id"]: (item["words"], item["text"]) for item in words["items"]} == {
         "item:a-direct": ("direct_room", None), "item:a-direct-media": ("direct_room", None),
-        "item:a-direct-reaction": ("none", None), shared: ("sent", f"{SENTENCE}: {shared}")}
+        "item:a-direct-reaction": ("direct_room", None), shared: ("sent", f"{SENTENCE}: {shared}")}
     detail = await door.payload("/item:a-direct")
     assert (detail["words"], detail["text"], detail["by"]) == ("direct_room", None, A)
     _, body = await door.get("/item:a-direct", viewer=B)
@@ -291,7 +309,9 @@ async def test_a_direct_rooms_words_stay_in_it_for_its_holder_alone(door, scenar
     assert body["outcome"] == "nothing_found"
 
 
-async def test_an_edit_shows_present_words_a_removal_none_and_forgetting_no_row(door, scenario):
+async def test_an_edit_shows_present_words_and_what_was_removed_or_forgotten_is_no_row(
+    door, scenario,
+):
     """Done when 7."""
     edited = await message(scenario, "item:edited", "first words", at=ago(minutes=3))
     await touch(scenario, "message_edit", "item:edited-edit", edited, body="present words",
@@ -304,10 +324,10 @@ async def test_an_edit_shows_present_words_a_removal_none_and_forgetting_no_row(
     words = await door.payload(
         ids="item:edited,item:removed,item:removed-media,item:forgotten-message")
     assert [(item["id"], item["words"], item["text"]) for item in words["items"]] == [
-        ("item:edited", "sent", "present words"), ("item:removed", "none", None),
-        ("item:removed-media", "none", None)]
+        ("item:edited", "sent", "present words")]
     page = await door.payload(until=_iso(NOW))
-    assert "item:forgotten-message" not in {item["id"] for item in page["items"]}
+    assert {item["id"] for item in page["items"]} == {
+        "item:edited", "item:edited-edit", "item:removed-delete"}
 
 
 async def test_a_claims_line_lands_on_a_row_of_the_read_and_one_outside_keeps_its_id(
@@ -419,7 +439,7 @@ async def test_a_walk_returns_every_row_of_every_kind_once_and_slices_add_up(doo
         expected.add(await row(scenario, "graph_exchange", f"aggregate:tie-{n}", at=same,
                                platform="signal", conversation_id=ROOM, first_ts=0,
                                first_id=native, last_ts=0, last_id=native, text="t",
-                               members=[f"item:older-{n}"]))
+                               members=[f"item:older-{n}", f"item:tie-{n}"]))
     seen: list[str] = []
     cursor = None
     while True:

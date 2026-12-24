@@ -73,12 +73,14 @@ async def test_her_undelivered_messages_are_never_walked(door, scenario):
     assert [item["id"] for item in page["items"]] == ["item:older"] and page["complete"]
 
 
-async def test_an_edit_to_no_words_gives_none_never_the_first_words(door, scenario):
+async def test_a_message_edited_to_no_words_is_no_row_and_never_its_first_words(door, scenario):
     native = await message(scenario, "item:emptied", "the first words", at=ago(minutes=3))
     await touch(scenario, "message_edit", "item:emptied-edit", native, body="",
                 at=ago(minutes=2))
-    words = await door.payload(ids="item:emptied")
-    assert [(item["words"], item["text"]) for item in words["items"]] == [("none", None)]
+    _, body = await door.get("/item:emptied")
+    assert body["outcome"] == "nothing_found"
+    page = await door.payload(until=_iso(NOW))
+    assert "item:emptied" not in {item["id"] for item in page["items"]}
 
 
 async def test_an_edit_its_message_cannot_take_gives_no_words(door, scenario):

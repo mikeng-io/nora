@@ -100,6 +100,15 @@ document](conventions.md#versions) holds each one's shape.
   admits it, and a line between two rows only when both ends are admitted: nothing new
   decides who sees a row. What people said in a direct room reaches its holder as a row
   whose words stay in that room, and the answer says so, apart from words not sent.
+- **A holding says something by itself, or it is no row.** One that only holds another is told
+  as that one: a conversation of a single message as the message, and a message that is only a
+  picture as the picture. Lines to it lead there, and its id answers with the other, still
+  admitted by itself. What says nothing, such as a message that was taken back or a count of no
+  answers, is left out; a removal stays, so that a reader knows words it holds are gone. The
+  words of a row about messages, such as a conversation, a reaction or an edit, are read from
+  those messages under the same rule, and a conversation carries the title of the newest live
+  claim about it that the reader may see. What is stored, and what Nora herself reads, is the
+  same as before.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
 - A person's position is returned by one read only, the

@@ -1,0 +1,155 @@
+"""What a member is told of a row the holdings read could send: whether it says anything by
+itself, and the one it is told as, when it only holds that one.
+
+A conversation of a single message is that message, and a message without words that carries a
+picture is that picture. What was taken back says nothing any more, nor does a count of no
+answers. Nothing here decides who sees a row: every row it leads to is admitted like any other.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_EXCHANGE
+from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_time_schema import HOLDING_ITEM_TABLES, row_key
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, METADATA
+from nora.memory.domain.query_engine import GraphRow
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.query_engine_member import _MemberSession
+
+_WORD = r"\S"
+#: The notes of one conversation looked at for its name, newest first.
+NOTES = 8
+
+
+#: A removal says that what was read before no longer stands; a page and a post what they are.
+_ALWAYS = frozenset({"message_delete", "fetched_pages", "social_item"})
+
+
+def _asked(name: str, ids: tuple[str, ...]) -> sa.ColumnElement[Any]:
+    # One array, however many keys: a page's line ends reach thousands.
+    return sa.any_(sa.bindparam(name, list(ids), type_=pg.ARRAY(sa.Text), unique=True))
+
+
+def _stands(message_id: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
+    """Whether the message was not taken back."""
+    d = MESSAGE_DELETE.c
+    return ~sa.exists(sa.select(d.id).where(d.message_id == message_id,
+                                            graph_visible(MESSAGE_DELETE)))
+
+
+def _worded() -> sa.ColumnElement[bool]:
+    """Whether a message has words as it stands now: those of its latest edit, or its own."""
+    e = MESSAGE_EDIT.c
+    latest = sa.select(e.body).where(
+        e.message_id == MESSAGES.c.id, graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
+    ).order_by(e.id.desc()).limit(1).correlate(MESSAGES).scalar_subquery()
+    return sa.func.coalesce(latest, MESSAGES.c.body, "").op("~")(_WORD)
+
+
+def says_something(table: sa.Table) -> sa.ColumnElement[bool]:
+    """Whether a row of `table` says something to whoever reads it alone."""
+    c = table.c
+    if table is MESSAGES:
+        return sa.and_(_worded(), _stands(c.id))
+    if table is GRAPH_EXCHANGE:
+        return sa.func.cardinality(c.members) > 1
+    if table is MESSAGE_EDIT:
+        # Every edit shows the message as it stands now, so the latest says it for all of them.
+        later = MESSAGE_EDIT.alias("later_edit")
+        return sa.and_(_stands(c.message_id), ~sa.exists(sa.select(later.c.id).where(
+            later.c.message_id == c.message_id, later.c.id > c.id)))
+    if table.name == "message_reaction":
+        return sa.and_(c.removed == 0, _stands(c.message_id))
+    if table.name == "media_item":
+        return _stands(c.message_id)
+    if table.name == "rollup_response":
+        return sa.and_(c.replies + c.reactions > 0, _stands(c.message_id))
+    if table.name == "platform_observation":
+        return sa.or_(
+            sa.and_(c.source_kind == "pin", c.operation.in_(("add", "remove")),
+                    c.target_message_id.is_not(None), _stands(c.target_message_id)),
+            sa.and_(c.source_kind == "room", c.operation.in_(("create", "revise")),
+                    c.payload["fields"]["name"].astext.op("~")(_WORD)))
+    if table.name == "platform_object_state":
+        return sa.and_(c.source_kind.in_(("poll", "offer")),
+                       c.source_state["question"].astext.op("~")(_WORD))
+    return sa.true()
+
+
+async def _held_alone(
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...],
+) -> dict[str, str]:
+    e, m, p = GRAPH_EXCHANGE.c, MESSAGES.c, METADATA.tables["media_item"].c
+    alone = sa.select(e.graph_id, e.members[1]).where(
+        e.unit == unit, e.graph_id == _asked("exchanges", ids), e.state == "live",
+        sa.func.cardinality(e.members) == 1)
+    # ponytail: a message of several pictures leads to its first; the others are rows too.
+    picture = sa.select(sa.func.min(p.graph_id)).where(
+        p.message_id == m.id, p.unit == m.unit, p.state == "live",
+    ).correlate(MESSAGES).scalar_subquery()
+    pictured = sa.select(m.graph_id, picture).where(
+        m.unit == unit, m.graph_id == _asked("messages", ids), ~_worded(), _stands(m.id))
+    found = await conn.execute(sa.union_all(alone, pictured))
+    return {key: held for key, held in found if held is not None}
+
+
+async def _silent(conn: AsyncConnection, unit: str, ids: tuple[str, ...]) -> set[str]:
+    tables = [METADATA.tables[name] for name in HOLDING_ITEM_TABLES if name not in _ALWAYS]
+    return set(await conn.scalars(sa.union_all(*(
+        sa.select(row_key(table)).where(
+            table.c.unit == unit, row_key(table) == _asked("rows", ids),
+            sa.not_(sa.func.coalesce(says_something(table), sa.false())))
+        for table in tables
+    ))))
+
+
+async def told_rows(
+    session: _MemberSession, rows: Mapping[str, GraphRow],
+) -> dict[str, GraphRow]:
+    """Each of the admitted `rows` as it is told, by its own id: itself, or the row it only
+    holds where the viewer may see that; one that says nothing is missing."""
+    of = {key: row for key, row in rows.items()
+          if row.kind in ("item", "aggregate") and not row.deleted_source}
+    if not of:
+        return dict(rows)
+    conn, unit = session._conn, session.unit
+    once = await _held_alone(conn, unit, tuple(of))
+    # The one message of a conversation may itself be no more than its picture.
+    twice = await _held_alone(conn, unit, tuple(once.values())) if once else {}
+    heads = {key: (held, twice.get(held)) for key, held in once.items()}
+    unread = tuple({key for pair in heads.values() for key in pair if key and key not in rows})
+    admitted = session._structural_rows(await session._read_structure(unread)) if unread else {}
+    seen = {**rows, **admitted}
+    told = dict(rows)
+    for key, (held, within) in heads.items():
+        found = (seen.get(within) if within else None) or seen.get(held)
+        if found is not None:
+            told[key] = found
+    asked = tuple({row.graph_id for row in told.values() if row.kind in ("item", "aggregate")})
+    silent = await _silent(conn, unit, asked)
+    return {key: row for key, row in told.items() if row.graph_id not in silent}
+
+
+async def note_edge_ids(
+    conn: AsyncConnection, unit: str, targets: tuple[str, ...],
+) -> tuple[str, ...]:
+    """The lines from the newest live claims that rest on or cite each of `targets`, newest
+    first, a few for each."""
+    keys = sa.values(sa.column("dst", sa.Text), name="noted").data([(key,) for key in targets])
+    e, c = EDGE.c, CLAIM.c
+    leading = sa.select(e.id, c.asserted_at).select_from(EDGE.join(
+        CLAIM, sa.and_(c.unit == e.unit, c.id == e.src_id),
+    )).where(
+        e.unit == unit, e.dst_id == keys.c.dst, e.type.in_(("cites", "rests_on")),
+        e.state == "live", c.state == "live",
+    ).order_by(c.asserted_at.desc(), e.id).limit(NOTES).correlate(keys).lateral()
+    return tuple(await conn.scalars(sa.select(leading.c.id).select_from(
+        keys.join(leading, sa.true())).order_by(leading.c.asserted_at.desc(), leading.c.id)))

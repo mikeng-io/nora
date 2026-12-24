@@ -25,6 +25,7 @@ from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
     message_facts,
+    note_ids,
     open_rows_range,
     window_rows,
 )
@@ -41,6 +42,7 @@ from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
+from nora.memory.adapters.query_engine_told import told_rows
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
@@ -423,8 +425,9 @@ class _MemberSession(SqlGraphRead):
 
     async def holding_messages(
         self, native_ids: tuple[int, ...],
-    ) -> GraphReadResult[tuple[int, bool, bool]]:
-        """Of each message an admitted row names: (id, whether it is Nora's, whether removed)."""
+    ) -> GraphReadResult[tuple[int, bool, bool, str | None]]:
+        """Of each message an admitted row names: (id, whether it is Nora's, whether removed,
+        its graph id)."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         try:
@@ -433,6 +436,28 @@ class _MemberSession(SqlGraphRead):
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", tuple((key, *fact) for key, fact in facts.items()))
+
+    async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
+        """Each visible id with the id of the row it is told as: its own, or the one row it only
+        holds. One that says nothing is missing."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                rows = self._structural_rows(await self._read_structure(graph_ids))
+                told = await told_rows(self, rows)
+        except GraphReadError as exc:
+            return GraphReadResult("unavailable", cause=str(exc))
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", tuple(
+            (key, told[key].graph_id) for key in graph_ids if key in told))
+
+    async def holding_notes(
+        self, targets: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        """The live claims about each of `targets` the member may see, newest first."""
+        return await note_ids(self, targets)
 
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
@@ -533,8 +558,16 @@ class SqlMemberRead:
 
     async def holding_messages(
         self, native_ids: tuple[int, ...],
-    ) -> GraphReadResult[tuple[int, bool, bool]]:
+    ) -> GraphReadResult[tuple[int, bool, bool, str | None]]:
         return await self._session.holding_messages(native_ids)
+
+    async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
+        return await self._session.told_as(graph_ids)
+
+    async def holding_notes(
+        self, targets: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        return await self._session.holding_notes(targets)
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         return await self._session.learned_skills()

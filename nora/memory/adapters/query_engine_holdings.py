@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Collection
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -28,6 +29,7 @@ from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
 from nora.memory.adapters.query_engine_ranges import never_sent
 from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.adapters.query_engine_told import note_edge_ids, says_something, told_rows
 from nora.memory.domain.holdings import (
     LINE_TYPES,
     LINES_EXAMINED_PER_ROW,
@@ -62,7 +64,7 @@ def _paths(
 ) -> list[sa.Select[Any]]:
     """One ordered read of `table` per room, and one for its roomless rows."""
     at, key, shown = row_time(table), row_key(table), holding_rows(table)
-    extra: list[Any] = []
+    extra: list[Any] = [] if table in (CLAIM, INTENTION) else [says_something(table)]
     if table is CLAIM:
         c = CLAIM.c
         # A retired fact, trait or guess is never sent, nor another person's.
@@ -88,8 +90,9 @@ async def holding_candidates(
     conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool,
     viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
 ) -> tuple[Key, ...]:
-    """Up to `cap` rows a member could be sent, of every kind, by (time desc, id), after
-    `after`: one ordered read per room and table, and one for roomless rows, merged."""
+    """Up to `cap` rows a member could be sent, of every kind that says something, by (time
+    desc, id), after `after`: one ordered read per room and table, and one for roomless rows,
+    merged."""
     tables = (CLAIM, INTENTION, *(METADATA.tables[name] for name in HOLDING_ITEM_TABLES))
     paths = [path for table in tables
              for path in _paths(table, unit, refs, roomless, viewer_ids, span, after, cap)]
@@ -102,15 +105,18 @@ async def holding_candidates(
 
 async def message_facts(
     conn: AsyncConnection, unit: str, native_ids: tuple[int, ...],
-) -> dict[int, tuple[bool, bool]]:
-    """Of each message `native_ids` names: whether it is Nora's, and whether a removal of it
-    stands. Only ever asked about the messages of rows already admitted."""
+) -> dict[int, tuple[bool, bool, str | None]]:
+    """Of each message `native_ids` names: whether it is Nora's, whether a removal of it
+    stands, and its graph id, under which it is admitted like any row. Only ever asked about
+    the messages of rows already admitted."""
     if not native_ids:
         return {}
     m, d = MESSAGES.c, MESSAGE_DELETE.c
     removed = sa.exists(sa.select(d.id).where(d.message_id == m.id, graph_visible(MESSAGE_DELETE)))
-    statement = sa.select(m.id, m.is_nora, removed).where(m.unit == unit, m.id.in_(native_ids))
-    return {key: (bool(nora), bool(gone)) for key, nora, gone in await conn.execute(statement)}
+    statement = sa.select(m.id, m.is_nora, removed, m.graph_id).where(
+        m.unit == unit, m.id.in_(native_ids))
+    return {key: (bool(nora), bool(gone), graph_id)
+            for key, nora, gone, graph_id in await conn.execute(statement)}
 
 
 async def open_holding_ids(
@@ -270,7 +276,10 @@ async def holding_lines(
                         keys = by_source.get(source, [])
                         examined[source] += len(keys)
                         carried = min(len(kept[source]), LINES_PER_ROW)
-                        kept[source] += [admitted[key] for key in keys if key in admitted]
+                        for key in keys:
+                            # Two rows a line led to may be told as one: it is one line then.
+                            if key in admitted and admitted[key] not in kept[source]:
+                                kept[source].append(admitted[key])
                         shown += min(len(kept[source]), LINES_PER_ROW) - carried
                         if shown > LINES_PER_PAGE:
                             cut = min(cut, place[source] + 1)
@@ -306,18 +315,46 @@ def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list
     return piece
 
 
+async def note_ids(
+    session: _MemberSession, targets: tuple[str, ...],
+) -> GraphReadResult[tuple[str, str]]:
+    """The live claims that rest on or cite each of `targets`, newest first: (target, claim),
+    where the member may see the line and both its ends."""
+    if session._closed:
+        return GraphReadResult("unavailable", cause="snapshot_closed")
+    if not targets:
+        return GraphReadResult("ok")
+    try:
+        async with asyncio.timeout_at(session._deadline):
+            ids = await note_edge_ids(session._conn, session.unit, targets)
+            admitted, _ = await session._admit_with_endpoints(ids)
+    except GraphReadError as exc:
+        return GraphReadResult("unavailable", cause=str(exc))
+    except (sa.exc.SQLAlchemyError, TimeoutError):
+        return GraphReadResult("unavailable", cause="statement_failed")
+    rows = session._structural_rows(admitted)
+    return GraphReadResult("ok", tuple(
+        (edge.target, edge.source) for key in ids
+        if key in rows and (edge := rows[key].edge) is not None))
+
+
 async def _admitted_lines(
     session: _MemberSession, ids: tuple[str, ...],
 ) -> tuple[dict[str, GraphEdge], str | None]:
-    """Each edge of `ids` the member may see with both ends, and why one to a sent row is not."""
+    """Each edge of `ids` with both ends seen, to the row its end is told as, and why one is not."""
     if not ids:
         return {}, None
     admitted, ends = await session._admit_with_endpoints(ids)
     # A deleted source's tombstone says no more where it was said, and an end the read could
     # never send would say it exists: no line is drawn to either.
-    shown = {key: row.unavailable for key, row in session._structural_rows(ends).items()
-             if not row.deleted_source and sent_as(row) is not None}
-    lines = {key: row.edge for key, row in session._structural_rows(admitted).items()
-             if row.edge is not None and row.state == "live" and row.edge.target in shown}
-    kept = {key: edge for key, edge in lines.items() if shown[edge.target] is None}
-    return kept, next((cause for edge in lines.values() if (cause := shown[edge.target])), None)
+    edges = {key: row.edge for key, row in session._structural_rows(admitted).items()
+             if row.edge is not None and row.state == "live"}
+    targets = {edge.target for edge in edges.values()}
+    shown = await told_rows(session, {
+        key: row for key, row in session._structural_rows(ends).items()
+        if key in targets and not row.deleted_source and sent_as(row) is not None})
+    lines = {key: replace(edge, target=shown[edge.target].graph_id)
+             for key, edge in edges.items() if edge.target in shown}
+    causes = {row.graph_id: row.unavailable for row in shown.values()}
+    kept = {key: edge for key, edge in lines.items() if causes[edge.target] is None}
+    return kept, next((cause for edge in lines.values() if (cause := causes[edge.target])), None)
