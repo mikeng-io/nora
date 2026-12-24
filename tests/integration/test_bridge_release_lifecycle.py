@@ -92,7 +92,7 @@ def _apply(tmp_path: Path, monkeypatch, manifest: dict,
            compose: dict, fixture: Fixture, wrapper, control: Path,
            runtime: Path) -> None:
     def execute(command, *, stage, output=False):
-        if stage in ('ory-find-containers', 'ory-network'):
+        if '-find-' in stage or stage == 'ory-network':
             return ''
         if command[:2] == ['docker', 'compose'] and 'config' in command:
             resolved = copy.deepcopy(compose)

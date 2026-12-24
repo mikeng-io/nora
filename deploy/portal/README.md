@@ -30,6 +30,11 @@ version of Nora, and removes them when the setting is off again:
 4. Apply the release. Nora must load the same file, so ask for a
    [reload](../komodo/README.md#loaded-once-host-file-reload) of `config.toml`.
 5. Send the address to `127.0.0.1:3401` with your tunnel. `NORA_PORTAL_PORT` in `.env` changes the port.
+   Never let the tunnel join one of these three services' networks: removing them would then fail, and
+   every later deployment with it.
+
+**If the switch-on failed,** the attempt stays recorded, and switching off again is refused as well. Read why
+it failed, then clear the record under the deploy lock ([how](../komodo/README.md#failure-and-recovery)) and deploy once more.
 
 [Signing clients in](../../docs/design/api/callers.md#client-sign-in) needs Hydra's own addresses, which are
 not passed on. The old portal is another service and stays as it is.

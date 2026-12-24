@@ -69,7 +69,8 @@ Kratos is given the portal's origin.
   containers and networks labelled `io.nora.release.portal=true`.
 - **The installed files come first.** `komodo_deploy.py` and `secret_delivery.py` of this
   version must be installed together before the setting does anything; an older wrapper applies the
-  release and starts none of the three.
+  release and starts none of the three. The new `komodo_deploy.py` beside an old `secret_delivery.py`
+  stops every deployment before it changes anything, also with the setting off.
 - **Changing the setting is not a new release,** so the poller does not see it: run `DeployStack`.
 - **A release from before the web app** still applies, for rollback. The wrapper says so and removes the three.
 - Komodo's own service list does not name them, as with the Ory services.
