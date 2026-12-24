@@ -689,6 +689,7 @@
           "management.link_code",
           "management.profile",
           "management.refuse_link",
+          "management.relink",
           "management.remove_notified_device",
           "management.remove_proof",
           "management.renew_notified_device",
@@ -7356,6 +7357,93 @@
     "title": "RecordedHealthPart",
     "type": "object"
    },
+   "RelinkItem": {
+    "description": "How a request to link again stands. Reading it is what keeps it going.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "default": "relink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "other_number",
+         "no_number",
+         "working",
+         "failed",
+         "closed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was linked. `other_number`: the phone belonged to another number than before. `no_number`: nobody knows which that was. `working`: WhatsApp is not signed out. `closed`: it was left, took too long or was asked for anew.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "sealed": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The code, for the browser that asked alone: a P-256 point (65 bytes), a nonce (12) and AES-256-GCM, whose key is HKDF-SHA256 of the shared secret with this id as its info. It opens as the rows of the code, dark as 1.",
+      "title": "Sealed"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "asked",
+         "showing",
+         "joining"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Where it is while it goes on: `showing` while `sealed` holds a code to scan, `joining` once that was scanned.",
+      "title": "State"
+     },
+     "subject": {
+      "const": "whatsapp",
+      "default": "whatsapp",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "RelinkItem",
+    "type": "object"
+   },
    "ReplyTo": {
     "additionalProperties": false,
     "description": "The line of hers a message answers, by the id `GET /v1/graph/messages` gives it, and the\npart of it that was picked, kept as sent: never trimmed.",
@@ -12205,6 +12293,9 @@
         "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/RelinkItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -12245,7 +12336,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -12330,6 +12421,9 @@
         "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/RelinkItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -12370,7 +12464,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -14943,6 +15037,40 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[FaceReferenceItem]]",
+    "type": "object"
+   },
+   "relink_operations.relink": {
+    "additionalProperties": false,
+    "description": "Typed request body for `relink`. `key` is the public half of a key pair that the browser\nmade for this: a P-256 point, uncompressed, in base64url.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "pattern": "^B[A-Za-z0-9_-]{86}$",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "whatsapp",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "key"
+    ],
+    "title": "RelinkOperation",
     "type": "object"
    },
    "resources.item": {
@@ -22084,6 +22212,7 @@
           "link_code": "#/components/schemas/management_operations.link_code",
           "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
+          "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
@@ -22153,6 +22282,9 @@
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.remove_notified_device"
+         },
+         {
+          "$ref": "#/components/schemas/relink_operations.relink"
          }
         ]
        }
@@ -22316,7 +22448,8 @@
      "remove_proof",
      "grant",
      "retract",
-     "add_notified_device"
+     "add_notified_device",
+     "relink"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -22339,7 +22472,8 @@
      "retract",
      "add_notified_device",
      "renew_notified_device",
-     "remove_notified_device"
+     "remove_notified_device",
+     "relink"
     ],
     "x-nora-outcomes": [
      "complete",

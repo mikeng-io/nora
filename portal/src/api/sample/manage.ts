@@ -3,7 +3,7 @@ import type { Schemas } from "../client";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
-import { announce } from "./state";
+import { announce, sampleState } from "./state";
 
 const { you, theo, mei, ravi } = people;
 type Person = Schemas["PersonRef"];
@@ -126,7 +126,7 @@ export function setupList() {
   const on = ["documents", "cards", "web", "helpers", "files", "map", "routes", "music", "notices"] as const, off = ["computer", "faces", "playing", "social"] as const;
   const item: Schemas["SetupItem"] = {
     id: "setup", version: "8.1.0", started_at: ago(31),
-    connections: [way("signal", "connected", 24 * 6, 0.2), way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "off", null, null), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
+    connections: [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "off", null, null), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
     models: [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
     parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: ["hiking-weather"],
   };

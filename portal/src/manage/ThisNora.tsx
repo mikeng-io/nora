@@ -8,10 +8,11 @@ import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
 import { Held } from "../threads/ReadNotice";
 import { age, clock } from "../time";
+import { LinkAgain } from "./LinkAgain";
 
 type Setup = Schemas["SetupItem"];
 
-/** How this installation is set up, for whoever looks after the primary unit. All of it is to read. */
+/** How this installation is set up, for whoever looks after the primary unit. Only a WhatsApp that was signed out can be mended here; the rest is to read. */
 export function ThisNora() {
   return <Held read={useQuery(q.setup)} what={t("read.setup")} many={6}>{({ items: [setup] }) => (setup ? <Told setup={setup} /> : null)}</Held>;
 }
@@ -55,6 +56,7 @@ function Way({ way: { id, state, since, last_message_at: last } }: { way: Setup[
         {state === "needs_you" && <span className="small">{t("manage.nora.needsYou")}</span>}
       </span>
       <span className={MOOD[state]}>{t(`manage.nora.state.${state}`)}</span>
+      {id === "whatsapp" && <LinkAgain out={state === "needs_you"} />}
     </li>
   );
 }

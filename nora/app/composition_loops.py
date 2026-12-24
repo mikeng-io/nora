@@ -1,5 +1,5 @@
 """The loops the areas own and the running Nora starts: fetching a group's music, and telling
-devices that she wrote, and reading who is in each room."""
+devices that she wrote, reading who is in each room, and linking an account again."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import importlib
 from typing import Any
 
 from nora.app.composition_notifications import device_loops
+from nora.app.relink import relinking
 from nora.app.room_names import RoomRounds
 
 
@@ -21,5 +22,5 @@ def area_loops(
     copies = None if blobs is None else importlib.import_module("nora.media.wire").small_copies(
         engine, blobs=blobs, social_off=access.social_off_ids, metrics=metrics,
         making=cfg.media.small_copies)
-    return (music, RoomRounds(policy, rosters), *filter(None, (copies,)), *device_loops(
-        cfg, engine, access, policy, managed, metrics))
+    return (music, RoomRounds(policy, rosters), *filter(None, (copies, relinking(cfg, engine))),
+            *device_loops(cfg, engine, access, policy, managed, metrics))

@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import { jidUserDigits, qrRows } from './bridge_helpers.js';
+import { Linking, UNWATCHED_MS, confirmSession, dropSession, sessionAt } from './link.js';
+
+const OURS = '85290000001:7@s.whatsapp.net';
+const ID = '00000000-0000-4000-8000-000000000001';
+const OTHER = '00000000-0000-4000-8000-000000000002';
+const settled = () => new Promise(setImmediate);
+
+/** The library's order: whose phone it was is told first, and only then is the link completed. */
+function phone(dir) {
+  const socket = { ev: new EventEmitter(), open: true, linked: false, end: () => { socket.open = false; } };
+  socket.shows = (qr) => socket.ev.emit('connection.update', { qr });
+  socket.scans = (jid) => {
+    writeFileSync(path.join(dir, 'creds.json'), JSON.stringify({ me: { id: jid } }));
+    socket.ev.emit('creds.update', { me: { id: jid } });
+    if (socket.open) socket.linked = true;
+  };
+  socket.closes = () => socket.ev.emit('connection.update', { connection: 'close' });
+  return socket;
+}
+
+function bridge({ me = OURS, signedOut = true } = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'link-'));
+  writeFileSync(path.join(root, 'creds.json'), JSON.stringify(me ? { me: { id: me } } : {}));
+  writeFileSync(path.join(root, 'lid-mapping-1.json'), '"2"');
+  const sockets = [], logs = [], state = { now: 1_000, restarts: 0 };
+  const linking = new Linking({
+    root, dir: root, digits: jidUserDigits, draw: (qr) => [qr], log: (line) => logs.push(line),
+    signedOut: () => signedOut, now: () => state.now, restart: () => { state.restarts += 1; },
+    open: async (dir) => { const socket = phone(dir); sockets.push(socket); return { socket, saved: async () => {} }; },
+  });
+  return { root, linking, sockets, logs, state, made: () => readdirSync(root).filter((n) => n.startsWith('linked-')) };
+}
+
+test('the same number is linked: the new session is opened next, and the old one is still whole', async () => {
+  const { root, linking, sockets, logs, made } = bridge();
+  assert.deepEqual(await linking.ask(ID), { state: 'starting', code: null });
+  sockets[0].shows('first');
+  assert.deepEqual(await linking.ask(ID), { state: 'showing', code: ['first'] });
+  sockets[0].shows('second');
+  assert.deepEqual((await linking.ask(ID)).code, ['second'], 'a newer code takes its place');
+  sockets[0].scans(OURS.replace(':7', ':9'));
+  assert.deepEqual(await linking.ask(ID), { state: 'joining', code: null });
+  assert.deepEqual(sessionAt(root), { dir: root, fresh: false }, 'not before it is whole');
+  sockets[0].closes();
+  await settled();
+  const [name] = made();
+  assert.deepEqual(sessionAt(root), { dir: path.join(root, name), fresh: true });
+  assert.ok(existsSync(path.join(root, name, 'lid-mapping-1.json')));
+  assert.equal(JSON.parse(readFileSync(path.join(root, 'creds.json'), 'utf8')).me.id, OURS);
+  assert.doesNotMatch(logs.join(' '), /first|second|8529/);
+
+  // The bridge that starts next knows of it still.
+  const next = new Linking({ root, dir: root, digits: jidUserDigits, draw: String, log: () => {}, signedOut: () => true, open: () => assert.fail('no second attempt'), restart: () => {} });
+  assert.equal((await next.ask(ID)).state, 'joining');
+  confirmSession(root);
+  assert.equal((await next.ask(ID)).state, 'linked');
+  assert.deepEqual(sessionAt(root), { dir: path.join(root, name), fresh: false });
+});
+
+test('another number is hung up on before the link is completed, and nothing of it stays', async () => {
+  const { root, linking, sockets, made, state } = bridge();
+  await linking.ask(ID);
+  sockets[0].shows('code');
+  sockets[0].scans('85290000002:3@s.whatsapp.net');
+  assert.deepEqual(await linking.ask(ID), { state: 'other_number', code: null });
+  sockets[0].closes();
+  await settled();
+  assert.deepEqual([sockets[0].linked, made(), sessionAt(root).dir, sockets.length, state.restarts], [false, [], root, 1, 0]);
+});
+
+test('a session that never came up gives way to the one before it', async () => {
+  const { root, linking, sockets } = bridge();
+  await linking.ask(ID);
+  sockets[0].scans(OURS);
+  sockets[0].closes();
+  await settled();
+  dropSession(root);
+  assert.deepEqual(sessionAt(root), { dir: root, fresh: false });
+  const next = new Linking({ root, dir: root, digits: jidUserDigits, draw: String, log: () => {}, signedOut: () => true, open: () => assert.fail('no second attempt'), restart: () => {} });
+  assert.equal((await next.ask(ID)).state, 'failed');
+});
+
+test('nothing begins while the link works, or where nobody knows which number it was', async () => {
+  for (const [given, state] of [[{ signedOut: false }, 'working'], [{ me: null }, 'no_number']]) {
+    const { linking, sockets, made } = bridge(given);
+    assert.deepEqual([await linking.ask(ID), sockets.length, made()], [{ state, code: null }, 0, []]);
+  }
+});
+
+test('new codes come while somebody looks, and end with whoever stopped looking or was followed', async () => {
+  const { linking, sockets, state, made } = bridge();
+  await linking.ask(ID);
+  sockets[0].shows('one');
+  sockets[0].closes();
+  await settled();
+  sockets[1].shows('two');
+  assert.deepEqual(await linking.ask(ID), { state: 'showing', code: ['two'] });
+  state.now += UNWATCHED_MS + 1;
+  linking.sweep();
+  assert.deepEqual([(await linking.ask(ID)), sockets[1].open, made()], [{ state: 'closed', code: null }, false, []]);
+  await linking.ask(OTHER);
+  assert.equal(sockets.length, 3);
+});
+
+test('a code is drawn as square rows of dark and light', () => {
+  const rows = qrRows('a made up code');
+  assert.ok(rows.length >= 21 && rows.every((row) => row.length === rows.length && /^[01]+$/.test(row)));
+  assert.ok(rows[0].startsWith('1111111'));
+});

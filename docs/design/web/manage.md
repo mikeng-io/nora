@@ -11,6 +11,7 @@ links:
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
+  - {to: docs/design/platform/whatsapp.md, rel: uses}
   - {to: docs/design/web/README.md, rel: uses}
 ---
 
@@ -160,7 +161,9 @@ installation is set up. To anybody else the part is not there, and nothing hints
 | the parts | which optional ones are on |
 | the version | which one runs, and since when |
 
-All of it is to read. It is told from the settings Nora runs with and from what she
+All of it is to read, but for one thing: a WhatsApp that was signed out can be
+[linked again](../platform/whatsapp.md#linking-again) here, with fresh proof. The page shows the code
+to scan and says how it ended. What is shown is told from the settings Nora runs with and from what she
 [recorded](status.md) of her parts, so the public door asks no bridge. No credential, address, number
 or account id is ever in it, and a private message is never what "last wrote" is taken from.
 
