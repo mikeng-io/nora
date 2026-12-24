@@ -25,6 +25,7 @@ from nora.domain.social_actions import (
     ActionOutcome,
     ActionToken,
     ActProgress,
+    HaltState,
     PendingFollowRequest,
     RateLimit,
     RequestsReadResult,
@@ -191,14 +192,16 @@ class InstagramSocialActionAdapter:
             status="ok" if requests else "nothing_found", requests=requests
         )
 
-    async def is_halted(self) -> bool:
-        """Fail-closed: return True when halted or when halt status cannot be read."""
+    async def halt_state(self) -> HaltState:
+        """Read the account's halt; a bridge that is missing or refuses is no halt."""
         encoded = urllib.parse.quote(self.account, safe="")
         status, body, transport_err = await self._get(f"/v1/halt/{encoded}")
         if transport_err is not None or status != 200 or not isinstance(body, dict):
-            return True
+            return "unavailable"
         halted = body.get("halted")
-        return halted is not False
+        if not isinstance(halted, bool):
+            return "unavailable"
+        return "halted" if halted else "clear"
 
     async def _post(self, path: str, payload: dict[str, Any]) -> tuple[int, Any, str | None]:
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)

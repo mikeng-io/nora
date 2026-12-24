@@ -21,7 +21,6 @@ from nora.infra.sql.schema import (
     FETCHED_PAGES,
     MEDIA_OBJECTS,
     MESSAGES,
-    REMINDERS,
     SOCIAL_ITEM,
     STICKER_INDEX,
 )
@@ -44,9 +43,8 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("document_revision", "media"),
     ("media_objects", "sha256"),
     ("social_item", "media_ref"),
-    # A job or a reminder still to run may name the media it acts on.
+    # A job still to run may name the media it acts on.
     ("compute_jobs", "payload"),
-    ("reminders", "payload"),
     # A live fetched page's crate: deleting the blob would dangle the row.
     ("fetched_pages", "blob_key"),
     # A song on a group's list, or one another unit still plays.
@@ -68,6 +66,9 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: Columns that look like a key, or are JSON that could hold one under
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
+    ("reminders", "payload"): (
+        "the old memory's reminders fire no more; what an intention rests on holds its own files"
+    ),
     ("music_lists", "state"): "songs and places on a list by id; music_sounds names the bytes",
     ("face_reference", "picture_sha256"): "learned numbers outlive the picture they came from",
     ("face_reference", "quality"): "how clear the face was, in numbers",
@@ -330,7 +331,6 @@ async def held_elsewhere(
             text(ev.c.output_ref).contains(k),
         )),
         sa.exists().where(text(COMPUTE_JOBS.c.payload).contains(k)),
-        sa.exists().where(text(REMINDERS.c.payload).contains(k)),
         sa.exists().where(sa.or_(ex.c.sha256 == k, ex.c.blob_key == k)),
         sa.exists().where(FETCHED_PAGES.c.blob_key == k),
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),

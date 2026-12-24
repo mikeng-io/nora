@@ -13,8 +13,10 @@ from nora.agent.whereis import Circle
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.lineage import LiveRoom
+from nora.domain.rollup import EventPosition
 from nora.infra.life360 import PlacesRead, ReadStatus
 from nora.infra.sql import create_sql_engine
+from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_STIMULUS,
@@ -24,8 +26,9 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.presence_events import write_citations
+from nora.infra.sql.presence_events import cite_episode_events, write_citations
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     ROLLUP_BUILD,
@@ -286,6 +289,79 @@ async def test_a_rebuild_cites_more_events_than_one_statement_can_bind(engine):
     cited = await _rows(record, EDGE, EDGE.c.writer == "test")
     assert sorted(edge["dst_id"] for edge in cited) == sorted(items)
     assert {edge["src_id"] for edge in cited} == {stay["graph_id"]}
+
+
+async def _long_history(engine):
+    """Two registered stays, and more starts than one statement can bind that name the first."""
+    record = RollupFixture(engine)
+    await _polls(record)
+    await _stay(record, record.people[0], 0, 30)
+    await _stay(record, record.people[0], 46, 90, _THERE)
+    await _run(record, 100)
+    build = (await record.store.current_build()).id
+    return record, build, [_T0, *range(1, 33_000)]
+
+
+async def test_a_long_history_cites_its_events_in_one_statement(engine):
+    record, build, starts = await _long_history(engine)
+    [stay] = await _rows(record, PRESENCE_STAYS, PRESENCE_STAYS.c.started_ts == _T0)
+    cited = (EDGE.c.src_id == stay["graph_id"], EDGE.c.type == "cites")
+    before = {edge["dst_id"] for edge in await _rows(record, EDGE, *cited)}
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(EDGE).where(*cited))
+        await cite_episode_events(
+            conn, PRESENCE_STAYS, build=build, subject=record.people[0], starts=starts)
+    assert {edge["dst_id"] for edge in await _rows(record, EDGE, *cited)} == before
+    assert len(before) == 2
+
+
+async def test_a_long_history_is_linked_to_its_place_in_one_statement(engine):
+    record, build, starts = await _long_history(engine)
+    store = record.mobility.scoped(build)
+    person = record.people[0]
+    place = await store.save_place(
+        subject_id=person, circle_id=record.circle, place_id=None, lat=_HERE[0], lng=_HERE[1],
+        radius_m=50.0, kind="home", confidence=0.8, label=None, saved_place_id=None,
+        first_seen_ts=_T0, last_seen_ts=_T0 + 30 * _MIN,
+    )
+    await store.relink_stays(subject_id=person, links=dict.fromkeys(starts, place))
+    linked = await _rows(record, PRESENCE_STAYS, PRESENCE_STAYS.c.place_id.is_not(None))
+    assert [stay["started_ts"] for stay in linked] == [_T0]
+
+
+async def test_a_long_history_publishes_its_unusual_stays(engine):
+    record, build, starts = await _long_history(engine)
+    first = next(s for s in await record.mobility.stays_for_subject(subject_id=record.people[0])
+                 if s.started_ts == _T0)
+    crossed = [first, *(replace(first, started_ts=at) for at in starts[1:9_000])]
+    await SqlAggregateCrossings(engine).publish_crossings(build, crossed)
+    [stay] = await _rows(record, PRESENCE_STAYS, PRESENCE_STAYS.c.started_ts == _T0)
+    assert [s.graph_id for s in await SqlGraphStimuli(engine).read(record.unit)
+            if s.kind == "aggregate_crossing"] == [stay["graph_id"]]
+
+
+async def test_a_page_of_a_person_with_two_ids_reads_no_more_than_the_page(engine):
+    sent = []
+
+    def capture(_conn, _cursor, statement, parameters, *_):
+        if statement.startswith("SELECT presence_fixes.id, presence_fixes.ts"):
+            sent.append((statement, parameters))
+
+    sa.event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    await SqlMobilityStore(engine).fixes_since(
+        person_ids=["generated-former", "generated-person"], after=EventPosition(0, 0),
+        through_ms=_T0, limit=50,
+    )
+    sa.event.remove(engine.sync_engine, "before_cursor_execute", capture)
+    assert sent
+    async with engine.connect() as conn:
+        # A table this small is read whole; the plans must be the ones a large table gets.
+        await conn.exec_driver_sql("SET enable_seqscan = off")
+        await conn.exec_driver_sql("SET enable_bitmapscan = off")
+        for statement, parameters in sent:
+            plan = "\n".join((await conn.exec_driver_sql(
+                f"EXPLAIN {statement}", parameters)).scalars())
+            assert "idx_presence_person_recorded" in plan and "Sort" not in plan, plan
 
 
 async def test_a_silent_phone_raises_no_change_however_long_the_collector_polls(engine):

@@ -1,0 +1,16 @@
+{
+  "route": "POST /social/actions",
+  "path": "/social/actions",
+  "request": {
+    "account": "primary",
+    "canonical_target_id": "post:CmiJBr2LAAB",
+    "operation": "media_like"
+  },
+  "status": 502,
+  "body": {
+    "error": {
+      "code": "uncertain",
+      "message": "media_like returned a non-200: 500"
+    }
+  }
+}

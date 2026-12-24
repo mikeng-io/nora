@@ -27,6 +27,7 @@ from nora.domain.past_days import (
 from nora.domain.presence import PresenceFix, WireState, haversine_distance_m
 from nora.location.domain.places import place_handle
 from nora.location.domain.positions import PlaceName, StayingNow
+from nora.location.domain.rides import Guess
 
 MAX_WINDOW = timedelta(days=31)
 HOUR_MS = 3_600_000
@@ -35,6 +36,8 @@ HOUR_MS = 3_600_000
 SETTLING_MS = HOUR_MS
 #: How far around a window its trips and their places are looked for.
 MARGIN_MS = 24 * HOUR_MS
+#: From here on the time between two legs is said to be one in which somebody was not seen.
+UNSEEN_MS = HOUR_MS // 2
 
 #: How far from its centre a stay in progress still reaches a newer position, at the least.
 REACH_M = 150.0
@@ -98,6 +101,8 @@ class ShownStay:
     from_ms: int
     to_ms: int
     row: StayRow
+    #: When the leg before it ended, where that is `UNSEEN_MS` or more ago.
+    unseen_from: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +117,12 @@ class ShownTrip:
     from_ms: int
     to_ms: int
     grants: tuple[Grant, ...]
+    #: As of a stay.
+    unseen_from: int | None = None
     #: The positions received on the way, where they were asked for.
     line: tuple[PresenceFix, ...] | None = None
+    #: Beside the line and never in it: what its silent stretches probably were.
+    guesses: tuple[Guess, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,11 +344,14 @@ def past_days(
         mine = [r for r in found.stays if r.person_id == person_id]
         moved = [r for r in found.trips if r.person_id == person_id]
         around = _person_stays(person, mine, shown_in)
+        ways = _person_trips(person, moved, shown_in, around)
+        unseen = _unseen((*around, *ways))
+        around = [replace(stay, unseen_from=unseen.get(stay.from_ms)) for stay in around]
         shown = [
             _cut(stay, from_ms, until) for stay in around
             if stay.from_ms < until and stay.to_ms > from_ms
         ]
-        ridden = [t for t in _person_trips(person, moved, shown_in, around)
+        ridden = [replace(t, unseen_from=unseen.get(t.from_ms)) for t in ways
                   if t.from_ms < until and t.to_ms > from_ms]
         stays += shown
         trips += ridden
@@ -358,10 +370,22 @@ def past_days(
     return PastDays(tuple(stays), tuple(trips), frozenset(unread))
 
 
+def _unseen(legs: Iterable[ShownStay | ShownTrip]) -> dict[int, int]:
+    """When each leg after a long gap began and the one before it ended, by the legs alone."""
+    out: dict[int, int] = {}
+    last: int | None = None
+    for leg in sorted(legs, key=lambda leg: leg.from_ms):
+        if last is not None and leg.from_ms - last >= UNSEEN_MS:
+            out[leg.from_ms] = last
+        last = max(leg.to_ms, last or leg.to_ms)
+    return out
+
+
 def _cut(stay: ShownStay, from_ms: int, to_ms: int) -> ShownStay:
     start, end = max(stay.from_ms, from_ms), min(stay.to_ms, to_ms)
     return replace(stay, id=object_handle("stay", f"{stay.person.person_id}/{start}"),
-                   from_ms=start, to_ms=end)
+                   from_ms=start, to_ms=end,
+                   unseen_from=stay.unseen_from if start == stay.from_ms else None)
 
 
 def together(

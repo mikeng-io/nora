@@ -28,11 +28,11 @@ def test_render_marks_ok_fail_and_not_applicable():
         results=(
             DqCheckResult(check="cross_room_duplicate_events", status="ok"),
             DqCheckResult(
-                check="empty_lineage_rows", status="fail", failing=3,
+                check="rollup_rebuild_divergence", status="fail", failing=3,
                 sample=("a", "b"), detail="expected before step 3 writers",
             ),
             DqCheckResult(
-                check="sections_past_age_horizon", status="not_applicable",
+                check="rollup_rebuild_divergence", status="not_applicable",
                 detail="step 8 has not shipped",
             ),
         ),
@@ -41,11 +41,11 @@ def test_render_marks_ok_fail_and_not_applicable():
     assert lines[0] == "assess nightly_dq @ 1234"
     assert any("[OK] cross_room_duplicate_events" in line for line in lines)
     assert any(
-        "[FAIL] empty_lineage_rows (3): a, b" in line
+        "[FAIL] rollup_rebuild_divergence (3): a, b" in line
         and "expected before step 3 writers" in line
         for line in lines
     )
-    assert any("[N/A] sections_past_age_horizon" in line for line in lines)
+    assert any("[N/A] rollup_rebuild_divergence" in line for line in lines)
 
 
 def test_render_marks_error():
@@ -89,7 +89,7 @@ async def test_run_nightly_counts_fail_and_error_on_separate_metrics(monkeypatch
             sample=("a/b",),
         ),
         DqCheckResult(
-            check="happened_place_mismatch", status="error",
+            check="rollup_rebuild_divergence", status="error",
             detail="ValueError: boom",
         ),
     )
@@ -105,17 +105,17 @@ async def test_run_nightly_counts_fail_and_error_on_separate_metrics(monkeypatch
     )
 
     assert outcome.report.failing_checks == ("cross_room_duplicate_events",)
-    assert outcome.report.errored_checks == ("happened_place_mismatch",)
+    assert outcome.report.errored_checks == ("rollup_rebuild_divergence",)
     assert metrics.get(
         "nora_dq_failures_total", check="cross_room_duplicate_events",
     ) == 1.0
     assert metrics.get(
-        "nora_dq_errors_total", check="happened_place_mismatch",
+        "nora_dq_errors_total", check="rollup_rebuild_divergence",
     ) == 1.0
     # Neither series bleeds into the other.
     assert metrics.get(
         "nora_dq_errors_total", check="cross_room_duplicate_events",
     ) == 0.0
     assert metrics.get(
-        "nora_dq_failures_total", check="happened_place_mismatch",
+        "nora_dq_failures_total", check="rollup_rebuild_divergence",
     ) == 0.0

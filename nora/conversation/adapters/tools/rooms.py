@@ -19,8 +19,8 @@ from nora.agent.toolkit.rooms import (
     ROOM_ACTIVITY_WINDOW_HOURS,
     _busiest_sentence,
     _by_activity,
-    _find_room,
     _name_rows,
+    _rooms_called,
 )
 from nora.agent.toolkit.transcript import (
     _BEFORE_UNREADABLE,
@@ -539,8 +539,19 @@ async def _other_transcript__unit(c):
                 ),
             },
         )
-    c.target = _find_room(c.unit.rooms or (), c.room)
-    if c.target is None:
+    called = _rooms_called(c.unit.rooms or (), c.room)
+    if len(called) > 1:
+        _record(c.metrics, "transcript_read", "ambiguous")
+        return (
+            True,
+            None,
+            {
+                "status": "ambiguous",
+                "rooms": [room_handle(room_key(r.platform, r.conversation_id)) for r in called],
+                "note": "Several rooms fit that. Ask which room they mean; nothing was read.",
+            },
+        )
+    if not called:
         _record(c.metrics, "transcript_read", "nothing_found")
         return (
             True,
@@ -553,6 +564,7 @@ async def _other_transcript__unit(c):
                 ),
             },
         )
+    c.target = called[0]
     c.now = c.now_fn().astimezone(_HKT)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:

@@ -305,6 +305,7 @@ class RenderRoom:
     mode: LineageMode = "off"
     content_checks: bool = True
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
+    unknown_members: bool = False  # some room's members could not be read just now
 
     def canonical(self, person_id: str) -> str:
         return self.aliases.get(person_id, person_id)
@@ -315,6 +316,7 @@ class RenderRoom:
             live=replace(live, person_ids=frozenset(self.canonical(p) for p in live.person_ids))
             if live is not None else None, aliases=self.aliases,
             mode=self.mode, content_checks=self.content_checks,
+            unknown_members=self.unknown_members,
         )
 
     def resolve(self, ref: str | None) -> tuple[RoomFacts, ...]:
@@ -368,3 +370,5 @@ class LineageSnapshot:
     present: Mapping[str, frozenset[str]]
     circles: tuple[frozenset[str], ...]
     aliases: Mapping[str, str]
+    #: An answer was unavailable, so `members` may deny somebody it would allow later.
+    unknown: bool = False

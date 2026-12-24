@@ -1652,6 +1652,55 @@
     "title": "FaceReferenceItem",
     "type": "object"
    },
+   "GuessedPoint": {
+    "additionalProperties": false,
+    "description": "A point that nobody was heard at: a part of a guess, and never a position.",
+    "properties": {
+     "latitude": {
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "title": "Longitude",
+      "type": "number"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude"
+    ],
+    "title": "GuessedPoint",
+    "type": "object"
+   },
+   "GuessedStop": {
+    "additionalProperties": false,
+    "description": "A station of a guessed ride.",
+    "properties": {
+     "latitude": {
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "title": "Longitude",
+      "type": "number"
+     },
+     "name": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "By language, `en`, `zh-Hant` and `zh-Hans`, as far as it is known in each.",
+      "title": "Name",
+      "type": "object"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude",
+     "name"
+    ],
+    "title": "GuessedStop",
+    "type": "object"
+   },
    "Holding": {
     "description": "One row of what Nora holds, as the signed-in person may see it: an item (what was said,\nshared or seen), an aggregate (what code counted or put together), a claim or an\nintention.",
     "properties": {
@@ -2903,6 +2952,11 @@
       "default": null,
       "title": "Caption"
      },
+     "faces_sought": {
+      "description": "Whether Nora looks for faces in a picture like this one when its `marks` are read. False for a video and for what was sent in a room: marks that are then not complete are no fault, and never say that nobody is there.",
+      "title": "Faces Sought",
+      "type": "boolean"
+     },
      "full": {
       "anyOf": [
        {
@@ -2913,7 +2967,7 @@
        }
       ],
       "default": null,
-      "description": "Null when it is of a type a browser is not sent, such as HEIC."
+      "description": "Null when `withheld` says why."
      },
      "height": {
       "anyOf": [
@@ -2941,7 +2995,7 @@
       "type": "string"
      },
      "people": {
-      "description": "The people Nora is sure are in it and who may be named.",
+      "description": "The people Nora is sure are in it and who may be named; nobody in what was sent in a room.",
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
@@ -2974,7 +3028,7 @@
       "title": "Seconds"
      },
      "shared_at": {
-      "description": "When it was posted, never when it was taken, which Nora does not know.",
+      "description": "When it was posted or sent, never when it was taken, which Nora does not know.",
       "format": "date-time",
       "title": "Shared At",
       "type": "string"
@@ -2992,8 +3046,27 @@
       "description": "Null while there is none, or when none can be made."
      },
      "source": {
-      "$ref": "#/components/schemas/PostSource",
-      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know."
+      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know.",
+      "discriminator": {
+       "mapping": {
+        "direct": "#/components/schemas/DirectSource",
+        "post": "#/components/schemas/PostSource",
+        "room": "#/components/schemas/RoomSource"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/PostSource"
+       },
+       {
+        "$ref": "#/components/schemas/RoomSource"
+       },
+       {
+        "$ref": "#/components/schemas/DirectSource"
+       }
+      ],
+      "title": "Source"
      },
      "width": {
       "anyOf": [
@@ -3007,6 +3080,23 @@
       "default": null,
       "description": "Of the picture upright; null while nobody has measured it.",
       "title": "Width"
+     },
+     "withheld": {
+      "anyOf": [
+       {
+        "enum": [
+         "type",
+         "may_tell_where"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`type`: a browser is not sent such a file, as with HEIC. `may_tell_where`: it was sent in a shared room and may say where it was taken, as any video there and a picture that still holds its camera's notes. Other reasons may come.",
+      "title": "Withheld"
      }
     },
     "required": [
@@ -3014,7 +3104,8 @@
      "kind",
      "shared_at",
      "source",
-     "people"
+     "people",
+     "faces_sought"
     ],
     "title": "MediaDetail",
     "type": "object"
@@ -3101,7 +3192,7 @@
       "type": "string"
      },
      "people": {
-      "description": "The people Nora is sure are in it and who may be named.",
+      "description": "The people Nora is sure are in it and who may be named; nobody in what was sent in a room.",
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
@@ -3122,7 +3213,7 @@
       "title": "Seconds"
      },
      "shared_at": {
-      "description": "When it was posted, never when it was taken, which Nora does not know.",
+      "description": "When it was posted or sent, never when it was taken, which Nora does not know.",
       "format": "date-time",
       "title": "Shared At",
       "type": "string"
@@ -3140,8 +3231,27 @@
       "description": "Null while there is none, or when none can be made."
      },
      "source": {
-      "$ref": "#/components/schemas/PostSource",
-      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know."
+      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know.",
+      "discriminator": {
+       "mapping": {
+        "direct": "#/components/schemas/DirectSource",
+        "post": "#/components/schemas/PostSource",
+        "room": "#/components/schemas/RoomSource"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/PostSource"
+       },
+       {
+        "$ref": "#/components/schemas/RoomSource"
+       },
+       {
+        "$ref": "#/components/schemas/DirectSource"
+       }
+      ],
+      "title": "Source"
      },
      "width": {
       "anyOf": [
@@ -6933,6 +7043,49 @@
     "title": "ResourceItem",
     "type": "object"
    },
+   "RideGuessed": {
+    "additionalProperties": false,
+    "description": "The part of a guess on one railway line.",
+    "properties": {
+     "colour": {
+      "description": "The line's own colour, as `#rrggbb`.",
+      "title": "Colour",
+      "type": "string"
+     },
+     "line": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "The line's name, by language as a station's.",
+      "title": "Line",
+      "type": "object"
+     },
+     "path": {
+      "description": "Along the track, from the first to the last.",
+      "items": {
+       "$ref": "#/components/schemas/GuessedPoint"
+      },
+      "title": "Path",
+      "type": "array"
+     },
+     "stops": {
+      "description": "Every station from where this part began to where it ended, without a time: none of them was seen.",
+      "items": {
+       "$ref": "#/components/schemas/GuessedStop"
+      },
+      "title": "Stops",
+      "type": "array"
+     }
+    },
+    "required": [
+     "line",
+     "colour",
+     "stops",
+     "path"
+    ],
+    "title": "RideGuessed",
+    "type": "object"
+   },
    "RoomItem": {
     "description": "One group room the asking person may view: carries no conversation or guild id.",
     "properties": {
@@ -7325,6 +7478,20 @@
      "point": {
       "$ref": "#/components/schemas/Coordinate",
       "description": "The middle of the stay, for the map to draw it at, with or without a place; `accuracy_m` is how far the stay reached around it."
+     },
+     "previously_seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the stay or trip before this stay ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
+      "title": "Previously Seen At"
      },
      "since": {
       "format": "date-time",
@@ -8395,6 +8562,22 @@
       ],
       "default": null
      },
+     "guesses": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/TripGuess"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For each time without a position on this trip that one railway ride fits and no other, that ride: probably, never seen. A time without a position that has none stays a gap. Null where `line` is.",
+      "title": "Guesses"
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -8428,6 +8611,20 @@
      "person": {
       "$ref": "#/components/schemas/PersonRef"
      },
+     "previously_seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the stay or trip before this trip ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
+      "title": "Previously Seen At"
+     },
      "since": {
       "format": "date-time",
       "title": "Since",
@@ -8458,6 +8655,45 @@
      "kind"
     ],
     "title": "Trip",
+    "type": "object"
+   },
+   "TripGuess": {
+    "additionalProperties": false,
+    "description": "What a time without a position on the way probably was. All of it is a guess.",
+    "properties": {
+     "kind": {
+      "const": "rail",
+      "title": "Kind",
+      "type": "string"
+     },
+     "rides": {
+      "description": "One after another: each begins at the station where the one before it ended.",
+      "items": {
+       "$ref": "#/components/schemas/RideGuessed"
+      },
+      "title": "Rides",
+      "type": "array"
+     },
+     "since": {
+      "description": "When the last position before it was received.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "until": {
+      "description": "When the next one was: both are in the trip's `line`.",
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "since",
+     "until",
+     "rides"
+    ],
+    "title": "TripGuess",
     "type": "object"
    },
    "TripPoint": {
@@ -11744,6 +11980,21 @@
       "description": "Nora's own id of somebody named in the picture.",
       "title": "Person"
      },
+     "room": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A room's id, as `GET /v1/management/rooms` gives it.",
+      "title": "Room"
+     },
      "since": {
       "anyOf": [
        {
@@ -11755,7 +12006,7 @@
        }
       ],
       "default": null,
-      "description": "The earliest time it was posted; that time itself is included.",
+      "description": "The earliest time it was posted or sent; that time itself is included.",
       "title": "Since"
      },
      "unit": {
@@ -11775,7 +12026,7 @@
        }
       ],
       "default": null,
-      "description": "The time before which it was posted; that time itself is not included.",
+      "description": "The time before which it was posted or sent; that time itself is not included.",
       "title": "Until"
      },
      "words": {
@@ -17132,7 +17383,7 @@
   },
   "/v1/files/media": {
    "get": {
-    "description": "The pictures and videos of the posts Nora holds in a unit, newest first by when each was posted, one row for each picture or video; those of one post keep its order. With `person`, only those that name them; somebody nobody may name answers like somebody who is in none.",
+    "description": "The pictures and videos Nora holds in a unit, newest first, one row for each: those of posts, by when each was posted, and those people sent in the rooms the caller may view now and in the caller's own direct rooms there, by when each was sent. Those of one post or message keep its order. What was sent before the caller joined a room is among them; one of a message with a timer or that opens a single time is not, nor one its sender took off again. A page may hold fewer than `limit` and still have a cursor. With `person`, only those that name them; somebody nobody may name answers like somebody who is in none, and nobody is named in what was sent in a room. With `room`, only that room's; one the caller may not view answers like one that does not exist.",
     "operationId": "list_media",
     "parameters": [
      {
@@ -17168,6 +17419,26 @@
      },
      {
       "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "A room's id, as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
       "name": "since",
       "required": false,
       "schema": {
@@ -17181,7 +17452,7 @@
         }
        ],
        "default": null,
-       "description": "The earliest time it was posted; that time itself is included.",
+       "description": "The earliest time it was posted or sent; that time itself is included.",
        "title": "Since"
       }
      },
@@ -17200,7 +17471,7 @@
         }
        ],
        "default": null,
-       "description": "The time before which it was posted; that time itself is not included.",
+       "description": "The time before which it was posted or sent; that time itself is not included.",
        "title": "Until"
       }
      },

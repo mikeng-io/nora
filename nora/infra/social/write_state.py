@@ -9,7 +9,6 @@ import os
 import secrets
 import sqlite3
 import time
-from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -190,15 +189,15 @@ class NonceLedger:
     _GRACE_SECONDS = 3600
 
     def __init__(self, path: Path, *, max_entries: int = 10_000) -> None:
-        self._path = path
+        self.path = path
         self._max_entries = max_entries
 
     def claim(self, nonce: str, *, expires_at: int, now_s: int) -> NonceClaim:
         """Spend the nonce durably. Anything but `claimed` refuses the act: a full or
         unwritable ledger cannot show that the token is new."""
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as db:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(self.path, timeout=5, isolation_level=None)) as db:
                 db.execute("PRAGMA synchronous = FULL")
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS spent_nonce"
@@ -227,46 +226,70 @@ def _random_jitter(bound: float) -> float:
     return secrets.SystemRandom().uniform(0.0, bound)
 
 
-class ActionRateLimiter:
-    """Hard sliding-window ceiling with spacing and jitter for each account and verb."""
+_DAY_SECONDS = 86_400.0
 
-    # ponytail: the window is process memory, so a bridge restart opens a fresh hour. Keep it
-    # in the nonce ledger if the bridge ever restarts often enough to matter.
+
+class ActionRateLimiter:
+    """Durable ceilings by window and by day, with spacing and jitter, for each account and verb.
+    A restart opens no fresh hour or day."""
+
     def __init__(
         self,
         limits: Mapping[str, RateLimit],
         *,
+        path: Path,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter_fn: Callable[[float], float] = _random_jitter,
     ) -> None:
         self._limits = dict(limits)
+        self._path = path
         self._clock = clock
         self._sleep = sleep
         self._jitter_fn = jitter_fn
-        self._history: defaultdict[tuple[str, str], deque[float]] = defaultdict(deque)
-        self._locks: defaultdict[tuple[str, str], asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def acquire(self, account: str, verb: str) -> bool:
-        """Wait for this verb's turn and reserve one slot; False when the window is full.
-        The lock covers the wait, so a burst cannot check the same free slot twice."""
+        """Reserve this verb's next slot and wait for it. False when a ceiling is reached or
+        another call already waits, so no caller stands in line past its own timeout."""
         limit = self._limits.get(verb)
         if limit is None:
             return False
-        key = (account, verb)
-        async with self._locks[key]:
-            bucket, now = self._history[key], self._clock()
-            while bucket and bucket[0] <= now - limit.window_seconds:
-                bucket.popleft()
-            if len(bucket) >= limit.max_calls:
-                return False
-            wait = max(0.0, bucket[-1] + limit.min_spacing_seconds - now) if bucket else 0.0
+        try:
+            wait = self._reserve(account, verb, limit)
+        except (OSError, sqlite3.Error):
+            log.exception("the act ceiling could not be read; refusing the act")
+            return False
+        if wait is None:
+            return False
+        if wait > 0:
+            await self._sleep(wait)
+        return True
+
+    def _reserve(self, account: str, verb: str, limit: RateLimit) -> float | None:
+        now, key = self._clock(), (account, verb)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self._path, timeout=5, isolation_level=None)) as db, db:
+            db.execute("PRAGMA synchronous = FULL")
+            db.execute("CREATE TABLE IF NOT EXISTS act_slot"
+                       " (account TEXT NOT NULL, verb TEXT NOT NULL, at REAL NOT NULL)")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM act_slot WHERE at <= ?",
+                       (now - max(_DAY_SECONDS, limit.window_seconds),))
+            # A slot ahead of the clock counts too, and one far ahead refuses until it has passed.
+            slots = [at for (at,) in db.execute(
+                "SELECT at FROM act_slot WHERE account = ? AND verb = ? ORDER BY at", key)]
+            lately = sum(at > now - limit.window_seconds for at in slots)
+            today = sum(at > now - _DAY_SECONDS for at in slots)
+            if lately >= limit.max_calls or (
+                    limit.max_per_day is not None and today >= limit.max_per_day):
+                return None
+            wait = max(0.0, slots[-1] + limit.min_spacing_seconds - now) if slots else 0.0
+            if wait > limit.min_spacing_seconds:
+                return None
             if limit.jitter_seconds > 0:
                 wait += self._jitter_fn(limit.jitter_seconds)
-            if wait > 0:
-                await self._sleep(wait)
-            bucket.append(self._clock())
-            return True
+            db.execute("INSERT INTO act_slot VALUES (?, ?, ?)", (*key, now + wait))
+        return wait
 
 
 __all__ = [

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { people } from "../api/sample/common";
 import { routes } from "../api/sample/fetch";
+import { mediaItem } from "../api/sample/photos";
 import { announce, sampleState } from "../api/sample/state";
 import { t } from "../i18n";
 import { askAgain, facesAsked, present } from "../shell/session";
@@ -240,6 +241,18 @@ test("the arrows go on from a face, from what was said of it and from picture to
   expect([on(), inside()]).toEqual([next, true]);
   await arrow("ArrowLeft");
   expect([on(), inside()]).toEqual([YOURS, true]);
+});
+
+test("nothing is said of faces where she never looks for them, and where she could not look it is", async () => {
+  let sought = false;
+  answers("GET", MARKS, () => ({ outcome: "ok", when: "w", payload: { items: [], order: "face", next_cursor: null, complete: false } }));
+  answers("GET", ONE, async (r) => { const id = new URL(r.url).pathname.split("/").at(-1)!, one = mediaItem(id); return { ...one, payload: { ...one.payload!, people: [], faces_sought: sought } }; });
+  await open(`/pictures?open=${YOURS}`);
+  expect(box.querySelector(".known")!.textContent).not.toContain(t("face.notAll"));
+  await act(async () => root!.unmount());
+  sought = true;
+  await open(`/pictures?open=${YOURS}`);
+  expect(box.querySelector(".known")!.textContent).toContain(t("face.notAll"));
 });
 
 test("after a no nothing is said of faces, unless one was found; a not me that cannot be taken back says so before", async () => {

@@ -10,7 +10,7 @@ from nora.domain.identity import room_handle
 from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.pass_inputs import WakeInput
-from nora.memory.domain.retrieval import RetrievalResult
+from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
 
 _ITEM_LABELS: dict[StimulusKind, str] = {
     "new_item": "new_record",
@@ -45,32 +45,59 @@ def _change_kind(stimulus: GraphStimulus) -> str:
     return _ITEM_LABELS[stimulus.kind]
 
 
+def _refs(
+    stimulus: GraphStimulus, heads: Mapping[str, str], unreadable: frozenset[str],
+) -> tuple[str, ...]:
+    """The rows shown with the primary one: each at its head, but those out of scope."""
+    return tuple(dict.fromkeys(
+        heads.get(ref, ref) for ref in stimulus.item_refs if ref not in unreadable
+    ))
+
+
+def _sorted_out(
+    stimuli: tuple[GraphStimulus, ...], rows: Mapping[str, RetrievedRow],
+    heads: Mapping[str, str], unreadable: frozenset[str],
+) -> tuple[tuple[GraphStimulus, ...], tuple[GraphStimulus, ...]]:
+    """The stimuli `rows` can show, and those the scope refuses whatever is retried."""
+    shown, refused = [], []
+    for stimulus in stimuli:
+        head = heads.get(stimulus.graph_id, stimulus.graph_id)
+        if stimulus.graph_id in unreadable or (
+            stimulus.asks_children and stimulus.dependents[0] in unreadable  # its child
+        ):
+            refused.append(stimulus)
+        elif all(key in rows for key in (head, *_refs(stimulus, heads, unreadable))) and (
+            stimulus.source != "lesson_tally" or rows[head].lesson_tally is not None
+        ):
+            shown.append(stimulus)
+    return tuple(shown), tuple(refused)
+
+
 def wake_blocks(
     data: WakeInput, result: RetrievalResult, builder: GraphPresentationBlocks,
     anchors: tuple[str, ...],
     stimulus_heads: Mapping[str, str] = MappingProxyType({}),
-) -> tuple[tuple[ContextBlock, ...], frozenset[str], tuple[GraphStimulus, ...]]:
+    unreadable: frozenset[str] = frozenset(),
+) -> tuple[
+    tuple[ContextBlock, ...], frozenset[str], tuple[GraphStimulus, ...], tuple[GraphStimulus, ...],
+]:
     if result.status == "unavailable":
-        return (), frozenset(), ()
+        return (), frozenset(), (), ()
     rows = {row.graph_id: row for row in result.rows if row.unavailable is None}
 
     def head_id(stimulus: GraphStimulus) -> str:
         return stimulus_heads.get(stimulus.graph_id, stimulus.graph_id)
 
-    stimuli = tuple(
-        stimulus for stimulus in data.stimuli if head_id(stimulus) in rows
-        and all(ref in rows for ref in stimulus.item_refs)
-        and (stimulus.source != "lesson_tally"
-             or rows[head_id(stimulus)].lesson_tally is not None)
-    )
+    def shown_rows(stimulus: GraphStimulus) -> tuple[str, ...]:
+        return head_id(stimulus), *_refs(stimulus, stimulus_heads, unreadable)
+
+    stimuli, refused = _sorted_out(data.stimuli, rows, stimulus_heads, unreadable)
     open_intentions = tuple(rows[id_] for id_ in anchors
                             if id_ in rows and rows[id_].kind == "intention"
                             and rows[id_].state == "open")
 
     def stimulus_rows(stimulus: GraphStimulus) -> str:
-        return builder.graph_rows(tuple(
-            rows[key] for key in (head_id(stimulus), *stimulus.item_refs)
-        ))
+        return builder.graph_rows(tuple(rows[key] for key in shown_rows(stimulus)))
 
     def stimulus_attrs(
         stimulus: GraphStimulus, _: int, *, kind: str | None = None,
@@ -79,6 +106,8 @@ def wake_blocks(
         attrs = (
             ("kind", kind or _change_kind(stimulus)), ("time", builder.when(stimulus.eligible_at)),
         )
+        if hidden := sum(ref in unreadable for ref in stimulus.item_refs):
+            attrs = (*attrs, ("records_withheld", str(hidden)))
         if head.room_id:
             return (*attrs, ("room_id", room_handle(head.room_id)))
         if stimulus.room or head.origin_room:
@@ -146,7 +175,7 @@ def wake_blocks(
         ),
     )
     shown = {head_id(s) for s in stimuli} | {row.graph_id for row in open_intentions}
-    shown.update(key for s in stimuli for ref in (head_id(s), *s.item_refs)
+    shown.update(key for s in stimuli for ref in shown_rows(s)
                  for key in rows[ref].shown_ids())
     shown.update(key for row in previous for key in row.shown_ids())
-    return blocks, frozenset(shown), stimuli
+    return blocks, frozenset(shown), stimuli, refused

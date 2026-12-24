@@ -28,7 +28,9 @@ is present only where policy admits her.
 
 ## Identity and admission inputs
 
-- A room is a channel, qualified by guild and channel. Policy is deny by
+- A room is a channel, qualified by guild and channel. The bridge reports each
+  channel's name and the category it stands in, which only words the room's
+  [label](../identity/resources.md#declared-registered-from-a-chat-and-discovered). Policy is deny by
   default across platforms: recording unaddressed messages requires an explicit ambient grant,
   however much the bot's role can see.
 - A sender is a Discord user id, resolved to a person through

@@ -68,6 +68,7 @@ flowchart TB
 | **file server** | sending the portal's files and passing its calls on to the public door, from a network where it reaches nothing else | [web](../web/README.md#parts) |
 | **identity services** | sessions and credentials, who may do what, and client sign-ins | [identity](../identity/README.md), [sign-in](../web/sign-in.md) |
 | **position collector** | reading where people are, as the only holder of that provider's credentials | [presence](../presence/README.md) |
+| **social writer** | the one way to a like or another act on a social network: its own allowlist, ceilings and halt, kept through restarts; the platform's bridge performs it | [social actions](../social/actions.md) |
 | **analytics** | folding what was recorded into counts and baselines that can be recomputed | [observation](../cognition/observation.md#aggregates) |
 | **audio controller**, **wake gate**, **speech to text** | the voice connection and its sound; hearing the wake phrase; turning one woken utterance into text | [voice](../voice/README.md) |
 | **computer** | commands, files and a browser for content nobody vouches for | [computer](../computer/README.md) |
@@ -145,6 +146,7 @@ everything once access is kept in them. The rest are **optional parts**.
 | the web reader | pages are read through the configured search provider, or not at all |
 | the embedder | search is by words, not by meaning |
 | the face recogniser | she names nobody in pictures |
+| the social writer | she likes nothing on a social network |
 | analytics | patterns over what happened are not counted |
 
 An optional part that is installed and down is different from one left out: its reads are

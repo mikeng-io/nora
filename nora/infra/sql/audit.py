@@ -819,7 +819,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             return await hide_message_in(
                 conn, message_id, now_ms, exchanges=self._exchanges,
-                on_evidence_revoked=self._on_evidence_revoked)
+                on_evidence_revoked=self._on_evidence_revoked, metrics=self._metrics)
 
     async def aclose(self) -> None:
         await self._engine.dispose()

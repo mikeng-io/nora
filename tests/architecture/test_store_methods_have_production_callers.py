@@ -53,7 +53,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("stimuli.py", "record_wake"),
             ("stimuli.py", "retract"),
             ("stimuli.py", "retract_self"),
-            ("social_stream.py", "settled_reads"),
             ("notes.py", "supersede"),
             ("stimuli.py", "view"),
         )
@@ -289,7 +288,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # The graph embedding tick shares its name with other workers.
         "run_once",
         # The stored channel directory answers the port the Discord directories answer.
-        "guild_channels", "listing_age", "parent_channel", "refresh",
+        "guild_categories", "guild_channels", "listing_age", "parent_channel", "refresh",
         # `SqlObservationStore.current` shares the name with
         # `VersionManifest.current`, `WeatherSource.current` and the two
         # config watchers (`nora/config_reload.py`,
@@ -324,7 +323,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlSocialChoiceStore` asks the posters' live choice, then calls the same read of the
         # store it extends; the composed Nora is given one or the other.
         "items_of", "posted", "record_perception", "social_activity", "still_readable",
-        "unperceived",
+        "unperceived", "without_file",
     }
 )
 

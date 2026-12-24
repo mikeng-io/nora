@@ -445,10 +445,6 @@ def vision_calls(
     return min(windows, chunk_max) + 1
 
 
-#: A `social` stimulus's `ref` is this, a colon, and the read's id.
-SOCIAL_READ_REF = "social_read"
-
-
 def perception_allowance(
     *, cap: int, poll_used: int, backfill_used: int, origin: Origin,
 ) -> int:

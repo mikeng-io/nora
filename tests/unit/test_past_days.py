@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.domain.past_days import Episodes, StayRow, TripRow
 from nora.location.domain.days import (
@@ -76,6 +78,20 @@ def test_what_was_allowed_before_positions_were_kept_becomes_unknown() -> None:
     assert ALWAYS.kept_from(60 * MINUTE) == Allowed(
         (Grant("c1", "family", 60 * MINUTE, END),), ((0, 60 * MINUTE),))
     assert ALWAYS.kept_from(-1) == ALWAYS
+
+
+@pytest.mark.parametrize(("begins", "expected"), [
+    (89, None), (90, 60 * MINUTE), (200, 60 * MINUTE)])
+def test_a_leg_says_since_when_nobody_was_seen_from_half_an_hour_on(
+    begins: int, expected: int | None,
+) -> None:
+    """Whatever the reason: the stay in between that waits for a rebuild is one."""
+    held = replace(_stay(70, 80, "Shop"), held=True)
+    found = past_days(
+        {"bob": BOB}, {"bob": Told(ALWAYS.grants, ALWAYS.grants, ())},
+        Episodes((_stay(0, 60, "Gym"), held, _stay(begins, 300, "Office")), (),
+                 {"bob": 2 * END}), from_ms=0, to_ms=END, now_ms=2 * END)
+    assert [stay.unseen_from for stay in found.stays] == [None, expected]
 
 
 def test_whoever_is_near_only_one_of_two_is_not_with_both() -> None:

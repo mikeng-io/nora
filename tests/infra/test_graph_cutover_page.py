@@ -45,6 +45,8 @@ INSERT INTO social_perception (network, item_id, person, origin, outcome, at)
     VALUES ('instagram', 'post', 'p', 'poll', 'ok', now());
 INSERT INTO managed_operation (operation_id, kind, state) VALUES ('op', 'revoke', 'pending');
 INSERT INTO managed_person (person_id) VALUES ('p');
+INSERT INTO resource_channel_observation (guild_id, channel_id, name, retired, registered)
+    VALUES ('guild', 'channel', 'generated', false, true);
 """
 
 
