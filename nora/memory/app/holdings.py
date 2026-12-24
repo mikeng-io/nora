@@ -269,9 +269,8 @@ class HoldingReads:
             _answer, complete=lambda: not any(found.stopped for found in read_so))
 
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
-        """One row with words and thread, in whichever unit the viewer may read; one told as another
-        answers with that other, under its own id. A unit that could not be read leaves the answer
-        unavailable only when no other unit holds it."""
+        """One row with words and thread, in whichever unit has it for the viewer; one told as
+        another answers with that. Unavailable when a unit was not read and no other holds it."""
         shown: list[_Found] = []
 
         async def _work(read: MemberRead) -> _Found:
