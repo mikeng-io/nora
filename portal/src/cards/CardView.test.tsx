@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -12,6 +12,7 @@ import * as threads from "../api/sample/threads";
 import { useLiveChanges } from "../shell/live";
 import { present } from "../shell/session";
 import { CardView } from "./CardView";
+import { q } from "../api/queries";
 import { WaitingDrafts } from "./Drafts";
 
 let box: HTMLElement, root: Root;
@@ -175,13 +176,16 @@ test("a yes that got no answer is not shown as sent, and the same one can be giv
   expect(sent[0]!.id).toBe(sent[1]!.id);
 });
 
+/** The page reads them and hands them down. */
+const Waits = () => <WaitingDrafts drafts={useQuery(q.drafts)} />;
+
 test("words that wait and were asked for in another chat are listed, and those that were sent stay with that for as long as one looks", async () => {
   const drafts: Schemas["DraftItem"][] = [{ ...DRAFT_ITEM, message: null }, { ...DRAFT_ITEM, id: "old", text: "Long gone.", state: "sent" }, { ...DRAFT_ITEM, id: "here", message: "m1", text: "Asked for here." }];
   nora({
     get: (path, id) => (path === DRAFTS ? page([...drafts]) : path === DRAFT ? drafts.find((d) => d.id === id) : undefined),
     post: () => { drafts[0] = { ...drafts[0]!, state: "sent" }; return { outcome: "complete", kind: "approval", state: "approved" }; },
   });
-  await open(null, <WaitingDrafts />);
+  await open(null, <Waits />);
   await shows(() => expect([...box.querySelectorAll("blockquote")].map((b) => b.textContent)).toEqual(["Ines: I'll be late."]));
   await act(async () => box.querySelector("button")!.click());
   await shows(() => expect([box.querySelector("h2")?.textContent, status()]).toEqual(["Words waiting for your yes", "Sent"]));
@@ -189,7 +193,7 @@ test("words that wait and were asked for in another chat are listed, and those t
 
 test("where no words wait, nothing is said of them", async () => {
   nora({ get: (path) => (path === DRAFTS ? null : undefined) });
-  await open(null, <WaitingDrafts />);
+  await open(null, <Waits />);
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   expect(box.textContent).toBe("");
 });
