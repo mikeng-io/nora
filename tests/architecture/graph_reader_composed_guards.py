@@ -243,3 +243,18 @@ def apply_composed_guards(
     if pass_through_is_closed(direct, guarded, load, production_modules(("_rows",)),
                               _structural_pins()):
         guarded[JOURNEY_ROWS] = 1
+
+
+def room_kinds_split(
+    pinned: Counter[Site], prior: Counter[Site], guarded: Counter[Site],
+) -> Counter[Site]:
+    """One read of a unit's room kinds became one statement in three parts: its rooms first, then
+    whether each has a visible message. Every part stays guarded and the old read is gone."""
+    before = Site(_SUBJECT, "_is_dm_origin", "6cba305067df34541f08")
+    parts = _sites(_SUBJECT, *(("_is_dm_origin", pin) for pin in (
+        "4154ff2a20e7f2c642bb", "44c40221c9b8ee5d76b2", "45a13a9188a696340bfe")))
+    if not (prior[before] and parts <= pinned.keys()):
+        return Counter()
+    assert not pinned[before], "the read that was split is still there"
+    assert all(pinned[part] == guarded[part] == 1 for part in parts), "a part lost its guard"
+    return Counter(parts)

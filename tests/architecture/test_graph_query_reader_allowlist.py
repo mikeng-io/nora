@@ -24,6 +24,7 @@ from tests.architecture.graph_reader_composed_guards import (
     _symbols_at,
     apply_composed_guards,
     node_fingerprint,
+    room_kinds_split,
 )
 from tests.architecture.graph_reader_off_e6 import (
     SPIKE_SCOPE_REVIEW,
@@ -97,9 +98,6 @@ _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
 } | {backfill.BACKFILL_EXCUSE, backfill.WAKE_EXCUSE}
-SUBJECT_ROOM_KINDS = Site(
-    "nora.memory.adapters.subject_claims", "_is_dm_origin", "6cba305067df34541f08",
-)
 SUBJECT_CLAIM_HEADS = Site(
     "nora.memory.adapters.subject_claims", "SqlSubjectClaims.read", "80b874ac4e8ed17fd075",
 )
@@ -385,6 +383,7 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
         history_split = _history_identity_split(raw, base)
         moved = _relocated_transcript_readers(pinned, prior, raw, base)
         moved += relocated_readers(pinned, prior, _by_site(base), _by_site(raw))
+        moved += room_kinds_split(pinned, prior, guarded)
         _require_shrink(pinned - replacements - history_split - moved,
                         prior | _scanner_discoveries(raw, base, ref))
         _require_same_classifications(raw, base, _metadata_corrections(base))
@@ -516,10 +515,6 @@ def _guarded_replacements(
             if new == JOURNEY_ROWS and old.fingerprint == "b6212987074d78b844b0":
                 assert old_guard == new_guard == "guarded"
                 assert old_tables == new_tables | {"debrief_obligation"}
-            elif new == SUBJECT_ROOM_KINDS:
-                # Room kinds are read for the unit, no longer joined to each claim.
-                assert old_guard == new_guard == "guarded"
-                assert old_tables == new_tables | {"claim"}
             elif new == SUBJECT_CLAIM_HEADS:
                 # A forget may take a claim only its actor's own live dispute hid.
                 assert old_guard == new_guard == "guarded"
