@@ -152,6 +152,8 @@ class _Reading:
     revision: int
     rooms: tuple[tuple[RegisteredResource, Conversation], ...]
     by_id: Mapping[tuple[str, str], tuple[RegisteredResource, Conversation]]
+    #: Each unit's channels that exist but give no room until one is renamed.
+    nameless: Mapping[str, frozenset[str]]
 
 
 def unit_address(unit: str) -> ResourceAddress:
@@ -339,6 +341,15 @@ class PolicyRegistry:
         process cannot list it."""
         return self._discovery.live_only
 
+    def unsettled(self, unit: str) -> frozenset[str]:
+        """What `unit`'s whole-server entries leave out only for now: each channel whose name
+        gives no room yet, by its id, and `guild/` for each server that cannot be listed."""
+        nameless = self._read_directory().nameless.get(unit, frozenset())
+        return nameless | {
+            f"{guild_id}/" for (platform, guild_id), space in self._spaces.items()
+            if space.unit == unit and space_address(platform, guild_id) in self._unlisted
+        }
+
     def room_unknown(self, platform: str, cid: str) -> bool:
         """Whether `cid` lies in a space whose rooms are not known now, without an entry of its
         own; what is remembered of it answers nothing."""
@@ -385,11 +396,12 @@ class PolicyRegistry:
             self._discovery_failures += 1
         last = self._reading
         if last is None or (last.listings, last.revision) != (listings, self._discovery.revision):
-            rooms = self._rooms_from(listings)
+            rooms, nameless = self._rooms_from(listings)
             by_id = {(room.platform, room.primary_id): (held, room) for held, room in rooms}
             # Copied: a directory may change the mapping it gave.
             kept = tuple(None if listing is None else dict(listing) for listing in listings)
-            last = self._reading = _Reading(kept, self._discovery.revision, rooms, by_id)
+            last = self._reading = _Reading(
+                kept, self._discovery.revision, rooms, by_id, nameless)
         for (_, guild_id), listing in zip(self._spaces, listings, strict=True):
             if listing is not None and self._channels is not None:
                 self._discovery.listed_at[guild_id] = (
@@ -407,9 +419,9 @@ class PolicyRegistry:
 
     def _rooms_from(
         self, listings: tuple[Mapping[str, str] | None, ...],
-    ) -> tuple[tuple[RegisteredResource, Conversation], ...]:
+    ) -> tuple[tuple[tuple[RegisteredResource, Conversation], ...], dict[str, frozenset[str]]]:
         if self._channels is None:
-            return ()
+            return (), {}
         observations: list[tuple[Conversation, ChannelObservation]] = []
         listed_guilds: set[str] = set()
         for ((_, guild_id), entry), listing in zip(self._spaces.items(), listings, strict=True):
@@ -422,11 +434,16 @@ class PolicyRegistry:
             for entry, row in observations if not row.retired
         )
         rooms = []
+        nameless: dict[str, frozenset[str]] = {}
         for entry, row in observations:
             cid = f"{row.guild_id}/{row.channel_id}"
             if (entry.platform, cid) in self._ids:
                 continue
-            if not self._accepts(entry, row, counts):
+            if self._excludes(entry, row):
+                continue
+            if not self._names_a_room(entry, row, counts):
+                if not row.retired:
+                    nameless[entry.unit] = nameless.get(entry.unit, frozenset()) | {cid}
                 continue
             if not row.registered:
                 if row.retired or row.guild_id not in listed_guilds:
@@ -438,18 +455,20 @@ class PolicyRegistry:
                 retired=row.retired,
             )
             rooms.append((resource, room))
-        return tuple(rooms)
+        return tuple(rooms), nameless
 
-    def _accepts(
+    def _excludes(self, entry: Conversation, row: ChannelObservation) -> bool:
+        """Whether the entry itself keeps this channel from being a room."""
+        if fold_room_name(row.name) in {fold_room_name(excluded) for excluded in entry.ignore}:
+            return True
+        music = self._music.get((entry.platform, entry.guild))
+        return music is not None and music.music_channel == row.channel_id
+
+    def _names_a_room(
         self, entry: Conversation, row: ChannelObservation, counts: Counter[tuple[str, str]],
     ) -> bool:
         name = fold_room_name(row.name)
         if not row.channel_id.strip() or not name:
-            return False
-        if name in {fold_room_name(excluded) for excluded in entry.ignore}:
-            return False
-        music = self._music.get((entry.platform, entry.guild))
-        if music is not None and music.music_channel == row.channel_id:
             return False
         key = (entry.unit, name)
         if counts[key] > 1 or key in self._names or name in self._network_names:

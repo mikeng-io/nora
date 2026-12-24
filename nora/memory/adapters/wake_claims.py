@@ -25,6 +25,7 @@ from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
+    OUTSIDE_SCOPE,
     RuleTriggers,
     WakeClaim,
     WakeGroup,
@@ -79,7 +80,7 @@ async def _forgotten_keys(conn: AsyncConnection, unit: str) -> set[tuple[str, st
 
 
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
-    available = (sa.select(*S, C.attempts)
+    available = (sa.select(*S, C.attempts, C.deferred, C.settled)
             .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
             .where(S.kind != "intention_due",
                    ~sa.func.nora_graph_revoked(S.unit, S.graph_id),
@@ -157,6 +158,11 @@ async def wake_history(conn: AsyncConnection, unit: str) -> WakeHistory:
     return WakeHistory(bool(active), in_flight or 0, claimed, closed, settled)
 
 
+def _deferred(rows: Iterable[Any]) -> dict[tuple[str, str, str], tuple[datetime, int]]:
+    """Of `_available` rows, those an outage of access gave back: when, after how many tries."""
+    return {_key(row): (row.settled, row.deferred) for row in rows if row.deferred}
+
+
 async def _admissions(
     conn: AsyncConnection, unit: str, now: datetime, policy: WakePolicy, history: WakeHistory,
     pending: Mapping[str | None, Sequence[tuple[GraphStimulus, int]]],
@@ -231,6 +237,7 @@ class SqlWakeClaims:
                 if lane is None or row.kind != "aggregate_crossing":
                     pending[lane].append((_stimulus(row), row.attempts or 0))
             now = clock()
+            history = replace(history, deferred=_deferred(rows))
             admissions = await _admissions(conn, unit, now, policy, history, pending)
             if not admissions:
                 raise ValueError("target has no admissible wake batch")
@@ -276,6 +283,7 @@ class SqlWakeClaims:
                 lane = keys[row.room] if row.room in direct else None
                 if lane is None or row.kind != "aggregate_crossing":
                     pending[lane].append((_stimulus(row), row.attempts or 0))
+            history = replace(history, deferred=_deferred(rows))
             admissions = tuple(
                 value for value in await _admissions(conn, unit, now, policy, history, pending)
                 if value[0] <= claim_cutoff
@@ -307,7 +315,8 @@ class SqlWakeClaims:
             forgotten = await _forgotten_keys(conn, unit)
             _, keys, direct = await self._access.unit_room_index(unit)
             pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
-            for row in await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER)):
+            rows = (await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER))).all()
+            for row in rows:
                 stimulus = _stimulus(row)
                 if (_key(row) in forgotten or policy.suppresses(stimulus)
                         or (row.room is not None and row.room not in keys)):
@@ -316,7 +325,8 @@ class SqlWakeClaims:
                 if lane is None or row.kind != "aggregate_crossing":
                     pending[lane].append((stimulus, row.attempts or 0))
             # Other units' passes delay a place, not the time from which this one is owed it.
-            history = replace(await wake_history(conn, unit), in_flight=0)
+            history = replace(
+                await wake_history(conn, unit), in_flight=0, deferred=_deferred(rows))
             admissions = await _admissions(conn, unit, now, policy, history, pending)
             return min((at for at, _ in admissions), default=None)
 
@@ -390,16 +400,17 @@ class SqlWakeClaims:
             available = _available(now, S.unit == group.unit, origin)
             lost = await _forgotten_keys(conn, group.unit)
             while True:
+                rows = (await conn.execute(available.order_by(*_ORDER))).all()
                 waiting = [(_stimulus(row), row.attempts or 0)
-                           for row in await conn.execute(available.order_by(*_ORDER))
-                           if _key(row) not in lost]
-                eligible = tuple(s for s, _ in waiting)
-                history = replace(history, triggers=await spent_triggers(
-                    conn, group.unit, now, policy, eligible,
+                           for row in rows if _key(row) not in lost]
+                history = replace(history, deferred=_deferred(rows), triggers=await spent_triggers(
+                    conn, group.unit, now, policy, (s for s, _ in waiting),
                 ))
+                ready = [(s, n) for s, n in waiting if history.ready(s, policy) <= now]
+                eligible = tuple(s for s, _ in ready)
                 decision = decide_wake(
                     eligible, history, now, policy,
-                    attempts=policy.attempts(waiting), room=group.room,
+                    attempts=policy.attempts(ready), room=group.room,
                 )
                 if decision.reason is None:
                     break
@@ -421,8 +432,8 @@ class SqlWakeClaims:
             if decision.reason is None:
                 if self._metrics is not None and decision.brake in _ACTIVE_BRAKES:
                     self._metrics.inc("nora_cognition_wake_brakes_total", brake=decision.brake)
-                if ready := next_wake(waiting, history, now, policy, target=None, room=group.room):
-                    nudge_after_commit(conn, WorkKind.REFLECTION, group.unit, ready[0])
+                if step := next_wake(waiting, history, now, policy, target=None, room=group.room):
+                    nudge_after_commit(conn, WorkKind.REFLECTION, group.unit, step[0])
                 return None
             claimed = now
             if history.latest_claim is not None:
@@ -437,16 +448,33 @@ class SqlWakeClaims:
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
         async with self._engine.begin() as conn:
             if outcome.state == "failed":
-                attempts: sa.ColumnElement[int] = C.attempts + int(outcome.cause != "room_busy")
+                counted = outcome.cause not in ("room_busy", "access_unread")
+                attempts: sa.ColumnElement[int] = C.attempts + int(counted)
+                unread = outcome.cause == "access_unread"
+                deferred = C.deferred + 1 if unread else 0
+                # Marked, so that `wake_history` starts no cooldown for a try that did nothing.
+                pass_id = f"unread:{claim.pass_id}" if unread else claim.pass_id
                 state: str | sa.ColumnElement = sa.case(
                     (attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
                 )
                 updated = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
                     C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                     C.state == "claimed",
-                ).values(state=state, attempts=attempts, settled=now).returning(C.state))
+                ).values(
+                    state=state, attempts=attempts, deferred=deferred, settled=now, pass_id=pass_id,
+                ).returning(C.state))
                 return sum(value == "parked" for value in updated)
 
+            keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
+            if outcome.unreadable:
+                # No rule: a wake that showed nothing spends none of its rule's cap.
+                closed = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                    C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
+                    C.state == "claimed", keys.in_([_key(s) for s in outcome.unreadable]),
+                ).values(state="closed", settled=now, close_reason=OUTSIDE_SCOPE,
+                         trigger_rule=None, trigger_room=None))
+                if closed.rowcount and self._metrics is not None:
+                    self._metrics.inc("nora_wake_stimulus_unreadable_total", value=closed.rowcount)
             unanswered = await _unanswered_deed_claims(conn, claim.group.unit, claim.pass_id)
             back = unanswered | {_key(stimulus) for stimulus in outcome.left_out}
             if not back:
@@ -456,17 +484,18 @@ class SqlWakeClaims:
                 ).values(state="closed", settled=now))
                 return 0
 
-            keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                 C.state == "claimed", keys.not_in(sorted(back)),
             ).values(state="closed", settled=now))
-            attempts = C.attempts + 1
+            counts = keys.in_(sorted(unanswered)) if outcome.access_unread else sa.true()
+            attempts = C.attempts + sa.case((counts, 1), else_=0)
+            deferred = sa.case((counts, 0), else_=C.deferred + 1)
             state = sa.case((attempts >= _ATTEMPT_LIMIT, "parked"), else_="released")
             settled = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                 C.state == "claimed", keys.in_(sorted(back)),
-            ).values(state=state, attempts=attempts, settled=now).returning(
+            ).values(state=state, attempts=attempts, deferred=deferred, settled=now).returning(
                 C.kind, C.graph_id, C.occurrence, C.state))
             parked = {_key(row) for row in settled if row.state == "parked"}
             if (deeds := len(parked & unanswered)) and self._metrics is not None:
@@ -483,7 +512,7 @@ class SqlWakeClaims:
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 scope, C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
                 C.pass_id.not_in(sorted(running)),
-            ).values(state="released", settled=now))
+            ).values(state="released", deferred=0, settled=now))
 
 
 async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
