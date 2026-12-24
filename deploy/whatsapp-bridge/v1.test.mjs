@@ -1427,9 +1427,9 @@ test('metrics accumulate low-cardinality counters and render text', () => {
   assert.match(text, /bridge_journal_pending\{[^}]*platform="whatsapp"[^}]*\} 3/);
 });
 
-// -- action trace links -------------------------------------------------------------
+// -- action trace parent ------------------------------------------------------------
 
-test('POST /v1/actions links the caller traceparent; invalid context carries none', async () => {
+test('POST /v1/actions runs under the caller traceparent; an invalid one makes a root', async () => {
   const { InMemorySpanExporter } = await import('@opentelemetry/sdk-trace-node');
   const { initTracing } = await import('./tracing.js');
   const exporter = new InMemorySpanExporter();
@@ -1460,11 +1460,10 @@ test('POST /v1/actions links the caller traceparent; invalid context carries non
     await tracer.flush();
     const spans = exporter.getFinishedSpans().filter((s) => s.name === 'bridge.action.attempt');
     assert.equal(spans.length, 2);
-    assert.equal(spans[0].links.length, 1);
-    assert.equal(spans[0].links[0].context.traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
-    assert.equal(spans[0].links[0].context.spanId, '00f067aa0ba902b7');
+    assert.equal(spans[0].spanContext().traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
+    assert.equal(spans[0].parentSpanContext.spanId, '00f067aa0ba902b7');
     assert.equal(spans[0].attributes['nora.trace_kind'], 'queue');
-    assert.equal(spans[1].links.length, 0);
+    assert.equal(spans[1].parentSpanContext, undefined);
   } finally { await tracer.shutdown().catch(() => {}); }
 });
 

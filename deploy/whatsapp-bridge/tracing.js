@@ -7,11 +7,10 @@
  *     ends right after the append — the envelope's traceparent names a span
  *     that actually shipped, never a fabricated id. No span is held across
  *     the queue wait or a deployment gap.
- *   - Every later operation (custody, enqueue attempt + retries, receipt,
- *     action attempt) is a FRESH ROOT with explicit SpanLinks to the
- *     original capture span and to the previous attempt where one exists.
- *     Links, not parents: a drain minutes later must not reopen the
- *     capture span's tree as a child.
+ *   - Every later operation (custody, enqueue attempt + retries, receipt)
+ *     is a CHILD of the capture, however late it runs, and an action attempt
+ *     a child of its caller: one message is one trace. A retry links to the
+ *     attempt before it.
  *   - `nora.trace_kind` is a CREATION attribute, not a post-hoc label.
  *   - Errors are a bounded reason string, never the raw exception —
  *     `recordException` would leak SDK messages, stacks and any private
@@ -115,7 +114,10 @@ function wrap(span) {
     end(err) {
       try {
         const reason = safeReason(err);
-        if (reason) span.setStatus({ code: SpanStatusCode.ERROR, message: reason });
+        if (reason) {
+          span.setStatus({ code: SpanStatusCode.ERROR, message: reason });
+          span.setAttribute('error.type', reason);
+        }
         span.end();
       } catch { /* tracing must never throw into the capture path */ }
     },
@@ -152,8 +154,7 @@ export function initTracing({ serviceName, endpoint, exporter, env } = {}) {
     provider,
     /**
      * Start a bounded span.
-     *   parent     — traceparent string for an explicit parent (rare; links
-     *                are the norm for this pipeline)
+     *   parent     — traceparent string of the span this one belongs under
      *   links      — traceparent strings to attach as SpanLinks
      *   attributes — allowlisted creation-time attributes
      */

@@ -2,9 +2,9 @@
  * Positive controls for the bounded trace contract:
  *   - `bridge.capture` is the producer span the envelope's traceparent names —
  *     the same context in the journal record and the stream payload.
- *   - custody/publish/receipt/action spans are fresh ROOTS linked to the
- *     capture context (and to the previous attempt on retries) — links, not
- *     parents, so a drain never reopens the capture's tree.
+ *   - custody/publish/receipt spans are children of the capture, an action
+ *     attempt a child of its caller, and a retry links the attempt before it:
+ *     one message is one trace.
  *   - errors are bounded reason strings; no raw exception material reaches
  *     an exported span or a lifecycle log.
  *   - the OTLP/HTTP exporter really ships protobuf to a live sink.
@@ -36,6 +36,9 @@ test('owned lifecycle logs declare severity and retain the artifact version', as
     jlog('capture.replay', { outcome: 'enqueued' });
     jlog('capture.drain_error', { reason: 'drain_failed' });
   } finally { console.log = original; }
+  assert.match(lines[0].timestamp, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.equal(lines[0]['service.name'], 'whatsapp-bridge');
+  assert.equal(lines[0].message, 'capture.replay');
   assert.equal(lines[0].level, 'INFO');
   assert.equal(lines[0].severity_number, 9);
   assert.equal(lines[1].level, 'WARNING');
@@ -92,7 +95,6 @@ const tpIds = (tp) => {
   return c ? { traceId: c.traceId, spanId: c.spanId } : null;
 };
 const spanIds = (s) => ({ traceId: s.spanContext().traceId, spanId: s.spanContext().spanId });
-const isRoot = (s) => !s.parentSpanContext && !s.parentSpanId;
 const spanJson = (s) => JSON.stringify({ a: s.attributes, st: s.status, ev: s.events, li: s.links });
 
 test('env.trace names the exported bridge.capture span — journal and payload agree', async () => {
@@ -119,7 +121,7 @@ test('env.trace names the exported bridge.capture span — journal and payload a
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('publish/receipt spans are roots LINKED to the capture context', async () => {
+test('publish and receipt spans are children of the capture', async () => {
   const dir = tmpDir();
   const exporter = new InMemorySpanExporter();
   const tracer = initTracing({ exporter, serviceName: 'wa-test' });
@@ -135,20 +137,15 @@ test('publish/receipt spans are roots LINKED to the capture context', async () =
     const receipt = spans.find((s) => s.name === 'bridge.receipt');
     for (const s of [publish, receipt]) {
       assert.ok(s, 'span exported');
-      assert.ok(isRoot(s), `${s.name} is a fresh root, not a child`);
-      // Link 0 is the original producer context — the capture span the
-      // envelope itself names.
-      assert.equal(s.links.length >= 1, true);
-      assert.deepEqual(spanIds({ spanContext: () => s.links[0].context }), spanIds(capture));
+      assert.equal(s.parentSpanContext.spanId, capture.spanContext().spanId);
       assert.equal(s.attributes['nora.trace_kind'], 'queue');
       assert.equal(s.kind, 3);
     }
-    // Same trace family via the link, but NOT a parent-child tree.
-    assert.equal(publish.links[0].context.traceId, capture.spanContext().traceId);
+    assert.equal(new Set(spans.map((s) => s.spanContext().traceId)).size, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a retried enqueue links the previous attempt as well as the capture', async () => {
+test('a retried enqueue is a child of the capture and links the previous attempt', async () => {
   const dir = tmpDir();
   const exporter = new InMemorySpanExporter();
   const tracer = initTracing({ exporter, serviceName: 'wa-test' });
@@ -166,12 +163,10 @@ test('a retried enqueue links the previous attempt as well as the capture', asyn
     const publishes = exporter.getFinishedSpans().filter((s) => s.name === 'bridge.queue.publish');
     assert.equal(publishes.length, 2);
     const [first, second] = publishes;
-    // Attempt 2 links: capture context + attempt 1's span context.
-    const linkCtxs = second.links.map((l) => l.context.spanId);
     const captureId = tpIds(stream[0].trace.traceparent).spanId;
-    assert.ok(linkCtxs.includes(captureId), 'links the original capture');
-    assert.ok(linkCtxs.includes(first.spanContext().spanId), 'links the previous attempt');
-    assert.ok(isRoot(second));
+    assert.deepEqual([first, second].map((s) => s.parentSpanContext.spanId), [captureId, captureId]);
+    assert.deepEqual(second.links.map((l) => l.context.spanId), [first.spanContext().spanId]);
+    assert.equal(first.attributes['error.type'], 'enqueue_failed');
     assert.equal(first.status.code, 2);                // ERROR
     assert.equal(first.status.message, 'enqueue_failed');
     assert.equal(stream.length, 1);                    // retry delivered
@@ -316,25 +311,23 @@ test('W3C validation: all-zero and malformed contexts are not links', async () =
   assert.equal(s.links[0].context.traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
 });
 
-test('action attempts export with creation attributes and queue links', async () => {
+test('an action attempt is a child of its caller, with creation attributes', async () => {
   const exporter = new InMemorySpanExporter();
   const tracer = initTracing({ exporter, serviceName: 'wa-test' });
   const res = await runAction({
     store: null, ctx: { connected: () => true }, actionId: 'a1',
     owner: { kind: 'event_receipt', id: 'e1' }, op: 'react', request: {},
-    tracer, traceLinks: ['00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'],
+    tracer, parent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
   });
   assert.equal(res.state, 'unavailable');
   await tracer.flush();
   const attempt = exporter.getFinishedSpans().find((s) => s.name === 'bridge.action.attempt');
   assert.ok(attempt, 'attempt span exported');
-  assert.ok(isRoot(attempt));
   assert.equal(attempt.attributes['nora.trace_kind'], 'queue');
   assert.equal(attempt.attributes['bridge.op'], 'react');
   assert.equal(attempt.attributes['bridge.owner_kind'], 'event_receipt');
   assert.equal(attempt.attributes['bridge.action.state'], 'unavailable');
-  assert.equal(attempt.links.length, 1);
-  assert.equal(attempt.links[0].context.traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
+  assert.equal(attempt.parentSpanContext.spanId, '00f067aa0ba902b7');
   for (const v of Object.values(attempt.attributes)) assert.doesNotMatch(String(v), /a1|e1/);
 });
 
