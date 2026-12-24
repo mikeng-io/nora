@@ -56,6 +56,12 @@ export function isLidJid(jid) {
   return jidDomain(jid) === 'lid';
 }
 
+/** What Baileys upserts beside a room's own talk: a status, a comment on a post, a Meta AI reply. */
+export function isBesideConversation(msg) {
+  return Boolean(msg?.statusKind || msg?.commentMetadata)
+    || [msg?.key?.participant, msg?.key?.remoteJid].some((jid) => jidDomain(jid) === 'bot');
+}
+
 /** Outbound send targets must be a person, a group, or a LID — nothing else. */
 export function isValidTargetJid(jid) {
   return ['s.whatsapp.net', 'g.us', 'lid'].includes(jidDomain(jid));
@@ -90,6 +96,18 @@ export function buildLidMap(sessionDir) {
     }
   }
   return map;
+}
+
+/**
+ * The key store without `message-secret`: Baileys writes one file per message there, with no age
+ * limit, into the directory `buildLidMap` lists every 30 s. It still keeps the latest in memory.
+ */
+export function withoutMessageSecrets(keys) {
+  return {
+    ...keys,
+    get: async (type, ids) => (type === 'message-secret' ? {} : keys.get(type, ids)),
+    set: async ({ 'message-secret': _secrets, ...rest }) => keys.set(rest),
+  };
 }
 
 /**
