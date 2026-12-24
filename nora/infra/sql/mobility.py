@@ -5,7 +5,7 @@ switches all derived reads together.
 from __future__ import annotations
 
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -486,13 +486,16 @@ class SqlMobilityStore(MobilityWrites):
             rows = (await conn.execute(stmt)).all()
         return [_trip_from_row(r) for r in rows]
 
-    async def places_for_subject(self, *, subject_id: str) -> list[DerivedPlace]:
-        """Return all places by id because one subject can have multiple homes."""
+    async def places_for_subject(
+        self, *, subject_id: str, also: Collection[str] = (),
+    ) -> list[DerivedPlace]:
+        """Return all places by id because one subject can have multiple homes; `also` those of
+        others whom this audience reads alike."""
         build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_DERIVED_PLACES)
             .where(
-                PRESENCE_DERIVED_PLACES.c.subject_id == subject_id,
+                PRESENCE_DERIVED_PLACES.c.subject_id.in_((subject_id, *also)),
                 self._in_build(build, PRESENCE_DERIVED_PLACES),
             )
             .order_by(PRESENCE_DERIVED_PLACES.c.id.asc())
@@ -501,33 +504,13 @@ class SqlMobilityStore(MobilityWrites):
             rows = (await conn.execute(stmt)).all()
         return [_place_from_row(r) for r in rows]
 
-    async def saved_homes(
-        self, subjects: Mapping[str, Collection[str]],
-    ) -> dict[tuple[str, str], frozenset[str]]:
-        """The saved places that are homes, by unit and subject, as each unit of `subjects` may
-        read them: `places_for_subject` for everybody in one statement."""
-        table, asked = PRESENCE_DERIVED_PLACES, []
-        if any(subjects.values()):
-            build = await self._read_build()
-            for unit, people in sorted(subjects.items()):
-                own = self.for_audience(unit)
-                alike: dict[bool, list[str]] = {}
-                for subject in sorted(set(people)):
-                    alike.setdefault(await own._legacy_allowed(subject), []).append(subject)
-                asked += [
-                    sa.select(sa.literal(unit).label("asked_unit"), table.c.subject_id,
-                              table.c.saved_place_id)
-                    .where(table.c.subject_id.in_(ids), table.c.source_kind == "home",
-                           table.c.saved_place_id.is_not(None),
-                           own._in_build((build, legacy), table))
-                    for legacy, ids in alike.items()]
-        found: dict[tuple[str, str], set[str]] = {}
-        if asked:
-            async with self._reads.connect() as conn:
-                for row in await conn.execute(sa.union_all(*asked)):
-                    found.setdefault((row.asked_unit, row.subject_id), set()).add(
-                        row.saved_place_id)
-        return {key: frozenset(places) for key, places in found.items()}
+    async def places_for_subjects(self, subjects: Collection[str]) -> list[DerivedPlace]:
+        """`places_for_subject` of many, in one statement for all that are read alike."""
+        alike: dict[bool, list[str]] = {}
+        for subject in sorted(set(subjects)):
+            alike.setdefault(await self._legacy_allowed(subject), []).append(subject)
+        return [place for first, *also in alike.values()
+                for place in await self.places_for_subject(subject_id=first, also=also)]
 
     async def place_by_id(self, *, place_id: int) -> DerivedPlace | None:
         """Resolve the exact place named this turn, including across a build switch."""

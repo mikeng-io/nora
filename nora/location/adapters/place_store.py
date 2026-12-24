@@ -3,7 +3,7 @@ keeps them. A change to a unit's place, its record and its notice commit togethe
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Collection, Mapping
+from collections.abc import AsyncGenerator, Collection, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.mobility import DerivedPlace
 from nora.domain.presence import WireState
 from nora.domain.rollup import NoRollupBuildError
 from nora.infra.sql.changes import publish
@@ -111,6 +112,12 @@ def _not_done(record: PlaceRecord, reason: PlaceReason, revision: int | None) ->
     return replace(record, outcome="rejected", reason=reason, revision=revision)
 
 
+def _homes(places: Iterable[DerivedPlace]) -> list[tuple[str, str]]:
+    """The saved places among them that are a home, each with whose."""
+    return [(place.saved_place_id, place.subject_id) for place in places
+            if place.kind == "home" and place.saved_place_id is not None]
+
+
 class SqlPlaceStore:
     """Satisfies `nora.location.domain.saved_places.PlaceStore`."""
 
@@ -159,8 +166,12 @@ class SqlPlaceStore:
         for scope, people in residents.items():
             known.setdefault(scope[1], set()).update(
                 subject for person in people for subject in person.identity_ids)
+        learned: dict[tuple[str, str], set[str]] = {}
         try:
-            learned = await self._mobility.saved_homes(known)
+            for unit, subjects in sorted(known.items()):
+                for place_id, subject in _homes(
+                        await self._mobility.for_audience(unit).places_for_subjects(subjects)):
+                    learned.setdefault((unit, subject), set()).add(place_id)
         except NoRollupBuildError:
             return {}  # Nothing is learned yet, so no place is anybody's home.
         # Asked last: somebody who stopped sharing while homes were read is told of by nobody.
@@ -174,10 +185,8 @@ class SqlPlaceStore:
         return {key: frozenset(people) for key, people in homes.items()}
 
     async def lived_at(self, subjects: Collection[str]) -> frozenset[str]:
-        return frozenset([
-            place.saved_place_id for known in subjects
-            for place in await self._mobility.places_for_subject(subject_id=known)
-            if place.kind == "home" and place.saved_place_id is not None])
+        return frozenset(
+            place_id for place_id, _ in _homes(await self._mobility.places_for_subjects(subjects)))
 
     async def _sharing(
         self, residents: Mapping[CircleScope, tuple[Resident, ...]],

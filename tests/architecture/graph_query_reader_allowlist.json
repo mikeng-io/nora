@@ -2336,11 +2336,13 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.places_for_subject",
-    "fingerprint": "9cf96c3a9aa4f294e122",
+    "fingerprint": "3a3ce96a153ff07d0aac",
     "count": 1,
     "tables": "presence_derived_places",
-    "purpose": "Place heads for one subject",
-    "guard": "guarded"
+    "purpose": "Place heads for the subjects one audience reads alike",
+    "guard": "guarded",
+    "replaces": "9cf96c3a9aa4f294e122",
+    "replacement_reason": "One statement reads the places of several subjects under the same audience guard, instead of one statement for each."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -2367,15 +2369,6 @@
     "count": 1,
     "tables": "presence_stays",
     "purpose": "Subject's bins across declared window",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.mobility",
-    "symbol": "SqlMobilityStore.saved_homes",
-    "fingerprint": "8f25375667fe613eb9c1",
-    "count": 1,
-    "tables": "presence_derived_places",
-    "purpose": "Which saved places are homes, for every resident a unit may read",
     "guard": "guarded"
   },
   {
