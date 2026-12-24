@@ -22,6 +22,7 @@ import { useAct } from "../shell/act";
 import { PlaceIcon } from "../circle/parts";
 import { Spool } from "../shell/icons";
 import { Avatar, platformName, useNames } from "../shell/people";
+import { threadName } from "../threads/called";
 import { threadQuery } from "../threads/data";
 import { clock } from "../time";
 import { inRoom, Missing, OfferChips, optionName, useOffer } from "./OfferChips";
@@ -142,7 +143,7 @@ function useWay(kind: Props<"Open">["kind"], id: string): { way: Way | null | un
   const person = useQuery({ ...q.person(id), enabled: kind === "person" }), places = useQuery({ ...q.mapPlaces, enabled: kind === "place" });
   const th = thread.data?.payload, d = paper.data?.payload, p = person.data?.payload, place = places.data?.payload?.items.find((one) => one.id === id);
   const way = {
-    thread: th && { name: th.text ?? t("threads.untitled"), mark: <Spool />, to: { to: "/threads/$id", params: at }, now: th.state === "settled" && t("card.over") },
+    thread: th && { name: threadName(th), mark: <Spool />, to: { to: "/threads/$id", params: at }, now: th.state === "settled" && t("card.over") },
     document: d && d.state !== "deleted" && { name: d.title, mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: at }, now: d.state === "archived" && t("documents.archived") },
     person: p && { name: names([p]), mark: <Avatar person={p} />, to: { to: "/people/$id", params: at } },
     place: place && { name: place.name, mark: <PlaceIcon place={place} />, to: { to: "/circle", search: { place: id } } },

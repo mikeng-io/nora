@@ -19,12 +19,14 @@ import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
-import { stepsOf, threadsQuery, titleName } from "./data";
+import { threadName } from "./called";
+import { stepsOf, threadsQuery, titleName, type Unit } from "./data";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
 import { useOnMap, useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
+import { threadTime } from "./when";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   const { units, unit, again, answered, complete, error } = useGroup(chosen);
@@ -141,19 +143,19 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
   const offer = useAsked(th.offer), waits = useWaits(offer);
   const names = useNames();
   const { places, toCome } = useThreadPlaces(th), onMap = useOnMap(th.id, places);
-  const [step] = stepsOf(th, now);
+  const [step] = stepsOf(th, now), when = threadTime(th, now);
   return (
     <li className={`row${step?.at ? " will" : ""}`} style={{ "--row": `row-${titleName(th.id)}` } as CSSProperties}>
       <Pull first={first} last={last} />
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
-          <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
+          <h3 className={th.short_name || !th.text ? undefined : "clause"} style={{ viewTransitionName: titleName(th.id) }}>{threadName(th)}</h3>
           {/* What comes at a time is told on the line above, so its words stand here only when it has none. */}
           {step?.text && !step.at && <span className="next soft">{step.text}</span>}
           <span className="meta">
             <Avatars people={th.people} />
             <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
-            {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
+            {when ? <span>{when}</span> : step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>

@@ -1,0 +1,24 @@
+import { expect, test } from "vitest";
+import { called, firstClause, groupName } from "./called";
+
+test.each([
+  ["Christmas barbecue on the 27th; Ana said so at 19:42, low confidence, do not conclude.", "Christmas barbecue on the 27th"],
+  ["Moved to 19:30 at the pier. Said twice.", "Moved to 19:30 at the pier"],
+  ["Mei (host) wants everyone there by nine — she asked on Monday", "Mei (host) wants everyone there by nine"],
+  ["聖誕燒烤改咗去二十七號，Ana 喺群組講過兩次，仲未確認", "聖誕燒烤改咗去二十七號"],
+  ["  Short\n note ", "Short note"],
+])("a note without a name is called by its first clause", (note, name) => { expect(firstClause(note)).toBe(name); });
+
+test("a clause too long for a line is cut between two words, and one without gaps at its width", () => {
+  const words = firstClause("everyone who said they would come along to the harbour on the last evening of the year is asked again");
+  expect(words).toBe("everyone who said they would come along to the harbour on the last…");
+  expect(firstClause("燒".repeat(60))).toBe(`${"燒".repeat(35)}…`);
+});
+
+test("a short name goes before the note, and nothing is made up where both are withheld", () => {
+  expect([called({ short_name: "Barbecue", text: "A long note, with more" }), called({ short_name: null, text: null })]).toEqual(["Barbecue", null]);
+});
+
+test("a group of many rooms is called by the first of them and how many more there are", () => {
+  expect([["Hikers"], ["Hikers", "Flat 12"], ["Hikers", "Flat 12", "Band", "Books"], []].map((rooms) => groupName({ rooms }))).toEqual(["Hikers", "Hikers, Flat 12", "Hikers, Flat 12 +2", ""]);
+});

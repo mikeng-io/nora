@@ -1,6 +1,7 @@
 // What takes place, as a thread tells of it: when, where, who asked for it, and what those who were asked said.
 import type { Schemas, ThreadItem } from "../api/client";
 import { calendar } from "../time";
+import { called } from "./called";
 
 type Person = Schemas["PersonRef"];
 /** The options of every invitation, by their ids. */
@@ -18,12 +19,12 @@ export type Event = {
   people: { person: Person; answer: Answer | null }[];
 };
 
-export function eventOf({ id, text, event, offer, people }: ThreadItem): Event | null {
+export function eventOf({ id, text, short_name, event, offer, people }: ThreadItem): Event | null {
   if (!event) return null;
   const { since, until, date, part_of_day, places, created_by } = event, invitation = offer?.kind === "invitation" ? offer : null;
   const said = (person: Person) => ANSWERS.find((a) => invitation?.options.some((o) => o.id === a && o.people.some((p) => p.id === person.id))) ?? null;
   return {
-    thread: id, title: text ?? null, date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
+    thread: id, title: called({ short_name, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
     places, by: created_by ?? null, invitation, people: (invitation?.people ?? people).map((person) => ({ person, answer: said(person) })),
   };
 }

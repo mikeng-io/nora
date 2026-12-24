@@ -4,7 +4,7 @@ import { inTime, stepsAhead, stepsOf } from "./data";
 
 const step = (id: string, at: string | null, text: string | null = id) => ({ id, text, people: [], next_delivery_at: at });
 const thread = (id: string, next: ThreadItem["next"]): ThreadItem => ({
-  id, anchor: id, unit: "u", kind: "situation", state: "open", text: id, people: [], room: null, next, changed_at: "2026-12-20T00:00:00Z",
+  id, anchor: id, unit: "u", kind: "situation", state: "open", text: id, short_name: null, since: null, until: null, people: [], room: null, next, changed_at: "2026-12-20T00:00:00Z",
   asserted_at: null, ended_at: null, changed_by: null, ending: null, items_since: null, next_delivery_at: null, reasoning: null, stoppable: false, stopped: false, event: null, offer: null,
 });
 

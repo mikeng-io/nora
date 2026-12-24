@@ -8,6 +8,7 @@ import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
 import { PlaceIcon } from "../circle/parts";
 import { t } from "../i18n";
+import { threadName } from "../threads/called";
 import { useThreads } from "../threads/data";
 import { Spool } from "./icons";
 import { Avatar, platformName, useNames } from "./people";
@@ -37,7 +38,7 @@ function useAll() {
       kind: "person", asks: refers("person"), id: p.id, name: names([p]), note: t("jump.person"), mark: <Avatar person={p} />,
       to: week?.tracks(0).some((tr) => tr.person.id === p.id) ? { to: "/circle", search: { who: p.id } } : { to: "/people/$id", params: { id: p.id } },
     })),
-    ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } }, asks: askable.thread(th) })),
+    ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: threadName(th), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } }, asks: askable.thread(th) })),
     ...(week?.read.places ?? []).map((p): Known => ({ kind: "place", id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, to: { to: "/circle", search: { place: p.id } }, asks: refers("place") })),
     ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: <UsersRound className="i" aria-hidden="true" />, to: { to: "/rooms/$id", params: { id: r.id } }, asks: false })),
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } }, asks: askable.document(d) })),

@@ -89,7 +89,7 @@ test("what she learned stands under the rooms it belongs to, by when she uses it
   inRooms(["a", "Hikers"], ["b", "Flat"], ["b", "Garden"], ["c", "Work"]);
   knows({ a: [skill("ferry-times"), skill("navigation", { kind: "authored" })], b: [skill("split-bill", { when: null, title: "Split bill", state: "weakened", rests_on: 1 })], c: [], written: [skill("navigation", { kind: "authored", when: "Served." }), skill("rain-report", { kind: "authored", title: "Rain report", when: null })] });
   await show();
-  expect(said(".sec")).toEqual(["Hikers", "Flat · Garden"]);
+  expect(said(".sec")).toEqual(["Hikers", "Flat, Garden"]);
   expect(said(".knotted li")).toEqual([
     "When ferry-times.ferry timesNewRests on 2 things she did or was told. Last changed 3 days ago.",
     "Split billFailed more than it workedRests on 1 thing she did or was told. Last changed 3 days ago.",

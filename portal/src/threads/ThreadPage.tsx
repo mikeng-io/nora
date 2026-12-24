@@ -16,11 +16,13 @@ import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, nameOf, useNames } from "../shell/people";
 import { age, clock } from "../time";
+import { saysMore, threadName } from "./called";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { eventOf, type Event } from "./event";
 import { useOnMap, useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
+import { spanTime } from "./when";
 
 const step = { "--k": "14px" } as CSSProperties;
 
@@ -38,13 +40,13 @@ export function ThreadPage({ id }: { id: string }) {
   const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
-  const title = head?.text ?? t("threads.untitled");
+  const title = head ? threadName(head) : t("threads.untitled");
   const { places, toCome } = useThreadPlaces(head), onMap = useOnMap(id, places), event = head ? eventOf(head) : null;
   /** Nora said that it is stopped, so that stands even before the thread is read again. */
   const [stopped, setStopped] = useState(false);
   const end = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
-  const over = stopped || head?.state === "settled";
+  const over = stopped || head?.state === "settled", now = useNow(), span = head && spanTime(head, now);
   const anchor = detail?.anchor;
   /** She no longer names a question once it is closed. One that was read here stays, with what was picked. */
   const asked = useRef<Offer | null>(null), offer = (asked.current = detail?.offer ?? asked.current);
@@ -73,6 +75,7 @@ export function ThreadPage({ id }: { id: string }) {
             <Avatars people={head.people} />
             <span>{names(head.people)}</span>
             {head.room && <span className="tag">{head.room.name ?? t("room.unnamed")}</span>}
+            {span && <span>{span}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             {head.kind === "situation" && !over && <span>{aged(head)}</span>}
             <span ref={end} role="status" tabIndex={-1}>
@@ -80,6 +83,8 @@ export function ThreadPage({ id }: { id: string }) {
             </span>
           </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
+          {/* Her whole note, which a list only names. */}
+          {saysMore(head.text, title) && <p className="noted">{head.text}</p>}
           <div className={event ? (asking && asking.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div className="matter">

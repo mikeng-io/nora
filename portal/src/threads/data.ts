@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
 import { after, q } from "../api/queries";
 import { keepUnits, knownUnits } from "../api/units";
+import { called } from "./called";
 
 export type Unit = { id: string; rooms: string[] };
 
@@ -95,7 +96,7 @@ export function stepsOf({ id, next, next_delivery_at }: Pick<ThreadItem, "id" | 
 /** What Nora does at a time still to come, soonest first, across these threads. */
 export function stepsAhead(threads: ThreadItem[], now: number) {
   return threads
-    .flatMap((thread) => stepsOf(thread, now).flatMap((s) => (s.at ? [{ id: s.id, text: s.own ? thread.text : s.text, thread, ms: Date.parse(s.at) }] : [])))
+    .flatMap((thread) => stepsOf(thread, now).flatMap((s) => (s.at ? [{ id: s.id, text: s.own ? called(thread) : s.text, thread, ms: Date.parse(s.at) }] : [])))
     .sort((a, b) => a.ms - b.ms);
 }
 

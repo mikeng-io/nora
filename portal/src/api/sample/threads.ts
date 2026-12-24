@@ -23,7 +23,7 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
 function whole(thread: Open, now: Date): ThreadDetail {
   const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
-  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, offer: offerOn(thread.id, now), ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
+  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, offer: offerOn(thread.id, now), short_name: null, since: null, until: null, ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(thread.rests_on), next: named(thread.next), room: room && roomRef(room) };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
@@ -46,7 +46,7 @@ export function sampleComing(since: string | null, until: string | null): Thread
   }).sort((a, b) => a.from - b.from).map(({ th }) => th);
 }
 
-type Unsaid = "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "offer";
+type Unsaid = "short_name" | "since" | "until" | "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "offer";
 type Open = Omit<ThreadDetail, Unsaid | "anchor" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, Unsaid>> & {
   rests_on: Row[];
   next: Omit<Schemas["ThreadNext"], "id">[];
@@ -91,7 +91,8 @@ function threads(now: Date): Open[] {
       unit: UNIT,
       kind: "situation",
       state: "open",
-      text: "Football at the park pitches tonight",
+      short_name: "Football at the park pitches tonight",
+      text: "Theo booked the pitch for eight on Sunday and needs one more. Ravi said in, Mei said on Saturday that she can't; whether Ines plays was never said outright, so do not count her. The bag of bibs is probably at Theo's, low confidence.",
       event: event(theo, ["pitch"], { since: at(0, 20, 0, now), until: at(0, 22, 0, now) }),
       people: [theo, ravi, you],
       changed_at: ago(3, now),
@@ -112,7 +113,8 @@ function threads(now: Date): Open[] {
       unit: UNIT,
       kind: "situation",
       state: "open",
-      text: "Print night at Mei's studio on Monday",
+      short_name: "Print night at Mei's studio on Monday",
+      text: "Mei asked everyone to her studio on Monday evening because she has ink left over. Two have said they come. The street bell is broken, so somebody has to be let in; Mei said that at 21:14 and again the next day.",
       event: event(mei, ["studio"], { since: at(monday, 19, 0, now), until: at(monday, 22, 0, now) }),
       people: [mei, you, theo],
       changed_at: ago(20, now),
@@ -170,7 +172,8 @@ function threads(now: Date): Open[] {
       unit: UNIT,
       kind: "situation",
       state: "open",
-      text: "The boiler is repaired on Tuesday",
+      short_name: "The boiler is repaired on Tuesday",
+      text: "The plumber confirmed Tuesday morning and Theo stays in for it. No hour was given. If the part is wrong it takes another week, which Theo mentioned once and nobody has confirmed.",
       event: event(theo, ["flat"], { date: calendar.dateAt(Date.parse(at(tuesday, 9, 0, now))), part_of_day: "morning" }),
       people: [theo, you],
       changed_at: ago(26, now),
@@ -189,7 +192,7 @@ function threads(now: Date): Open[] {
       unit: UNIT,
       kind: "situation",
       state: "open",
-      text: "Ravi is moving to Taipei in February",
+      text: "Ravi is moving to Taipei in February; he wrote on Tuesday that the lease is signed, and asked twice who wants his bookshelf. The day is not known, do not conclude one from the lease.",
       people: [ravi],
       changed_at: ago(24 * 10, now),
       asserted_at: ago(24 * 10, now),

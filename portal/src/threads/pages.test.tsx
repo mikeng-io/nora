@@ -17,6 +17,7 @@ import { nowMs } from "../now";
 import { calendarDay, onDay } from "../time";
 import { zone } from "../zone";
 import { Ahead } from "./Ahead";
+import { threadName } from "./called";
 import { ThreadPage } from "./ThreadPage";
 import { ThreadsPage } from "./ThreadsPage";
 
@@ -95,10 +96,10 @@ test("more threads come at the end of the list, and the keyboard goes on there",
   const [a, b] = sampleThreads();
   answers((path, { cursor }) => (path === LIST ? ok({ ...page([cursor ? b : a]), next_cursor: cursor ? null : "on" }) : undefined));
   await show(() => <ThreadsPage />);
-  await sees(() => expect(titles()).toEqual([a!.text]));
+  await sees(() => expect(titles()).toEqual([threadName(a!)]));
   await press("More threads");
-  await sees(() => expect(titles()).toEqual([a!.text, b!.text]));
-  expect(document.activeElement!.querySelector("h3")?.textContent).toBe(b!.text);
+  await sees(() => expect(titles()).toEqual([threadName(a!), threadName(b!)]));
+  expect(document.activeElement!.querySelector("h3")?.textContent).toBe(threadName(b!));
   expect(box.textContent).not.toContain("Threads have changed.");
 });
 
