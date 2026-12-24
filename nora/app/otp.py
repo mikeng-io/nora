@@ -24,6 +24,7 @@ from nora.domain.otp import PURPOSES, OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.otp import SqlOtpStore
+from nora.obs.tracing import annotate, poll_span
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
 
 log = logging.getLogger("nora.app.otp")
@@ -168,7 +169,9 @@ class OtpService:
         unchecked: set[uuid.UUID] = set()
         for request in await self._store.unclaimed(
                 now=self._clock(), floor=self._floor, platforms=held, limit=_SEND_BATCH):
-            outcome = await self._send(request)
+            with poll_span("otp.send", **{"nora.platform": request.platform}):
+                outcome = await self._send(request)
+                annotate(**{"nora.outcome": outcome or "taken"})
             if outcome == "unavailable":
                 unchecked.add(request.challenge_id)
                 if request.challenge_id in self._unchecked:

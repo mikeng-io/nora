@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ..obs.metrics import Metrics
+from ..obs.tracing import failed, poll_span
 
 log = logging.getLogger("nora.app.oauth_keepalive")
 
@@ -192,7 +193,10 @@ class OAuthKeepalive:
             # process) is adopted by `refresh`, never spent again.
             since = link.refreshed_at if link is not None else 0.0
             await self._sleep(delay)
-            outcome = await lane.refresh(unless_refreshed_since=since)
+            with poll_span("oauth.refresh", **{"nora.oauth.lane": lane.lane}):
+                outcome = await lane.refresh(unless_refreshed_since=since)
+                if isinstance(outcome, str):
+                    failed(outcome)
             if not isinstance(outcome, str):
                 failures = 0
                 link = outcome

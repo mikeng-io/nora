@@ -14,6 +14,7 @@ from nora.domain.ports import BlobStore
 from nora.domain.social_stream import ByteDeletionReason, bytes_due
 from nora.infra.sql.social_stream import ExpiringFrame, SqlSocialStreamStore
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import poll_span
 
 log = logging.getLogger("nora.app.social_expiry")
 
@@ -60,7 +61,8 @@ class StoryMediaExpiry:
         while True:
             await self._sleep(self._tick_seconds)
             try:
-                await self.tick()
+                with poll_span("social.expire"):
+                    await self.tick()
             except Exception:
                 log.exception("story media expiry tick failed")
                 self._metrics.inc("nora_errors_total", stage="social_story_expiry")

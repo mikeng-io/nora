@@ -20,6 +20,8 @@ from ..config import ConfigError
 from ..obs.bootstrap import start_tracing
 from ..obs.health import serve
 from ..obs.logging import setup_logging
+from ..obs.tracing import failed as failed_span
+from ..obs.tracing import poll_span
 from .composition import AnalyticsDependencies, AnalyticsStartupError, open_rollup
 
 log = logging.getLogger("nora.analytics.__main__")
@@ -74,6 +76,7 @@ async def _tick(
             await deps.refresh_identity()
         except Exception as exc:  # noqa: BLE001 — a failed refresh must not publish stale derivations
             log.error("analytics identity unavailable (%s)", type(exc).__name__)
+            failed_span("identity_unavailable")
             for sid in first_seen:
                 deps.metrics.gauge("nora_analytics_rollup_age_seconds",
                     max(0.0, now_s - last_success.get(sid, first_seen[sid])), subject=sid)
@@ -87,8 +90,11 @@ async def _tick(
             # Uncommitted folds cannot advance. Keep the sweep and its metrics available for other
             # subjects.
             failed = set(report.failed)
+            if failed:
+                failed_span("fold_failed")
     except Exception:
         log.exception("analytics rollup run failed — retried next tick")
+        failed_span("run_failed")
     for subject in deps.subjects:
         sid = subject.subject_id
         first_seen.setdefault(sid, now_s)
@@ -154,7 +160,8 @@ async def _run_built(deps: AnalyticsDependencies, *, rebuild: bool = False) -> N
         last_success: _LastSuccessAt = {}
         first_seen: _LastSuccessAt = {}
         while True:
-            await _tick(deps, last_success, first_seen)
+            with poll_span("analytics.rollup"):
+                await _tick(deps, last_success, first_seen)
             await asyncio.sleep(deps.tick_seconds)
     finally:
         if reload_task is not None:

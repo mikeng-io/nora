@@ -18,6 +18,7 @@ from nora.domain.presence import PresenceFix
 from nora.domain.presence_circles import CircleObservation, checked_observations
 from nora.infra.life360 import CircleRead, Life360Client, Member, ReadStatus
 from nora.infra.sql.presence import PresenceStore
+from nora.obs.tracing import annotate, failed, poll_span
 from nora.people import ManagedPresenceAccounts
 
 log = logging.getLogger("nora.presence.collector")
@@ -210,6 +211,9 @@ class PresenceCollector:
 
     async def _record_poll(self, circle_id: str, outcome: str, now_ms: int) -> None:
         """Count failed source-health writes without interrupting the poll cycle."""
+        annotate(**{"nora.outcome": outcome})
+        if outcome != ReadStatus.OK.value:
+            failed(outcome)
         if self._health_log is None:
             return
         try:
@@ -225,6 +229,7 @@ class PresenceCollector:
             log.error("presence poll health row not written: %s", type(exc).__name__)
             ok = False
         if not ok:
+            failed("source_health_not_written")
             self._count("nora_errors_total", stage="source_health")
 
     async def _refresh_places(
@@ -257,6 +262,7 @@ class PresenceCollector:
             )
         except Exception:
             log.exception("places store failed for circle")
+            failed("places_not_written")
             return
         self._places_failures.pop(cid, None)
         self._places_retry_ms.pop(cid, None)
@@ -465,7 +471,8 @@ class PresenceCollector:
             circle = current
             now_ms = int(time.time() * 1000)
             try:
-                await self.collect_once(circle, now_ms=now_ms)
+                with poll_span("presence.poll", **{"nora.presence.circle": circle.circle_id}):
+                    await self.collect_once(circle, now_ms=now_ms)
             except Exception:
                 # collect_once is documented never to raise; belt for braces so
                 # one bad cycle never kills a circle's loop.
@@ -476,7 +483,8 @@ class PresenceCollector:
         while True:
             await asyncio.sleep(PRUNE_INTERVAL_SECONDS)
             try:
-                deleted = await self._store.prune(now_ms=int(time.time() * 1000))
+                with poll_span("presence.prune"):
+                    deleted = await self._store.prune(now_ms=int(time.time() * 1000))
                 if deleted:
                     log.info("presence prune deleted %d fixes past retention", deleted)
             except Exception:

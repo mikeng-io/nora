@@ -189,8 +189,8 @@ def root_span(name: str, *, links: Sequence[Link] = (),
 
 @contextmanager
 def poll_span(name: str, **attributes: object) -> Iterator[None]:
-    """One round of a loop that has work to do, as a trace of its own: a call that no root made
-    leaves no span. A round that finds nothing to do opens none."""
+    """One round of a loop as a trace of its own, because a call that no root made leaves no span.
+    A loop that looks every few seconds opens one only when it found work."""
     with _opened_span(name, links=(), parent=Context(),
                       attributes={TRACE_KIND: "poll", **attributes}):
         yield

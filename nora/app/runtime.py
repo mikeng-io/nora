@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from .. import tag as tag_module
 from ..obs.metrics import Metrics
+from ..obs.tracing import poll_span
 
 log = logging.getLogger("nora.app.runtime")
 
@@ -87,7 +88,8 @@ async def prune_loop(store: _PrunableStore, metrics: Metrics, *, interval_second
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            deleted = await store.prune_all()
+            with poll_span("prune", **{"nora.store": type(store).__name__}):
+                deleted = await store.prune_all()
             if deleted:
                 log.info("pruned %d rows past the retention window", deleted)
         except Exception:
@@ -106,7 +108,8 @@ async def graph_embed_loop(
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            embedded = await worker.run_once()
+            with poll_span("graph.embed"):
+                embedded = await worker.run_once()
             if embedded:
                 log.info("graph search embedding tried %d rows", embedded)
         except Exception:

@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractContextManager
 from importlib import import_module
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
@@ -27,11 +28,13 @@ from opentelemetry.trace import Span
 from strands.tools.mcp.mcp_instrumentation import inject_trace_context
 
 from nora.config import TracingConfig
+from nora.infra.life360 import Life360Client
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs import bootstrap
 from nora.obs.trace_context import NoraPropagator, note_destination
 from nora.obs.tracing import instrument_aiohttp_app
 from nora.obs.tracing import span as nora_span
+from nora.presence.collector import CircleSpec, PresenceCollector
 
 PHONE = "+85212345678"
 ACCOUNT = "some.account"
@@ -166,7 +169,7 @@ async def test_every_http_library_tells_its_call_and_sends_no_trace(leaving, ser
 
     def ask() -> dict[str, str]:
         if library == "urllib":
-            with urllib.request.urlopen(address) as answer:  # noqa: S310 — the test's own server
+            with urllib.request.urlopen(address) as answer:
                 return json.load(answer)
         if library == "urllib3":
             return urllib3.PoolManager().request("GET", address).json()
@@ -391,7 +394,39 @@ async def test_an_idle_poll_makes_no_span_and_the_same_call_inside_a_turn_makes_
             await poll()
     finally:
         await engine.dispose()
-    assert {"XREAD", "SELECT", "GET"} <= {span.name for span in leaving.calls()}
+    assert {"XREAD", "SELECT", "GET /health"} <= {span.name for span in leaving.calls()}
+
+
+@pytest.mark.parametrize(("status", "outcome"), [(200, "ok"), (503, "unavailable")])
+async def test_a_poll_of_the_presence_service_is_one_trace_that_says_how_it_ended(
+    leaving, status, outcome,
+):
+    async def answer(_: web.Request) -> web.Response:
+        return web.json_response({"members": [{"id": "m_one"}], "places": []}, status=status)
+
+    app = web.Application()
+    app.router.add_get("/v3/circles/{circle}/{what}", answer)
+    async with TestServer(app) as life360:
+        base = str(life360.make_url("/v3/circles/")) + "{circle_id}"
+        client = Life360Client(
+            client_credential="", username="", password="", access_token="synthetic",  # noqa: S106
+            members_url=f"{base}/members", places_url=f"{base}/allplaces",
+        )
+        collector = PresenceCollector(
+            client=client, store=AsyncMock(), circles=[CircleSpec("c_one", {})],
+            cadence_seconds=60,
+        )
+        running = asyncio.create_task(collector.run())
+        async with asyncio.timeout(10):
+            while not [s for s in leaving.all() if s.name == "presence.poll"]:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+    (poll,) = [span for span in leaving.all() if span.name == "presence.poll"]
+    assert poll.parent is None and poll.attributes["nora.outcome"] == outcome
+    assert poll.status.is_ok is (outcome == "ok")
+    asked = [span for span in leaving.calls() if span.name == "GET /v3/circles/*/members"]
+    assert asked and {span.parent.span_id for span in asked} == {poll.context.span_id}
 
 
 async def test_a_request_at_the_door_starts_its_trace_even_when_a_poll_made_it(leaving):

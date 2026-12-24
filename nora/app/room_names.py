@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from nora.domain.ports import Roster, RosterSource
 from nora.domain.resource_registry import Conversation, fold_room_name
 from nora.infra.sql.room_names import SqlRoomNames
+from nora.obs.tracing import poll_span
 from nora.policy import Policy
 
 log = logging.getLogger("nora.app.room_names")
@@ -63,7 +64,8 @@ class RoomRounds:
 
     async def run(self) -> None:
         while True:
-            await self.once()
+            with poll_span("rooms.read"):
+                await self.once()
             await self._sleep(READ_ROOMS_SECONDS)
 
     async def once(self) -> None:
