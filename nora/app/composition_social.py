@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -169,6 +170,8 @@ def poller(
             media=media_sources.for_platform("instagram") if media_sources else None,
             blobs=blobs,
             media_objects=media_objects,
+            event_today=importlib.import_module("nora.memory").wire.EventsToday(
+                engine, cfg.cognition.timezone),
         )
         recognised = recognition(cfg, engine, access, persons, blobs, metrics, admission)
         # Perception needs `[media] comprehension` (`comprehension` is None

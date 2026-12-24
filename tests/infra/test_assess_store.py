@@ -41,7 +41,7 @@ async def test_record_then_recent_round_trips(engine):
         results=(
             DqCheckResult(check="cross_room_duplicate_events", status="ok"),
             DqCheckResult(
-                check="empty_lineage_rows", status="fail", failing=2,
+                check="rollup_rebuild_divergence", status="fail", failing=2,
                 sample=("a", "b"), detail="expected before step 3",
             ),
         ),

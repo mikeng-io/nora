@@ -203,28 +203,6 @@ async def test_a_place_row_is_the_current_place_and_hides_nothing(stores) -> Non
     assert await store.unperceived(since=T0, limit=10) == []
 
 
-async def test_a_place_row_does_not_settle_a_read_whose_item_waits_for_perception(
-    stores,
-) -> None:
-    """A read's stimulus waits for each readable item with media to be
-    perceived; a `place` row does not make that item hidden, so it still
-    waits."""
-    store, _ = stores
-    read_id = "00000000-0000-4000-8000-000000000001"
-    assert await store.insert_item(
-        item("2001"), person="ada", origin="poll", seen_at=T0, media_ref="a1" * 32,
-        read_id=read_id,
-    )
-    await store.record_poll(
-        network="instagram", person="ada", stage="items", outcome="read_ok", id=read_id,
-    )
-    await store.record_place(network="instagram", item_id="2001", place="Placeholder Pier")
-    since = datetime.now(UTC) - timedelta(days=1)
-    units = {"ada": ("u1",)}
-    assert await store.settled_reads(require_perceived=False, units=units, since=since)
-    assert await store.settled_reads(require_perceived=True, units=units, since=since) == []
-
-
 async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
     engine = scenario.engine
     scenario.policy = Policy(tuple(

@@ -174,6 +174,20 @@ async def test_a_hidden_message_leaves_with_its_attachments(engine):
     assert held == 9000, "the hide itself stands"
 
 
+async def test_a_message_is_hidden_even_when_the_index_cannot_drop_it(engine, monkeypatch):
+    store = ProjectingRecordStore(engine)
+    mid = await store.append(message=_message(), person_id="member-a")
+
+    async def _fails(*_: Any) -> None:
+        raise RuntimeError("generated fault")
+
+    monkeypatch.setattr(memory_index, "_drop", _fails)
+    assert await store.hide_message(message_id=mid, now_ms=9000) is True
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.select(MESSAGES.c.hidden_at)) == 9000
+        assert await conn.scalar(sa.select(MEMORY_PROJECTION_QUEUE.c.source_id)) == str(mid)
+
+
 async def test_a_pruned_message_leaves_the_index(engine):
     store = ProjectingRecordStore(engine, max_per_conversation=1)
     old = await store.append(message=_message(ts=1000), person_id="member-a")

@@ -1,30 +1,24 @@
 """Run deterministic nightly checks in DQ_CHECKS order and isolate failures by check. A raising
-check reports `error`, distinct from `fail`: it reached no verdict. Checks needing rows no table
-carries return not_applicable rather than a misleading zero."""
+check reports `error`, distinct from `fail`: it reached no verdict. A check whose rows are not
+there to compare returns not_applicable rather than a misleading zero."""
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Awaitable, Sequence
+from itertools import combinations
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.assess import DqCheckResult
-from nora.infra.sql.schema import (
-    EVENTS,
-    PRESENCE_STAYS,
-    ROLLUP_OUTING,
-)
+from nora.infra.sql.schema import PRESENCE_STAYS
 
 __all__ = [
     "cross_room_duplicate_events",
-    "empty_lineage_rows",
-    "happened_place_mismatch",
-    "induced_line_no_aggregate",
     "rollup_rebuild_divergence",
     "run_deterministic_checks",
-    "sections_past_age_horizon",
 ]
 
 _SAMPLE_LIMIT = 5
@@ -35,36 +29,23 @@ def _sample(keys: Sequence[str]) -> tuple[str, ...]:
 
 
 async def cross_room_duplicate_events(conn: AsyncConnection) -> DqCheckResult:
-    """Pairs of events of the same unit, in different rooms, with overlapping
-    intervals and the same resolved venue: likely one happening. Candidates
-    are listed for the operator, never merged."""
-    e1 = EVENTS.alias("e1")
-    e2 = EVENTS.alias("e2")
-    live = ("proposed", "confirmed", "happened")
-    rows = await conn.execute(
-        sa.select(e1.c.id, e2.c.id)
-        .select_from(e1.join(e2, sa.and_(
-            e1.c.unit_id == e2.c.unit_id,
-            e1.c.unit_id != "",
-            e1.c.conversation_id != e2.c.conversation_id,
-            e1.c.id < e2.c.id,
-        )))
-        .where(
-            e1.c.status.in_(live), e2.c.status.in_(live),
-            e1.c.venue_place_id.isnot(None),
-            e1.c.venue_place_id == e2.c.venue_place_id,
-            e1.c.when.isnot(None), e2.c.when.isnot(None),
-            e1.c.when <= sa.func.coalesce(e2.c.end, e2.c.when),
-            e2.c.when <= sa.func.coalesce(e1.c.end, e1.c.when),
-        )
-    )
-    pairs = [f"{a}/{b}" for a, b in rows]
+    """Pairs of open intentions of the same unit, held from different rooms, whose
+    events overlap in time and name the same saved place: likely one happening.
+    Candidates are listed for the operator, never merged."""
+    wire = importlib.import_module("nora.memory").wire
+    pairs = [
+        f"{one.graph_id}/{other.graph_id}"
+        for one, other in combinations(await wire.open_events(conn), 2)
+        if one.unit == other.unit and None not in (one.room, other.room)
+        and one.room != other.room and one.saved_places & other.saved_places
+        and one.overlaps(other)
+    ]
     if not pairs:
         return DqCheckResult(check="cross_room_duplicate_events", status="ok")
     return DqCheckResult(
         check="cross_room_duplicate_events", status="fail", failing=len(pairs),
         sample=_sample(pairs),
-        detail="same unit, different rooms, overlapping interval, same venue_place_id",
+        detail="same unit, different rooms, overlapping time, same saved place",
     )
 
 
@@ -101,89 +82,6 @@ async def rollup_rebuild_divergence(
     )
 
 
-def _epoch_ms(col: sa.ColumnElement[Any]) -> sa.ColumnElement[Any]:
-    return sa.cast(sa.func.extract("epoch", col) * 1000, sa.BigInteger)
-
-
-async def happened_place_mismatch(conn: AsyncConnection) -> DqCheckResult:
-    """A `happened` event whose place differs from the Rollup outing that
-    covers its interval and people."""
-    events_ms = (
-        sa.select(
-            EVENTS.c.id, EVENTS.c.unit_id, EVENTS.c.venue_place_id, EVENTS.c.people,
-            _epoch_ms(EVENTS.c.when).label("when_ms"),
-            sa.func.coalesce(
-                _epoch_ms(EVENTS.c.end), _epoch_ms(EVENTS.c.when),
-            ).label("end_ms"),
-        )
-        .where(EVENTS.c.status == "happened", EVENTS.c.when.isnot(None))
-        .cte("happened_events_ms")
-    )
-    rows = await conn.execute(
-        sa.select(events_ms.c.id, events_ms.c.venue_place_id, ROLLUP_OUTING.c.saved_place_id)
-        .select_from(
-            events_ms.join(
-                ROLLUP_OUTING,
-                sa.and_(
-                    ROLLUP_OUTING.c.unit == events_ms.c.unit_id,
-                    ROLLUP_OUTING.c.persons.overlap(events_ms.c.people),
-                    ROLLUP_OUTING.c.valid_from_ms <= events_ms.c.end_ms,
-                    ROLLUP_OUTING.c.valid_to_ms >= events_ms.c.when_ms,
-                ),
-            )
-        )
-        .where(
-            events_ms.c.venue_place_id.isnot(None),
-            ROLLUP_OUTING.c.saved_place_id.isnot(None),
-            events_ms.c.venue_place_id != ROLLUP_OUTING.c.saved_place_id,
-        )
-    )
-    offenders = [str(r.id) for r in rows]
-    if not offenders:
-        return DqCheckResult(check="happened_place_mismatch", status="ok")
-    return DqCheckResult(
-        check="happened_place_mismatch", status="fail", failing=len(offenders),
-        sample=_sample(offenders),
-        detail="event.venue_place_id differs from its covering outing's saved_place_id",
-    )
-
-
-async def sections_past_age_horizon(conn: AsyncConnection) -> DqCheckResult:
-    """Always `not_applicable`: `last_supported_at`/`support_count` are
-    per-section columns on Character and Standing sections, and no per-section
-    age exists on this deployment."""
-    return DqCheckResult(
-        check="sections_past_age_horizon", status="not_applicable",
-        detail="Character (step 8) has not shipped; no per-section age column exists yet",
-    )
-
-
-async def induced_line_no_aggregate(conn: AsyncConnection) -> DqCheckResult:
-    """Always `not_applicable`: `induced` is a Character/Lessons-only reasoning
-    mode and no row carries it."""
-    return DqCheckResult(
-        check="induced_line_no_aggregate", status="not_applicable",
-        detail="Character/Lessons (step 8) have not shipped; reasoning='induced' has no writer",
-    )
-
-
-async def empty_lineage_rows(conn: AsyncConnection) -> DqCheckResult:
-    """A live event head with `lineage = {}`: a row no Cognition write verb has
-    stated a lineage for. Expected to fail while writers leave it empty; the
-    count makes the day it stops being total visible."""
-    rows = await conn.execute(
-        sa.select(EVENTS.c.id).where(EVENTS.c.lineage == sa.text("'{}'::jsonb"))
-    )
-    offenders = [str(r.id) for r in rows]
-    if not offenders:
-        return DqCheckResult(check="empty_lineage_rows", status="ok")
-    return DqCheckResult(
-        check="empty_lineage_rows", status="fail", failing=len(offenders),
-        sample=_sample(offenders),
-        detail="event head rows with lineage={}  (expected total before step 3's write verbs)",
-    )
-
-
 async def _isolated(check: str, awaitable: Awaitable[DqCheckResult]) -> DqCheckResult:
     """Contain query failures within one check so other results remain available."""
     try:
@@ -212,8 +110,4 @@ async def run_deterministic_checks(
             conn, build_a=build_a, build_b=build_b,
             since_ms=since_ms, through_ms=through_ms,
         )),
-        await _isolated("happened_place_mismatch", happened_place_mismatch(conn)),
-        await _isolated("sections_past_age_horizon", sections_past_age_horizon(conn)),
-        await _isolated("induced_line_no_aggregate", induced_line_no_aggregate(conn)),
-        await _isolated("empty_lineage_rows", empty_lineage_rows(conn)),
     )

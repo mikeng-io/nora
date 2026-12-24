@@ -53,7 +53,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("stimuli.py", "record_wake"),
             ("stimuli.py", "retract"),
             ("stimuli.py", "retract_self"),
-            ("social_stream.py", "settled_reads"),
             ("notes.py", "supersede"),
             ("stimuli.py", "view"),
         )

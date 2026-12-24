@@ -306,6 +306,7 @@ async def test_the_social_poller_is_built_only_when_enabled(cfg, monkeypatch):
         assert poller._source.network == "instagram"
         assert isinstance(poller._media, InstagramMediaSource)
         assert poller._blobs is deps.blobs
+        assert not await poller._event_today("nobody", ("no-unit",), datetime.now(UTC))
         # Its perception pass reads through the SAME store, the one holding
         # who opted out.
         assert deps.social_perception is not None

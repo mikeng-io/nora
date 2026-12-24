@@ -42,6 +42,10 @@ WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
 _WINDOW = "evals.window_stimulus"
 JOURNEY_ROWS = Site(_JOURNEY, "_rows", "3e85d233f6e8209f1a72")
+#: The old memory's tables a reader let go of; what is planned for a day comes from the graph.
+DROPPED_TABLES = {Site(
+    "nora.infra.sql.social_stream", "SqlSocialStreamStore.social_activity", "2b9d886aec32cdd1f735",
+): {"events"}}
 CHECKPOINT_COMMENT = Site("evals.checkpoint", "save_checkpoint", "0f702bddc444ce6e51db")
 CHECKPOINT_COMMENT_PREDECESSOR = "db157d71c27aa98eef55"
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")

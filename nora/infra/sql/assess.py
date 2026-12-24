@@ -8,7 +8,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.assess import AssessReport, DqCheckResult
+from nora.domain.assess import DQ_CHECKS, AssessReport, DqCheckResult
 from nora.infra.sql.schema import ASSESS_REPORT
 
 __all__ = ["SqlAssessReportStore"]
@@ -23,7 +23,8 @@ def _row_to_report(row: sa.Row[*tuple[Any, ...]]) -> AssessReport:
                 check=r["check"], status=r["status"], failing=r.get("failing", 0),
                 sample=tuple(r.get("sample", ())), detail=r.get("detail", ""),
             )
-            for r in row.results
+            # An old report keeps the results of checks that are gone since.
+            for r in row.results if r["check"] in DQ_CHECKS
         ),
     )
 

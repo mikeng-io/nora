@@ -527,9 +527,6 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     "compute_jobs.payload": lambda sha: (COMPUTE_JOBS, {
         **_row("compute_jobs"), "payload": {"image": sha},
     }),
-    "reminders.payload": lambda sha: (REMINDERS, {
-        **_row("reminders"), "payload": {"media": sha},
-    }),
     # A NOT_RESTORED table: no fixture builder, the row is literal here.
     "fetched_pages.blob_key": lambda sha: (FETCHED_PAGES, {
         "conversation_id": "g1", "url": "https://example.invalid/p",
@@ -571,6 +568,23 @@ async def test_every_column_the_check_reads_holds_the_bytes(world, holder) -> No
 
     assert world.held(sha), f"{holder} names these bytes"
     assert not world.held(alone), "the control: bytes only the frame names go"
+
+
+@pytest.mark.parametrize("state", ["pending", "done"])
+async def test_an_old_reminder_holds_no_bytes(world, state) -> None:
+    sha = await world.seed("s1")
+    await _insert(world, REMINDERS, {
+        **_row("reminders"), "state": state, "payload": {"media": sha}})
+    both = await world.seed("s2", data=b"a room shows these as well")
+    await _insert(world, REMINDERS, {
+        **_row("reminders", 2), "state": state, "payload": {"media": both}})
+    await _insert(world, *HOLDERS["messages.media_json"](both))
+
+    world.clock.days(1 + MAX)
+    await world.expiry().tick()
+
+    assert not world.held(sha)
+    assert world.held(both), "a live message still names these"
 
 
 def test_the_holder_test_covers_every_column_the_check_reads() -> None:

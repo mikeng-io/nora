@@ -98,6 +98,7 @@ class SocialPoller:
         media: MediaSource | None = None,
         blobs: BlobStore | None = None,
         media_objects: MediaObjectStore | None = None,
+        event_today: Callable[[str, Sequence[str], datetime], Awaitable[bool]] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rand: Callable[[], float] = random.random,
@@ -119,7 +120,7 @@ class SocialPoller:
         self._metrics = metrics
         self._media = media
         self._blobs = blobs
-        self._media_objects = media_objects
+        self._media_objects, self._event_today = media_objects, event_today
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
@@ -253,8 +254,7 @@ class SocialPoller:
                 rooms = tuple(room for unit in units for room in self._rooms.get(unit, ()))
                 if await self._store.social_activity(
                     person=member.person, units=units, rooms=rooms, now=now,
-                    timezone=str(self._timezone),
-                ):
+                ) or (self._event_today and await self._event_today(member.person, units, now)):
                     expected *= self._settings.activity_multiplier
                 elapsed = (now - last).total_seconds() / 3600
                 ranked.append((max(expected, 0.01) * elapsed, member))
