@@ -119,7 +119,9 @@ export const en = {
   "read.past": "What happened before",
 
   "threads.title": "Threads",
-  "threads.goingOn": "Going on",
+  "threads.ours": "Ours",
+  "threads.noras": "Nora's",
+  "threads.stillOpen": "Still open: {what}",
   "threads.waitsOnYou": "Waits on you",
   "threads.onMap": "{place}, on the map",
   "threads.nothingPlanned": "Nothing is planned.",
@@ -142,7 +144,9 @@ export const en = {
   "ahead.title": "What Nora does next",
 
   "thread.notThere": "This thread is not there for you. It may have been revised from something you can't see.",
-  "thread.restsOn": "What it rests on",
+  "thread.stillOpen": "Still open",
+  "thread.earlier.one": "Earlier: {count} note",
+  "thread.earlier.other": "Earlier: {count} notes",
   "thread.next": "What Nora does next",
   "thread.happened": "What happened",
   "thread.nothingPlanned": "Nothing planned.",
@@ -158,6 +162,13 @@ export const en = {
   "thread.beingSent": "Nora is sending something about this at this moment, so it was not stopped. Try again shortly.",
   "thread.notYours": "This is not yours alone to stop. Tell Nora what you would like changed.",
   "thread.keep": "Keep it",
+
+  "seen.title": "Where this comes from",
+  "seen.all": "Show all {count}",
+  "seen.fewer": "Show fewer",
+  "seen.more": "More",
+  "seen.less": "Less",
+  "seen.picture": "A picture or a film",
 
   "offer.whoSees": "{room} will see your pick.",
   "event.whoSees": "{room} will see your answer.",
@@ -396,7 +407,6 @@ export const en = {
   "graph.sure.questioned": "Somebody says it is wrong, and she has yet to weigh that.",
   "graph.reading": "One thing Nora holds",
   "graph.close": "Back to all of it",
-  "graph.restsOn": "It rests on",
   "graph.cut": "It may rest on more than can be shown here.",
   "graph.cameOfIt": "What came of it",
   "graph.notYet": "It is still in the air.",

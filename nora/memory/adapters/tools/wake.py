@@ -114,8 +114,9 @@ _PART_FIELDS = {
         "first three as open matters. Send it with every situation."
     ),
     "apart": (
-        "Only after a plan was refused because one is held for that day with some of the same "
-        "people: what makes this another event."
+        "Only after a matter was refused because one like it is held for some of the same people: "
+        "what makes yours another matter, such as another day, or a question with an answer of "
+        "its own."
     ),
     "value": "The attribute's value alone, in a few words: No meat, or Waiting for approval.",
 }

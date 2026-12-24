@@ -60,13 +60,15 @@ from nora.memory.domain.query_engine import (
 from nora.memory.domain.threads import (
     ThreadKey,
     due_at,
+    earlier_parts,
     ended_at,
     is_open,
     is_open_intention,
-    is_open_matter,
+    is_part,
     is_situation,
     owed_at,
     parse_address,
+    said_at,
     stop_refusal,
     thread_address,
     waits_on,
@@ -139,6 +141,9 @@ class ShownPart:
     summary: str | None
     sort: str | None
     people: tuple[ActivePerson, ...]
+    at: datetime | None
+    #: Whether a newer part of its sort says how it stands now, or its own time has passed.
+    earlier: bool
 
 
 @dataclass(frozen=True)
@@ -437,6 +442,7 @@ class ThreadReads:
         text = self._text(anchor)
         names = claim_names(anchor, text, self._guard.safe_text)
         since, until = _span(anchor)
+        earlier = earlier_parts(draft.parts, now)
         return ShownThread(
             id=draft.key.address, unit=draft.unit, anchor=anchor.graph_id,
             room=self._guard.room(anchor.origin_room, draft.rooms, self._room_label,
@@ -472,17 +478,19 @@ class ThreadReads:
             since=since, until=until,
             whose="people" if anchor.kind == "claim" or _event_of(anchor, Walk()) else "nora",
             sort=stated_sort((anchor.image or {}).get("sort")) if text else None,
-            parts=tuple(self._part(row, draft.unit, people) for row in draft.parts),
+            parts=tuple(self._part(row, draft.unit, people, row.graph_id in earlier)
+                        for row in draft.parts),
         )
 
     def _part(
-        self, row: GraphRow, unit: str, people: Mapping[str, ActivePerson],
+        self, row: GraphRow, unit: str, people: Mapping[str, ActivePerson], earlier: bool,
     ) -> ShownPart:
         text = self._text(row)
         names = claim_names(row, text, self._guard.safe_text)
         return ShownPart(
             row.graph_id, thread_address(unit, row.graph_id), text, names.title, names.summary,
-            stated_sort((row.image or {}).get("sort")), row_people(row, people))
+            stated_sort((row.image or {}).get("sort")), row_people(row, people), said_at(row),
+            earlier)
 
     def _text(self, row: GraphRow) -> str | None:
         raw = raw_text(row)
@@ -578,8 +586,8 @@ async def _assemble(
                           if (owner.get(d.intention) or kid_owner.get(d.intention)) == key)
         own_closers = {k.graph_id: closers[k.graph_id] for k in kids[key]
                        if k.graph_id in closers}
-        times = [*(_changed(row) for row in (anchor, *kids[key], *shown_rests[key],
-                                              *own_closers.values())),
+        times = [*(_changed(row) for row in (anchor, *parts[key], *kids[key],
+                                              *shown_rests[key], *own_closers.values())),
                  *(d.at for d in own_deeds)]
         changed = max((at for at in times if at is not None), default=now)
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
@@ -634,12 +642,14 @@ async def _below_steps(
 async def _parts(
     read: MemberRead, walk: Walk, hung: Mapping[str, list[str]], now: datetime,
 ) -> dict[str, tuple[GraphRow, ...]]:
-    """The open matters that hang under each anchor."""
+    """The matters that hang under each anchor, the newest first."""
     ids = tuple(dict.fromkeys(key for keys in hung.values() for key in keys))
     rows = {row.graph_id: row for row in walk.take(await read.open_rows(ids))
-            if is_open_matter(row, (), now)} if ids else {}
-    return {anchor: tuple(rows[key] for key in dict.fromkeys(keys) if key in rows
-                          and key != anchor) for anchor, keys in hung.items()}
+            if is_part(row, now)} if ids else {}
+    newest = sorted(rows.values(), key=lambda row: (said_at(row) or now, row.graph_id),
+                    reverse=True)
+    return {anchor: tuple(row for row in newest if row.graph_id in keys and row.graph_id != anchor)
+            for anchor, keys in hung.items()}
 
 
 def _event_of(row: GraphRow, walk: Walk) -> Event | None:

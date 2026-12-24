@@ -37,6 +37,7 @@ async def _note(world, key: str, title: str, sort: str | None, **fields) -> str:
             "sort": sort,
             "title": title,
             "content": {"text": f"A note on: {title}"},
+            "asserted_at": datetime.now(UTC),
             **fields,
         },
     )
@@ -78,6 +79,53 @@ async def test_two_notes_of_one_dinner_are_one_thread_with_the_names_inside(worl
     assert {person.id for person in thread.people} == {A, B}
     inside = await _opened(world, names)
     assert inside is not None and inside.title == "Names for the 27th", "a part opens by itself"
+
+
+async def test_of_many_notes_of_one_matter_the_newest_of_each_sort_says_how_it_stands(world):
+    dinner = await _note(world, "claim:dinner", "Dinner on the 27th", "plan", valid_to=DINNER)
+    now = datetime.now(UTC)
+    for key, title, sort, days, fields in (
+        ("claim:names-1", "Two have said yes", "plan", 6, {}),
+        ("claim:names-2", "Five have said yes", "plan", 2, {}),
+        ("claim:place-1", "Where to eat", "question", 5, {}),
+        ("claim:place-2", "Harbour Lane or Kiln Street", "question", 1, {}),
+        ("claim:tasting", "Tasting at noon", "ongoing", 1, {"valid_to": now - timedelta(hours=1)}),
+    ):
+        await _note(world, key, title, sort, asserted_at=now - timedelta(days=days), **fields)
+        await world.edge(key, dinner, "draws_on")
+    [thread] = await _listed(world)
+    assert [p.title for p in thread.parts if not p.earlier] == [
+        "Harbour Lane or Kiln Street",
+        "Five have said yes",
+    ]
+    assert [p.title for p in thread.parts if p.earlier] == [
+        "Tasting at noon",
+        "Where to eat",
+        "Two have said yes",
+    ]
+
+
+async def test_what_is_long_past_leaves_the_list_and_what_still_goes_on_under_it_does_not(world):
+    now = datetime.now(UTC)
+    old = {"asserted_at": now - timedelta(days=40)}
+    await _note(world, "claim:old-question", "Which film", "question", **old)
+    await _note(world, "claim:old-day", "Lunch last week", "plan", valid_to=now - timedelta(days=5))
+    await _note(world, "claim:move", "The move", "ongoing", **old)
+    party = await _note(world, "claim:party", "A party some day", "plan", **old)
+    hike = await _note(world, "claim:hike", "The hike", "plan", valid_to=now - timedelta(days=1))
+    for key, title, main in (
+        ("claim:hall", "Which hall", party),
+        ("claim:costs", "Who still owes for the boat", hike),
+    ):
+        await _note(world, key, title, "question")
+        await world.edge(key, main, "draws_on")
+    assert {t.title for t in await _listed(world)} == {
+        "The move",
+        "A party some day",
+        "Who still owes for the boat",
+    }
+    page = await _opened(world, "claim:old-question")
+    assert page is not None, "its address goes on to lead to it"
 
 
 async def test_what_was_only_seen_or_said_is_in_no_list_and_has_no_page(world):

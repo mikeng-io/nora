@@ -44,7 +44,7 @@ export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(eve
 /** An event with the day it is on; none while no day is known. */
 export const dated = (event: Event | null): Coming | null => (event?.date ? { event, day: dayOfDate(event.date) } : null);
 /** Whether it is today or later, or began before and is still going on. */
-const notOver = ({ event, day }: Coming) => day >= 0 || (!!event.to && Date.parse(event.to) > nowMs());
+export const notOver = ({ event, day }: Coming) => day >= 0 || (!!event.to && Date.parse(event.to) > nowMs());
 
 type Reads = {
   places: MapPlace[]; events: ThreadItem[];

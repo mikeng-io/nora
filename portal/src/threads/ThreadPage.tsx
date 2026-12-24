@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { askable } from "../api/messages";
-import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
+import type { Schemas, ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
 import { submit } from "../api/submit";
 import { CityPicture } from "../circle/CityPicture";
 import { dated, useWeek } from "../circle/data";
@@ -14,11 +14,12 @@ import { parts, t, tn, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
-import { Avatars, nameOf, useNames } from "../shell/people";
+import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
-import { called, threadName } from "./called";
+import { beyond, called, threadName } from "./called";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { eventOf, type Event } from "./event";
+import { Evidence, type Seen } from "./Evidence";
 import { Note } from "./Note";
 import { useOnMap, useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
@@ -170,14 +171,21 @@ function Stop({ thread: { id, unit }, can, done }: { thread: ThreadDetail; can: 
 
 function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null }) {
   const steps = stepsOf(thread, useNow());
+  // The newest of each sort says how it stands; the others are what was said before.
+  const now = thread.parts.filter((p) => !p.earlier), before = thread.parts.filter((p) => p.earlier);
   return (
     <>
+      {now.map((p) => (
+        <section key={p.id} className="blk part">
+          {p.sort === "question" ? <><h2>{t("thread.stillOpen")}</h2><h3><PartLink part={p} /></h3></> : <h2><PartLink part={p} /></h2>}
+          <PartNote part={p} />
+          {p.sort !== "question" && p.people.length > 0 && <Avatars people={p.people} />}
+        </section>
+      ))}
       {thread.rests_on.length > 0 && (
         <section className={steps.length ? "blk rests" : "blk"}>
-          <h2>{t("thread.restsOn")}</h2>
-          <ol className="line">
-            {inTime(thread.rests_on, (r) => r.at).map((r) => <Rests key={r.id} row={r} />)}
-          </ol>
+          <h2>{t("seen.title")}</h2>
+          <Evidence seen={thread.rests_on.map(seenOf)} />
         </section>
       )}
       {offer && <OfferBlock key={offer.id} given={offer} />}
@@ -194,7 +202,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
               <div className="ev">
                 <div>
                   {s.at && <span className="will-t">{clock(s.at)}</span>}
-                  <div>{s.own ? t("threads.nextStep") : s.text ?? t("thread.aStep")}</div>
+                  <div>{s.own ? t("threads.nextStep") : s.thread ? <Link className="to" to="/threads/$id" params={{ id: s.thread }} viewTransition>{s.text ?? t("thread.aStep")}</Link> : s.text ?? t("thread.aStep")}</div>
                   {s.text && <Note note={{ text: s.note }} name={s.text} folded />}
                 </div>
               </div>
@@ -209,6 +217,12 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
             {inTime(thread.happened, happenedAt).map((h, i) => <Happened key={i} event={h} />)}
           </ol>
         </section>
+      )}
+      {before.length > 0 && (
+        <details className="blk earlier-parts">
+          <summary>{tn("thread.earlier", before.length)}</summary>
+          <ul>{before.map((p) => <li key={p.id}><PartLink part={p} />{p.at && <span className="small soft">{clock(p.at)}</span>}</li>)}</ul>
+        </details>
       )}
     </>
   );
@@ -235,26 +249,25 @@ function OfferBlock({ given }: { given: Offer }) {
   );
 }
 
-/** What a row is called: a belief by its name, and what somebody said as they said it. */
-const rowName = (row: ThreadRow) => (row.part ? called(row) : row.text);
-function Rests({ row }: { row: ThreadRow }) {
-  const name = rowName(row);
-  const guess = row.part === "guess" || row.reasoning === "abduced";
-  const when = row.at ? (guess ? age(row.at) : clock(row.at)) : null;
-  const since = row.items_since ? tn("thread.newSince", row.items_since) : null;
-  return (
-    <li style={step}>
-      <div className="ev">
-        <div>
-          <div className={row.state === "retired" ? "gone" : undefined}>
-            {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {name}
-          </div>
-          {row.part && name && <Note note={row} name={name} folded />}
-          <div className="small soft">{parts([row.by && nameOf(row.by), when, since])}</div>
-        </div>
-      </div>
-    </li>
-  );
+type Part = Schemas["ThreadPart"];
+const PartLink = ({ part }: { part: Part }) => <Link className="to" to="/threads/$id" params={{ id: part.thread }} viewTransition>{threadName(part)}</Link>;
+/** What holds now in a part of the thread; the whole of it stands on its own page. */
+function PartNote({ part }: { part: Part }) {
+  const [says] = beyond(part, threadName(part));
+  return says ? <p className="noted">{says}</p> : null;
+}
+
+/** What a row is called: a note of Nora's by its name, and what somebody said as they said it. */
+const hers = (row: ThreadRow) => !!row.part || row.form === "intention";
+const rowName = (row: ThreadRow) => (hers(row) ? called(row) : row.text);
+function seenOf(row: ThreadRow): Seen {
+  const { id, at, text, by, room } = row;
+  if (!hers(row)) return { id, at, text, room: room ?? null, by: row.by_nora ? "nora" : by ?? null, as: row.form === "media" ? "sent" : "said" };
+  const guess = row.part === "guess" || row.reasoning === "abduced", since = row.items_since ? tn("thread.newSince", row.items_since) : null;
+  return {
+    id, at, text: rowName(row), by: "nora", as: "told", note: row, guess, gone: row.state === "retired", disputed: row.state === "disputed",
+    below: parts([at && (guess ? age(at) : clock(at)), since]),
+  };
 }
 
 const happenedAt = (event: ThreadClosed | ThreadDeed) => (event.kind === "deed" ? event.at : event.ended_at);

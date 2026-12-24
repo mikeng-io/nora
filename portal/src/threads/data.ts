@@ -88,8 +88,8 @@ export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {
 export function stepsOf({ id, next, next_delivery_at }: Pick<ThreadItem, "id" | "next" | "next_delivery_at">, now: number) {
   const ahead = (at: string | null) => (at && Date.parse(at) > now ? at : null);
   return inTime([
-    ...(next_delivery_at ? [{ id, text: null, note: null, at: ahead(next_delivery_at), own: true }] : []),
-    ...next.map((s) => ({ id: s.id, text: called(s), note: s.text, at: ahead(s.next_delivery_at), own: false })),
+    ...(next_delivery_at ? [{ id, text: null, note: null, at: ahead(next_delivery_at), own: true, thread: null }] : []),
+    ...next.map((s) => ({ id: s.id, text: called(s), note: s.text, at: ahead(s.next_delivery_at), own: false, thread: s.thread ?? null })),
   ], (s) => s.at);
 }
 

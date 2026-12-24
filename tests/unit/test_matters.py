@@ -16,7 +16,14 @@ from nora.memory.app.matters import (
     render_joins,
     render_matters_to_join,
 )
-from nora.memory.domain.matters import is_matter, last_day, same_company, stated_sort
+from nora.memory.domain.matters import (
+    is_matter,
+    is_over,
+    last_day,
+    same_company,
+    sounds_alike,
+    stated_sort,
+)
 
 NOW = datetime(2026, 12, 20, 4, tzinfo=UTC)
 ZONE = ZoneInfo("Asia/Hong_Kong")
@@ -39,6 +46,30 @@ def test_a_situation_is_a_matter_by_its_sort_and_without_one_by_what_is_ahead(
     sort, begins, ends, held, matter,
 ):
     assert is_matter(sort, begins, ends, NOW, held=held) is matter
+
+
+@pytest.mark.parametrize(("sort", "ends", "silent", "held", "over"), [
+    ("plan", PAST, 1, True, True), ("plan", AHEAD, 90, False, False),
+    ("ongoing", PAST, 1, False, True), ("question", None, 31, False, True),
+    ("plan", None, 31, False, True), ("question", None, 29, False, False),
+    ("question", None, 31, True, False), ("ongoing", None, 400, False, False),
+    (None, None, 400, False, False),
+])
+def test_a_matter_is_over_when_its_time_passed_or_when_nothing_was_said_of_it_for_a_month(
+    sort, ends, silent, held, over,
+):
+    assert is_over(sort, ends, NOW - timedelta(days=silent), NOW, held=held) is over
+
+
+@pytest.mark.parametrize(("one", "other", "alike"), [
+    ("聖誕聚會安排未定", "聖誕聚會 12/27 入名安排", True),
+    ("聖誕聚會安排未定", "熱水爐星期二維修", False),
+    ("Print night at the studio", "The studio needs a date for print night", True),
+    ("Release 8.0.3 waits for approval", "Dinner on Saturday", False),
+    ("Dinner", "Dinner", False), ("", "", False),
+])
+def test_two_names_sound_alike_when_they_share_half_of_their_words(one, other, alike):
+    assert sounds_alike(one, other) is alike and sounds_alike(other, one) is alike
 
 
 def test_a_word_outside_the_list_is_no_sort():

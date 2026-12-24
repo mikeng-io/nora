@@ -12,13 +12,13 @@ import { askAbout, talk } from "../conversation/state";
 import { parts, t, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { withProof } from "../shell/proof";
-import { Avatar, nameOf } from "../shell/people";
 import { beyond, called, groupName } from "../threads/called";
 import { useUnits } from "../threads/data";
+import { Evidence } from "../threads/Evidence";
 import { First } from "../shell/First";
 import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { age, clock } from "../time";
+import { age } from "../time";
 import { Control } from "./Control";
 import { settle, useActHere } from "./keyboard";
 import { Portrait } from "./Portrait";
@@ -191,17 +191,10 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
             <span>{claim.room ? claim.room.name ?? t("room.unnamed") : t("you.privately")}</span>
             <span className="ago">{age(claim.asserted_at)}</span>
           </p>
-          <ul>
-            {claim.sources.map((s, i) => (
-              <li key={i} className={s.sent_by ? "src" : "src glimpse"}>
-                {s.sent_by && <Avatar person={s.sent_by} />}
-                <div>
-                  <p>{s.text}</p>
-                  <span className="small soft">{parts([s.sent_by && nameOf(s.sent_by), clock(s.sent_at)])}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {claim.sources.length > 0 && <div className="from-where">
+            <h4>{t("seen.title")}</h4>
+            <Evidence seen={claim.sources.map((s, i) => ({ id: String(i), as: "said", by: s.sent_by ?? null, text: s.text, at: s.sent_at }))} />
+          </div>}
           {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
           <div className="r">
             {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: called(claim)! })}>

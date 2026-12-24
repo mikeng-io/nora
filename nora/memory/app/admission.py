@@ -7,7 +7,6 @@ from dataclasses import fields as data_fields
 from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from nora.agent.egress import (
     LeakGuard,
@@ -39,6 +38,7 @@ from nora.memory.domain.admission_ports import (
     AdmissionStore,
     AdmissionUnavailableError,
     AdmissionWriteRefusedError,
+    NewMatter,
     RoomSlots,
     Stored,
 )
@@ -79,7 +79,7 @@ from nora.memory.domain.conditions import (
 )
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
-from nora.memory.domain.matters import PLAN, last_day, same_company
+from nora.memory.domain.matters import MATTERS, same_company
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -372,7 +372,7 @@ class AdmissionService:
             choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
-            if refusal := await self._same_matter(proposal, choice):
+            if refusal := await self._same_matter(proposal, choice, context):
                 return refusal, ()
             if base is not None and not keeps_scope(choice.row, base):
                 return Refusal("scope_widening", "citations"), ()
@@ -414,17 +414,19 @@ class AdmissionService:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
 
-    async def _same_matter(self, proposal: Proposal, choice: Admitted) -> Refusal | None:
-        # A new plan is refused where an open one ends on the same day with some of the same
-        # people, unless its writer says what makes it another event.
-        if (not isinstance(proposal, CreateClaim) or proposal.sort != PLAN or proposal.apart
-                or proposal.valid_to is None):
+    async def _same_matter(
+        self, proposal: Proposal, choice: Admitted, context: PassContext,
+    ) -> Refusal | None:
+        # A new matter is refused where one of some of the same people is open that ends on its day
+        # or, where one of them has no end, sounds like it. Its writer may say what sets it apart.
+        if (not isinstance(proposal, CreateClaim) or proposal.sort not in MATTERS
+                or proposal.apart):
             return None
-        mine = choice.row
-        held = await self._store.plans_ending(
-            mine.unit, *last_day(proposal.valid_to, ZoneInfo(ZONE)))
-        for id_, row in sorted(held.items()):
-            # What was said in a direct room is no reason to hold a plan back in another.
+        mine, says = choice.row, proposal.title or str(proposal.content or "")[:80]
+        held = await self._store.matters_like(
+            mine.unit, context.clock, NewMatter(proposal.sort, says, proposal.valid_to))
+        for id_, row in held.items():
+            # What was said in a direct room is no reason to hold a matter back in another.
             if row.room_is_dm == mine.room_is_dm and (
                 not mine.room_is_dm or row.origin_room == mine.origin_room
             ) and same_company(mine.identities, mine.origin_room, row.identities,

@@ -209,7 +209,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const more = BEFORE[th.id];
     const ago = (hours: number) => now.getTime() - hours * HOUR;
     const said = (more?.said ?? []).map(([by, h, text]) => add({ kind: "item", form: "message", text, by: by.id, room }, ago(h)));
-    const told = th.rests_on.filter((r) => r.by).map((r) => add({ kind: "item", form: "message", text: room ? r.text!.replace(/^“|”$/g, "") : null, by: r.by!.id, room }, Date.parse(r.at!)));
+    const told = th.rests_on.filter((r) => r.by).map((r) => add({ kind: "item", form: r.form ?? "message", text: room ? r.text! : null, by: r.by!.id, room }, Date.parse(r.at!)));
     const read = more?.looked && add({ kind: "item", form: "page", by: nora.id, room }, ago(more.looked));
     // Nothing rests on what was only said after it.
     const words = [...said, ...told].sort((a, b) => a.at!.localeCompare(b.at!));

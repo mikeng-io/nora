@@ -5,23 +5,29 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import cast
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.lineage import split_room
+from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.query_engine_ranges import matter_at, recorded_room_kinds
+from nora.memory.adapters.query_engine_ranges import matter_at, not_over, recorded_room_kinds
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.app.matters import MatterToJoin
+from nora.memory.domain.admission_ports import NewMatter
 from nora.memory.domain.admission_proposals import AddEdge, Retire, Scope
-from nora.memory.domain.matters import PLAN
+from nora.memory.domain.matters import PLAN, last_day, sounds_alike
 from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
 
 #: How many open matters a reflection pass is told of by name.
 MATTERS_SHOWN = 80
+#: So much of a note stands for its name where it has none.
+NAME_CHARS = 80
 _C = CLAIM.c
 
 
@@ -29,6 +35,17 @@ def _open(unit: str, at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
     return (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
             _C.asserted_at <= at, matter_at(_C, at), visible_to_reads(CLAIM))
+
+
+def _hangs(at: datetime) -> sa.ColumnElement[bool]:
+    e, under = EDGE.c, CLAIM.alias("under")
+    main = under.c
+    return sa.exists(sa.select(1).select_from(EDGE.join(
+        under, sa.and_(main.unit == e.unit, main.id == e.dst_id),
+    )).where(e.unit == _C.unit, e.src_id == _C.id, e.type == HANGS_BY, e.state == "live",
+             # A link stays with the version of the matter that it was made to.
+             main.part == DATED_PART, main.state.in_(("live", "superseded")),
+             sa.or_(main.valid_to.is_(None), main.valid_to > at)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,27 +61,35 @@ class OpenMatter:
 async def open_matters(
     conn: AsyncConnection, unit: str, at: datetime, limit: int,
 ) -> Sequence[OpenMatter]:
-    """Those that end first, and then those without an end, the newest first."""
+    """Those that go on and hang under no other: the ones that end first, and then those without
+    an end, the newest first."""
     # A part the reviser gave later than `at` is not told of in a read of that moment.
     known = sa.or_(_C.parts_checked_at.is_(None), _C.parts_checked_at <= at)
     rows = await conn.execute(sa.select(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"), _C.content, _C.valid_to,
         _C.origin_room,
-    ).where(*_open(unit, at)).order_by(
+    ).where(*_open(unit, at), not_over(_C, at), ~_hangs(at)).order_by(
         _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id).limit(limit))
     return tuple(OpenMatter(row.id, row.sort, row.title, _content_text(row.content),
                             row.valid_to, row.origin_room) for row in rows)
 
 
-async def plans_ending(
-    conn: AsyncConnection, unit: str, begins: datetime, ends: datetime,
-) -> frozenset[str]:
-    """The open plans of a unit that end after `begins` and by `ends`."""
-    return frozenset(await conn.scalars(sa.select(_C.id).where(
-        _C.unit == unit, _C.part == DATED_PART, _C.state == "live",
-        sa.or_(_C.sort == PLAN, _C.sort.is_(None)), _C.exposure != "operator",
-        _C.valid_to > begins, _C.valid_to <= ends, visible_to_reads(CLAIM),
-    )))
+async def matters_like(
+    conn: AsyncConnection, unit: str, at: datetime | None, matter: NewMatter,
+) -> tuple[str, ...]:
+    """The open matters of a unit that may be the same as a new one: the plans that end on its
+    day, and then those that sound like it where not both have an end. As of `at`, or of the
+    database's own now."""
+    at = at or cast("datetime", await conn.scalar(sa.select(sa.func.now())))
+    rows = (await conn.execute(sa.select(
+        _C.id, _C.sort, _C.title, _C.content, _C.valid_to,
+    ).where(*_open(unit, at), not_over(_C, at)).order_by(_C.id))).all()
+    day = last_day(matter.valid_to, ZoneInfo(ZONE)) if matter.valid_to else None
+    on_that_day = [row.id for row in rows if matter.sort == PLAN and day and row.valid_to
+                   and row.sort in (PLAN, None) and day[0] < row.valid_to <= day[1]]
+    alike = [row.id for row in rows if not (day and row.valid_to)
+             and sounds_alike(matter.name, row.title or _content_text(row.content)[:NAME_CHARS])]
+    return (*on_that_day, *alike)
 
 
 class SqlMattersToJoin:
@@ -75,13 +100,6 @@ class SqlMattersToJoin:
 
     async def standing_alone(self, at: datetime) -> Mapping[str, Sequence[MatterToJoin]]:
         """By unit, in the order they end."""
-        e, under = EDGE.c, CLAIM.alias("under")
-        main = under.c
-        hangs = sa.exists(sa.select(1).select_from(EDGE.join(
-            under, sa.and_(main.unit == e.unit, main.id == e.dst_id),
-        )).where(e.unit == _C.unit, e.src_id == _C.id, e.type == HANGS_BY, e.state == "live",
-                 # A link stays with the version of the matter that it was made to.
-                 main.part == DATED_PART, main.state.in_(("live", "superseded"))))
         found: dict[str, list[MatterToJoin]] = {}
         async with self._engine.connect() as conn:
             for unit in await conn.scalars(sa.select(_C.unit).where(
@@ -89,7 +107,7 @@ class SqlMattersToJoin:
                 rows = (await conn.execute(sa.select(
                     _C.id, _C.sort, _C.title, _C.summary, _C.content, _C.valid_to,
                     _C.identities, _C.origin_room, _C.lineage,
-                ).where(*_open(unit, at), ~hangs).order_by(
+                ).where(*_open(unit, at), ~_hangs(at)).order_by(
                     _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id))).all()
                 rooms = {row.id: _claim_rooms(row.origin_room, row.lineage) for row in rows}
                 direct = await _direct(conn, {room for held in rooms.values() for room in held})

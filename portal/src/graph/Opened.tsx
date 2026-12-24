@@ -5,11 +5,12 @@ import { askable } from "../api/messages";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
+import { Evidence, type Seen } from "../threads/Evidence";
 import { Note } from "../threads/Note";
 import { clock } from "../time";
 import { labelOf } from "../you/profile";
 import { cutOf, type Held } from "./holdings";
-import type { Knot, Link as Edge } from "./model";
+import { NORA, type Knot, type Link as Edge } from "./model";
 import { storyOf } from "./story";
 import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
@@ -40,7 +41,7 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
   const facts = [label && t("graph.states", { label, value: r.value! }), words.how(r), words.ended(r)].filter(Boolean);
   return (
     <section className="gread" ref={page} aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
-      <Side key={`b${r.id}`} name="graph.restsOn" rows={before} open={open} {...(cutOf(r) && { note: "graph.cut" as const })} />
+      <Whence key={`b${r.id}`} rows={before} open={open} cut={cutOf(r)} />
       <div className="gmid">
         <div className="gself swap" key={r.id}>
           <i className="gpin" data-pin={r.id} />
@@ -71,17 +72,40 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
 
 const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: "graph.line.drawsOn", rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
 
-function Side({ name, none, note, rows, open }: { name: MessageKey; none?: MessageKey; /** What is said below the rows. */ note?: MessageKey; rows: { l: Edge; k: Knot }[]; open: (k: Knot) => void }) {
+type Beside = { l: Edge; k: Knot }[];
+/** What it is called where it stands beside another: how it is tied to it, or what it is, and how it ended or when it was. */
+const besideOf = ({ l, k }: Beside[number], words: ReturnType<typeof useRowWords>) =>
+  [LINE[l.as] && k.row.state !== "disputed" ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? (k.row.at && clock(k.row.at))].filter(Boolean).join(" · ");
+
+/** What it comes from, as it was seen. */
+function Whence({ rows, open, cut }: { rows: Beside; open: (k: Knot) => void; /** Whether there may be more than one answer can name. */ cut: boolean }) {
+  const words = useRowWords();
+  if (!rows.length && !cut) return <div className="gside none" />;
+  const seen = rows.map((r): Seen => {
+    const { k } = r, { id, at, room, by, people } = k.row, form = k.row.kind === "item" ? k.row.form : null;
+    const who = by === NORA || k.row.kind !== "item" ? "nora" as const : people.find((p) => p.id === by) ?? null;
+    if (quoted(k)) return { id, at, room, by: who, text: k.row.text, as: "said" };
+    return form === "media" ? { id, at, room, by: who, text: wordsOf(k), as: "sent" } : { id, at, by: who, text: wordsOf(k), as: "told", below: besideOf(r, words) };
+  });
+  return (
+    <div className="gside">
+      <h3>{t("seen.title")}</h3>
+      <Evidence seen={seen} open={(id) => open(rows.find((r) => r.k.row.id === id)!.k)}>{cut && <p className="small soft">{t("graph.cut")}</p>}</Evidence>
+    </div>
+  );
+}
+
+function Side({ name, none, rows, open }: { name: MessageKey; none?: MessageKey; rows: Beside; open: (k: Knot) => void }) {
   const words = useRowWords();
   const [most, setMost] = useState(FEW);
   // That nothing is there to show is not said: it could be there for somebody else.
-  if (!rows.length && !none && !note) return <div className="gside none" />;
+  if (!rows.length && !none) return <div className="gside none" />;
   const row = ({ l, k }: { l: Edge; k: Knot }, i: number): ReactNode => (
     <li key={k.row.id + l.as} style={{ "--n": Math.min(i, 9) } as React.CSSProperties}>
       <button className="gto" onClick={() => open(k)}>
         <i className="gpin" data-pin={k.row.id} />
         <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
-        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{[LINE[l.as] && k.row.state !== "disputed" ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? (k.row.at && clock(k.row.at))].filter(Boolean).join(" · ")}</span>
+        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{besideOf({ l, k }, words)}</span>
       </button>
     </li>
   );
@@ -91,7 +115,6 @@ function Side({ name, none, note, rows, open }: { name: MessageKey; none?: Messa
       {rows.length === 0 && none && <p className="small soft">{t(none)}</p>}
       <ol>{rows.slice(0, most).map(row)}</ol>
       {rows.length > most && <button className="b sm gmore" onClick={() => setMost(most + 30)}>{tn("graph.more", rows.length - most)}</button>}
-      {note && rows.length <= most && <p className="small soft">{t(note)}</p>}
     </div>
   );
 }

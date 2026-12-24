@@ -122,7 +122,8 @@ class ThreadNext(BaseModel):
 
 
 class ThreadPart(BaseModel):
-    """An open matter that hangs under this one, such as who is coming to a dinner."""
+    """An open matter that hangs under this one, such as who is coming to a dinner. The newest
+    is first."""
 
     id: str
     thread: str = Field(description="The thread it is by itself.")
@@ -131,6 +132,10 @@ class ThreadPart(BaseModel):
     summary: str | None = None
     sort: Sort | None = Field(None, description="Null while nobody said.")
     people: list[PersonRef]
+    at: datetime | None = Field(None, description="When it was last written.")
+    earlier: bool = Field(description=(
+        "Whether it no longer says how the matter stands: its time has passed, or a newer part "
+        "of the same sort is there."))
 
 
 class ThreadClosed(BaseModel):
@@ -263,7 +268,8 @@ def _header(shown: ShownThread) -> dict[str, Any]:
                  for n in shown.next],
         "parts": [ThreadPart(id=p.id, thread=p.thread, text=p.text, title=p.title,
                              summary=p.summary, sort=cast("Sort | None", p.sort),
-                             people=[person_ref(one) for one in p.people]) for p in shown.parts],
+                             people=[person_ref(one) for one in p.people], at=p.at,
+                             earlier=p.earlier) for p in shown.parts],
         "ending": shown.ending, "ended_at": shown.ended_at,
         "stoppable": shown.stoppable, "stopped": shown.stopped,
         "event": _event(shown.event) if shown.event else None,

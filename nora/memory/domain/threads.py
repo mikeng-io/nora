@@ -13,7 +13,7 @@ from typing import Any
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.memory.domain.conditions import IdentityEvent, awaited_person, decode_condition
-from nora.memory.domain.matters import MATTERS, is_matter
+from nora.memory.domain.matters import MATTERS, is_matter, is_over
 from nora.memory.domain.operations import StopRefusal
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
@@ -57,6 +57,21 @@ def is_open_matter(row: GraphRow, resting: Iterable[GraphRow], now: datetime) ->
         held=any(is_open_intention(source) for source in resting))
 
 
+def said_at(row: GraphRow) -> datetime | None:
+    """When this revision of a row was written."""
+    return row.event_time or row.asserted_at
+
+
+def is_past(
+    row: GraphRow, resting: Iterable[GraphRow], now: datetime, *newer: GraphRow,
+) -> bool:
+    """Whether a matter is no longer going on, though nobody closed it. `newer` are its parts:
+    what was said of one was said of the matter."""
+    times = [at for one in (row, *newer) if (at := said_at(one)) is not None]
+    return is_over(_text(row.image, "sort"), row.valid_to, max(times, default=None), now,
+                   held=any(is_open_intention(source) for source in resting))
+
+
 def is_anchor(
     row: GraphRow, parents: Iterable[GraphRow], resting: Iterable[GraphRow], now: datetime,
 ) -> bool:
@@ -73,11 +88,31 @@ def is_listed(
     resting: Mapping[str, Iterable[GraphRow]], now: datetime,
 ) -> bool:
     """Whether an open anchor stands in the list by itself: an intention that rests on a matter is
-    its next step, and a matter that hangs under another is a part of it."""
+    its next step, and a matter that hangs under another that goes on is a part of it."""
     if is_open_intention(row):
         return not any(is_open_matter(matter, (row,), now) for matter in behind)
-    return not any(is_open_matter(matter, resting.get(matter.graph_id, ()), now)
-                   for matter in above)
+    return not any(is_open_matter(matter, held := resting.get(matter.graph_id, ()), now)
+                   and not is_past(matter, held, now, row) for matter in above)
+
+
+def is_part(row: GraphRow, now: datetime) -> bool:
+    """Whether what hangs under a matter is told inside it: an open matter, or one that ended."""
+    return is_open_matter(row, (), now) or (
+        is_situation(row) and row.state == "ended" and _text(row.image, "sort") in MATTERS)
+
+
+def earlier_parts(parts: Iterable[GraphRow], now: datetime) -> frozenset[str]:
+    """Which of a matter's parts, given newest first, no longer say how it stands: those that are
+    over, and those with a newer part of the same sort."""
+    said: set[str | None] = set()
+    earlier = set()
+    for row in parts:
+        sort = _text(row.image, "sort")
+        if sort in said or is_past(row, (), now):
+            earlier.add(row.graph_id)
+        else:
+            said.add(sort)
+    return frozenset(earlier)
 
 
 def was_anchor(row: GraphRow, parents: Iterable[GraphRow]) -> bool:

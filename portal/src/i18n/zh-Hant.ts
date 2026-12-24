@@ -120,7 +120,9 @@ export const hant: Catalogue = {
   "read.past": "以往的記錄",
 
   "threads.title": "事情",
-  "threads.goingOn": "正在進行",
+  "threads.ours": "我們的事",
+  "threads.noras": "Nora 的事",
+  "threads.stillOpen": "未定：{what}",
   "threads.waitsOnYou": "等你回覆",
   "threads.onMap": "在地圖上看{place}",
   "threads.nothingPlanned": "沒有任何安排。",
@@ -143,7 +145,8 @@ export const hant: Catalogue = {
   "ahead.title": "Nora 接下來會做的事",
 
   "thread.notThere": "你看不到這件事。它可能因為一些你看不到的內容而改過。",
-  "thread.restsOn": "依據",
+  "thread.stillOpen": "仍未定的事",
+  "thread.earlier.other": "較早的 {count} 則筆記",
   "thread.next": "Nora 接下來會做的事",
   "thread.happened": "發生過的事",
   "thread.nothingPlanned": "沒有安排。",
@@ -158,6 +161,13 @@ export const hant: Catalogue = {
   "thread.beingSent": "Nora 正在送出與這件事有關的訊息，所以未能停止，請稍後再試。",
   "thread.notYours": "這件事不只關乎你一人，不能由你停止。想怎樣改，可以告訴 Nora。",
   "thread.keep": "保留",
+
+  "seen.title": "從哪裏得知",
+  "seen.all": "顯示全部 {count} 項",
+  "seen.fewer": "收起",
+  "seen.more": "顯示更多",
+  "seen.less": "收起",
+  "seen.picture": "一張相片或一段影片",
 
   "offer.whoSees": "{room}的人會看到你的選擇。",
   "event.whoSees": "{room}的人會看到你的回覆。",
@@ -395,7 +405,6 @@ export const hant: Catalogue = {
   "graph.sure.questioned": "有人說這不對，她還未衡量清楚。",
   "graph.reading": "Nora 記着的一件事",
   "graph.close": "返回全圖",
-  "graph.restsOn": "依據",
   "graph.cut": "依據可能比這裏顯示的更多。",
   "graph.cameOfIt": "由此而來",
   "graph.notYet": "事情尚未落定。",

@@ -48,7 +48,7 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
-from nora.memory.adapters.matters import plans_ending
+from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
@@ -59,6 +59,7 @@ from nora.memory.domain.admission_ports import (
     AdmissionUnavailableError,
     AdmissionWriteRefusedError,
     LessonChecker,
+    NewMatter,
     Stored,
 )
 from nora.memory.domain.admission_proposals import (
@@ -105,15 +106,16 @@ class SqlAdmissionStore:
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
 
-    async def plans_ending(
-        self, unit: str, begins: datetime, ends: datetime,
+    async def matters_like(
+        self, unit: str, at: datetime | None, matter: NewMatter,
     ) -> Mapping[str, RowFacts]:
         try:
             async with self._engine.connect() as conn:
-                ids = await plans_ending(conn, unit, begins, ends)
+                ids = await matters_like(conn, unit, at, matter)
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return await self.read(unit, ids)
+        rows = await self.read(unit, frozenset(ids))
+        return {id_: rows[id_] for id_ in ids if id_ in rows}
 
     async def waits_on_offer(self, unit: str, intention: str) -> bool:
         try:

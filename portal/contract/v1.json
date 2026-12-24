@@ -9115,8 +9115,27 @@
     "type": "object"
    },
    "ThreadPart": {
-    "description": "An open matter that hangs under this one, such as who is coming to a dinner.",
+    "description": "An open matter that hangs under this one, such as who is coming to a dinner. The newest\nis first.",
     "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it was last written.",
+      "title": "At"
+     },
+     "earlier": {
+      "description": "Whether it no longer says how the matter stands: its time has passed, or a newer part of the same sort is there.",
+      "title": "Earlier",
+      "type": "boolean"
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -9192,7 +9211,8 @@
     "required": [
      "id",
      "thread",
-     "people"
+     "people",
+     "earlier"
     ],
     "title": "ThreadPart",
     "type": "object"

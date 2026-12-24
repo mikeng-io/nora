@@ -5,13 +5,21 @@ everything else was only noticed (docs/design/cognition/claims.md «Situations»
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from datetime import datetime, time, timedelta, tzinfo
 from typing import Final, Literal
 
+from nora.memory.domain.situation_ends import EXCHANGE_AGE
+
 PLAN: Final = "plan"
 SORTS: Final = (PLAN, "question", "ongoing", "noticed")
 MATTERS: Final = SORTS[:3]
+#: The sorts that are about something to come, which is over at some time.
+AHEAD: Final = SORTS[:2]
+#: A plan or a question without an end is over once nothing was said of it for so long.
+SILENT_FOR: Final = EXCHANGE_AGE
+_PIECES = re.compile(r"[\u3400-\u9fff]+|[^\W_\u3400-\u9fff]+")
 
 MatterRefusal = Literal["same_matter"]
 
@@ -31,6 +39,37 @@ def is_matter(
     if sort is not None:
         return sort in MATTERS
     return held or any(at is not None and at > now for at in (valid_from, valid_to))
+
+
+def is_over(
+    sort: str | None, valid_to: datetime | None, last_said: datetime | None, now: datetime, *,
+    held: bool = False,
+) -> bool:
+    """Whether an open matter is no longer shown as one: its time has passed, or it is a plan or a
+    question without an end that nothing was said of for long and no open intention rests on."""
+    if valid_to is not None:
+        return valid_to <= now
+    return (sort in AHEAD and not held and last_said is not None
+            and last_said <= now - SILENT_FOR)
+
+
+def sounds_alike(one: str, other: str) -> bool:
+    """Whether two names of matters share so many of their words that a writer is asked whether
+    they are one. It only asks: a yes or no is the writer's."""
+    mine, theirs = _pieces(one), _pieces(other)
+    shared = len(mine & theirs)
+    return shared >= 2 and 2 * shared >= min(len(mine), len(theirs))
+
+
+def _pieces(name: str) -> set[str]:
+    # Chinese has no gaps between words, so it is compared by pairs of characters.
+    found: set[str] = set()
+    for piece in _PIECES.findall(name.casefold()):
+        if "\u3400" <= piece[0] <= "\u9fff":
+            found.update(piece[at:at + 2] for at in range(max(1, len(piece) - 1)))
+        elif len(piece) > 3 or piece.isdigit():
+            found.add(piece)
+    return found
 
 
 def last_day(valid_to: datetime, zone: tzinfo) -> tuple[datetime, datetime]:

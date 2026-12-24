@@ -70,6 +70,30 @@ async def test_a_second_plan_for_the_same_day_and_people_is_refused_with_the_one
         assert revised["status"] == "admitted", revised
 
 
+async def test_a_matter_without_a_day_is_refused_where_one_that_sounds_like_it_is_open(scenario):
+    await scenario.item("observed-source")
+    await _people(scenario)
+    mine, theirs = [about(f"entity-{PERSON}")], [about(f"entity-{OTHER}")]
+
+    def note(title: str, **fields) -> dict:
+        made = _plan(about=mine, title=title, content=f"Note: {title}.")
+        del made["valid_to"]
+        return {**made, **fields}
+
+    with wake_scope("observed-source", f"entity-{PERSON}", f"entity-{OTHER}"):
+        [held] = (await propose(scenario, [
+            note("聖誕聚會安排未定", sort="question")]))["operations"]
+        assert held["status"] == "admitted", held
+        again = [note("聖誕聚會入名安排"), note("聖誕聚會安排", valid_to=DINNER.isoformat())]
+        for twice in (await propose(scenario, again))["operations"]:
+            assert (twice["status"], twice["reason"]) == ("refused", "same_matter"), twice
+        for other in (note("熱水爐維修"), note("聖誕聚會入名安排", about=theirs),
+                      note("聖誕聚會入名安排", sort="noticed"),
+                      note("聖誕聚會入名安排", apart="That one is the office party.")):
+            [kept] = (await propose(scenario, [other]))["operations"]
+            assert kept["status"] == "admitted", kept
+
+
 async def test_only_what_still_wants_something_is_an_open_matter(scenario):
     """What was forwarded, recommended or told is none; nor is one that nobody gave a sort,
     unless its time is ahead or an open intention rests on it."""
@@ -85,6 +109,8 @@ async def test_only_what_still_wants_something_is_an_open_matter(scenario):
     await note("old-trip", valid_to=DINNER + timedelta(days=9))
     await note("old-dinner", sort="plan", valid_to=AT)
     await note("retired", sort="plan", state="retired")
+    await note("names", sort="plan", valid_to=DINNER)
+    await write_edge(scenario, "names", "dinner", "draws_on")
     assert set(await _named(scenario)) == {"dinner", "who-pays", "move", "old-trip"}
     assert (await _named(scenario))[:2] == ["dinner", "old-trip"], "what ends first comes first"
 

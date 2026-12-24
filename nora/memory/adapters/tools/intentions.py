@@ -575,9 +575,10 @@ def _repair(
     ):
         return note
     if outcome.reason == "same_matter" and outcome.citation:
-        return (f"An open plan on that day with some of the same people is held already: "
-                f"{graph_handles({outcome.citation})[outcome.citation]}. Revise it with what is "
-                "new. If this is another event, send it again with apart saying what makes it one.")
+        return (f"An open matter of some of the same people is held already that looks like this "
+                f"one: {graph_handles({outcome.citation})[outcome.citation]}. Revise it with what "
+                "is new. If yours is another matter, send it again with apart saying what sets it "
+                "apart.")
     if outcome.reason == "invalid_field":
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":

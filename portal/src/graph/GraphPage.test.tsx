@@ -361,8 +361,7 @@ test("a row that may rest on more than one answer can name says so, and any othe
   await open([...many, row("long", "aggregate", "exchange", 4, { lines: line("cites", ...many.map((r) => r.id)) }), ...matter()], { row: "long" });
   const side = () => find(".gread > .gside").textContent;
   expect(side()).not.toContain("more than can be shown");
-  await click(find(".gread > .gside .gmore"));
-  await click(find(".gread > .gside .gmore"));
+  await click(find(".gread > .gside .seen-all"));
   expect(side()).toContain("more than can be shown");
   expect(find(".gnote").textContent).toBe("");
   await act(async () => go({ row: "belief" }));

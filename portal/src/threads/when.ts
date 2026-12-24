@@ -1,5 +1,5 @@
 import type { Schemas, ThreadItem } from "../api/client";
-import { dated } from "../circle/data";
+import { dated, notOver } from "../circle/data";
 import { eventTime } from "../circle/Events";
 import { t } from "../i18n";
 import { clock, dayLabel, minuteOf } from "../time";
@@ -14,8 +14,8 @@ export function spanTime({ since, until }: Pick<Schemas["ClaimItem"], "since" | 
   return until && Date.parse(until) > now ? t("span.until", { time: instant(until) }) : null;
 }
 
-/** When a thread's matter takes place: by its event, or by the span of the situation it is. */
+/** When a thread's matter takes place: by its event, or by the span of the situation it is. Null once that is over, for it is not to come. */
 export function threadTime(thread: ThreadItem, now: number): string | null {
   const day = dated(eventOf(thread));
-  return day ? eventTime(day) : spanTime(thread, now);
+  return day ? (notOver(day) ? eventTime(day) : null) : spanTime(thread, now);
 }
