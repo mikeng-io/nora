@@ -13,7 +13,7 @@ from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
 from nora.agent.outbound import OutboundComposer
-from nora.agent.prefill import engagement_floor
+from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.proactive_poller import ClaimStore
@@ -366,7 +366,7 @@ class ProactiveFire:
                     canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
                     conversation_id=room_id, budgets=registry.budgets(),
                     terminal=registry.terminal_tools(),
-                    metrics=agent.metrics, audience=PROACTIVE,
+                    metrics=agent.metrics, audience=PROACTIVE, here=shown_room(ctx),
                     param_names=registry.tool_param_names(),
                     cacheable_tools=registry.cacheable_tools(),
                     tool_call_log_store=agent.tool_call_log,
