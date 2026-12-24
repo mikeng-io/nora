@@ -65,6 +65,7 @@ class SubjectClaimsRead(Protocol):
 
     def __call__(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[RoomKey],
+        newest: int | None = None,
     ) -> Awaitable[tuple[dict[str, Any], ...]]: ...
 
 
@@ -227,7 +228,8 @@ class SubjectClaimReads:
             if unit not in before.units:
                 raise NotVisible
             raw_claims = await asyncio.wait_for(
-                self._read(unit=unit, viewer=viewer, viewer_rooms=before.rooms),
+                self._read(unit=unit, viewer=viewer, viewer_rooms=before.rooms,
+                           newest=MAX_PAGE_LIMIT + 1),  # one more says whether there are any
                 timeout=self._read_timeout,
             )
             eligible = [claim for claim in raw_claims if claim.get("part") in _SHOWN_PARTS]

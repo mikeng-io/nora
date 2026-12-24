@@ -47,8 +47,8 @@ from nora.memory.domain.registration import (
     ITEM_SOURCES,
 )
 
-_KIND_TABLES = ("entity", "claim", "intention", "edge")
-ROUTED = (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)
+KIND_TABLES = ("entity", "claim", "intention", "edge")
+ROUTED = (*KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)
 ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
 #: True under a replay ceiling, where a touch is judged without its parent's hide.
 ROUTE_REPLAY = sa.bindparam("graph_route_replay", False, type_=sa.Boolean())
@@ -105,7 +105,7 @@ def _check_source(source: str | None, kind: str) -> str:
         return source
     if kind == "aggregate" and source in AGGREGATE_FAMILIES:
         return source
-    if source in _KIND_TABLES and source == kind:
+    if source in KIND_TABLES and source == kind:
         return source
     raise GraphReadError("registry_route_unavailable")
 
@@ -619,12 +619,12 @@ async def read_live_structure(
     conn: AsyncConnection, unit: str, ids: tuple[str, ...], time: GraphReadTime | None = None,
     *, sources: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
-    """The route and structure of each id; `sources`, where known, names the table of each."""
-    r = REGISTRY.c
-    if sources is None and ids:
-        sources = {row.id: row.table_name for row in await conn.execute(
+    """The route and structure of each id, and of those whose table `sources` names already."""
+    r, sources = REGISTRY.c, dict(sources or {})
+    if left := [key for key in ids if key not in sources]:
+        sources.update((await conn.execute(
             sa.select(r.id, r.table_name).where(r.unit == ROUTE_UNIT, r.id == _ROUTE_IDS),
-            {ROUTE_UNIT.key: unit, "graph_route_ids": list(ids)})}
+            {ROUTE_UNIT.key: unit, "graph_route_ids": left})).tuples().all())
     if not sources:
         return {}, {}
     selected = live_route_statement(frozenset(sources.values())).where(r.id == _ROUTE_IDS)

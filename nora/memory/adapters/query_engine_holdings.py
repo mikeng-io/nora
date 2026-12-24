@@ -42,8 +42,10 @@ from nora.memory.domain.query_engine import GraphEdge, GraphReadResult, GraphRow
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_member import _MemberSession
 
-#: A batch of candidates examined at once, however small the page, and the batches one page
-#: may examine: a page short of its limit is partial only past this many hidden candidates.
+#: The first candidates examined are the page and a few to spare, since each one opened costs
+#: pages of the disk. Where too many of them are hidden, `ROUNDS` larger batches follow: a page
+#: short of its limit is partial only past this many hidden candidates.
+SPARE = 25
 MIN_BATCH = 251
 ROUNDS = 4
 
@@ -164,11 +166,11 @@ async def range_rows(
     """Admit batches of candidates in their order until `limit + 1` rows are kept, the
     candidates run out, or the page's rounds are spent (partial). A row it would keep but for its
     withheld content is left out, and the answer names that cause (`rows_withheld`)."""
-    batch, after = max(limit + 1, MIN_BATCH), None
+    larger, after = max(limit + 1, MIN_BATCH), None
     kept: list[GraphRow] = []
     withheld: str | None = None
     on_page: str | None = None
-    for _ in range(ROUNDS):
+    for batch in (limit + 1 + SPARE, *(larger,) * ROUNDS):
         try:
             async with asyncio.timeout_at(session._deadline):
                 found = await next_batch(after, batch)

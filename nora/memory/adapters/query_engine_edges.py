@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
@@ -75,19 +75,11 @@ async def adjacent_structure(
         sa.select(endpoints.c.src_id, sa.false()),
         sa.select(endpoints.c.dst_id, sa.false()),
     ).subquery()
-    # Each endpoint has at most one route in this unit. Keep the unique-key
-    # probe correlated so a plan cannot substitute a full registry hash join.
-    r = REGISTRY.c
-    route = sa.select(r.table_name).where(
-        r.unit == unit, r.id == wanted.c.key).limit(1).lateral()
-    records = (await conn.execute(sa.select(
-        wanted.c.key, wanted.c.edge_candidate, route.c.table_name,
-    ).select_from(wanted.join(route, sa.true())))).all()
+    records = (await conn.execute(sa.select(wanted.c.key, wanted.c.edge_candidate))).all()
+    edges = {row.key: "edge" for row in records if row.edge_candidate}
     routes, versions = await read_live_structure(
-        conn, unit, (), time, sources={row.key: row.table_name for row in records})
-    edge_ids = tuple(sorted(
-        row.key for row in records if row.edge_candidate and row.key in routes))
-    return edge_ids, routes, versions
+        conn, unit, tuple(row.key for row in records), time, sources=edges)
+    return tuple(sorted(key for key in edges if key in routes)), routes, versions
 
 
 async def successor_keys(

@@ -37,7 +37,7 @@ from nora.memory.adapters.query_engine_ranges import (
     stop_ids,
     unsent_rows,
 )
-from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
+from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
@@ -200,7 +200,9 @@ class _MemberSession(SqlGraphRead):
             blocked = await opted_out_rows(self._identity, versions, self._social)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
-        keys = tuple(key for key, (_, revoked) in versions.items() if not revoked)
+        # Only a message, or what is of one, can be unsent; most rows here are lines and claims.
+        keys = tuple(key for key, (image, revoked) in versions.items()
+                     if not revoked and image.get("kind") not in KIND_TABLES)
         self._unsent |= await unsent_rows(self._conn, self._unit, keys)
         for image, _ in versions.values():
             for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():

@@ -112,8 +112,10 @@ class SqlSubjectClaims:
 
     async def read(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
-        acting: _Acting | None = None,
+        acting: _Acting | None = None, newest: int | None = None,
     ) -> tuple[dict[str, Any], ...]:
+        """What `viewer` may read of the claims about them, oldest first; with `newest`, the
+        newest of them alone, so nothing is asked about the evidence of the others."""
         # design/cognition/claims.md:60 gives the subject this inspection read.
         # `acting` is `can_act`'s alone: this select is the one pinned claims read.
         rows = (
@@ -131,21 +133,26 @@ class SqlSubjectClaims:
                 CLAIM.c.unit == unit, rows.allowed,
                 *(() if acting is None else (CLAIM.c.id == acting.claim_id,)),
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
-            if claims and acting is None:
-                ids = tuple(claim["id"] for claim in claims)
-                citations = (await conn.execute(
-                    _citations(unit, ids, viewer_rooms))).mappings().all()
-                dispute_times = dict((await conn.execute(sa.select(
-                    DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
-                ).where(
-                    DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids),
-                    visible_to_reads(DISPUTE),
-                ).group_by(DISPUTE.c.claim_id))).tuples().all())
-                graded = await _guess_grades(conn, unit, claims)
         # Asked with the connection given back: the answer takes one of its own from this pool.
         visible = await self._visible(claims, viewer, viewer_rooms)
         if not visible or acting is not None:
             return tuple({"id": claim["id"]} for claim, _ in visible)
+        chosen = visible
+        if newest is not None:
+            chosen = sorted(visible, key=lambda row: row[0]["id"])
+            chosen = sorted(chosen, key=lambda row: row[0]["asserted_at"], reverse=True)[:newest]
+        async with self._engine.connect() as raw:
+            conn = await raw.execution_options(isolation_level="REPEATABLE READ")
+            ids = tuple(claim["id"] for claim, _ in chosen)
+            citations = (await conn.execute(
+                _citations(unit, ids, viewer_rooms))).mappings().all()
+            dispute_times = dict((await conn.execute(sa.select(
+                DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
+            ).where(
+                DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids),
+                visible_to_reads(DISPUTE),
+            ).group_by(DISPUTE.c.claim_id))).tuples().all())
+            graded = await _guess_grades(conn, unit, claims)
         by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
         for citation in citations:
             entry = {"ref": citation["target"], "kind": "unknown"}
@@ -167,7 +174,7 @@ class SqlSubjectClaims:
                 if claim["state"] == "awaiting_weighing" else None
             ),
             "origin_room": _origin(claim["origin_room"], origin_is_dm, viewer_rooms),
-        } for claim, origin_is_dm in visible)
+        } for claim, origin_is_dm in chosen)
 
     async def _visible(
         self, claims: Sequence[sa.RowMapping], viewer: str,

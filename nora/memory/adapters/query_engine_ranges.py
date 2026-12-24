@@ -26,6 +26,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_time_schema import row_time
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
     MESSAGES,
@@ -237,13 +238,13 @@ async def newest_room_items(
     """A room's items after `since`, newest first, at most `cap` of them, with their times."""
     queries = []
     for name in ITEM_SOURCES:
-        item = METADATA.tables[name].c
-        at = sa.func.coalesce(item.occurred_at, item.asserted_at)
+        item, at = METADATA.tables[name].c, row_time(METADATA.tables[name])
         marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
-        queries.append(sa.select(item.graph_id, at.label("at")).where(
-            item.unit == unit, item.origin_room.in_(refs), item.graph_id.is_not(None),
+        # A read for each name of the room is in time order by its index, and ends at `cap`.
+        queries += [sa.select(item.graph_id, at.label("at")).where(
+            item.unit == unit, item.origin_room == ref, item.graph_id.is_not(None),
             at > since, at <= until, *marker,
-        ).order_by(at.desc()).limit(cap))
+        ).order_by(at.desc()).limit(cap) for ref in dict.fromkeys(refs)]
     union = sa.union_all(*queries).subquery()
     statement = sa.select(union.c.graph_id, union.c.at).order_by(
         union.c.at.desc(), union.c.graph_id).limit(cap)
