@@ -81,6 +81,18 @@ test("whoever is not signed in signs in first, comes back to the same question a
   expect(asked.filter((a) => a.path === LOGIN).map((a) => a.body)).toEqual([{ challenge: "a-b_c=" }, { challenge: "a-b_c=" }]);
 });
 
+test("inside an app's frame nobody signs in: the portal around it is told that the session ended, and nothing leads to a page of the portal in there", async () => {
+  vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
+  replies[LOGIN] = { status: 401, body: { error: "unauthorized" } };
+  const left = await load("/sign-in/issuer/login?login_challenge=c");
+  await sees(() => expect(localStorage.getItem("nora/turn")).toMatch(/^ended /));
+  expect([location.pathname, box.querySelector("#acct"), left.mock.calls, asked.length]).toEqual(["/sign-in/issuer/login", null, [], 1]);
+  const { router } = await import("../router");
+  await act(async () => void (await router.navigate({ to: "/sign-in/issuer/$step", params: { step: "consent" } })));
+  await sees(() => expect(said()).toContain("could not go on"));
+  expect(box.querySelector("a")).toBeNull();
+});
+
 test.each([
   ["a page made of its own address", "data:text/html,x"], ["a script", "javascript:alert(1)"], ["an address without its scheme", "//evil.example/"], ["nothing", null],
 ])("it is never led to %s", async (_, to) => {

@@ -2725,7 +2725,7 @@
     "description": "What a person's client needs to know of the Nora it speaks with. What is switched off is\nnull. No setting's name, host of Nora's, version or credential's presence belongs in it.",
     "properties": {
      "apps": {
-      "description": "The apps, such as a game, where people come in as who they are at Nora. Empty where the installation names none.",
+      "description": "The apps where people come in as who they are at Nora. Empty where the installation names none.",
       "items": {
        "$ref": "#/components/schemas/NamedApp"
       },
@@ -4632,6 +4632,11 @@
    "NamedApp": {
     "description": "An app that learns from Nora who somebody is, and nothing more.",
     "properties": {
+     "id": {
+      "description": "The id its settings give it, which names its page in the portal.",
+      "title": "Id",
+      "type": "string"
+     },
      "name": {
       "description": "What people call it.",
       "title": "Name",
@@ -4644,6 +4649,7 @@
      }
     },
     "required": [
+     "id",
      "name",
      "url"
     ],

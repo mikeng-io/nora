@@ -82,8 +82,8 @@ def test_it_says_what_may_be_sent_in_only_where_files_are_kept(example_config: A
 def test_it_names_each_app_with_its_page_and_not_how_it_is_registered(example_config: Any) -> None:
     said = installation_item(override_config(example_config, {"api": ApiConfig.model_validate({
         "public": {"portal_origin": "https://portal.example", "url": "https://portal.example"},
-        "apps": {"example-game": {"name": "Example Game", "url": "https://game.example/enter",
-                                  "redirect_url": "https://game.example/enter/back"}}})}))
+        "apps": {"example-app": {"name": "Example App", "url": "https://app.example/enter",
+                                  "redirect_url": "https://app.example/enter/back"}}})}))
     assert [app.model_dump() for app in said.apps] == [
-        {"name": "Example Game", "url": "https://game.example/enter"}]
-    assert "/back" not in said.model_dump_json() and "example-game" not in said.model_dump_json()
+        {"id": "example-app", "name": "Example App", "url": "https://app.example/enter"}]
+    assert "/back" not in said.model_dump_json()
