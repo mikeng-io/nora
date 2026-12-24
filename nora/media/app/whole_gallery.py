@@ -5,6 +5,7 @@ named in those. Nothing here logs a hash, a name, a room or a word searched for.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Collection
 from contextlib import aclosing
 from dataclasses import dataclass, replace
@@ -43,6 +44,8 @@ from nora.media.domain.sent_media import (
     holds_notes,
     one_page,
 )
+
+log = logging.getLogger(__name__)
 
 #: How many of the rooms' pictures one page of a search looks through, beside as many of the posts'.
 _LOOKED_THROUGH = 300
@@ -174,13 +177,23 @@ class WholeGallery:
             shown = await self._one(viewer, scope, key)
             if shown.room is None or shown.full is None or self._blobs is None:
                 return shown, True
-            blob = await self._blobs.open(key=shown.medium.file.sha256)
-            tells = blob is not None and await _tells(blob, sniff_media_type(blob.head))
+            tells = await self._tells_where(self._blobs, shown.medium.file.sha256)
             shown = await self._one(viewer, scope, key)  # It may have gone while that was read.
-            return replace(shown, full=None, may_tell_where=True) if tells else shown, True
+            return (replace(shown, full=None, may_tell_where=True) if tells else shown,
+                    tells is not None)
 
         return await answered(
             MEDIA_SOURCE, self._clock(), lambda: self._authority.twice(viewer, _load))
+
+    @staticmethod
+    async def _tells_where(blobs: CheckedBlobs, sha256: str) -> bool | None:
+        """Whether its bytes may say where it was taken; None when they cannot be read now."""
+        try:
+            blob = await blobs.open(key=sha256)
+            return blob is not None and await _tells(blob, sniff_media_type(blob.head))
+        except Exception as exc:  # noqa: BLE001 — what is known of the picture is still shown
+            log.warning("a picture's notes were not looked for: error=%s", type(exc).__name__)
+            return None
 
     async def may_see(self, viewer: str, ref: str) -> bool | None:
         """Whether the viewer may see the room's picture `ref` names; None when it names none."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
@@ -21,7 +22,9 @@ from nora.domain.api import (
     ReadRequest,
     decode_cursor,
 )
+from nora.domain.asker import asker_is_there
 
+from .blobs import is_there as _is_there
 from .body import CALLER_KEY as _CALLER_KEY
 from .body import read_bounded_body as _read_bounded_body
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
@@ -168,6 +171,8 @@ def _make_item_view(
         if not item_id.strip():
             return _not_found()
         read_request = ReadRequest(caller=caller, item_id=item_id)
+        # One item may take a whole file to read. Its own task, so this ends with the request.
+        asker_is_there.set(functools.partial(_is_there, request))
         return await _run_item_handler(
             handler=item_handler,
             item_type=route.effective_detail_type,

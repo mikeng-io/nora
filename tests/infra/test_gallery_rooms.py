@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from PIL import Image, PngImagePlugin
 
 from nora.domain.api import ContractName, decode_cursor, encode_cursor
+from nora.domain.asker import asker_is_there
 from nora.domain.changes import Change, ChangeKind, media_lost
 from nora.domain.media import MediaBlob
 from nora.infra.sql.changes import publish
@@ -365,6 +366,50 @@ async def test_a_picture_that_still_says_where_it_was_taken_is_not_sent_whole(
         built = encode_cursor({**decode_cursor(item["id"]), "s": "full"})
         assert (await world.bytes(built))[0] == (404 if noted else 200)
         assert (await world.bytes(item["small"]["key"]))[0] == 200
+
+
+async def test_a_store_that_is_down_leaves_what_is_known_of_a_picture(
+    world: RoomsWorld, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await world.send(_noted("JPEG"), reading="A generated square.")
+    [item] = await world.items()
+
+    async def down(*, key: str) -> Any:
+        raise OSError
+
+    monkeypatch.setattr(world.blobs, "open", down)
+    found = await world.one(item["id"])
+    detail = found["payload"]
+    assert (found["from"]["complete"], detail["reading"]) == (False, "A generated square.")
+    # Nobody could look for notes, so nothing is said of them, and no byte is given either.
+    assert detail["withheld"] is None
+    assert (await world.bytes(detail["full"]["key"]))[0] == 503
+
+
+async def test_the_store_is_told_when_whoever_opened_a_picture_moved_on(
+    world: RoomsWorld, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await world.send()
+    [item] = await world.items()
+    asked, ended, there = asyncio.Event(), asyncio.Event(), []
+
+    async def slow(*, key: str) -> Any:
+        is_there = asker_is_there.get()
+        there.append(is_there())
+        asked.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            there.append(is_there())
+            ended.set()
+
+    monkeypatch.setattr(world.blobs, "open", slow)
+    opening = asyncio.create_task(world.one(item["id"]))
+    async with asyncio.timeout(10):  # a guard against a hang, not a bar
+        await asked.wait()
+        opening.cancel()
+        await ended.wait()
+    assert there == [True, False]
 
 
 async def test_a_copy_stays_while_a_post_or_a_room_still_shows_the_picture(
