@@ -94,13 +94,14 @@ class Allowed:
 class Told:
     """When somebody's days may be told: `grants` are the times that were granted, shared and
     read, and `shown` the parts of them that the circle's own positions cover. Of `unknown` it
-    cannot be said whether they were. In `missed` only our own records are missing while the
-    person shared all along, and `barred` is known to have been refused or not shared."""
+    cannot be said whether they were."""
 
     grants: tuple[Grant, ...]
     shown: tuple[Grant, ...]
     unknown: tuple[Interval, ...]
+    #: Where only our own records are missing, while the person shared all along.
     missed: tuple[Grant, ...] = ()
+    #: Known to have been refused or not shared.
     barred: tuple[Grant, ...] = ()
 
 
@@ -532,10 +533,9 @@ def staying_now(
     holding: Sequence[StayRow], ended: Sequence[StayRow], times: Told, at_ms: int, *,
     reached: int | None, from_ms: int, arrived_ms: int | None = None,
 ) -> tuple[StayingNow | None, bool]:
-    """The newest stay `holding` the position received at `at_ms`, back as far as it may be told
-    without a break and `from_ms` at most, and whether none could be told although there may be
-    one. An arrival the provider tells goes before what was seen, but never over a time that is
-    known to have been refused or not shared."""
+    """The newest stay `holding` the position received at `at_ms`, back as far as it may be told,
+    to the provider's arrival where that is earlier and `from_ms` at most; and whether none could
+    be told although there may be one."""
     def parts(row: StayRow) -> list[Interval]:
         first = row.seen_from
         return [] if first is None else _whole_stay(row, (
