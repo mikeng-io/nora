@@ -98,7 +98,7 @@ capture left_aside "the databases an earlier restore put aside" "${DB[@]}" psql 
   "was put aside by a restore that did not finish. Rename it back to nora, or drop it if it is not wanted"
 if [ "$present" = 1 ]; then
   capture sessions "who is connected to nora" "${DB[@]}" psql -U nora -d postgres -XAtc \
-    "SELECT count(*) FROM pg_stat_activity WHERE datname = 'nora'"
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = 'nora' AND backend_type = 'client backend'"
   [ "$sessions" = 0 ] || refuse "$sessions connection(s) hold nora: stop every writer first"
 fi
 
@@ -199,10 +199,21 @@ resolve
 [ "$production $target" = "$resolved" ] || refuse "production or the target changed during the run"
 # Everything is made ready under another name, and `nora` is the live database until the last step.
 # So a run that fails or is stopped leaves it as it was, and what it left is dropped by the next.
-fresh=nora_restoring finished=""
+fresh=nora_restoring aside="" step=preparing
+# Whether the databases have their new names: 1 or 0, or nothing where that cannot be read.
+renamed() {
+  "${DB[@]}" psql -U nora -d postgres -XAtc \
+    "SELECT count(*) FROM pg_database WHERE datname = '${aside:-nora}'" || true
+}
 unfinished() {
-  [ -n "$finished" ] || { "${DB[@]}" dropdb -U nora --if-exists --force "$fresh" >&2 || true
-    echo "NOT RESTORED: the databases are as they were before this run" >&2; }
+  [ "$step" != finished ] || return 0
+  "${DB[@]}" dropdb -U nora --if-exists --force "$fresh" >&2 || true
+  if [ "$step" = preparing ] || [ "$(renamed)" = 0 ]; then
+    echo "NOT RESTORED: the databases are as they were before this run" >&2
+  else
+    echo "NOT FINISHED: the databases may have their new names already." \
+      "${aside:+If there is a $aside, it is the one that was live: put it back as nora before another run}" >&2
+  fi
 }
 trap unfinished EXIT
 "${DB[@]}" dropdb -U nora --if-exists --force "$fresh"
@@ -241,9 +252,11 @@ if [ "$present" = 1 ]; then
   kept="the replaced database is kept as $aside"
 fi
 # Both names change or neither does. It fails while any session holds `nora`.
-"${DB[@]}" psql -U nora -d postgres -X -q -v ON_ERROR_STOP=1 -c "BEGIN; $swap; COMMIT"
-finished=1
+step=renaming
+"${DB[@]}" psql -U nora -d postgres -X -q -v ON_ERROR_STOP=1 -c "BEGIN; $swap; COMMIT" ||
+  [ "$(renamed)" = 1 ] || exit 1
 # Nobody can write there any more, so this takes in whatever was answered while the dump was read.
 [ -z "$given" ] || carry_answers "$aside" nora
+step=finished
 [ "$strangers" = 0 ] || answers="$answers; keep [media.recognition] members = \"asked\", because $strangers id(s) of people who said no are not in it"
 echo "RESTORED $want into $mode; $kept; $answers"

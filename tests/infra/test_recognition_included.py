@@ -20,6 +20,7 @@ from nora.infra.sql.schema import PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media.domain.recognition import PersonStanding
 from tests.infra.recognition_world import FRIENDS, World, learn_here
+from tests.infra.test_recognition_learning import _loop
 
 People = Collection[tuple[str, ...]]
 ADA = ("ada", "ada-old")
@@ -230,7 +231,7 @@ async def test_what_is_known_to_be_off_is_erased_whoever_else_cannot_be_read(
         return ()
 
     world.included = _ada_is_out_and_bea_unread
-    await world.learning().forget(FRIENDS)
+    await _loop(world).tick()
     assert await world.held() == {"bea": 14}
 
 
