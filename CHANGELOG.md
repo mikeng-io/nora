@@ -1,5 +1,58 @@
 # Changelog
 
+## [8.0.3](https://github.com/mikeng-io/nora/compare/v8.0.2...v8.0.3) (2026-12-24)
+
+
+### Features
+
+* **deploy:** run the social write bridge with a release ([4e147ed](https://github.com/mikeng-io/nora/commit/4e147ed2979212b674c8e94536437edae4319431))
+* **gallery:** show the pictures people sent in rooms beside the posts ([7c69fdb](https://github.com/mikeng-io/nora/commit/7c69fdb0518cabf3df953393befdee17c92ce207))
+* **instagram:** leave stories shared only with close friends unread ([5a40fcc](https://github.com/mikeng-io/nora/commit/5a40fccd98dfee8d894487f118c89f942261aa72))
+* **instagram:** like and unlike a post through the bridge ([1e443cd](https://github.com/mikeng-io/nora/commit/1e443cd844ac31b8f73db36b49415fd1c8b747ba))
+* **location:** guess the train ride in a silent stretch of a past trip ([210a238](https://github.com/mikeng-io/nora/commit/210a2384c4f3e365b8c496b5d794b02953cb17a6))
+* **location:** say when only the phone was quiet between two legs of a day ([b48713b](https://github.com/mikeng-io/nora/commit/b48713bd0d6f250d9be68db096306ca452d0fbc5))
+* **social:** likes are spaced, capped and settled by reading back ([916d238](https://github.com/mikeng-io/nora/commit/916d238bdc4118951cdfe4a84c2cfbb37af91e8e))
+
+
+### Bug Fixes
+
+* **analytics:** believe an absence only from platforms that kept reporting ([0cdbc69](https://github.com/mikeng-io/nora/commit/0cdbc690c6d530430337384eb5d4481246a5f4a1))
+* **assess:** check the graph's plans and drop four dead checks ([1db811a](https://github.com/mikeng-io/nora/commit/1db811ae2a9db0d5d2e1fe0a83c52d25616652ef))
+* **deploy:** give the presence service the key its answers ask for ([77ce265](https://github.com/mikeng-io/nora/commit/77ce265047cb110bef575428dc07e9c3c279de62))
+* **deps:** load the speech model without kernels from the hub ([9cd188f](https://github.com/mikeng-io/nora/commit/9cd188f5c0ce788d1a0def674d35e9e5cb6152e3))
+* **deps:** update the speech service to transformers 5.25.0 ([d2e1390](https://github.com/mikeng-io/nora/commit/d2e1390f3ac18dd2920a448af29d4bf6d2e80d25))
+* **gallery:** give a place its own name and say why two files read a body ([8a477cb](https://github.com/mikeng-io/nora/commit/8a477cb0cfa18b901d1b2062985cad1c4b6c1bb4))
+* **gallery:** refuse a PNG whose notes stand as plain exif: text ([ac98918](https://github.com/mikeng-io/nora/commit/ac9891866a0bb47f5ece16009c6d53b0bbb95e52))
+* **gallery:** say nothing of missing names where no face is looked for ([c2c9fbd](https://github.com/mikeng-io/nora/commit/c2c9fbddd2c89df62e079e130f784d3705a23894))
+* **gallery:** say why a picture is not given whole ([46dcd29](https://github.com/mikeng-io/nora/commit/46dcd2906b9d0119e19fc033ffd15d095cb31a13))
+* **gallery:** show what is known of a picture while the file store is down ([f260f0f](https://github.com/mikeng-io/nora/commit/f260f0fb8f994f22d308dc2ccdb3af378759f172))
+* **identity:** hear every channel of a server, also those that share a name ([7351d03](https://github.com/mikeng-io/nora/commit/7351d039942b874c5df418e7e152e1d47331d382))
+* **instagram:** answer as no story when only an unusable frame is left ([85cbc6d](https://github.com/mikeng-io/nora/commit/85cbc6dba731aa739a24ef17fa1652ad890b9945))
+* **instagram:** log a like's own word, never the caller's ([702640e](https://github.com/mikeng-io/nora/commit/702640e3850a2b5e58885368f8df86752f65dd51))
+* **location:** keep the first of two positions of one time in the ride check ([9901733](https://github.com/mikeng-io/nora/commit/99017335e1a2093f65e7261ee5870627ca84f1b9))
+* **location:** name the instant of the stay or trip before by the contract's rule ([fdcabfd](https://github.com/mikeng-io/nora/commit/fdcabfd8b36c29180d7194a13a3a360d68f0403a))
+* **location:** say since when somebody was not seen, whatever the reason ([2b4d5cb](https://github.com/mikeng-io/nora/commit/2b4d5cb5d6b41a7f8cfd84058af75d3d1a4576ff))
+* **location:** take no queue before a tunnel for a walk to a train ([e6b5fd7](https://github.com/mikeng-io/nora/commit/e6b5fd78bc7ab145374e0dcfeb91a3fcfa495561))
+* **media:** stop old reminders from holding files ([ad19085](https://github.com/mikeng-io/nora/commit/ad190853f9169ed7a559fe635e9888c61a3eda31))
+* **memory:** close only what is refused for certain, and spend nothing on an outage ([baf2d87](https://github.com/mikeng-io/nora/commit/baf2d8781a487a7e92d0785250725965f40ba1eb))
+* **memory:** close what a reflection may not read, instead of parking it ([bfe8c26](https://github.com/mikeng-io/nora/commit/bfe8c2682892b9ab9933c347ecd3dce03a79203e))
+* **memory:** let each input wait out an outage by itself ([6b91a36](https://github.com/mikeng-io/nora/commit/6b91a36e54abf80ab0be3dc218d16f06b48a13bf))
+* **people:** keep an answer about rights when another person's rights change ([556ff55](https://github.com/mikeng-io/nora/commit/556ff55305e042307058219d86d0011c20745b2f))
+* **presence:** give the collector's health readings their units again ([c5b304e](https://github.com/mikeng-io/nora/commit/c5b304e0e42ef680be0a1759831396d3abb38063))
+* **presence:** leave the health readings without units until failed reads count too ([c3f19e6](https://github.com/mikeng-io/nora/commit/c3f19e6e972d8175c595b67f67f6b30c739ef520))
+* **retention:** clear a hidden message's text from the old index ([63157b4](https://github.com/mikeng-io/nora/commit/63157b4b733504683007d05ff8869ece42c571ea))
+* **rollup:** leave a build that is still computed its rows at a switch ([796aa09](https://github.com/mikeng-io/nora/commit/796aa09eed2b9310b5c21c9c55b5d63d21ce1fb7))
+* **rollup:** let no killed rebuild keep a row live for good ([de1f441](https://github.com/mikeng-io/nora/commit/de1f441d1312860d3301f64ac4800365fe44602b))
+* **social:** keep the pictures and videos of the recorded Instagram stream again ([734b405](https://github.com/mikeng-io/nora/commit/734b4052f737eedc079ee7f454a2cc28ef28a214))
+* **social:** name a missing write bridge, and latch blocks a state read earns ([12144d4](https://github.com/mikeng-io/nora/commit/12144d45f36fbd1f9e74265e697732011b6e510b))
+* **social:** take the day's plans from the graph ([e1214fb](https://github.com/mikeng-io/nora/commit/e1214fb150eb1933c0b2128b1c3312170a66b647))
+* **whatsapp:** move the bridge to Baileys 7.3.0 and ask WhatsApp Web for its version ([baba378](https://github.com/mikeng-io/nora/commit/baba3789e3aa9d52ab5f63d2714214f90256ed45))
+
+
+### Performance
+
+* **access:** keep what Keto answered for as long as its stamp stands ([d08d973](https://github.com/mikeng-io/nora/commit/d08d97325cccc375ce2441b82bf19371a112d204))
+
 ## [8.0.2](https://github.com/mikeng-io/nora/compare/v8.0.1...v8.0.2) (2026-12-24)
 
 
