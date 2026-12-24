@@ -5,6 +5,7 @@ authentication failure can look like a quiet circle."""
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from nora.config_reload import FileReload, LivePersons
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveSequence
 from nora.domain.managed import Verdict
+from nora.domain.presence_circles import CircleObservation, CircleUnavailableError
 from nora.infra.life360 import Life360Client
 from nora.infra.ory import OrySignInError
 from nora.infra.sql import DatabaseRefusedError, start_database
@@ -224,6 +226,17 @@ def _managed_circles(cfg: Config) -> tuple[CircleSpec, ...]:
     return tuple(CircleSpec(circle_id=cid, members={}) for cid in ids)
 
 
+class _OwnCircles:
+    """Who shares each circle, as this collector itself last read it."""
+
+    collector: PresenceCollector | None = None
+
+    async def read(self) -> tuple[CircleObservation, ...]:
+        if self.collector is None:
+            raise CircleUnavailableError("the collector is not running yet")
+        return self.collector.observations(now_ms=int(time.time() * 1000))
+
+
 @asynccontextmanager
 async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
     """Own the selected managed clients and engine for the collector lifetime."""
@@ -254,14 +267,17 @@ async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
     try:
         async with ClientSession() as session:
             try:
+                circles = _OwnCircles()
                 services = managed_services(managed=cfg.identity.managed,
                     session=await ory_session(cfg.identity.managed, session),
-                    policy=policy, engine=engine, credentials=cfg.credentials)
+                    policy=policy, engine=engine, credentials=cfg.credentials,
+                    circle_observations=circles)
                 state = await services.registry.identity_state(external_id="boot-probe")
                 if state.verdict is Verdict.UNAVAILABLE:
                     raise PresenceStartupError("managed identity source is unavailable")
                 deps = build_collector(cfg, engine=engine, access=services.access, policy=policy,
                     managed_accounts=ManagedPresenceAccounts(services.bindings, services.registry))
+                circles.collector = deps.collector
             except OrySignInError as exc:
                 raise PresenceStartupError(str(exc)) from None
             except Exception as exc:  # noqa: BLE001 — no credential-bearing errors escape startup

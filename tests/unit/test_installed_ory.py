@@ -209,7 +209,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Eight changes independent of Ory are allowed only forward, from a base that predates them.
+    # Nine changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -240,6 +240,10 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     if "NORA_PRESENCE_DIRECTORY_KEY" not in old_model["services"]["presence"]["environment"]:
         assert new_model["services"]["presence"]["environment"].pop(
             "NORA_PRESENCE_DIRECTORY_KEY") == ""
+    old_db, new_db = old_model["services"]["db"], new_model["services"]["db"]
+    if not old_db.get("command"):
+        assert new_db.pop("shm_size")
+        new_db["command"] = old_db.get("command")
     old_check, new_check = (model["services"]["bridge-projection"]["healthcheck"]
                             for model in (old_model, new_model))
     if "/ready" not in " ".join(old_check["test"]):
