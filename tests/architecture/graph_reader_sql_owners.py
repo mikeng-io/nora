@@ -167,6 +167,10 @@ WRITE_SQL_OWNERS = {
     # in code, with withdrawn rows named so that they take none. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_vectors", name)
       for name in ("_finished_rows", "_input", "_unembedded")),
+    # The operator's exposure repair: the ids, links and scopes it decides from, and the links it
+    # rewrites. Only counts are printed; nothing reaches a model.
+    *(("nora.memory.adapters.exposure_repair", name)
+      for name in ("_links", "_withdrawn", "_parents", "_edges")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.

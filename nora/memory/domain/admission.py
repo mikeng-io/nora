@@ -34,6 +34,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     RowFacts,
     SourceReference,
+    restricting_inputs,
 )
 from nora.memory.domain.conditions import IdentityEvent, condition_trigger_field, decode_condition
 from nora.memory.domain.date_moves import DATE_MOVE_BOUND, moves_after
@@ -329,10 +330,8 @@ class _Admission:
             not evidence or not any(link.type != "cites" for link in links)
         ):
             raise _RefusalError("orphan_entity", "links")
-        inputs = (*grounding, *endpoints, *((base,) if base is not None else ()))
-        # A pointer entity names what the row is about; it is no evidence, so it restricts
-        # nothing, unless the row has nothing else to take its exposure from.
-        inputs = tuple(row for row in inputs if row.pointer_kind is None) or inputs
+        inputs = restricting_inputs(
+            (*grounding, *endpoints, *((base,) if base is not None else ())))
         if not sourced_row:
             sources = tuple(row for row in inputs if row.pointer_kind is None)
         row = self._scope(data, kind, state, inputs, sources, base)
@@ -604,7 +603,7 @@ class _Admission:
         if room is not None and room == self.context.room:
             lineage = Lineage.of({ROW: (unresolved(room) if dm else message(room),)})
         for source in sources:
-            lineage = lineage.union(_lineage(source, unit_pass=unit_pass))
+            lineage = lineage.union(row_lineage(source, unit_pass=unit_pass))
         restrictions = inherited_scope(
             (
                 InputScope(cast(Exposure, r.exposure), r.lineage)
@@ -752,7 +751,7 @@ class _Admission:
             self._check_citation(source.kind, source.basis, target, "target")
             exposure = ExposureOrder
             if exposure.index(source.exposure) < exposure.index(target.exposure) or (
-                _lineage(source).union(_lineage(target)) != _lineage(source)
+                row_lineage(source).union(row_lineage(target)) != row_lineage(source)
                 or (target.room_is_dm and source.origin_room != target.origin_room)
             ):
                 raise _RefusalError("scope_widening", "source")
@@ -789,7 +788,8 @@ def _source_reference(
     raise _RefusalError("unbacked_page_reference", "source_ref")
 
 
-def _lineage(row: RowFacts, *, unit_pass: bool = False) -> Lineage:
+def row_lineage(row: RowFacts, *, unit_pass: bool = False) -> Lineage:
+    """A row's limits as a row that draws on it inherits them."""
     if row.pointer_kind == "room":
         return row.lineage
     return source_lineage(

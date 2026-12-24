@@ -70,6 +70,7 @@ _NORA_MAIN_MODULES: frozenset[str] = frozenset(
         "media/adapters/learning_process.py",  # Learning, in a child of the running process.
         "media/adapters/small_copy_process.py",  # Decoding, in a child that can be killed.
         "memory/adapters/cutover.py",
+        "memory/adapters/exposure_repair.py",
         "memory/adapters/register_stored.py",
         "presence/__main__.py",
         "subject/backfill.py",
