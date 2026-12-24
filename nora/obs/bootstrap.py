@@ -9,13 +9,20 @@ import logging
 import sys
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Protocol
 
 from opentelemetry import propagate, trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
 from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
+from opentelemetry.instrumentation.httpx import (
+    HTTPX2ClientInstrumentor,
+    HTTPXClientInstrumentor,
+)
 from opentelemetry.instrumentation.redis import RedisInstrumentor
+from opentelemetry.instrumentation.urllib import URLLibInstrumentor
+from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SpanExporter
@@ -66,6 +73,30 @@ async def spans_leave(_request: object, _response: object) -> None:
     provider = trace.get_tracer_provider()
     if isinstance(provider, _FrozenBetweenAnswers):
         await provider.leave()
+
+
+@dataclass(frozen=True)
+class _FromEnvironment:
+    """The settings of a process that reads no `config.toml`."""
+
+    enabled: bool
+    exporter: str
+    endpoint: str
+    headers_env: str
+    aws_log_group: str = ""
+
+
+def start_tracing_from_environment(env: Mapping[str, str], *, service_name: str) -> None:
+    """Start tracing in a process that has its settings from its environment, in
+    `NORA_TRACING_ENABLED`, `_EXPORTER`, `_ENDPOINT` and `_HEADERS_ENV`."""
+    start_tracing(
+        _FromEnvironment(
+            enabled=env.get("NORA_TRACING_ENABLED", "").lower() in ("1", "true", "yes", "on"),
+            exporter=env.get("NORA_TRACING_EXPORTER", "otlp_http"),
+            endpoint=env.get("NORA_TRACING_ENDPOINT", ""),
+            headers_env=env.get("NORA_TRACING_HEADERS_ENV", "")),
+        service_name=service_name, service_version=env.get("OTEL_SERVICE_VERSION", ""),
+        environment="", credentials=env)
 
 
 def span_exporter(
@@ -130,6 +161,10 @@ def _instrument_the_libraries(provider: TracerProvider) -> None:
     # SQLAlchemy's own instrumentor refuses SQLAlchemy 2.1, so Postgres is traced at its driver.
     AsyncPGInstrumentor().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
     RedisInstrumentor().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
+    # Only aiohttp marks a call as going to Nora's own service, so these send no trace context.
+    for other in (HTTPXClientInstrumentor, HTTPX2ClientInstrumentor, URLLibInstrumentor,
+                  URLLib3Instrumentor):
+        other().instrument(tracer_provider=provider, raise_exception_on_conflict=True)
     AioHttpClientInstrumentor().instrument(
         tracer_provider=provider, raise_exception_on_conflict=True,
         url_filter=route_of, request_hook=note_destination)

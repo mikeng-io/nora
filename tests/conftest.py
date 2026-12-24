@@ -141,7 +141,13 @@ def registered_trace_providers(monkeypatch, request):
     from opentelemetry import propagate, trace
     from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
     from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
+    from opentelemetry.instrumentation.httpx import (
+        HTTPX2ClientInstrumentor,
+        HTTPXClientInstrumentor,
+    )
     from opentelemetry.instrumentation.redis import RedisInstrumentor
+    from opentelemetry.instrumentation.urllib import URLLibInstrumentor
+    from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
     from strands.telemetry import tracer
 
     monkeypatch.setattr(tracer, "_tracer_instance", None)
@@ -153,7 +159,9 @@ def registered_trace_providers(monkeypatch, request):
 
     def undo():
         propagate.set_global_textmap(propagator)
-        for used in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor()):
+        for used in (AsyncPGInstrumentor(), RedisInstrumentor(), AioHttpClientInstrumentor(),
+                     HTTPXClientInstrumentor(), HTTPX2ClientInstrumentor(),
+                     URLLibInstrumentor(), URLLib3Instrumentor()):
             if used.is_instrumented_by_opentelemetry:
                 used.uninstrument()
 

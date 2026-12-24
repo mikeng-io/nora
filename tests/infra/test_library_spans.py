@@ -3,15 +3,19 @@ are real, because their drivers and their error texts are what is read here."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import urllib.request
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractContextManager
+from importlib import import_module
 from types import SimpleNamespace
 
 import aiohttp
 import pytest
 import redis.asyncio as aioredis
 import sqlalchemy as sa
+import urllib3
 import yarl
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -115,7 +119,7 @@ async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_
     spans = leaving.all()
     (work,) = [s for s in spans if s.name == "work"]
     under = {s.name for s in spans if s.parent and s.parent.span_id == work.context.span_id}
-    assert {"SELECT", "SET", "GET"} <= under
+    assert {"SELECT", "SET", "GET /health"} <= under
     assert dict(work.resource.attributes).items() >= {
         "service.name": "nora", "service.version": "1.2.3"}.items()
 
@@ -148,10 +152,34 @@ async def test_an_address_leaves_as_its_host_and_route(leaving, server, path, ro
         async with _any_host(server) as session, session.post(address, data=WORDS):
             pass
     spans = leaving.calls()
-    _assert_nothing_private(spans, "POST")
+    _assert_nothing_private(spans, f"POST {route}")
     told = spans[0].attributes
     assert told.get("http.url", told.get("url.full")) == (
         f"http://api.example.org:{server.port}{route}")
+    assert (told["server.address"], told["server.port"], told["url.template"]) == (
+        "api.example.org", server.port, route)
+
+
+@pytest.mark.parametrize("library", ["httpx", "httpx2", "urllib", "urllib3"])
+async def test_every_http_library_tells_its_call_and_sends_no_trace(leaving, server, library):
+    address = f"http://127.0.0.1:{server.port}/v1/{ACCOUNT}/messages?to={PHONE}"
+
+    def ask() -> dict[str, str]:
+        if library == "urllib":
+            with urllib.request.urlopen(address) as answer:  # noqa: S310 — the test's own server
+                return json.load(answer)
+        if library == "urllib3":
+            return urllib3.PoolManager().request("GET", address).json()
+        with import_module(library).Client() as client:
+            return client.get(address).json()
+
+    with leaving.work():
+        heard = await asyncio.to_thread(ask)
+    spans = leaving.calls()
+    _assert_nothing_private(spans, "GET /v1/*/messages")
+    assert len(spans) == 1
+    assert spans[0].attributes["server.address"] == "127.0.0.1"
+    assert "traceparent" not in heard
 
 
 async def test_a_failed_request_leaves_without_its_address(leaving, server):
@@ -161,7 +189,7 @@ async def test_a_failed_request_leaves_without_its_address(leaving, server):
             with pytest.raises(aiohttp.TooManyRedirects, match="Synthetic"):
                 await session.get(address)
     spans = leaving.calls()
-    _assert_nothing_private(spans, "GET")
+    _assert_nothing_private(spans, "GET /*/getMe")
     assert not spans[0].status.is_ok
     assert [dict(event.attributes) for event in spans[0].events] == [
         {"exception.type": "aiohttp.client_exceptions.TooManyRedirects"}]

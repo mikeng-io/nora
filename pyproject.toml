@@ -52,6 +52,9 @@ dependencies = [
     "opentelemetry-instrumentation-redis>=0.66b2",
     "pyjwt==2.15.1",
     "typing-extensions>=4.16.0",
+    "opentelemetry-instrumentation-httpx>=0.66b2",
+    "opentelemetry-instrumentation-urllib>=0.66b2",
+    "opentelemetry-instrumentation-urllib3>=0.66b2",
 ]
 
 [project.optional-dependencies]

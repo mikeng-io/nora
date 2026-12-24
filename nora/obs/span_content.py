@@ -13,7 +13,7 @@ import yarl
 from aiohttp import web
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
-from opentelemetry.trace import Status
+from opentelemetry.trace import SpanKind, Status
 
 _LIBRARIES = "opentelemetry.instrumentation."
 _OURS = "nora"
@@ -24,17 +24,20 @@ _ADDRESS_ERRORS = ("aiohttp.client_exceptions.", "aiohttp.http_exceptions.", "re
 #: The path segments of the services Nora calls that name a route. Any other one may be an
 #: account, a room or a credential, so it is masked.
 _ROUTE_WORDS = frozenset((
-    "@me", "accounts", "actions", "admin", "api", "attachments", "audio", "batch", "channels",
-    "check", "code", "comments", "edits", "embedding", "events", "faces", "fetch", "generations",
-    "getMe", "getUpdates", "guilds", "health", "identities", "images", "intake", "introspect",
-    "members", "memberships", "messages", "music", "oauth2", "posts", "props", "put", "react",
-    "reactions", "read", "reads", "recovery", "refresh", "relation-tuples", "releases", "rpc",
-    "search", "self", "send", "sendMessage", "sessions", "speech", "status", "stream", "threads",
-    "token", "tokenize", "transcriptions", "users", "voice", "whoami",
+    "@me", "accounts", "actions", "admin", "allplaces", "api", "attachments", "audio", "batch",
+    "channels", "chat", "check", "circles", "code", "comments", "completions", "edits",
+    "embedding", "embeddings", "events", "faces", "fetch", "files", "generations", "getMe",
+    "getUpdates", "guilds", "health", "identities", "images", "intake", "introspect", "members",
+    "memberships", "messages", "music", "oauth2", "posts", "props", "put", "react", "reactions",
+    "read", "reads", "recovery", "refresh", "relation-tuples", "releases", "request", "rerank",
+    "responses", "rpc", "search", "self", "send", "sendMessage", "sessions", "speech", "status",
+    "stream", "threads", "token", "tokenize", "transcriptions", "users", "voice", "whoami",
 ))
 _VERSION = re.compile(r"v\d{1,2}")
 
 _STATEMENTS = ("db.statement", "db.query.text")
+_ADDRESSES = ("http.url", "url.full")
+_PARTS_OF_AN_ADDRESS = ("http.target", "url.path", "url.query")
 #: Quoted text, dollar-quoted text and long numbers. A placeholder such as `$1` stays.
 _LITERAL = re.compile(r"'(?:[^']|'')*'|\$([A-Za-z_]\w*|)\$.*?\$\1\$|\b\d{5,}\b", re.DOTALL)
 
@@ -45,6 +48,25 @@ def route_of(url: yarl.URL) -> str:
         part if not part or part in _ROUTE_WORDS or _VERSION.fullmatch(part) else "*"
         for part in url.raw_path.split("/"))
     return f"{url.origin()}{route}"
+
+
+def _call_named(name: str, attributes: dict[str, Any]) -> str:
+    """Tell a call out by its host and route, and answer the span's name with the route in it."""
+    for key in _ADDRESSES:
+        if key not in attributes:
+            continue
+        try:
+            url = yarl.URL(str(attributes[key]))
+            told = yarl.URL(route_of(url))
+        except ValueError:
+            attributes[key] = "*"
+            continue
+        attributes |= {key: str(told), "url.template": told.path,
+                       "server.address": url.host or "", "server.port": url.port or 0}
+        name = f"{name.partition(' ')[0]} {told.path}"
+    for key in _PARTS_OF_AN_ADDRESS:
+        attributes.pop(key, None)
+    return name
 
 
 def request_as_told(request: web.Request) -> web.Request:
@@ -86,9 +108,9 @@ def _without_quotes(event: Event) -> Event:
 def _without_values(span: ReadableSpan, *, strangers_call: bool) -> ReadableSpan:
     """Answer the span as it may leave."""
     scope = span.instrumentation_scope
-    name = scope.name if scope is not None else ""
-    library = name.startswith(_LIBRARIES)
-    if not (library or strangers_call or (name.startswith(_OURS) and span.events)):
+    opened_by, name = scope.name if scope is not None else "", span.name
+    library = opened_by.startswith(_LIBRARIES)
+    if not (library or strangers_call or (opened_by.startswith(_OURS) and span.events)):
         return span
     attributes: dict[str, Any] = dict(span.attributes or {})
     events, status = [_without_quotes(event) for event in span.events], span.status
@@ -98,8 +120,10 @@ def _without_values(span: ReadableSpan, *, strangers_call: bool) -> ReadableSpan
         for key in _STATEMENTS:
             if key in attributes:
                 attributes[key] = _LITERAL.sub("?", str(attributes[key]))
+        if span.kind is SpanKind.CLIENT:
+            name = _call_named(name, attributes)
     return ReadableSpan(
-        name=span.name, context=span.context, parent=span.parent, resource=span.resource,
+        name=name, context=span.context, parent=span.parent, resource=span.resource,
         attributes=attributes, events=events, links=span.links, kind=span.kind, status=status,
         start_time=span.start_time, end_time=span.end_time, instrumentation_scope=scope)
 
