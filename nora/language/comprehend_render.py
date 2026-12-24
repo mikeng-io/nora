@@ -9,7 +9,7 @@ from nora.domain.blocks import BlockKey, ContextBlock, assemble, restamp
 from nora.domain.composed import compose_body
 from nora.domain.comprehend import Preview
 from nora.domain.prompt import escape, one_line
-from nora.language.computer_render import estimate_tokens
+from nora.domain.token_estimate import estimate_tokens
 
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
     ("memory", 40, "turn"),

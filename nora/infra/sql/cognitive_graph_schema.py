@@ -222,6 +222,14 @@ CLAIM = sa.Table(
     sa.Column("prediction", sa.Text),
     sa.Column("window_end", sa.DateTime(timezone=True)),
     sa.Column("grade", sa.Text),
+    sa.Column("title", sa.Text),
+    sa.Column("summary", sa.Text),
+    sa.Column("attribute", sa.Text),
+    sa.Column("value", sa.Text),
+    # What a situation asks of people (`nora.memory.domain.matters`).
+    sa.Column("sort", sa.Text),
+    # When the reviser last looked at it for a missing part, whether or not it found one.
+    sa.Column("parts_checked_at", sa.DateTime(timezone=True)),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
     sa.CheckConstraint(
         "part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade', 'skill', 'sighting')",
@@ -239,6 +247,12 @@ CLAIM = sa.Table(
         "CASE WHEN part = 'grade' AND state <> 'tombstoned' THEN grade IS NOT NULL AND grade IN "
         "('confirmed', 'refuted', 'expired', 'holds', 'weakened') ELSE grade IS NULL END",
         name="ck_claim_grade"),
+    # Which words an attribute is said in is the code's to know, never the database's.
+    sa.CheckConstraint(
+        "(attribute IS NULL) = (value IS NULL) AND (attribute IS NULL OR part = 'fact')",
+        name="ck_claim_attribute"),
+    sa.CheckConstraint("sort IS NULL OR (part = 'situation' AND sort IN ('plan', 'question', "
+                       "'ongoing', 'noticed'))", name="ck_claim_sort"),
 )
 
 INTENTION = sa.Table(

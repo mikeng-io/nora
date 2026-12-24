@@ -4159,17 +4159,6 @@
   },
   {
     "module": "nora.memory.adapters.admission_store",
-    "symbol": "_carry_inferred_about",
-    "fingerprint": "4b9ac035c640fd6843c5",
-    "count": 1,
-    "tables": "E",
-    "purpose": "Read inferred subject edges before carrying them to successor",
-    "guard": "excused",
-    "excuse": "write-lock",
-    "proof": "Locks the exact inferred ABOUT edges copied to the newly admitted revision. This is the structural write base."
-  },
-  {
-    "module": "nora.memory.adapters.admission_store",
     "symbol": "_computed_about",
     "fingerprint": "0093e2e285c3bd93ae30",
     "replaces": "98356b8fe82e6d0b1735",
@@ -4793,7 +4782,7 @@
       "to": "excused",
       "reason": "Expiry scheduling checks whether this exact unit and claim already has an expiry publication.",
       "proof_kind": "structural-columns",
-      "owner": "312fa1b890e309aa31e2"
+      "owner": "b5dd811f342ce1c6f769"
     },
     "excuse": "operational-metadata"
   },
@@ -5861,9 +5850,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "80b874ac4e8ed17fd075",
-    "replaces": "60f40eda2ac88b51f12f",
-    "replacement_reason": "The claim heads take their rows and predicate from the shared claim rule; can_act narrows them to one claim the actor may dispute or forget.",
+    "fingerprint": "e5a54c3a10908652492a",
+    "replaces": "80b874ac4e8ed17fd075",
+    "replacement_reason": "The claim heads also carry the claim's own confidence, span, title, summary, attribute and value; the rows and predicate are unchanged.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",

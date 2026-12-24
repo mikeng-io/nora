@@ -480,10 +480,14 @@ async def test_coordinate_masking_and_screen_apply_under_both_modes(
         _raw_claim(
             "c-canary",
             f"Contains {CANARY} text",
+            title="A name of what is withheld",
+            summary="And a summary",
             part="guess",
             prediction=f"Predicts {CANARY}",
             window_end=NOW + timedelta(days=1),
         ),
+        _raw_claim("c-value", "Lives by the harbour", title="Home by the harbour",
+                   attribute="home", value=CANARY),
     )
     reader = _FakeSubjectReader({("family", "alice"): claims})
     app, *_ = await _setup_world(reader=reader, content_checks=content_checks)
@@ -501,6 +505,35 @@ async def test_coordinate_masking_and_screen_apply_under_both_modes(
     assert [s["text"] for s in by_id["c-coord"]["sources"]] == ["Pinned at [location withheld]"]
     assert by_id["c-canary"]["text"] is None
     assert by_id["c-canary"]["prediction"] is None
+    # The parts stand or fall with the note, and an attribute with its value.
+    glance = ("title", "summary", "attribute", "value")
+    assert [by_id["c-canary"][key] for key in glance] == [None] * 4
+    assert [by_id["c-value"][key] for key in glance] == [
+        "Home by the harbour", None, None, None]
+
+
+async def test_a_fact_says_what_it_is_called_which_attribute_it_states_and_when_it_holds(
+    aiohttp_client: Any,
+) -> None:
+    held = {"valid_from": NOW - timedelta(days=9), "valid_to": NOW + timedelta(days=9)}
+    reader = _FakeSubjectReader({("family", "alice"): (
+        _raw_claim("c-fact", "Works at a bakery, as said twice", title="Bakery job",
+                   summary="Bakes.", attribute="work", value="A bakery", confidence="high", **held),
+        _raw_claim("c-guess", "May move", part="guess", prediction="Moves",
+                   window_end=NOW + timedelta(days=1), **held),
+        _raw_claim("c-old", "Written before names"),
+    )})
+    app, *_ = await _setup_world(reader=reader)
+    client = await aiohttp_client(app)
+    body = await (await client.get("/v1/graph/claims?unit=family", headers=HEADERS_A)).json()
+    by_id = {item["id"]: item for item in body["payload"]["items"]}
+    keys = ("title", "summary", "attribute", "value", "confidence")
+    assert [by_id["c-fact"][key] for key in keys] == [
+        "Bakery job", "Bakes.", "work", "A bakery", "high"]
+    assert [by_id["c-old"][key] for key in keys] == [None] * 5
+    ends = {key: datetime.fromisoformat(by_id[key]["until"]) for key in ("c-fact", "c-guess")}
+    assert ends == {"c-fact": NOW + timedelta(days=9), "c-guess": NOW + timedelta(days=1)}
+    assert datetime.fromisoformat(by_id["c-fact"]["since"]) == NOW - timedelta(days=9)
 
 
 @pytest.mark.parametrize("content_checks", [False, True])

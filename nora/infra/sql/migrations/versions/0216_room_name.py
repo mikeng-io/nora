@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0216_room_name"
-down_revision = "0214_answers_kept_by_a_restore"
+down_revision = "0215_claim_parts"
 branch_labels = None
 depends_on = None
 

@@ -7,10 +7,12 @@ import type { ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 import { Near } from "../blocks/near";
 import { CityPicture } from "../circle/CityPicture";
+import { useWeek } from "../circle/data";
+import { where } from "../circle/Events";
 import { WaitingDrafts } from "../cards/Drafts";
 import { OfferChips, useAsked, useWaits } from "../cards/OfferChips";
 import { toTalk } from "../conversation/state";
-import { listed, t } from "../i18n";
+import { listed, parts, t } from "../i18n";
 import { useNow } from "../now";
 import { First, NoRooms } from "../shell/First";
 import { jump } from "../shell/Jump";
@@ -20,12 +22,14 @@ import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
+import { beyond, threadName } from "./called";
 import { stepsOf, threadsQuery, titleName } from "./data";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
 import { useOnMap, useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
+import { threadTime } from "./when";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   const { units, unit, again, answered, complete, error } = useGroup(chosen);
@@ -59,6 +63,9 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   );
 }
 
+/** What goes on between the people first, then what Nora does for them. */
+const WHOSE = [["people", "threads.ours"], ["nora", "threads.noras"]] as const;
+
 const useThreads = (unit: string | undefined) => useInfiniteQuery({ ...threadsQuery(unit ?? ""), enabled: !!unit });
 
 function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
@@ -75,7 +82,7 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
     if (threads.data && (held?.ids.join("\n") !== shownKey || held.pages !== pages.length)) setHeld({ ids: shownKey ? shownKey.split("\n") : [], pages: pages.length });
   }, [threads.data, held, shownKey, pages.length]);
 
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const takeNewOrder = () => {
     const apply = () => flushSync(() => setHeld({ ids: [...byId.keys()], pages: pages.length }));
     if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -95,9 +102,10 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
   const asker = useRef<HTMLButtonElement>(null), before = useRef<number | null>(null);
   useEffect(() => {
     if (before.current === null || items.length <= before.current) return;
-    if ([document.body, asker.current].includes(document.activeElement as HTMLButtonElement)) list.current!.children[before.current]!.querySelector<HTMLElement>(".open")!.focus({ preventScroll: true });
+    const came = new Set(items.slice(before.current).map((th) => th.id));
+    if ([document.body, asker.current].includes(document.activeElement as HTMLButtonElement)) [...list.current!.querySelectorAll<HTMLElement>(".row")].find((r) => came.has(r.dataset.id!))!.querySelector<HTMLElement>(".open")!.focus({ preventScroll: true });
     before.current = null;
-  }, [items.length]);
+  }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const more = () => {
     if (threads.isFetchingNextPage) return;
     before.current = items.length;
@@ -123,10 +131,19 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
           <button className="b pri" onClick={toTalk}><MessageCircle className="i" aria-hidden="true" />{t("threads.begin")}</button>
         </First>
       )}
-      {items.length > 0 && <h2 className="going">{t("threads.goingOn")}</h2>}
-      <ol className="line threads" ref={list}>
-        {items.map((th, i) => <ThreadRow key={th.id} thread={th} now={now} first={!i} last={i === items.length - 1} />)}
-      </ol>
+      <div className="both-lists" ref={list}>
+        {WHOSE.map(([whose, name]) => {
+          const those = items.filter((th) => th.whose === whose);
+          return those.length > 0 && (
+            <section key={whose}>
+              <h2 className="going">{t(name)}</h2>
+              <ol className="line threads">
+                {those.map((th, i) => <ThreadRow key={th.id} thread={th} now={now} first={!i} last={i === those.length - 1} />)}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
       {partly && <p className="small soft">{t("read.partly")}</p>}
       {threads.isFetchNextPageError && trouble}
       {threads.hasNextPage && (
@@ -138,23 +155,30 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
   );
 }
 
+/** What matters now in a thread, on one line: when and where it takes place, else what is still open or how it stands. */
+function useMatters(th: ThreadItem, now: number): string | null {
+  const when = threadTime(th, now), week = useWeek([]);
+  if (when) return parts([when, th.event && where(week, th.event)]);
+  const open = th.parts.filter((p) => p.sort === "question" && !p.earlier).map(threadName);
+  return open.length ? t("threads.stillOpen", { what: listed(open) }) : beyond({ summary: th.summary, text: null }, threadName(th))[0] ?? null;
+}
+
 function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: number; first: boolean; last: boolean }) {
   const offer = useAsked(th.offer), waits = useWaits(offer);
   const names = useNames(), roomName = useRoomName();
   const { places, toCome } = useThreadPlaces(th), onMap = useOnMap(th.id, places);
-  const [step] = stepsOf(th, now);
+  const [step] = stepsOf(th, now), matters = useMatters(th, now) ?? (step?.at ? null : step?.text);
   return (
-    <li className={`row${step?.at ? " will" : ""}`} style={{ "--row": `row-${titleName(th.id)}` } as CSSProperties}>
+    <li className={`row${step?.at ? " will" : ""}`} data-id={th.id} style={{ "--row": `row-${titleName(th.id)}` } as CSSProperties}>
       <Pull first={first} last={last} />
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
-          <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
-          {/* What comes at a time is told on the line above, so its words stand here only when it has none. */}
-          {step?.text && !step.at && <span className="next soft">{step.text}</span>}
+          <h3 className={th.title || !th.text ? undefined : "clause"} style={{ viewTransitionName: titleName(th.id) }}>{threadName(th)}</h3>
           <span className="meta">
-            <Avatars people={th.people} />
-            <span>{th.room ? roomName(th.room) : names(th.people)}</span>
-            {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
+            <span className="at-a-glance">
+              <Avatars people={th.people} />
+              {matters ? <span className="now">{matters}</span> : step?.at ? <span className="will-t swap" key={step.at}>{clock(step.at)}</span> : <span>{th.room ? roomName(th.room) : names(th.people)}</span>}
+            </span>
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>

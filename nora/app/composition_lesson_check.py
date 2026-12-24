@@ -21,6 +21,35 @@ def independent_judge_model(cfg: Config) -> str:
     return model
 
 
+def completion_client(
+    connection: factory.ModelConnection, *, model: str, max_tokens: int, temperature: float,
+    timeout_seconds: float, effort: str, agent_name: str,
+) -> _SourceCompletionClient | _StructuredCompletionClient:
+    """One question, one answer, over whichever connection a purpose is routed to."""
+    if isinstance(connection, factory.BedrockConnection):
+        return _SourceCompletionClient(
+            models=factory.ModelSource(client=connection, spec=factory.ModelSpec(
+                model=model, max_tokens=max_tokens, temperature=temperature,
+                reasoning_effort=effort, tool_choice=tool_choice.AFTER_SPEAKING)),
+            timeout_seconds=timeout_seconds, agent_name=agent_name)
+    return _StructuredCompletionClient(
+        client=connection, model=model, max_tokens=max_tokens, temperature=temperature,
+        timeout_seconds=timeout_seconds,
+        reasoning_effort=_reasoning_effort(effort, source=f"{agent_name} reasoning effort"))
+
+
+def reviser_client(
+    cfg: Config, connection: factory.ModelConnection, *, model: str, temperature: float,
+    timeout_seconds: float,
+) -> _SourceCompletionClient | _StructuredCompletionClient:
+    """The reflection's own model, asked for a claim's missing parts. That takes little thought,
+    whatever effort the reflection itself is set to."""
+    return completion_client(
+        connection, model=model, max_tokens=cfg.cognition.reviser.max_tokens,
+        temperature=temperature, timeout_seconds=timeout_seconds, effort="low",
+        agent_name="claim-reviser")
+
+
 def build_graph_lesson_check(
     cfg: Config, doctrine: DoctrineStore, instructions: DreamerInstructions,
     model_client_for: Callable[[str], factory.ModelConnection], metrics: Metrics,
@@ -35,20 +64,11 @@ def build_graph_lesson_check(
     connection = model_client_for("lesson_check")
     effort = _reasoning_effort(
         cfg.lessons.check_reasoning_effort or "low", source="[lessons] check_reasoning_effort")
-    timeout_seconds = cfg.lessons.check_timeout_seconds + 1.0
-    client: _SourceCompletionClient | _StructuredCompletionClient
-    if isinstance(connection, factory.BedrockConnection):
-        client = _SourceCompletionClient(
-            models=factory.ModelSource(client=connection, spec=factory.ModelSpec(
-                model=model, max_tokens=cfg.lessons.check_max_tokens, temperature=0.0,
-                reasoning_effort=str(effort), tool_choice=tool_choice.AFTER_SPEAKING)),
-            timeout_seconds=timeout_seconds, agent_name="lesson-check")
-    else:
-        client = _StructuredCompletionClient(
-            client=connection, model=model, max_tokens=cfg.lessons.check_max_tokens,
-            temperature=0.0, timeout_seconds=timeout_seconds, reasoning_effort=effort)
     return DoctrineCheck(
-        client=client,
+        client=completion_client(
+            connection, model=model, max_tokens=cfg.lessons.check_max_tokens, temperature=0.0,
+            timeout_seconds=cfg.lessons.check_timeout_seconds + 1.0, effort=str(effort),
+            agent_name="lesson-check"),
         law=doctrine.law_rules,
         instruction=lambda: instructions.objective_body(CHECK_OBJECTIVE),
         timeout_seconds=cfg.lessons.check_timeout_seconds,

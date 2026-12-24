@@ -31,6 +31,8 @@ from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import GradeCheck, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
+from nora.memory.domain.attributes import ATTRIBUTES
+from nora.memory.domain.claim_parts import unknown_attribute
 from nora.memory.domain.graph_operations import (
     WAKE_PARTS,
     EntityInput,
@@ -88,6 +90,38 @@ _INSTANT_FIELDS = frozenset(
 )
 
 
+#: The parts of a claim beside its content, for any subject: a person, a group, a place, a project.
+_PART_FIELDS = {
+    "title": (
+        "What the claim is called: a few words, such as Dinner on Saturday or Release 8.0.3, in "
+        "the language of content, without clock times, evidence or doubt. "
+        "Send it with every fact, trait, guess and situation."
+    ),
+    "summary": (
+        "What holds now, in one or two plain sentences, without quotes, clock times or who said "
+        "it. Send it with every fact, trait, guess and situation."
+    ),
+    "attribute": (
+        "For a fact about one subject: which attribute it states, with its value. Use other when "
+        "no word fits, and none for what connects two subjects. role is what somebody or "
+        "something does for others, constraint a limit to keep to, instruction what somebody "
+        "asks of you."
+    ),
+    "sort": (
+        "For a situation: plan for an event or a piece of work ahead, question for something to "
+        "be decided or answered, ongoing for something people deal with over time, noticed for "
+        "everything else, such as what was shared, recommended, felt or reported. People see the "
+        "first three as open matters. Send it with every situation."
+    ),
+    "apart": (
+        "Only after a matter was refused because one like it is held for some of the same people: "
+        "what makes yours another matter, such as another day, or a question with an answer of "
+        "its own."
+    ),
+    "value": "The attribute's value alone, in a few words: No meat, or Waiting for approval.",
+}
+
+
 def _describe_inputs(name: str, schema: dict) -> None:
     """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
@@ -95,6 +129,10 @@ def _describe_inputs(name: str, schema: dict) -> None:
         for field_name, field in owner.get("properties", {}).items():
             if field_name in _INSTANT_FIELDS:
                 field.setdefault("description", _INSTANT)
+            if name == "graph_propose" and field_name in _PART_FIELDS:
+                field["description"] = _PART_FIELDS[field_name]
+                if field_name == "attribute":
+                    field["enum"] = list(ATTRIBUTES)
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "
@@ -316,6 +354,8 @@ class WakeToolSurface:
                 and target not in refs
             ):
                 raw = {**raw, "confirmed_by": resolve_graph_handle(target)}
+            if isinstance(raw, Mapping) and unknown_attribute(raw):
+                self._metrics.inc("nora_claim_attribute_unknown_total", writer="reflection")
             parsed.append(parse_graph_operation(
                 raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
             ))

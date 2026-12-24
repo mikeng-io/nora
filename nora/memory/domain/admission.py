@@ -43,6 +43,8 @@ from nora.memory.domain.lesson_admission import (
     LessonFormRefusal,
     LessonInventoryRefusal,
 )
+from nora.memory.domain.matters import MatterRefusal
+from nora.memory.domain.operator_changes import DATED_PART, operator_change
 from nora.memory.domain.review_admission import (
     ReviewRefusal,
     claim_evidence_refusal,
@@ -67,7 +69,7 @@ WriteRefusal = Literal[
     "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
-    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal,
+    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal, MatterRefusal,
 ]
 RefusalReason = Literal[FormRefusal, WriteRefusal]
 
@@ -115,7 +117,7 @@ _OCCASIONS = {
     "recognition": ("inferred",),
 }
 _OCCASION_PARTS = {
-    "operator": frozenset(skills.LEARNED_PARTS), "review": frozenset({"grade"}),
+    "operator": frozenset({DATED_PART}), "review": frozenset({"grade"}),
 }
 _REVISION_STATES = {
     "claim": ("live", "superseded", "awaiting_weighing"),
@@ -254,11 +256,8 @@ class _Admission:
         if self.context.occasion == "review" and not review_operation(proposal):
             raise _RefusalError("occasion_basis", "basis")
         base, survivor = self._transition(proposal)
-        if self.context.occasion == "operator" and (
-            self.context.writer != "operator" or not isinstance(proposal, Retire)
-            or base is None or base.kind != "claim" or base.part not in _OCCASION_PARTS["operator"]
-            or base.state != "live" or not self.context.pass_id.startswith("operator:")
-        ):
+        by_operator = self.context.occasion == "operator"
+        if by_operator and not operator_change(proposal, base, self.context, self.rows):
             raise _RefusalError("occasion_basis", "basis")
         wanted: str | None
         if isinstance(data, Retire) and base is not None:
@@ -315,7 +314,8 @@ class _Admission:
             if not sources:
                 raise _RefusalError("missing_evidence", "citations")
             self._reasoning(
-                data.basis, data.reasoning, data.confidence, grounding, said=is_sighting(data))
+                data.basis, data.reasoning, data.confidence, grounding,
+                said=is_sighting(data) or by_operator)
         if (isinstance(data, CreateIntention) and base and base.trigger != data.trigger
                 and not evidence):
             raise _RefusalError("trigger_without_evidence", "citations")

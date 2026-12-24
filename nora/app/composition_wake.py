@@ -18,6 +18,7 @@ from nora.agent.dreamer import (
 )
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.app.claim_reviser import ClaimReviser
 from nora.app.cognition_agent_runner import CognitionAgentRunner, DreamerAgentRunner
 from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
@@ -51,6 +52,7 @@ def build_wake(
     content_checks: bool, media_join: MediaJoin | None,
     *, lookup_source: DreamToolSource, positions: PresenceStore | None = None,
     review: tuple[CognitionAgentRunner, str] | None = None, replaying: bool = False,
+    reviser: memory.AskedToRevise | None = None,
 ) -> WakePoller:
     try:
         instructions.for_objective("wake")
@@ -103,8 +105,12 @@ def build_wake(
         )
     claims = memory.wire.wake_claims(
         engine, access, lineage, hold_room=functools.partial(hold_room, policy), metrics=metrics)
+    # A replay's clock is not the wall's, and its rows are to come from its passes alone.
+    upkeep = None if reviser is None or replaying else ClaimReviser(
+        memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
+        pause_seconds=cfg.cognition.reviser.pause_seconds)
     return WakePoller(
-        claims, runner, metrics, clock, config=cfg.cognition, review=review_pass,
+        claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, reviser=upkeep,
         holds=SqlRoomHolds(engine, work=True), nudges=nudges_of(engine),
     )
 

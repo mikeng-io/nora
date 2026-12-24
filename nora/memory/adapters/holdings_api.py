@@ -120,6 +120,13 @@ class Holding(BaseModel):
         None, description="Nora's own sentence, or what was said: a message as it stands now, "
                           "or a picture's description. An exchange gives no words: its "
                           "`cites` lines name its messages, read by id.")
+    title: str | None = Field(None, description=(
+        "What a claim is called, in a few words. This and the three after it are given only "
+        "with a claim's `text`, and are null where it has none."))
+    summary: str | None = Field(None, description="What a claim says holds now.")
+    attribute: str | None = Field(None, description=(
+        "Which attribute of its subject a fact states: a word of an open list."))
+    value: str | None = Field(None, description="That attribute's value.")
 
 
 class HoldingDetail(Holding):
@@ -137,7 +144,9 @@ def _fields(shown: ShownHolding) -> dict[str, Any]:
         "state": shown.state, "reasoning": shown.reasoning, "confidence": shown.confidence,
         "due_at": shown.due_at, "ended_at": shown.ended_at, "ending": shown.ending,
         "lines": [HoldingLine(type=line.type, to=line.to) for line in shown.lines],  # type: ignore[arg-type]
-        "words": shown.words, "text": shown.text,
+        "words": shown.words, "text": shown.text, "title": shown.names.title,
+        "summary": shown.names.summary, "attribute": shown.names.attribute,
+        "value": shown.names.value,
     }
 
 

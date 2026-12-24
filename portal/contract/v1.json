@@ -454,6 +454,37 @@
       "title": "Asserted At",
       "type": "string"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute a fact states, one word such as `home` or `status`; words may be added. Null for any other claim and while it is not said.",
+      "title": "Attribute"
+     },
+     "confidence": {
+      "anyOf": [
+       {
+        "enum": [
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How sure Nora is.",
+      "title": "Confidence"
+     },
      "disputed_at": {
       "anyOf": [
        {
@@ -526,6 +557,20 @@
       ],
       "default": null
      },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it begins to hold; null when not said.",
+      "title": "Since"
+     },
      "sources": {
       "items": {
        "$ref": "#/components/schemas/ClaimSource"
@@ -542,6 +587,19 @@
       "title": "State",
       "type": "string"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now, in a sentence or two; null while it has no summary.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -553,6 +611,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it is called, in a few words; null while it has no title.",
+      "title": "Title"
      },
      "unit": {
       "title": "Unit",
@@ -569,7 +640,21 @@
        }
       ],
       "default": null,
+      "description": "When it stops holding, or by when what a guess expects should have happened; null when not said.",
       "title": "Until"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The value of `attribute`; null without one.",
+      "title": "Value"
      },
      "verdict": {
       "anyOf": [
@@ -1822,6 +1907,19 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute"
+     },
      "by": {
       "anyOf": [
        {
@@ -1975,6 +2073,19 @@
       "description": "A claim's or an intention's state; null for an item or an aggregate.",
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -1987,6 +2098,32 @@
       "default": null,
       "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words. This and the three after it are given only with a claim's `text`, and are null where it has none.",
+      "title": "Title"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value"
      },
      "words": {
       "default": "not_sent",
@@ -2027,6 +2164,19 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute"
+     },
      "by": {
       "anyOf": [
        {
@@ -2180,6 +2330,19 @@
       "description": "A claim's or an intention's state; null for an item or an aggregate.",
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -2205,9 +2368,35 @@
       "default": null,
       "title": "Thread"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words. This and the three after it are given only with a claim's `text`, and are null where it has none.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value"
      },
      "words": {
       "default": "not_sent",
@@ -8676,6 +8865,14 @@
       ],
       "default": null
      },
+     "parts": {
+      "description": "The open matters that hang under it.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPart"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -8713,6 +8910,39 @@
       ],
       "default": null
      },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
+      "title": "Since"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of what sort a situation is; null for an intention, and while nobody said.",
+      "title": "Sort"
+     },
      "state": {
       "enum": [
        "open",
@@ -8729,6 +8959,19 @@
       "title": "Stopped",
       "type": "boolean"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now of a situation, in a sentence or two; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -8741,8 +8984,44 @@
       "default": null,
       "title": "Text"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no title, and for an intention.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation ends; null when not said.",
+      "title": "Until"
+     },
+     "whose": {
+      "description": "`people`: a matter between them. `nora`: what she promised, prepares or watches by herself.",
+      "enum": [
+       "people",
+       "nora"
+      ],
+      "title": "Whose",
       "type": "string"
      }
     },
@@ -8751,6 +9030,8 @@
      "unit",
      "anchor",
      "kind",
+     "whose",
+     "parts",
      "state",
      "people",
      "next",
@@ -8980,6 +9261,14 @@
       ],
       "default": null
      },
+     "parts": {
+      "description": "The open matters that hang under it.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPart"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -9010,6 +9299,39 @@
       ],
       "default": null
      },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
+      "title": "Since"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of what sort a situation is; null for an intention, and while nobody said.",
+      "title": "Sort"
+     },
      "state": {
       "enum": [
        "open",
@@ -9026,6 +9348,19 @@
       "title": "Stopped",
       "type": "boolean"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now of a situation, in a sentence or two; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -9038,8 +9373,44 @@
       "default": null,
       "title": "Text"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no title, and for an intention.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation ends; null when not said.",
+      "title": "Until"
+     },
+     "whose": {
+      "description": "`people`: a matter between them. `nora`: what she promised, prepares or watches by herself.",
+      "enum": [
+       "people",
+       "nora"
+      ],
+      "title": "Whose",
       "type": "string"
      }
     },
@@ -9048,6 +9419,8 @@
      "unit",
      "anchor",
      "kind",
+     "whose",
+     "parts",
      "state",
      "people",
      "next",
@@ -9096,6 +9469,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread it is by itself, where it can be read and stopped; null when it has none.",
+      "title": "Thread"
      }
     },
     "required": [
@@ -9103,6 +9489,109 @@
      "people"
     ],
     "title": "ThreadNext",
+    "type": "object"
+   },
+   "ThreadPart": {
+    "description": "An open matter that hangs under this one, such as who is coming to a dinner. The newest\nis first.",
+    "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it was last written.",
+      "title": "At"
+     },
+     "earlier": {
+      "description": "Whether it no longer says how the matter stands: its time has passed, or a newer part of the same sort is there.",
+      "title": "Earlier",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while nobody said.",
+      "title": "Sort"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Summary"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     },
+     "thread": {
+      "description": "The thread it is by itself.",
+      "title": "Thread",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Title"
+     }
+    },
+    "required": [
+     "id",
+     "thread",
+     "people",
+     "earlier"
+    ],
+    "title": "ThreadPart",
     "type": "object"
    },
    "ThreadPlace": {
@@ -9139,7 +9628,7 @@
     "type": "object"
    },
    "ThreadRow": {
-    "description": "A row a thread rests on: what was said, seen or counted, with who and when.",
+    "description": "Something a thread comes from: what was said or sent, or what Nora believes, with who and\nwhen. A stretch of talk is given as its single messages.",
     "properties": {
      "at": {
       "anyOf": [
@@ -9164,6 +9653,25 @@
        }
       ],
       "default": null
+     },
+     "by_nora": {
+      "default": false,
+      "description": "Whether Nora said it herself; `by` is then null.",
+      "title": "By Nora",
+      "type": "boolean"
+     },
+     "form": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "One word for what it is: `message`, `media`, a claim's part, or `intention`; words may be added.",
+      "title": "Form"
      },
      "id": {
       "title": "Id",
@@ -9205,6 +9713,18 @@
       "default": null,
       "title": "Reasoning"
      },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The shared room it was said in; null when the caller may not view it now."
+     },
      "state": {
       "anyOf": [
        {
@@ -9222,6 +9742,19 @@
       "default": null,
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -9233,6 +9766,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called; null without a title, and for what is no claim.",
+      "title": "Title"
      }
     },
     "required": [

@@ -35,7 +35,7 @@ from nora.memory.app.member_reads import MemberAccess, MemberGraph, read_twice
 from nora.memory.domain.conditions import Predicate, decode_condition
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadResult, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
-from nora.memory.domain.threads import is_open_intention
+from nora.memory.domain.threads import is_open, is_open_intention
 from nora.memory.domain.time_trigger import aware_instant
 
 _SOURCE = "graph.offers"
@@ -181,18 +181,18 @@ async def _replacement(read: MemberRead, holder: GraphRow, offer: str) -> str | 
 async def _served(
     read: MemberRead, steps: Sequence[str],
 ) -> tuple[dict[str, list[str]], bool]:
-    """The open intentions each of these serves, at their current revision, and whether all."""
+    """The open rows each of these serves or rests on, as they are now, and whether all."""
     served: dict[str, list[str]] = {}
     whole = True
     for part in _steps(steps, _CLIMBED):
-        edges, _ = await read.edge_batch(tuple(part), ("serves",))
+        edges, _ = await read.edge_batch(tuple(part), ("serves", "rests_on"))
         whole = whole and edges.status != "partial"
         links = [(row.edge.source, row.edge.target)
                  for row in (edges.values if edges.status == "partial" else _whole(edges))
                  if row.edge is not None and row.edge.source in part]
         current = dict(_whole(await read.current(tuple(dict.fromkeys(t for _, t in links)))))
         for source, target in links:
-            if (row := current.get(target)) is not None and is_open_intention(row):
+            if (row := current.get(target)) is not None and is_open(row):
                 served.setdefault(source, []).append(row.graph_id)
     return served, whole
 
@@ -200,7 +200,7 @@ async def _served(
 async def _matters(
     read: MemberRead, intentions: Iterable[str], anchors: Collection[str],
 ) -> tuple[dict[str, frozenset[str]], bool]:
-    """Which of `anchors` each intention is or serves at any depth, and whether that is all."""
+    """Which of `anchors` each intention is or leads to, at any depth, and whether that is all."""
     whole = True
     found: dict[str, set[str]] = {key: set() for key in intentions}
     reached = {(key, key) for key in found}

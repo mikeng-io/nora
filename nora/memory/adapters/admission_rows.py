@@ -204,6 +204,7 @@ class SqlAdmissionRows:
             verdict_ending=row.get("ending") if table == "intention_verdict" else None,
             aimed_at_nora=bool(row.get("aimed_at_nora")),
             pointer_ref=row.get("pointer_ref"), part=row.get("part"),
+            edge_type=row.get("type") if table == "edge" else None,
             asserted_at=row["asserted_at"], window_end=row.get("window_end"),
             has_place_tag=bool(row.get("has_place_tag")), current=row.get("current", True),
             output_kind=row.get("output_kind"),
@@ -288,7 +289,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         for name in ("form", "trigger", "delivery_mode", "pointer_kind", "pointer_ref",
                      "part", "ending", "source_ref_kind", "source_ref_value",
                      "window_end", "deadline", "drop_when_form", "drop_when", "date_moves",
-                     *(("event",) if table.name == "intention" else ()))
+                     *(("event",) if table.name == "intention" else ()),
+                     *(("type",) if table.name == "edge" else ()))
         if name in table.c
     )
     if current is not None:

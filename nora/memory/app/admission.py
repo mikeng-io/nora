@@ -38,6 +38,7 @@ from nora.memory.domain.admission_ports import (
     AdmissionStore,
     AdmissionUnavailableError,
     AdmissionWriteRefusedError,
+    NewMatter,
     RoomSlots,
     Stored,
 )
@@ -78,6 +79,7 @@ from nora.memory.domain.conditions import (
 )
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
+from nora.memory.domain.matters import MATTERS, same_company
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -370,6 +372,8 @@ class AdmissionService:
             choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
+            if refusal := await self._same_matter(proposal, choice, context):
+                return refusal, ()
             if base is not None and not keeps_scope(choice.row, base):
                 return Refusal("scope_widening", "citations"), ()
             if context.occasion == "wake" and (
@@ -409,6 +413,28 @@ class AdmissionService:
         except AdmissionUnavailableError as exc:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
+
+    async def _same_matter(
+        self, proposal: Proposal, choice: Admitted, context: PassContext,
+    ) -> Refusal | None:
+        # A new matter is refused where one of some of the same people is open that ends on its day
+        # or, where one of them has no end, sounds like it. Its writer may say what sets it apart.
+        if (not isinstance(proposal, CreateClaim) or proposal.sort not in MATTERS
+                or proposal.apart):
+            return None
+        mine, note = choice.row, str(proposal.content or "")
+        held = await self._store.matters_like(
+            mine.unit, context.clock, NewMatter(
+                proposal.sort, proposal.title or note[:80], f"{proposal.summary or ''} {note}",
+                proposal.valid_to))
+        for id_, row in held.items():
+            # What was said in a direct room is no reason to hold a matter back in another.
+            if row.room_is_dm == mine.room_is_dm and (
+                not mine.room_is_dm or row.origin_room == mine.origin_room
+            ) and same_company(mine.identities, mine.origin_room, row.identities,
+                               row.origin_room):
+                return Refusal("same_matter", "sort", id_)
+        return None
 
     async def _learned_check(
         self, data: ProposalFields, choice: Admitted, rows: Mapping[str, RowFacts],
