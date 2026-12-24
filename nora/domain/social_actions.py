@@ -103,18 +103,22 @@ class RateLimit:
     window_seconds: float
     min_spacing_seconds: float = 0.0
     jitter_seconds: float = 0.0
+    #: The ceiling over any 24 hours; None leaves the window as the only one.
+    max_per_day: int | None = None
 
     def __post_init__(self) -> None:
         if self.max_calls < 1 or self.window_seconds <= 0:
             raise ValueError("rate limit requires positive max_calls and window_seconds")
+        if self.max_per_day is not None and self.max_per_day < 1:
+            raise ValueError("a daily ceiling must be positive")
         if self.min_spacing_seconds < 0 or self.jitter_seconds < 0:
             raise ValueError("spacing and jitter must be non-negative")
 
 
-#: Instagram accepts no idempotency key; only follow and unfollow can be settled by read-back.
+#: Instagram accepts no idempotency key. A like and a follow leave a state to read back.
 INSTAGRAM_ACT_GUARANTEES: MappingProxyType[WriteCap, ActGuarantee] = MappingProxyType({
-    WriteCap.LIKE: "unknown",
-    WriteCap.UNLIKE: "unknown",
+    WriteCap.LIKE: "read_back",
+    WriteCap.UNLIKE: "read_back",
     WriteCap.SAVE: "unknown",
     WriteCap.UNSAVE: "unknown",
     WriteCap.FOLLOW: "read_back",
@@ -124,9 +128,11 @@ INSTAGRAM_ACT_GUARANTEES: MappingProxyType[WriteCap, ActGuarantee] = MappingProx
 })
 INSTAGRAM_WRITE_CAPS: frozenset[WriteCap] = frozenset(WriteCap)
 
+#: The longest wait, spacing plus jitter, and the call behind it stay below the adapter's 30 s.
 INSTAGRAM_RATE_LIMITS: MappingProxyType[WriteCap, RateLimit] = MappingProxyType({
     **dict.fromkeys(
-        sorted(TIER1_CAPS), RateLimit(15, 3600.0, min_spacing_seconds=5.0, jitter_seconds=3.0)),
+        sorted(TIER1_CAPS),
+        RateLimit(10, 3600.0, min_spacing_seconds=10.0, jitter_seconds=4.0, max_per_day=30)),
     **dict.fromkeys(
         (WriteCap.FOLLOW, WriteCap.UNFOLLOW),
         RateLimit(5, 3600.0, min_spacing_seconds=15.0, jitter_seconds=5.0)),

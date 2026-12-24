@@ -24,10 +24,6 @@ REQUIRED_ENV = (
     "NORA_INSTAGRAM_WRITE_TOKEN",
 )
 
-#: "1" once instagram-bridge serves the `/social` routes. Anything else keeps every act
-#: `unsupported` without sending it.
-ROUTES_ENV = "NORA_INSTAGRAM_WRITE_ROUTES"
-
 
 def build_bridge(env: Mapping[str, str]) -> SocialWriteBridge:
     """Wire the bridge from its environment, or exit naming what is missing."""
@@ -47,7 +43,6 @@ def build_bridge(env: Mapping[str, str]) -> SocialWriteBridge:
         backend=InstagramSessionWriteBackend(
             base_url=values["NORA_INSTAGRAM_BRIDGE_URL"],
             auth_token=values["NORA_INSTAGRAM_WRITE_TOKEN"],
-            routes_enabled=env.get(ROUTES_ENV, "").strip() == "1",
         ),
     )
 

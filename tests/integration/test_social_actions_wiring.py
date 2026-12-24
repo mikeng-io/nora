@@ -177,7 +177,8 @@ async def test_an_act_still_waiting_on_the_bridge_is_uncertain_until_it_ends(
         halt_store=DurableHaltStore(tmp_path / "halts.json"),
         nonces=NonceLedger(tmp_path / "nonces.sqlite3"),
         limiter=ActionRateLimiter(
-            {"follow": RateLimit(5, 3600.0, jitter_seconds=0.2)}, sleep=spacing,
+            {"follow": RateLimit(5, 3600.0, jitter_seconds=0.2)},
+            path=tmp_path / "nonces.sqlite3", sleep=spacing,
             jitter_fn=lambda bound: bound),
     )
     acts = InMemoryActStore()

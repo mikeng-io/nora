@@ -520,7 +520,7 @@ enabled = false
 
 [social.actions]
 enabled = false
-# write_bridge_url = "http://127.0.0.1:19827"     # python -m nora.infra.social.write_bridge_server (never the read bridge)
+# write_bridge_url = "http://social-write:19827"  # a release runs it while enabled (never the read bridge)
 # auth_token_env = "NORA_SOCIAL_WRITE_TOKEN"
 # signing_secret_env = "NORA_SOCIAL_ACTION_SECRET"
 
@@ -529,8 +529,8 @@ enabled = false
 # token_ttl_seconds = 60
 
 # enabled_networks = ["instagram"]
-# tier1_enabled = false                           # social_engage: like, unlike, save, unsave
-# tier2_enabled = false                           # social_relation: follow, unfollow, approve/reject/list_requests
+# tier1_enabled = false                           # social_engage: on Instagram like and unlike only
+# tier2_enabled = false                           # social_relation: performed on no network yet
 
 # proactive_like_enabled = false                  # opt-in proactive like only on listed members' recorded items
 # proactive_like_daily_budget = 5

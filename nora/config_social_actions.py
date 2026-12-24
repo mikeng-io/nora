@@ -11,7 +11,7 @@ class SocialActionsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
-    write_bridge_url: str = "http://127.0.0.1:19827"
+    write_bridge_url: str = "http://social-write:19827"
     auth_token_env: str = "NORA_SOCIAL_WRITE_TOKEN"  # noqa: S105 - env var name, not a secret
     signing_secret_env: str = "NORA_SOCIAL_ACTION_SECRET"  # noqa: S105 - env var name, not a secret
     account: str = "primary"
