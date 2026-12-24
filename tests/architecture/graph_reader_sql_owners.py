@@ -334,6 +334,8 @@ WRITE_SQL_OWNERS = {
     ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
     ("nora.media.adapters.gallery_store", "SqlGallery.showing"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
+    # Which recorded items the poller may still give their file: the item keys alone.
+    ("nora.infra.sql.social_item_writes", "SocialItemWrites.without_file"),
     # Whose choice to ask before a read: the posters' ids alone.
     ("nora.infra.sql.social_choice_store", "SqlSocialChoiceStore._posters"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),

@@ -1080,9 +1080,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec(
         "nora_social_custody_total",
-        "Media items of newly recorded social items, by network and what became "
-        "of their bytes (" + " / ".join(CUSTODY_OUTCOMES) + "). Only stored "
-        "names bytes in custody.",
+        "Media items of recorded social items, at the recording or the one later "
+        "try, by network and what became of their bytes ("
+        + " / ".join(CUSTODY_OUTCOMES) + "). Only stored names bytes in custody.",
         ("network", "outcome"),
     ),
     # A story frame's bytes deleted at their bound (22 §5,

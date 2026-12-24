@@ -1,7 +1,7 @@
 """Restore scheduling, usage and login state before polling so restarts preserve limits. Advance
 story markers even on empty success but keep failed list reads due. Reserve calls for news before
-paging history. Two halts in 24 hours require operator clearance. Never refetch recorded items or
-drop new ones on custody failure."""
+paging history. Two halts in 24 hours require operator clearance. Never record an item twice or
+drop a new one on custody failure."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from nora.app.social_custody import SocialCustody
 from nora.config import SocialPollConfig
-from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaObject, MediaRef, ground_media_type
 from nora.domain.ports import (
     BlobStore,
     MediaObjectStore,
@@ -27,11 +27,9 @@ from nora.domain.ports import (
     SourceHealthLog,
 )
 from nora.domain.social_stream import (
-    CUSTODY_OUTCOMES,
     BackfillEnd,
     BackfillItemOutcome,
     Cap,
-    CustodyOutcome,
     Failed,
     FailureKind,
     Member,
@@ -118,9 +116,11 @@ class SocialPoller:
         self._back_off_start = timedelta(minutes=settings.back_off_start_minutes)
         self._back_off_max = timedelta(hours=settings.back_off_max_hours)
         self._metrics = metrics
-        self._media = media
-        self._blobs = blobs
-        self._media_objects, self._event_today = media_objects, event_today
+        self._files = SocialCustody(
+            network=source.network, store=store, metrics=metrics, media=media, blobs=blobs,
+            media_objects=media_objects,
+        )
+        self._event_today = event_today
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
@@ -439,7 +439,8 @@ class SocialPoller:
                     end_reason="unreadable", advanced_counts=True,
                 )
             return None
-        if due.story_due and self._may_read(Cap.STORY, "story", now):
+        if (due.story_due or await self._frame_owed(member, probe, now)) \
+                and self._may_read(Cap.STORY, "story", now):
             stop = await self._read_story(member, probe)
             if stop is not None:
                 return stop
@@ -448,6 +449,14 @@ class SocialPoller:
             # their history, not news, and the back-fill's first page (§7).
             return await self._read_items(member, probe, first=last is None)
         return None
+
+    async def _frame_owed(self, member: Member, probe: Probe, now: datetime) -> bool:
+        """Whether a story still up holds a frame recorded without its file."""
+        if not probe.latest_reel_media:
+            return False
+        return bool(await self._files.owed(await self._store.live_frames(
+            network=self._network, person=member.person, now=now,
+        )))
 
     async def _read_story(self, member: Member, probe: Probe) -> SkipReason | None:
         if not self._afford(1):
@@ -464,6 +473,7 @@ class SocialPoller:
             frame_item(network=self._network, account=member.account.id, frame=f)
             for f in snap.frames
         ]
+        await self._files.catch_up(frames, now)
         known = await self._store.known_items(
             network=self._network, item_ids=[f.item_id for f in frames],
         )
@@ -528,7 +538,7 @@ class SocialPoller:
         known = await self._store.known_items(
             network=self._network, item_ids=[i.item_id for i in page.items],
         )
-        await self._follow_places(page.items)
+        await self._follow_recorded(page.items)
         seen = set(known)
         horizon = self._clock() - timedelta(days=self._settings.backfill_max_days)
         count = 0
@@ -658,7 +668,7 @@ class SocialPoller:
         # from that page and deduplicate known ones.
         if at.cursor is None and not self._settings.backfill_full_history:
             recorded = 0
-            await self._follow_places(page.items)
+            await self._follow_recorded(page.items)
             await self._follow_counts(page.items, read_id=read_id)
         else:
             recorded = await self._record_page(
@@ -678,7 +688,11 @@ class SocialPoller:
         )
         return None
 
-    # -- tagged places -----------------------------------------------------------
+    # -- what a list page says of recorded items ---------------------------------
+
+    async def _follow_recorded(self, items: Sequence[SocialItem]) -> None:
+        await self._follow_places(items)
+        await self._files.catch_up(items, self._clock())
 
     async def _follow_places(self, items: Sequence[SocialItem]) -> None:
         """Skip unknown locations and place-less reads; neither proves the author dropped it."""
@@ -765,7 +779,7 @@ class SocialPoller:
             return stop
         await self._recovered("items")
         read_id = str(uuid.uuid4())
-        await self._follow_places(page.items)
+        await self._follow_recorded(page.items)
         await self._follow_counts(page.items, read_id=read_id)
         past = at.oldest is not None and any(i.taken_at < at.oldest for i in page.items)
         onward = (
@@ -824,7 +838,7 @@ class SocialPoller:
             return await self._failed(member, "recount", page, ms)
         await self._recovered("items")
         read_id = str(uuid.uuid4())
-        await self._follow_places(page.items)
+        await self._follow_recorded(page.items)
         await self._follow_counts(page.items, read_id=read_id)
         await self._record(member, "recount", "read_ok", ms, read_id=read_id)
         return None
@@ -901,57 +915,11 @@ class SocialPoller:
         self, member: Member, item: SocialItem, now: datetime, *, read_id: str,
         origin: Literal["poll", "backfill"] = "poll",
     ) -> None:
-        media_ref = await self._keep(item, now)
+        media_ref = await self._files.keep(item, now)
         await self._store.insert_item(
             item, person=member.person, origin=origin, seen_at=now, media_ref=media_ref,
             location=item.location, tagged=item.tagged, mentioned=item.mentioned, read_id=read_id,
         )
-
-    async def _keep(self, item: SocialItem, now: datetime) -> str | None:
-        """Return comma-separated custody addresses or None when no media was kept."""
-        if self._media is None or self._blobs is None:
-            for _ in item.media:
-                self._custody("not_configured")
-            return None
-        kept: list[str] = []
-        for media in item.media:
-            declared = f"{media.kind}/*"
-            got = await self._media.fetch(ref=MediaRef(
-                platform_id=item.item_id, media_type=declared,
-                fetch_token=f"attachment:{media.url}",
-            ))
-            if not got.available:
-                reason = got.reason if got.reason in CUSTODY_OUTCOMES else "unreachable"
-                self._custody(reason)  # type: ignore[arg-type]
-                continue
-            try:
-                sha256 = await self._blobs.put(data=got.data)
-            except Exception:
-                log.exception("social custody: the blob store refused an item's media")
-                self._custody("store_failed")
-                continue
-            if self._media_objects is not None:
-                try:
-                    await self._media_objects.save(obj=MediaObject(
-                        sha256=sha256,
-                        media_type=ground_media_type(declared=declared, data=got.data),
-                        size=len(got.data), source=SOCIAL_MEDIA_SOURCE, description="",
-                        provenance={
-                            "network": item.network, "item_id": item.item_id,
-                            "kind": item.kind,
-                            # What a video's perception will cost is read off
-                            # its length (`nora.app.social_perception`).
-                            **({"duration_seconds": media.duration_seconds}
-                               if media.duration_seconds is not None else {}),
-                        },
-                        created_at_ms=int(now.timestamp() * 1000),
-                    ))
-                except Exception:
-                    # The bytes are kept; only the index entry is lost.
-                    log.exception("social custody: media_objects save failed")
-            kept.append(sha256)
-            self._custody("stored")
-        return ",".join(kept) or None
 
     async def _record(
         self, member: Member, stage: PollStage, outcome: PollOutcome, ms: int, *,
@@ -1004,6 +972,3 @@ class SocialPoller:
             self._metrics.inc(
                 "nora_social_backfill_items_total", network=self._network, outcome=outcome,
             )
-
-    def _custody(self, outcome: CustodyOutcome) -> None:
-        self._metrics.inc("nora_social_custody_total", network=self._network, outcome=outcome)
