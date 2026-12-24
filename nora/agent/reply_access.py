@@ -17,6 +17,8 @@ log = logging.getLogger("nora.agent.reply_access")
 #: The outcomes of a send this stops: a refusal, and an answer that could not be had.
 NOT_ALLOWED = "not_allowed"
 ACCESS_UNAVAILABLE = "access_unavailable"
+#: The turn's answer was kept back and it may not run again.
+UNANSWERED = "unanswered"
 
 #: Seconds between the questions of one send that gets no answer: a change to somebody's access
 #: that is under way keeps the answer back for a moment, and then it comes.

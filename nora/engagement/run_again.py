@@ -5,12 +5,9 @@ running again; it then ends as a failure an operator can see."""
 from __future__ import annotations
 
 from nora.agent.lasting_calls import LastingCalls
-from nora.agent.reply_access import ACCESS_UNAVAILABLE, ReplyAccess
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, UNANSWERED, ReplyAccess
 
 from .stages import deliver
-
-#: The turn's answer was kept back and it may not run again.
-UNANSWERED = "unanswered"
 
 
 class RunAgain:

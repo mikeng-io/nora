@@ -7,10 +7,10 @@ from __future__ import annotations
 from typing import Any
 
 from nora.agent.reply_access import ACCESS_UNAVAILABLE as ACCESS_UNAVAILABLE
+from nora.agent.reply_access import UNANSWERED as UNANSWERED
 from nora.agent.reply_access import ReplyAccess
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import EngagementRequest
-from nora.engagement.run_again import UNANSWERED as UNANSWERED
 
 
 def owed_again(work: Any) -> bool:
