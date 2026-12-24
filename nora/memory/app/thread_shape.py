@@ -9,6 +9,7 @@ from datetime import datetime
 
 from nora.memory.app.member_reads import Walk
 from nora.memory.domain.graph import EdgeType
+from nora.memory.domain.member_scope import place_room
 from nora.memory.domain.query_engine import GraphEdge, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 from nora.memory.domain.threads import (
@@ -16,6 +17,7 @@ from nora.memory.domain.threads import (
     is_listed,
     is_open_matter,
     is_situation,
+    matters_over,
     was_anchor,
 )
 
@@ -37,6 +39,8 @@ class Shape:
     resting: Mapping[str, Rows] = field(default_factory=dict)
     #: The situations each situation hangs under, less those that hang under another themselves.
     above: Mapping[str, Rows] = field(default_factory=dict)
+    #: What hangs under each situation, of the rows in hand.
+    parts: Mapping[str, Rows] = field(default_factory=dict)
 
     def anchors(self, row: GraphRow, now: datetime) -> bool:
         """Whether the row is, or was when it ended, a thread that its address reaches."""
@@ -48,7 +52,33 @@ class Shape:
         """Whether it is a thread of its own and no part of another."""
         key = row.graph_id
         return self.anchors(row, now) and is_listed(
-            row, self.behind.get(key, ()), self.above.get(key, ()), self.resting, now)
+            row, self.behind.get(key, ()), self.above.get(key, ()), self.resting, self.parts, now)
+
+    def inside(self, row: GraphRow, now: datetime) -> Rows:
+        """The matters that go on and that it is a step or a part of."""
+        key = row.graph_id
+        return matters_over(
+            row, (*self.behind.get(key, ()), *self.above.get(key, ())), self.resting, self.parts,
+            now)
+
+
+async def with_matters(
+    read: MemberRead, walk: Walk, rows: Rows, now: datetime, room: str | None,
+) -> tuple[Rows, Shape]:
+    """`rows` with the matters they are inside of, two links up: a step of a part of a matter.
+    With `room`, a room's key, only the matters of that room."""
+    shape = await shape_of(read, walk, rows, now)
+    for _ in range(2):
+        known = {row.graph_id for row in rows}
+        over = {
+            matter.graph_id: matter for row in rows for matter in shape.inside(row, now)
+            if matter.graph_id not in known and (
+                room is None or place_room(read.scope, matter.origin_room or "") == (room, None))}
+        if not over:
+            break
+        rows = (*rows, *over.values())
+        shape = await shape_of(read, walk, rows, now)
+    return rows, shape
 
 
 async def linked(
@@ -91,12 +121,18 @@ async def shape_of(
     around = {s: ends[s] for ss in held.values() for s in ss if s in ends}
     if content:
         around |= {row.graph_id: row for row in walk.take(await read.open_rows(tuple(around)))}
-    resting = {key: tuple(around[s] for s in ss if s in around) for key, ss in held.items()}
 
     def ups(kind: EdgeType) -> dict[str, Rows]:
         return _targets((link for link in links if link.source in known), kind, current)
 
-    above = ups("draws_on")
+    behind, above = ups("rests_on"), ups("draws_on")
+    # An intention may rest on an earlier version of the matter in hand.
+    for source, matters in behind.items():
+        around[source] = known[source]
+        for matter in matters:
+            held.setdefault(matter.graph_id, []).append(source)
+    resting = {key: tuple(around[s] for s in dict.fromkeys(ss) if s in around)
+               for key, ss in held.items()}
     under = {row.graph_id: row for rows in above.values() for row in rows}
     # One step deep: what itself hangs under an open matter holds nothing.
     tops, _ = await linked(read, walk, under, ("draws_on",)) if under else ([], {})
@@ -106,8 +142,12 @@ async def shape_of(
     nested = {key for key, matters in higher.items() if any(
         matter.graph_id != key and is_open_matter(matter, resting.get(matter.graph_id, ()), now)
         for matter in matters)}
+    parts: dict[str, Rows] = {}
+    for source, matters in above.items():
+        for matter in matters:
+            parts[matter.graph_id] = (*parts.get(matter.graph_id, ()), known[source])
     return Shape(
-        parents=ups("serves"), behind=ups("rests_on"), resting=resting,
+        parts=parts, parents=ups("serves"), behind=behind, resting=resting,
         above={key: tuple(row for row in rows if row.graph_id not in nested | {key})
                for key, rows in above.items()})
 

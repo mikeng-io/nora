@@ -87,6 +87,7 @@ async def test_an_end_is_a_revision_that_changes_nothing_else_and_can_be_taken_b
     [dated] = [row for row in claims.values() if row["replaces"] == was]
     assert claims[was]["state"] == "superseded" and dated["valid_to"] == OVER
     assert {name: dated[name] for name in KEPT} == {name: before[name] for name in KEPT}
+    assert dated["occurred_at"] == before["asserted_at"], "it was told when it was told"
     assert await _links(scenario, dated["id"]) == links
     assert (dated["writer"], dated["occasion"]) == ("operator", "operator")
     assert await _open(scenario) == ([], 0)
@@ -105,8 +106,13 @@ async def test_an_end_is_a_revision_that_changes_nothing_else_and_can_be_taken_b
     [again] = [row for row in claims.values() if row["replaces"] == dated["id"]]
     assert again["valid_to"] is None
     assert {name: again[name] for name in KEPT} == {name: before[name] for name in KEPT}
+    assert again["occurred_at"] == before["asserted_at"]
     assert await _open(scenario) == ([again["id"]], 0)
     assert "release went out" not in capsys.readouterr().out
+
+    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    [last] = [r for r in (await _claims(scenario)).values() if r["replaces"] == again["id"]]
+    assert last["valid_to"] == OVER, "what was taken back can be applied again"
 
 
 async def test_one_an_open_intention_hangs_on_is_left_alone(

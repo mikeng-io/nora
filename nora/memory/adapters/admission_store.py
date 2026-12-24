@@ -627,6 +627,8 @@ def _serialize(
             sort=proposal.sort,
             part_of_day=proposal.part_of_day,
         )
+        if context.occasion == "operator" and proposal.told_at is not None:
+            planes["occurred_at"] = proposal.told_at
         if proposal.part == SIGHTING_PART:
             planes["trace"] = proposal.provenance["trace"]
     elif isinstance(proposal, CreateEntity):

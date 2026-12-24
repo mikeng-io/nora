@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal, NotRequired, cast, get_args
@@ -98,6 +98,17 @@ class Event:
             raise ValueError("a stored event cannot be placed in time") from exc
         return begins, ends
 
+    def days(self, zone: str) -> tuple[date, date] | None:
+        """The first and the last day it takes place on; None without a place in time."""
+        try:
+            span = self.span()
+            if span is None:
+                return None
+            begins, ends = (at.astimezone(ZoneInfo(zone)) for at in span)
+        except (KeyError, OverflowError, ValueError):
+            return None
+        return begins.date(), max(begins, ends - timedelta(microseconds=1)).date()
+
     def lies_in(self, since: datetime | None, until: datetime | None) -> bool:
         """Whether any of it is from `since` on and before `until`; without a time, never."""
         span = self.span()
@@ -160,6 +171,23 @@ def event_in_span(
     if begins.time() != time.min:
         return Event(since=begins, until=ends)
     return Event(until=ends, day=begins.date(), zone=zone, part_of_day=part)
+
+
+def matter_event(
+    step: Event | None, own: Event | None, parts: Collection[Event], zone: str,
+) -> Event | None:
+    """When and where a matter takes place, all that is told of it together: on the day that its
+    next step says, else on its own, else on the one day its open parts agree on; at the most exact
+    time any of them has for that day; and where the step says."""
+    days = {told: held for told in (step, own, *parts) if told and (held := told.days(zone))}
+    settled = next((days[told] for told in (step, own) if told in days), None)
+    agreed = {settled} if settled else set(days.values())
+    if len(agreed) != 1:
+        return step or own
+    when = max((told for told, held in days.items() if held in agreed), key=lambda told: (
+        told.since is not None, told.until is not None, told.part_of_day is not None))
+    return when if step is None or step is when else replace(
+        when, places=step.places, created_by=step.created_by)
 
 
 def _ends_with(day: date, at: datetime) -> bool:

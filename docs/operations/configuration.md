@@ -612,7 +612,7 @@ in two steps. Nothing runs it by itself.
    readable by their owner alone. Keep them on the host.
 2. `--apply PLAN` writes the ends once somebody has read the examples. A situation that
    changed since is left as it is. `--undo PLAN` takes back what was written, from
-   `<plan>.applied.json`.
+   `<plan>.applied.json`; after that the plan can be applied again.
 
 ## Open plans that do not say their day
 
