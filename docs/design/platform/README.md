@@ -62,7 +62,9 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    when it cannot load its settings, across its own restarts, and is unhealthy, so a
    deployment that breaks them is refused. It keeps none where the installation's
    identities are [managed](../identity/access.md#two-records-one-meaning), or without one
-   that it confirmed: it then publishes that access is unknown. While it is, no bridge
+   that it confirmed: it then publishes that access is unknown. So it does at once when
+   managed grants cannot be read. It reads them itself, with no right to change them, so
+   the list does not depend on a running Nora. While it is, no bridge
    captures anything, because a body
    may belong to a room that is denied. A bridge whose platform holds what is not
    confirmed, as [Telegram](telegram.md#inbound-events-and-durable-capture) does, leaves

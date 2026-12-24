@@ -102,9 +102,21 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
     for name in ORY_SERVICES:
         service = model["services"][name]
         assert "ports" not in service and "volumes" not in service
-        assert set(service["networks"]) == {"ory"}
+        assert set(service["networks"]) == {"ory"} | ({"keto-read"} if name == "keto" else set())
 
     assert model["networks"]["ory"]["internal"] is True
+    # The publisher of the bridges' access list reads the grants: it meets Keto on a network where
+    # only the read listener answers, and gets the one database role that can only look.
+    assert model["networks"]["keto-read"]["internal"] is True
+    assert {name for name, service in model["services"].items()
+            if "keto-read" in service.get("networks", {})} == {"keto", "bridge-projection"}
+    assert model["services"]["keto"]["networks"]["ory"]["aliases"] == ["keto-write"]
+    keto = yaml.safe_load(model["configs"]["ory-keto"]["content"])["serve"]
+    assert (keto["read"]["host"], keto["write"]["host"]) == ("0.0.0.0", "keto-write")
+    publisher = model["services"]["bridge-projection"]["environment"]
+    assert publisher["NORA_ACCESS_DATABASE_URL"].startswith(
+        "postgresql+asyncpg://nora_access_reader:")
+    assert not {"DATABASE_URL", "POSTGRES_PASSWORD"} & set(publisher)
     assert {name for name, service in model["services"].items()
             if "ory" in service.get("networks", {})} == ORY_MEMBERS
     assert "ory" not in model["services"]["app"]["networks"]

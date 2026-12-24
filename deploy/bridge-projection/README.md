@@ -50,8 +50,8 @@ File shape (the frozen `nora-bridge-wire` contract):
   notification path (`Policy.music_channel_for` per guild). Never an
   admitted room; `{}` for every other platform.
 - `revision` — content hash bounded to `[0, 2^53-1]` (JS-exact integers).
-- `access_unknown` — only on a list the publisher withheld: `settings_unloaded` or
-  `account_mismatch`. It grants nothing, and it is not a denial: a bridge counts what
+- `access_unknown` — only on a list the publisher withheld: `settings_unloaded`,
+  `grants_unreadable` or `account_mismatch`. It grants nothing, and it is not a denial: a bridge counts what
   it drops (`nora_bridge_access_unknown_drops_total`), and Telegram's holds it.
 - `enabled:false` artifacts still carry the contract's deny shape; consumers
   treat the file as authoritative either way.
@@ -84,18 +84,23 @@ its own `enabled:false`/stale file — while the others keep publishing.
 | `NORA_BRIDGE_API_TOKEN` (fallback `NORA_BRIDGE_TOKEN`) | both | Bearer for `/v1/self` and `/v1/reads` calls. |
 | `<P>_BRIDGE_SELF_URL` / `NORA_BRIDGE_SELF_URL` | both | Explicit `/v1/self` endpoint; else derived from the platform's `base_url` (env `*_BRIDGE_BASE_URL`/`NORA_BRIDGE_BASE_URL`, then `[platforms.<p>] base_url`), else `NORA_BRIDGE_PORT` loopback. |
 | `<P>_BRIDGE_READS_URL` / `NORA_BRIDGE_READS_URL` | both | Explicit `POST /v1/reads` endpoint for the guild channel directory; same base_url fallback chain. |
+| `NORA_ACCESS_DATABASE_URL` | both | Managed identity only: Postgres as `nora_access_reader`, which can only look at the account bindings. The release's Ory overlay sets it. |
 | `NORA_BRIDGE_PROJECTION_DIR` | both | Output dir (default `/bridge-projection` in the image). |
 | `NORA_BRIDGE_PROJECTION_PORT` | both | Health port (alternative to `--health-port`). |
 
 Config/policy/identity are mounted **read-only**; the publisher never opens
-`secret.toml` (`require_secrets=False`) and holds no credentials of its own.
+`secret.toml` (`require_secrets=False`). Its only credential beside the bridges' bearer is the
+reader role above.
+
+With `[identity] backend = "managed"` the people come from Keto and the account bindings, each
+tick, and the rooms still from the files ([Ory](../../docs/operations/ory.md#the-bridges-access-list)).
 
 ## Endpoints (`--health-port`)
 
 | Route | Meaning |
 |---|---|
 | `GET /live` | Process liveness — always 200 while the process is up. |
-| `GET /ready` | 503 until config, policy and identity have loaded. Docker's healthcheck uses this, so a release that cannot read them is refused; an unreachable bridge does not turn it. |
+| `GET /ready` | 503 until config, policy and identity have loaded, and while managed grants cannot be read. Docker's healthcheck uses this, so a release that cannot read them is refused; an unreachable bridge does not turn it. |
 | `GET /health` | Authorization truth. Fleet mode: `{"ok": bool, "platforms": {p: status}}`, **200 only when every running publisher is fresh**. Single mode: that platform's status, 503 while stale. |
 | `GET /metrics` | Shared Prometheus registry. Each platform's failures degrade only its own projection. |
 
@@ -105,12 +110,12 @@ verified on disk; a missing channel directory denies guild expansion rather
 than pretending empty scope. A start whose settings do not load keeps the file
 that `{platform}.last-good.json` confirms, for a day after the last confirmation
 (`KEEP_LAST_GOOD_SECONDS`), and otherwise writes a withheld one. Nothing is kept
-with `[identity] backend = "managed"`.
+with `[identity] backend = "managed"`, neither then nor when the grants cannot be read.
 
 ## Deployed shape
 
 Compose service `bridge-projection` (see root `docker-compose.yml`): private
-`nora` network only, no published ports, `/app/config.toml` +
+`nora` network, and `keto-read` where Ory is installed, no published ports, `/app/config.toml` +
 `/app/policy.toml` + `/app/identity.toml` read-only, named volume
 `bridge-projection` read-write here and `:ro` in all four bridge services.
 No `depends_on` — it must outlive the app and publish while the app is

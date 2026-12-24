@@ -28,7 +28,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 // The reasons of nora/platform/bridge/admission.py, `UnknownReason`.
-const UNKNOWN_REASONS = ['settings_unloaded', 'account_mismatch', 'list_unreadable'];
+const UNKNOWN_REASONS = ['settings_unloaded', 'grants_unreadable', 'account_mismatch', 'list_unreadable'];
 
 export class Projection {
   constructor(dir, platform, { log = () => {}, pollMs = 2000 } = {}) {

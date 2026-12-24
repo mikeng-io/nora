@@ -22,6 +22,7 @@ from typing import Any, Literal
 import aiohttp
 
 from nora.config_reload import POLL_SECONDS, ReloadFiles
+from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders, SendersUnreadableError
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
@@ -62,6 +63,11 @@ _DIRECTORY_TTL_SECONDS = 30.0
 #: load: time for a person to repair them, and an end to grants that nobody can check.
 KEEP_LAST_GOOD_SECONDS = 24 * 3600.0
 _CONFIRM_SECONDS = 60.0
+#: Past this the managed grants count as unreadable, so a hanging store leaves no old list standing.
+_GRANTS_SECONDS = 5.0
+
+#: Reads the managed grants for one platform: the loaded config, the live policy, the platform.
+ReadSenders = Callable[[Any, Any, str], Awaitable[AdmittedSenders]]
 
 ENV_PLATFORM = "NORA_BRIDGE_PLATFORM"
 ENV_ACCOUNT_KEY = "NORA_BRIDGE_ACCOUNT_KEY"
@@ -137,8 +143,32 @@ def projected_room_unit(target: Path, projection: dict[str, Any], room: str) -> 
     return units.get(room)
 
 
+def _file_senders(policy: Any, persons: Persons, platform: str) -> AdmittedSenders:
+    """Whom the files admit, by the predicate that room admission also uses."""
+    rooms: dict[str, tuple[str, ...]] = {}
+    for convo in policy.rooms():
+        if convo.platform != platform:
+            continue
+        if convo.persons is None:
+            rooms[convo.primary_id] = (EVERY_SENDER,)
+        else:
+            rooms[convo.primary_id] = tuple(sorted({
+                sid for pid in convo.persons
+                if policy.is_allowed(
+                    platform=platform, conversation_id=convo.primary_id,
+                    person_id=pid,
+                )
+                for sid in persons.platform_ids(platform, pid)
+            }))
+    return AdmittedSenders(rooms=rooms, direct=tuple(sorted({
+        i for pid in persons.by_person
+        if policy.may_direct(pid, suspended=persons.is_suspended(pid))
+        for i in persons.platform_ids(platform, pid)
+    })))
+
+
 def _semantic(
-    *, cfg: Any, policy: Any, persons: Persons, platform: str,
+    *, cfg: Any, policy: Any, senders: AdmittedSenders, platform: str,
     account_key: str, self_aliases: frozenset[str], ack_emoji: str,
 ) -> dict[str, Any]:
     """Exclude revision and write time from authorization content."""
@@ -146,29 +176,10 @@ def _semantic(
     rooms = sorted(
         {cid for convo in policy.rooms() if convo.platform == platform for cid in convo.ids}
     )
-    dm_senders = sorted({
-        i for pid in persons.by_person
-        if policy.may_direct(pid, suspended=persons.is_suspended(pid))
-        for i in persons.platform_ids(platform, pid)
-    })
-    # Use the shared grant predicate so receipt and engagement checks agree with room admission.
-    room_receipt_senders: dict[str, Any] = {}
-    for convo in policy.rooms():
-        if convo.platform != platform:
-            continue
-        if convo.persons is None:
-            grant: list[str] = ["*"]
-        else:
-            grant = sorted({
-                sid for pid in convo.persons
-                if policy.is_allowed(
-                    platform=platform, conversation_id=convo.primary_id,
-                    person_id=pid,
-                )
-                for sid in persons.platform_ids(platform, pid)
-            })
-        for cid in convo.ids:
-            room_receipt_senders[cid] = grant
+    room_receipt_senders = {
+        cid: list(senders.rooms.get(convo.primary_id, ()))
+        for convo in policy.rooms() if convo.platform == platform for cid in convo.ids
+    }
     aliases = set(self_aliases)
     if account := getattr(platform_cfg, "account", None):
         aliases.add(account)
@@ -187,7 +198,7 @@ def _semantic(
         "enabled": bool(platform_cfg.enabled),
         "account_key": account_key,
         "rooms": rooms,
-        "dm_allowed_senders": dm_senders,
+        "dm_allowed_senders": list(senders.direct),
         "self_aliases": sorted(aliases),
         "deterministic_triggers": (
             [cfg.engagement.trigger.text] if cfg.engagement.trigger.enabled else []
@@ -371,7 +382,7 @@ class ProjectionPublisher:
         account_key: str, config_loader: Callable[[Path], Any], ack_emoji: str,
         metrics: Metrics | None = None,
         self_url: str | None = None, self_token: str | None = None,
-        reads_url: str | None = None,
+        reads_url: str | None = None, read_senders: ReadSenders | None = None,
     ) -> None:
         if platform not in PLATFORMS:
             raise ValueError(f"unknown bridge platform {platform!r}")
@@ -389,6 +400,8 @@ class ProjectionPublisher:
         self.metrics = metrics if metrics is not None else Metrics()
         self.self_url = self_url
         self._reads_url = reads_url
+        self._read_senders = read_senders
+        self._grants_unreadable = False
         self._self_token = self_token
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
@@ -412,8 +425,9 @@ class ProjectionPublisher:
 
     @property
     def ready(self) -> bool:
-        """Its settings are loaded. An unreachable bridge makes it stale, never unready."""
-        return self._reloads is not None
+        """Its settings are loaded and the managed grants readable. An unreachable bridge makes it
+        stale, never unready."""
+        return self._reloads is not None and not self._grants_unreadable
 
     # ---- sources -----------------------------------------------------------
 
@@ -448,6 +462,27 @@ class ProjectionPublisher:
                 )
                 return False
         return True
+
+    async def _senders(self) -> AdmittedSenders | None:
+        """Whom the selected backend admits, or None when the managed grants cannot be read now."""
+        policy = self._reloads.policy
+        if not self._managed:
+            return _file_senders(policy, self._reloads.persons, self.platform)
+        if self._disabled:
+            return AdmittedSenders(rooms={}, direct=())  # it grants nothing, so nothing is asked
+        try:
+            if self._read_senders is None:
+                raise SendersUnreadableError("no-reader")
+            async with asyncio.timeout(_GRANTS_SECONDS):
+                senders = await self._read_senders(self._cfg, policy, self.platform)
+        except Exception as exc:  # noqa: BLE001 — whatever it is, nobody may be admitted by it
+            if not self._grants_unreadable:
+                log.error("%s: the managed grants cannot be read (%s); nobody is admitted",
+                          self.platform, type(exc).__name__)
+            self._grants_unreadable = True
+            return None
+        self._grants_unreadable = False
+        return senders
 
     async def _refresh_self(self) -> None:
         """Clear fetched aliases on lookup failure because retained self IDs may have rotated."""
@@ -559,6 +594,20 @@ class ProjectionPublisher:
         elif not any(f["stale"] for f in self._reloads.status().values()):
             self._last_good.confirm(revision)
 
+    async def _admitted(self) -> dict[str, Any]:
+        if self._disabled:
+            self._self_stale = False  # it grants nothing, so it needs no fresh evidence
+        else:
+            await self._refresh_directory()
+            await self._refresh_self()
+        senders = await self._senders()
+        if senders is None:
+            return _withheld(self.account_key, "grants_unreadable")
+        return _semantic(
+            cfg=self._cfg, policy=self._reloads.policy, senders=senders, platform=self.platform,
+            account_key=self.account_key, self_aliases=self._self_aliases,
+            ack_emoji=self._ack_emoji)
+
     async def tick(self) -> None:
         """One poll-and-publish cycle; every failure keeps the loop alive and
         fails closed through the withheld artifact or the last-good file."""
@@ -576,27 +625,8 @@ class ProjectionPublisher:
                 and expected != self.account_key
             )
             self._disabled = not platform_cfg.enabled
-            if self._key_mismatch:
-                semantic = _withheld(self.account_key, "account_mismatch")
-            elif self._disabled:
-                # Disabled platforms need no freshness evidence because their projection grants
-                # nothing.
-                self._self_stale = False
-                semantic = _semantic(
-                    cfg=self._cfg, policy=self._reloads.policy,
-                    persons=self._reloads.persons, platform=self.platform,
-                    account_key=self.account_key, self_aliases=self._self_aliases,
-                    ack_emoji=self._ack_emoji,
-                )
-            else:
-                await self._refresh_directory()
-                await self._refresh_self()
-                semantic = _semantic(
-                    cfg=self._cfg, policy=self._reloads.policy,
-                    persons=self._reloads.persons, platform=self.platform,
-                    account_key=self.account_key, self_aliases=self._self_aliases,
-                    ack_emoji=self._ack_emoji,
-                )
+            semantic = (_withheld(self.account_key, "account_mismatch") if self._key_mismatch
+                        else await self._admitted())
         else:
             self._key_mismatch = False
             if not self._managed and self._last_good.stands(self.account_key):
@@ -619,11 +649,12 @@ class ProjectionPublisher:
         dir_stale = self._directory.stale and not self._disabled
         any_stale = (
             file_stale or self._reloads is None or self._self_stale
-            or self._write_stale or self._key_mismatch or dir_stale
+            or self._write_stale or self._key_mismatch or dir_stale or self._grants_unreadable
         )
         return {
             "ok": not any_stale and self.last_write_ms is not None,
-            "loaded": self.ready,
+            "loaded": self._reloads is not None,
+            "grants_unreadable": self._grants_unreadable,
             "settings": self._settings,
             "stale": any_stale,
             "files": files,

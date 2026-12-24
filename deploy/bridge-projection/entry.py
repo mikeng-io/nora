@@ -35,13 +35,16 @@ import functools
 import logging
 import os
 import sys
+from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
 
 from nora import config
 from nora.engagement.stages.indicate import ACK
+from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
+from nora.people import ManagedSenders, ory_session
 from nora.platform.bridge.projection import (
     DEFAULT_PROJECTION_DIR,
     ENV_ACCOUNT_KEY,
@@ -56,8 +59,12 @@ from nora.platform.bridge.projection import (
     ENV_TOKEN_FALLBACK,
     PLATFORMS,
     ProjectionPublisher,
+    ReadSenders,
     run_fleet,
 )
+
+#: Managed identity only: the address of the role that reads the account bindings.
+ENV_ACCESS_DATABASE_URL = "NORA_ACCESS_DATABASE_URL"
 
 
 def _platform_env(platform: str, suffix: str) -> str | None:
@@ -104,8 +111,30 @@ def _boot_config(path: Path) -> Any:
         return None
 
 
+def _managed_senders() -> ManagedSenders | None:
+    """The reader of the managed grants, over the database role that may only look at them."""
+    if not (url := os.environ.get(ENV_ACCESS_DATABASE_URL)):
+        return None
+    return ManagedSenders(create_readonly_sql_engine(url), os.environ, ory_session)
+
+
+def _read_senders(senders: ManagedSenders | None) -> ReadSenders | None:
+    if senders is None:
+        return None
+    return lambda cfg, policy, platform: senders.read(cfg.identity.managed, policy, platform)
+
+
+async def _until_stopped(running: Awaitable[None], senders: ManagedSenders | None) -> None:
+    try:
+        await running
+    finally:
+        if senders is not None:
+            await senders.close()
+
+
 def _fleet_publishers(
     cfg: Any, *, config_path: Path, out_dir: Path, metrics: Metrics,
+    read_senders: ReadSenders | None = None,
 ) -> list[ProjectionPublisher]:
     """One publisher per platform; a platform's missing leg denies itself only."""
     token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
@@ -127,7 +156,7 @@ def _fleet_publishers(
             ProjectionPublisher, platform=platform, config_path=config_path,
             out_dir=out_dir,
             config_loader=functools.partial(config.load, require_secrets=False),
-            ack_emoji=ACK, metrics=metrics,
+            ack_emoji=ACK, metrics=metrics, read_senders=read_senders,
             self_url=_self_url(platform) or (f"{base}/v1/self" if base else None),
             self_token=token,
             reads_url=_reads_url(platform) or (f"{base}/v1/reads" if base else None),
@@ -201,12 +230,13 @@ def _single(args: argparse.Namespace) -> int:
         level="INFO", format="json",
         secrets=[v for v in (token, account_key) if v],
     )
+    senders = _managed_senders()
     try:
         publisher = ProjectionPublisher(
             platform=args.platform, config_path=Path(args.config),
             out_dir=Path(args.projection_dir), account_key=account_key,
             config_loader=functools.partial(config.load, require_secrets=False),
-            ack_emoji=ACK,
+            ack_emoji=ACK, read_senders=_read_senders(senders),
             self_url=args.self_url or _self_url(args.platform),
             self_token=token,
             reads_url=args.reads_url or _reads_url(args.platform),
@@ -219,7 +249,7 @@ def _single(args: argparse.Namespace) -> int:
         args.platform, args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(publisher.run(health_port=args.health_port))
+        asyncio.run(_until_stopped(publisher.run(health_port=args.health_port), senders))
     return 0
 
 
@@ -229,17 +259,19 @@ def _all(args: argparse.Namespace) -> int:
     setup_logging(level="INFO", format="json", secrets=[token] if token else [])
     metrics = Metrics()
     cfg = _boot_config(Path(args.config))
+    senders = _managed_senders()
     publishers = _fleet_publishers(
         cfg, config_path=Path(args.config),
         out_dir=Path(args.projection_dir), metrics=metrics,
+        read_senders=_read_senders(senders),
     )
     logging.getLogger("nora.bridge.projection").info(
         "bridge projection fleet starting: platforms=%s dir=%s",
         [p.platform for p in publishers], args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(run_fleet(
-            publishers, health_port=args.health_port, metrics=metrics))
+        asyncio.run(_until_stopped(run_fleet(
+            publishers, health_port=args.health_port, metrics=metrics), senders))
     return 0
 
 

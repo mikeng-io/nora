@@ -39,7 +39,7 @@ type Projection struct {
 }
 
 // unknownReasons are those of nora/platform/bridge/admission.py, `UnknownReason`.
-var unknownReasons = []string{"settings_unloaded", "account_mismatch", "list_unreadable"}
+var unknownReasons = []string{"settings_unloaded", "grants_unreadable", "account_mismatch", "list_unreadable"}
 
 // AccessUnknown says why nobody can tell which rooms are allowed, or "" when
 // this list decides. It is not a denied room: what is dropped is counted.

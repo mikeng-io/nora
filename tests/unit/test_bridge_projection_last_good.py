@@ -12,6 +12,8 @@ import yaml
 from aiohttp import ClientConnectorError, ClientSession
 
 from nora import config
+from nora.domain.admitted_senders import AdmittedSenders
+from nora.platform.bridge import projection
 from nora.platform.bridge.projection import KEEP_LAST_GOOD_SECONDS, ProjectionPublisher, run_fleet
 from tests.unit.test_bridge_projection import (
     _POLICY,
@@ -92,17 +94,55 @@ async def test_managed_grants_that_cannot_be_read_are_denied_at_once(example_con
     root = example_config_path.parent
     await _published(root)  # a list from before the switch proves nothing either
     _write(root / "policy.toml", "[broken")
-    managed = _publisher(root, config_loader=_managed)
+    up = [True]
+
+    async def read(_cfg: Any, _policy: Any, _platform: str) -> AdmittedSenders:
+        if not up[-1]:
+            raise ConnectionError
+        return AdmittedSenders(rooms={ROOM_SIGNAL: ("+85290000101",)}, direct=())
+
+    managed = _publisher(root, config_loader=_managed, read_senders=read)
     await managed.tick()
     assert _read(managed)["access_unknown"] == "settings_unloaded"
 
     _write(root / "policy.toml", _POLICY)
     await managed.tick()
-    assert _read(managed)["enabled"] is True
+    good = _read(managed)
+    assert good["room_receipt_senders"][ROOM_SIGNAL] == ["+85290000101"]  # not the file's grants
+    assert good["dm_allowed_senders"] == [] and managed.ready
+
+    up.append(False)
+    await managed.tick()
+    assert _read(managed)["access_unknown"] == "grants_unreadable"
+    assert (_read(managed)["rooms"], managed.ready) == ([], False)
+    up.append(True)
+    await managed.tick()
+    assert _read(managed) | {"generated_ms": 0} == good | {"generated_ms": 0}
     _write(example_config_path, "[broken")
     restarted = _publisher(root)  # what it published while managed is no last good list
     await restarted.tick()
     assert _read(restarted)["access_unknown"] == "settings_unloaded"
+
+
+async def test_a_grant_store_that_never_answers_leaves_no_old_list_standing(
+        example_config_path: Path, monkeypatch: pytest.MonkeyPatch):
+    root = example_config_path.parent
+    _sources(root)
+    answers = [True]
+
+    async def read(_cfg: Any, _policy: Any, _platform: str) -> AdmittedSenders:
+        if not answers[-1]:
+            await asyncio.Event().wait()
+        return AdmittedSenders(rooms={}, direct=())
+
+    pub = _publisher(root, config_loader=_managed, read_senders=read)
+    await pub.tick()
+    assert ROOM_SIGNAL in _read(pub)["rooms"]
+    answers.append(False)
+    monkeypatch.setattr(projection, "_GRANTS_SECONDS", 0.01)
+    async with asyncio.timeout(5):
+        await pub.tick()
+    assert _read(pub)["access_unknown"] == "grants_unreadable"
 
 
 async def _status(session: ClientSession, port: int, route: str) -> int:
