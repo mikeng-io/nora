@@ -25,6 +25,7 @@ from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.presence_events import write_citations
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     ROLLUP_BUILD,
@@ -263,6 +264,28 @@ async def test_a_persons_fixes_are_found_without_reading_the_persons_history(eng
             plan = "\n".join((await conn.exec_driver_sql(
                 f"EXPLAIN {statement}", parameters)).scalars())
             assert index in plan and "Sort" not in plan, plan
+
+
+async def test_a_rebuild_cites_more_events_than_one_statement_can_bind(engine):
+    record = RollupFixture(engine)
+    await _polls(record)
+    await _stay(record, record.people[0], 0, 30)
+    await _stay(record, record.people[0], 46, 90, _THERE)
+    await _run(record, 100)
+    stay = (await _rows(record, PRESENCE_STAYS))[0]
+    # Postgres takes 32,767 parameters in one statement, and an edge has 15.
+    items = [f"event-{n}" for n in range(2500)]
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": item, "unit": record.unit, "kind": "item"} for item in items
+        ])
+        for _ in range(2):
+            await write_citations(
+                conn, [(stay, item) for item in items], table=PRESENCE_STAYS, writer="test",
+            )
+    cited = await _rows(record, EDGE, EDGE.c.writer == "test")
+    assert sorted(edge["dst_id"] for edge in cited) == sorted(items)
+    assert {edge["src_id"] for edge in cited} == {stay["graph_id"]}
 
 
 async def test_a_silent_phone_raises_no_change_however_long_the_collector_polls(engine):
