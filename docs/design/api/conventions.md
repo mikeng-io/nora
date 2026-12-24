@@ -225,7 +225,7 @@ People talking with Nora come first, so a page never makes her slower to answer.
 - **Access is asked in one question** for everything a decision needs, never for each row
   or room in turn. It is asked again wherever the decision is made again: before a result is
   released after other reads, and when an effect applies. An earlier answer stands in for
-  neither.
+  either only while a read of the rights shows that nothing has reached it since.
 - **A read waits for no writer.** It takes no lock a change holds, and holds nothing in
   the database while it asks another service.
 - **The public door has its own small share** of the database, with a time limit on each

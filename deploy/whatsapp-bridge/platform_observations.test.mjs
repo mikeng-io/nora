@@ -206,6 +206,16 @@ test('an encrypted vote decrypts through the real util into a voter revise', () 
   assert.equal(o.occurred_ms, 1790000700000);
   assert.equal(o.coverage.complete, true);
   assert.equal(ev.upstream, 'v:3EB0POLL01:3EB0VOTE01');
+
+  // Baileys also emits the vote it decrypted; the shared key makes the two one event.
+  const [again] = messagesUpdateObservations({
+    key: msg.message.pollUpdateMessage.pollCreationMessageKey,
+    update: { pollUpdates: [{
+      pollUpdateMessageKey: msg.key, vote: { selectedOptions: [congeeRef] }, senderTimestampMs: 1790000700000,
+    }] },
+  }, baseCtx);
+  assert.equal(again.upstream, ev.upstream);
+  assert.deepEqual(again.observation.payload, o.payload);
 });
 
 // Her own poll, built by Baileys as a send returns it: the author is on the stanza, not its key.
