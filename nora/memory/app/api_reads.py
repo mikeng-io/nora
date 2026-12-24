@@ -3,7 +3,9 @@ text screen, and the active names of the people it shows."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,8 +19,11 @@ from nora.domain.managed_ports import BindingStore
 log = logging.getLogger("nora.memory.api_reads")
 
 T = TypeVar("T")
+Shown = TypeVar("Shown")
 
 DEFAULT_READ_TIMEOUT_SECONDS = 5.0
+#: How long shaping an answer may hold the event loop, which every other request waits for.
+LOOP_HELD_SECONDS = 0.01
 SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 
 TextScreen = Callable[[str], str | None]
@@ -57,6 +62,18 @@ def to_utc(value: object) -> datetime:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return datetime.fromtimestamp(value / 1000, tz=UTC)
     raise ValueError(f"unsupported timestamp value: {type(value).__name__}")
+
+
+async def in_turns(rows: Iterable[T], shape: Callable[[T], Shown]) -> tuple[Shown, ...]:
+    """Shape each row in order, letting other requests run between two rows whenever this has
+    held the event loop for `LOOP_HELD_SECONDS`."""
+    shown, since = [], time.monotonic()
+    for row in rows:
+        shown.append(shape(row))
+        if time.monotonic() - since >= LOOP_HELD_SECONDS:
+            await asyncio.sleep(0)
+            since = time.monotonic()
+    return tuple(shown)
 
 
 class ReleaseGuard:

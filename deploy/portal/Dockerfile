@@ -20,12 +20,14 @@ COPY app/src/ /nora/app/src/
 COPY app/public/icons/ /nora/app/public/icons/
 COPY portal/ ./
 COPY deploy/portal/Caddyfile /nora/deploy/portal/
+# The build is told which map is beside it.
+COPY --from=map /portal/public/basemap/area.json public/basemap/
 # Without this the app shows invented people.
 ENV VITE_NORA_DATA=api
 RUN npm run build
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-COPY deploy/portal/Caddyfile deploy/portal/issuer.caddy /etc/caddy/
+COPY deploy/portal/Caddyfile deploy/portal/issuer.caddy deploy/portal/issuer-host.caddy /etc/caddy/
 COPY --from=map /portal/public/basemap /srv/basemap
 COPY --from=app /nora/portal/dist /srv
 USER 65532:65532

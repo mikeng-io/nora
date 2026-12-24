@@ -104,3 +104,31 @@ journal failure and action outcomes are separate readings. A logged-out or
 half-paired account degrades WhatsApp alone, and re-pairing, done by a person,
 recovers it without restarting the app ([liveness](liveness.md)). Typing never
 becomes evidence or a wake.
+
+## Linking again
+
+An account that WhatsApp signed out is linked again by whoever looks after the
+[primary unit](../identity/resources.md), in [the web app](../web/manage.md#this-nora) with
+[fresh proof](../web/sign-in.md#fresh-proof), or by the operator on the host. It is done with a code to
+scan, never with a phone-number pairing code.
+
+```
+page ── asks, with a key made for this ──► public door ──► request row
+                                                             │
+page ◄── reads the sealed code ◄── request row ◄── running Nora ◄──► bridge
+```
+
+- **The public door never talks to the bridge.** It records who asks and the public half of a key
+  that their browser made. Running Nora carries the request out and writes back how it stands.
+- **Only that browser can read the code.** Nora seals it for that key before it is written, and the
+  row holds it only while it is shown. It is in no log and no trace.
+- **It lives as long as somebody looks.** Reading how it stands keeps it going and brings each new
+  code. Soon after the last look it ends, and so it does after some minutes at most. A new request
+  ends the one before.
+- **Only while the account is signed out**, so an account that works cannot be replaced.
+- **Only the number that was linked before.** The bridge learns whose phone it was before it
+  completes the link, and hangs up on any other. Where the earlier number is not known, nothing is
+  linked and the host is the way.
+- **The old session stays until the new one works.** The new one is made in a directory of its own.
+  The bridge starts anew with it and goes back to the old one if WhatsApp turns the new one away
+  before it was ever open.

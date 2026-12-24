@@ -333,7 +333,14 @@ transport twin of signal-cli: same private network, same no-published-ports
 posture, session on `./state/whatsapp` (chmod 700, never commit). It is only
 relevant when `[platforms.whatsapp] enabled = true`.
 
-**Pairing (first run, and after any session invalidation):** the QR carries a
+**Linking again in the web app:** when WhatsApp signed the account out, whoever looks
+after the primary unit opens *Manage → This Nora* and presses *Link again*
+([how it works](../design/platform/whatsapp.md#linking-again)). The new session is kept in
+`state/whatsapp/linked-<number>/`, named by `state/whatsapp/link.json`, and the bridge
+restarts once with it. The first pairing, or an account whose earlier number the
+bridge does not know, is done on the host as below.
+
+**Pairing (first run, or by hand):** the QR carries a
 session secret, so the pairing container runs with its log driver off (a
 Compose one-off would send the QR to the container log, and from there to any
 log collector). Run from the runtime root; the `whatsapp-bridge` service must
@@ -357,7 +364,7 @@ Then install the new session at the mount root, with the bridge stopped:
 ```bash
 docker stop whatsapp-bridge
 [ -n "$(ls -A state/whatsapp)" ] && cp -a state/whatsapp state/whatsapp-backup   # a re-pair
-find state/whatsapp -maxdepth 1 -type f ! -name 'lid-mapping-*' -delete
+find state/whatsapp -maxdepth 1 -type f ! -name 'lid-mapping-*' -delete   # link.json too
 cp -a state/whatsapp-new/. state/whatsapp/
 rm -rf state/whatsapp-new
 chmod 700 state/whatsapp

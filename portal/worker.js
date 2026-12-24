@@ -7,7 +7,7 @@ addEventListener("install", (e) => e.waitUntil(caches.open(NAME).then((c) => c.a
 
 // A new version has its turn once every page of the old one is closed, for it throws away the files that those still need. A page that is loaded anew has it sooner.
 addEventListener("activate", (e) => e.waitUntil(
-  caches.keys().then((all) => Promise.all(all.filter((n) => n !== NAME && n !== "notice").map((n) => caches.delete(n))))
+  caches.keys().then((all) => Promise.all(all.filter((n) => n !== NAME && n !== "notice" && !n.startsWith("map-")).map((n) => caches.delete(n))))
     // The page that brought the first of them here is its own from now on, or the next version would not wait for it to close.
     .then(() => clients.claim()),
 ));

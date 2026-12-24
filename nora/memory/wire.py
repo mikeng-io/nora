@@ -106,6 +106,7 @@ from nora.memory.app.events import IntentionEvents, PlaceNames
 from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
+from nora.memory.app.read_turns import ReadTurns as ReadTurns
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.app.sightings import AdmittedSightings
 from nora.memory.app.threads import ThreadReads
@@ -137,9 +138,9 @@ def learned_skills(
 
 def graph_query_engine(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
-    *, viewer_access: MemberAccess | None = None,
+    *, viewer_access: MemberAccess | None = None, turns: ReadTurns | None = None,
 ) -> SqlGraphQueryEngine:
-    return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access)
+    return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access, turns=turns)
 
 
 def asked_about(

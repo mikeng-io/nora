@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import pytest
+
 from nora.app.room_names import NamingRoster, RoomNames, RoomRounds
 from nora.domain.ports import Roster
 from nora.platform.discord.channels import StaticChannelDirectory
-from nora.policy import Policy, load_policy
+from nora.policy import Policy, PolicyError, load_policy
 from nora.testing.fakes import FakeRosterSource
 
 GUILD = "900000000000000001"
@@ -78,6 +80,20 @@ async def test_a_room_that_policy_does_not_admit_has_no_name_though_one_was_seen
     await names.refresh()
     assert names("signal", "other") == ""
     assert names("signal", "sig-hikers") == "Friends"
+
+
+def test_a_unit_is_shown_by_the_name_its_table_gives_it_else_by_its_key(tmp_path: Any) -> None:
+    def named(key: str, line: str = "") -> str:
+        path = tmp_path / "policy.toml"
+        path.write_text(POLICY.replace('"circle"', f'"{key}"') + (
+            f'[units.{key}]\nworkspace = "home"\n{line}\n'), encoding="utf-8")
+        return load_policy(path, channels=_channels({})).unit_name(key)
+
+    assert named("board-games") == "Board games"
+    assert named("circle", 'name = "Friends 朋友"') == "Friends 朋友"
+    for bad in ('""', '"two\\nlines"', f'"{"x" * 61}"'):
+        with pytest.raises(PolicyError):
+            named("circle", f"name = {bad}")
 
 
 async def test_a_discord_room_is_its_channel_with_its_server_beside_it(tmp_path: Any) -> None:

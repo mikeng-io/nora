@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,7 +24,7 @@ from tests.integration.door_beside_nora_world import (
     seed_person,
     until,
 )
-from tests.integration.public_door_world import ory
+from tests.integration.public_door_world import ROOM, door_config, door_world, ory
 from tests.integration.test_public_door_beside_nora_ory import beside
 
 pytestmark = pytest.mark.integration
@@ -32,6 +33,20 @@ __all__ = ["beside", "ory"]
 
 #: One connection, and a wait for a second one that no test outlasts.
 ONE = {"pool_size": 1, "statement_timeout_seconds": 60}
+
+
+async def _claims(database_url: str, claims: list[dict[str, Any]]) -> None:
+    """Record claims told in the room, each with what sets it apart."""
+    engine = create_sql_engine(database_url)
+    try:
+        for n, claim in enumerate(claims, 1):
+            await SqlCognitiveGraph(engine).create(CLAIM, {
+                "id": f"claim-{n}", "unit": UNIT, "kind": "claim", "basis": "inferred",
+                "part": "fact", "reasoning": "told", "confidence": "high", "state": "live",
+                "exposure": "external", "writer": "fixture", "origin_room": ":".join(GROUP),
+                "asserted_at": datetime.now(UTC), "content": {"text": "generated claim"}, **claim})
+    finally:
+        await engine.dispose()
 
 
 async def _linked_to(world: Beside, table: sa.Table, person: str) -> list[bool]:
@@ -54,16 +69,7 @@ async def test_a_send_a_memory_operation_and_a_redemption_each_need_one_connecti
         status, sent = await door.say(token, "Fixture?")
         assert (status, sent["outcome"]) == (200, "complete")
 
-        engine = create_sql_engine(world.database_url)
-        try:
-            await SqlCognitiveGraph(engine).create(CLAIM, {
-                "id": "claim-1", "unit": UNIT, "kind": "claim", "basis": "inferred",
-                "part": "fact", "reasoning": "told", "confidence": "high", "state": "live",
-                "exposure": "external", "writer": "fixture", "origin_room": ":".join(GROUP),
-                "identities": [person.person_id], "asserted_at": datetime.now(UTC),
-                "content": {"text": "generated claim"}})
-        finally:
-            await engine.dispose()
+        await _claims(world.database_url, [{"identities": [person.person_id]}])
         status, disputed, _ = await door.call(
             "POST", "/v1/intake/operations", token=token,
             json={"id": str(uuid.uuid4()), "kind": "dispute", "unit": UNIT, "subject": "claim-1"})
@@ -107,3 +113,26 @@ async def test_a_code_request_that_waits_holds_no_connection_of_the_requests(
             return bool(await world.rows(OTP_CHALLENGE))
 
         await until(_recorded)
+
+
+async def test_a_page_of_graph_reads_at_once_is_answered_whole_over_one_connection(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = door_config(example_config, tmp_path, ory, pool_size=1)  # and a wait of one second
+    now = datetime.now(UTC) + timedelta(hours=1)  # after every row this test writes
+    unit = {"unit": UNIT}
+    windows = [{**unit, "since": (now - timedelta(days=15 * (n + 1))).isoformat(),
+                "until": (now - timedelta(days=15 * n)).isoformat()} for n in range(12)]
+    asked = [("/v1/graph/threads", unit), ("/v1/graph/claims", unit),
+             ("/v1/graph/offers", unit), *(("/v1/graph/holdings", w) for w in windows)]
+
+    async with door_world(cfg, clean_pg_url) as world:
+        # What rests on a person's post is shown by their choice, asked while it is read.
+        await _claims(clean_pg_url, [{"identities": [world.person], "origin_room": ":".join(ROOM),
+                                      "lineage": [["social", world.person, None]]}])
+        async with asyncio.timeout(45):
+            answers = await asyncio.gather(*(
+                world.get(path, params=params, headers=world.headers) for path, params in asked))
+
+    assert [(status, body["outcome"]) for status, body in answers] == [(200, "ok")] * len(asked)
+    assert [len(body["payload"]["items"]) for _, body in answers] == [1, 1, 0, 1] + [0] * 11

@@ -254,7 +254,8 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
 
     alice_rooms = await (await client.get("/v1/management/rooms", headers=HEADERS_A)).json()
     assert alice_rooms["payload"]["items"] == [
-        {"id": handle_a, "name": "North", "platform": "signal", "unit": "family"},
+        {"id": handle_a, "name": "North", "platform": "signal", "unit": "family",
+         "unit_name": "Family"},
     ]
     alice_room_one = await (
         await client.get(f"/v1/management/rooms/{handle_a}", headers=HEADERS_A)
@@ -262,6 +263,7 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     assert alice_room_one["outcome"] == "ok"
     assert alice_room_one["payload"] == {
         "id": handle_a, "name": "North", "platform": "signal", "unit": "family",
+         "unit_name": "Family",
     }
 
     for hdrs, not_yours, unknown in (
@@ -517,10 +519,11 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     by_id = {item["id"]: item for item in ok_body["payload"]["items"]}
     assert "name" not in by_id[declared_handle]
     assert by_id == {
-        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family"},
+        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family",
+         "unit_name": "Family"},
         discovered_handle: {
             "id": discovered_handle, "name": "Discovered Hall",
-            "platform": "discord", "unit": "family",
+            "platform": "discord", "unit": "family", "unit_name": "Family",
         },
     }
     item_resp = await client.get(f"/v1/management/rooms/{declared_handle}", headers=HEADERS_A)

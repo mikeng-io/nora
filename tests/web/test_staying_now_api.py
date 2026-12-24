@@ -236,3 +236,47 @@ async def test_places_that_cannot_be_read_leave_the_position_and_are_said(
     await _bob_at_home(world)
     bob, source = await _bob(aiohttp_client, world)
     assert (bob["place"], source["failed"]) == (HOME, ["presence.places"])
+
+
+async def _came(world: World, at: datetime) -> None:
+    """The provider says since when Bob is where he is."""
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE presence_fixes SET arrived_ms = :at WHERE person_id = 'bob' AND ts = :last"),
+            {"at": ms(at), "last": ms(LAST)})
+
+
+@pytest.mark.parametrize(("why", "since", "at_least"), [
+    ("unrecorded", 10, False), ("paused", 50, True), ("refused", 45, True),
+    ("elsewhere", 60, True), ("later", 60, True), ("last_month", 68 - 7 * 24, True)])
+async def test_the_providers_arrival_goes_before_what_was_seen_and_over_no_pause(
+    aiohttp_client: Any, engine: Any, why: str, since: float, at_least: bool,
+) -> None:
+    """Our own record of who shares begins at sixty; Bob is there since ten, says the provider."""
+    world = await build_world(engine)
+    await _bob_at_home(world)
+    await world.record_circles(hour(9), None)
+    await world.record_circles(hour(60), {"c1": ["alice", "bob", "carol"]})
+    if why == "paused":
+        await world.shares("bob", WireState.SHARING_OFF, at=hour(40))
+        await world.shares("bob", WireState.LIVE, at=hour(50))
+    elif why == "refused":
+        await world.record_policy(hour(30), location=False)
+        await world.record_policy(hour(45))
+    elif why == "elsewhere":
+        await world.stay("bob", hour(11), hour(12), spot=ROAD)
+    await _came(world, hour({"later": 61, "last_month": -700}.get(why, 10)))
+    bob, _ = await _bob(aiohttp_client, world)
+    assert (_since(bob), bob["since_at_least"]) == (hour(since), at_least)
+    assert bob["place"] == HOME
+
+
+async def test_a_short_gap_in_our_own_records_does_not_begin_a_stay_anew(
+    aiohttp_client: Any, engine: Any,
+) -> None:
+    world = await build_world(engine)
+    await _bob_at_home(world)
+    await world.record_circles(hour(58), None)
+    await world.record_circles(hour(59.6), {"c1": ["alice", "bob", "carol"]})
+    bob, _ = await _bob(aiohttp_client, world)
+    assert (_since(bob), bob["since_at_least"]) == (hour(20), False)

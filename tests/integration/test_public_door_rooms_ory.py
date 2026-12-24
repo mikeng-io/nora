@@ -215,7 +215,7 @@ async def test_the_door_serves_the_rooms_and_what_is_in_them_from_what_nora_stor
         await nora.look()
         await world.process.refresh_rooms()
 
-        assert await _said(world, "/v1/management/rooms", "name") == ["Family", "hall"]
+        assert await _said(world, "/v1/management/rooms", "name") == ["#hall", "Family"]
         assert await _said(world, "/v1/files/documents", "title") == ["Hall plans", "Plans"]
         assert await _said(world, f"/v1/graph/threads?unit={UNIT}", "text") == [
             "Book the hall", "Sweep the hall"]
@@ -239,7 +239,7 @@ async def test_without_a_fresh_whole_listing_every_read_that_needs_rooms_is_unav
         elif listing == "old":
             await nora.look()
             await world.process.refresh_rooms()
-            hall = (await _room_ids(world))["hall"]
+            hall = (await _room_ids(world))["#hall"]
             # The door has seen the room by now; what it remembers may not answer either.
             paths += (f"/v1/management/resources/{hall}",
                       f"/v1/management/statements?resource={hall}",
@@ -269,7 +269,7 @@ async def test_a_renamed_a_removed_and_a_newly_allowed_channel_are_taken_up(
             return (await _said(world, "/v1/management/rooms", "name"),
                     await _said(world, "/v1/files/documents", "title"))
 
-        assert await rooms_and_titles() == (["Family", "hall"], ["Hall plans", "Plans"])
+        assert await rooms_and_titles() == (["#hall", "Family"], ["Hall plans", "Plans"])
 
         nora.name(HALL, "great hall")
         assert await rooms_and_titles() == (["Family", "great hall"], ["Hall plans", "Plans"])
@@ -299,7 +299,7 @@ async def test_a_failed_listing_after_a_good_one_leaves_the_door_what_it_had(
         await world.process.refresh_rooms()
 
         assert await _stamps(nora) == held
-        assert await _said(world, "/v1/management/rooms", "name") == ["Family", "hall"]
+        assert await _said(world, "/v1/management/rooms", "name") == ["#hall", "Family"]
 
 
 async def _stamps(nora: RunningNora) -> list[Any]:
@@ -313,7 +313,7 @@ async def test_a_server_that_leaves_the_policy_leaves_the_door_and_holds_up_no_r
     async with server_world(example_config, tmp_path, ory, clean_pg_url) as (world, nora):
         await nora.look()
         await world.process.refresh_rooms()
-        assert await _said(world, "/v1/management/rooms", "name") == ["Family", "hall"]
+        assert await _said(world, "/v1/management/rooms", "name") == ["#hall", "Family"]
 
         world.process.cfg.policy_file.write_text(POLICY, encoding="utf-8")
         await world.process.reload.apoll()
@@ -336,7 +336,7 @@ async def test_a_running_door_reads_the_rooms_at_boot_and_again_by_itself(
     async with running_nora(cfg, clean_pg_url) as nora:
         await nora.look()
         async with started(cfg) as booted:
-            assert labels(booted) == ["Family", "hall", "vault"]
+            assert labels(booted) == ["#hall", "#vault", "Family"]
 
         process = PublicDoorProcess(cfg, reload_seconds=0.05)
         running = asyncio.ensure_future(process.run())

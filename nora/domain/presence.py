@@ -92,6 +92,8 @@ class PresenceFix:
     address: str | None = None
     # Life360's -1 "unknown" is already None here, so a value is a real speed.
     speed_kmh: float | None = None
+    # When Life360 says the member came to this position's place.
+    arrived_ms: int | None = None
 
 
 def recent_fix(fix: PresenceFix, as_of_ms: int) -> bool:

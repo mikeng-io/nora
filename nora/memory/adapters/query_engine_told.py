@@ -51,7 +51,7 @@ def _worded() -> sa.ColumnElement[bool]:
     latest = sa.select(e.body).where(
         e.message_id == MESSAGES.c.id, graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
     ).order_by(e.id.desc()).limit(1).correlate(MESSAGES).scalar_subquery()
-    return sa.func.coalesce(latest, MESSAGES.c.body, "").op("~")(_WORD)
+    return sa.func.coalesce(latest, MESSAGES.c.body, "").regexp_match(_WORD)
 
 
 def says_something(table: sa.Table) -> sa.ColumnElement[bool]:

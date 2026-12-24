@@ -431,6 +431,16 @@ def test_classification_captures_speed_km_h_from_wire():
     assert m.speed_kmh == pytest.approx(36.0)
 
 
+@pytest.mark.parametrize(("wire", "arrived"), [
+    (NOW_MS // 1000 - 3600, NOW_MS - 3_600_000), (0, None), ("", None), ("inf", None),
+    (NOW_MS // 1000 + 60, None)])
+def test_classification_reads_since_when_a_member_is_there(wire, arrived):
+    raw = _member("m1", ts=NOW_MS // 1000)
+    raw["location"]["since"] = wire
+    (member,) = parse_members({"members": [raw]}, now_ms=NOW_MS)
+    assert member.arrived_ms == arrived
+
+
 def test_classification_speed_missing_is_none():
     body = {"members": [_member("s", ts=NOW_MS // 1000)]}
     (m,) = parse_members(body, now_ms=NOW_MS)

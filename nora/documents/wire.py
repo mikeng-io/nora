@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from hashlib import blake2b
 from typing import Any
 
 from nora.agent.egress import LeakGuard, scan_reply
@@ -12,6 +13,9 @@ from nora.domain.lineage import PORTAL
 from nora.infra.sql.documents import SqlDocumentStore
 
 """Compose this area's tool adapters from shared dependencies."""
+
+#: How many texts' verdicts a screen keeps; the oldest goes first.
+SCREENED_TEXTS = 4096
 
 
 def tool_specs(deps):
@@ -45,18 +49,22 @@ def context_screen(
 ) -> Callable[[str], str | None]:
     """The autonomous read's screen: the reply scan plus the doctrine canary.
     `doctrine_store` is a getter, because it is built after the screen is bound."""
-    kept: dict[str, LeakGuard] = {}
+    kept: dict[str, tuple[LeakGuard, dict[bytes, str | None]]] = {}
 
     def screen(text: str) -> str | None:
-        if kind := scan_reply(text, content_checks=content_checks):
-            return kind
         doctrine = doctrine_store().get(applies_to="cognition")
-        guard = kept.get(doctrine.sha256)
-        if guard is None:
-            guard = LeakGuard(doctrine, canary)
+        if doctrine.sha256 not in kept:
             kept.clear()
-            kept[doctrine.sha256] = guard
-        return guard.check(text)
+            kept[doctrine.sha256] = (LeakGuard(doctrine, canary), {})
+        guard, verdicts = kept[doctrine.sha256]
+        # By its digest, so that nobody's words are held here.
+        key = blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+        if key not in verdicts:
+            if len(verdicts) >= SCREENED_TEXTS:
+                del verdicts[next(iter(verdicts))]
+            verdicts[key] = (scan_reply(text, content_checks=content_checks)
+                             or guard.check(text))
+        return verdicts[key]
     return screen
 
 

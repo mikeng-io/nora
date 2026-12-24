@@ -2,6 +2,8 @@
 # Fetches the self-hosted map into public/basemap/: one city cut from the Protomaps build of
 # OpenStreetMap, the heights of its hills, and the letters its names are set in. The portal
 # serves all of it from its own origin, so no map provider sees who looks where.
+# It lies in a folder named after what is in it, which area.json tells the build, so that each file
+# can be kept for good. Tiles and letters end in .bin because Cloudflare keeps only endings it knows.
 #   scripts/basemap.sh [west,south,east,north]
 # Inside the box there is everything down to each building; outside it, the outline of the world.
 # Another city is another box. Needs the go-pmtiles command (`pmtiles`) on PATH, or Docker.
@@ -16,8 +18,9 @@ HILLS=https://s3.amazonaws.com/elevation-tiles-prod/terrarium
 
 cd "$(dirname "$0")/.."
 out=public/basemap
-mkdir -p "$out/fonts"
 work=$(mktemp -d)
+new="$work/new"
+mkdir -p "$new/fonts"
 
 if command -v pmtiles >/dev/null; then
   tiles() { (cd "$work" && pmtiles "$@"); }
@@ -29,8 +32,7 @@ planet="https://build.protomaps.com/$build"
 tiles extract "$planet" world.pmtiles --maxzoom="$OUTLINE"
 tiles extract "$planet" detail.pmtiles --bbox="$BOX" --minzoom=$((OUTLINE + 1)) --maxzoom=15
 tiles merge world.pmtiles detail.pmtiles city.pmtiles
-mv "$work/city.pmtiles" "$out/city.pmtiles"
-echo "{ \"detail\": [$BOX] }" >"$out/area.json"
+mv "$work/city.pmtiles" "$new/city.bin"
 
 awk -v box="$BOX" 'BEGIN {
   split(box, b, ","); pi = atan2(0, -1)
@@ -41,13 +43,20 @@ awk -v box="$BOX" 'BEGIN {
   }
 }
 function row(lat, r) { r = lat * pi / 180; return int((1 - log(sin(r) / cos(r) + 1 / cos(r)) / pi) / 2 * n) }' |
-  xargs -P 8 -I '{}' curl -fsS --retry 3 --create-dirs -o "$out/terrain/{}" "$HILLS/{}"
+  xargs -P 8 -I '{}' curl -fsS --retry 3 --create-dirs -o "$new/terrain/{}" "$HILLS/{}"
 
 letters="$work/letters"
 git clone --quiet --filter=blob:none --no-checkout https://github.com/protomaps/basemaps-assets.git "$letters"
 git -C "$letters" sparse-checkout set "fonts/Noto Sans Medium" "fonts/Noto Sans Italic"
 git -C "$letters" checkout --quiet "$ASSETS"
-cp -R "$letters/fonts/." "$out/fonts/"
+cp -R "$letters/fonts/." "$new/fonts/"
+find "$new/fonts" -name '*.pbf' -exec sh -c 'mv "$1" "${1%.pbf}.bin"' _ {} \;
+
+at=$(cd "$new" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
+rm -rf "$out"
+mkdir -p "$out"
+mv "$new" "$out/$at"
+echo "{ \"at\": \"$at\", \"detail\": [$BOX] }" >"$out/area.json"
 # curl makes its folders private, and the file server reads them as nobody.
 chmod -R a+rX "$out"
 echo "the map is ready in $out"

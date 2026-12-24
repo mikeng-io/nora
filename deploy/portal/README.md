@@ -52,7 +52,8 @@ Without a door there, the pages open and `/v1/` answers 502.
 
 Where the [issuer](../../docs/operations/ory.md#the-issuer) is installed, the release adds a fourth service,
 `portal-issuer`, and gives the file server [the way to it](issuer.caddy). Without it nothing here knows of
-one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin:
+one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin or on
+[a host of the issuer's own](issuer-host.caddy):
 
 | address | is |
 |---|---|
@@ -62,6 +63,9 @@ one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in
 
 - **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
   out. `/userinfo` is closed too, though the issuer's metadata names it: an ID token already says it all.
+- **With a host of its own,** that host gives these four and a 404 for all else, `/v1/` and every page
+  included. Every other host has the app, and a 404 for the four. The file server goes by the `Host` it is
+  asked with and by no forwarded one, so what stands in front must pass that on.
 - **None of the four may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
   and as it was sent, another address of the issuer's.
 - **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
@@ -101,8 +105,10 @@ waiting; it is for the tunnel in front to stop one caller from taking so many.
 - **`/v1/` never answers with a page**, also when the door is away: that is a 502.
 - **A missing file under `/assets/` or `/basemap/` is a 404.** Every other address without a file is a
   page of the app. A page sent under a script's name would be kept by the browser as that script.
-- **Only files under `/assets/` are kept for good**, since their names change with their content. The map
-  is kept for a day and the rest is asked for each time, `index.html` and `worker.js` above all.
+- **Only files under `/assets/` and in the map's folder are kept for good**, since the file's name or the
+  folder's changes with its content. The rest is asked for each time, `index.html` and `worker.js` above all.
+- **A new kind of file needs an ending Cloudflare knows**, or a rule there: it goes by the ending alone. That
+  is why the map's tiles and letters end in `.bin` and its worker in `.js`, not `.mjs`.
 - **The policy names what the portal uses.** For pictures, `blob:` is the drawn maps and `data:` the
   small ones; for sound, `blob:` is the next song and `data:` the silence that lets a phone play music. A
   page that needs more changes the policy here; open it in the built app and read the browser's console.

@@ -452,6 +452,9 @@ test("a row that may rest on more than one answer can name says so, and any othe
 
 test("that there is nothing is said only once all was looked through", async () => {
   await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  // The last months are read four parts at a time, and then it is asked whether there is anything before them.
+  expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
+  await pass(7_500);
   expect(find(".ghead [role=status]").textContent).toContain("Reading further back");
   // With nothing to look at, nothing is there to press.
   expect(box.querySelectorAll(".gtop, .gtime, .legend, .glabels")).toHaveLength(0);
@@ -477,6 +480,7 @@ test("where something was not read it is never said that there is nothing, nor t
   expect(said()).toEqual([undefined, missing]);
   await act(async () => root!.unmount());
   await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  await pass(7_500);
   nora.silent = "shapes";
   await pass(4_000);
   expect(said()).toEqual([undefined, expect.stringContaining("can't be read right now")]);

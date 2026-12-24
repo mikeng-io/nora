@@ -241,7 +241,7 @@ function Rail({ inert }: { inert: boolean }) {
         <img src={emblem} alt="" />
         <span>NORA</span>
       </div>
-      {unit && <div className="unit" title={t("nav.group")}>{unit.rooms.join(" · ")}</div>}
+      {units.length > 1 && unit?.name && <div className="unit" title={t("nav.group")}>{unit.name}</div>}
       <button className="find" onClick={() => jump.set(true)}>
         <Search className="i" aria-hidden="true" />
         <span className="l">{t("jump.open")}</span>

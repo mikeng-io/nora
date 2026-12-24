@@ -96,7 +96,7 @@ test("the map says what brings people onto it only where all was read, and promi
   }
 });
 
-const room = (unit: string) => ({ id: `room-${unit}`, platform: "signal", unit, name: `Room of ${unit}` });
+const room = (unit: string) => ({ id: `room-${unit}`, platform: "signal", unit, unit_name: `Group ${unit}`, name: `Room of ${unit}` });
 const none = () => t("you.noneHere");
 test.each([
   ["nothing is believed in either", [] as string[], ["Nora gets to know you as you talk."], 0],
@@ -107,7 +107,7 @@ test.each([
   answers(/graph\/claims$/, (url) => ok(page(full.includes(url.searchParams.get("unit")!) ? held().slice(0, 1) : [])));
   await show(() => <YouPage view="beliefs" show={() => {}} />);
   await sees(() => expect([[...box.querySelectorAll(".begins h2")].map((h) => h.textContent), box.querySelectorAll(".slip").length]).toEqual([large, full.length]));
-  expect([box.textContent!.split(none()).length - 1, box.textContent!.includes("Room of a")]).toEqual([small, !!full.length]);
+  expect([box.textContent!.split(none()).length - 1, box.textContent!.includes("Group a")]).toEqual([small, !!full.length]);
 });
 
 test.each([["Threads", () => <ThreadsPage />], ["Music", () => <MusicPage />], ["You", () => <YouPage view="beliefs" show={() => {}} />]])("rooms that came only in part and none of them do not say on %s that there is none", async (_, draw) => {

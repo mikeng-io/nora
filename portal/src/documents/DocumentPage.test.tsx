@@ -66,7 +66,7 @@ test("the tab is called by the document that is read, and by the place of any ot
   await go("/documents");
   expect([box.textContent, document.title]).toEqual(["the list", "Documents · Nora"]);
   await act(async () => setLanguage("zh-Hant-HK"));
-  expect(document.title).toBe("文件 · Nora");
+  await shows(() => expect(document.title).toBe("文件 · Nora"));
   await act(async () => setLanguage("en"));
   // It has been read before, so it is there at once.
   await go("/documents/doc-hill");

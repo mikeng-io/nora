@@ -60,6 +60,8 @@ test("those who are at a place stand on its mark as one group, and whoever is on
   expect([...here.get()]).toEqual([["home", ["a", "b"]]]);
   expect([...root.querySelectorAll(".housed")].map((el) => (el as HTMLElement).dataset.person)).toEqual(["a", "b"]);
   expect(rings.at(-1)!.map(({ lit }) => lit)).toEqual([true]);
+  // One whose signal is lost stands beside them, and none of the faces covers another's words.
+  expect(root.querySelector('[data-person="d"]')!.classList.contains("quiet")).toBe(true);
   // They leave, and the place is quiet again.
   signal.set({ ...signal.get(), heard: new Map([...heard].map(([id, h]) => [id, { ...h, where: null }])) });
   draw.frame(16);

@@ -15,6 +15,7 @@ from typing import Annotated, Any, TypeVar
 from aiohttp import web
 from aiohttp.typedefs import Middleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from yarl import URL
 
 from nora.domain.api import Caller
 from nora.domain.authentication import App
@@ -35,6 +36,7 @@ log = logging.getLogger("nora.people.issuer")
 
 HAND_OFF_PREFIX = "/v1/sign-in/issuer"
 RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
+Origin = tuple[str, str | None, int | None]
 _NO_STORE = {"Cache-Control": "no-store"}
 
 Challenge = Annotated[str, Field(min_length=1, max_length=4096)]
@@ -72,7 +74,12 @@ class ConsentDecision(_Body):
     kinds: list[str] | None = None
 
 
-def _answer(hand_off: HandOff) -> web.Response:
+def _origin(url: str) -> Origin:
+    parsed = URL(url)
+    return parsed.scheme, parsed.host, parsed.port
+
+
+def _answer(hand_off: HandOff, issuer_origin: Origin) -> web.Response:
     status = hand_off.outcome.status
     if status is OutcomeStatus.COMPLETE and hand_off.asked is not None:
         asked = hand_off.asked
@@ -81,6 +88,11 @@ def _answer(hand_off: HandOff) -> web.Response:
             "scopes": list(asked.scopes),
         }, headers=_NO_STORE)
     if status is OutcomeStatus.COMPLETE and hand_off.redirect_to is not None:
+        # The page follows this answer, so nothing that leads elsewhere is ever given. A browser
+        # takes a backslash for a slash and may read another host there than is read here.
+        if "\\" in hand_off.redirect_to or _origin(hand_off.redirect_to) != issuer_origin:
+            log.error("the issuer leads on to an origin that is not [api.public] issuer_url")
+            return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)
         return web.json_response({"redirect_to": hand_off.redirect_to}, headers=_NO_STORE)
     if hand_off.missing is not None:
         return web.json_response(hand_off.missing.refusal(), status=403, headers=_NO_STORE)
@@ -90,7 +102,7 @@ def _answer(hand_off: HandOff) -> web.Response:
 
 
 def _view(
-    model: type[_B], portal_origin: str,
+    model: type[_B], portal_origin: str, issuer_origin: Origin,
     act: Callable[[Caller, _B], Awaitable[HandOff]],
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     async def _handle(request: web.Request) -> web.Response:
@@ -113,19 +125,19 @@ def _view(
         except Exception as exc:  # noqa: BLE001 — fail closed without logging inputs
             log.error("issuer hand-off failed: %s", type(exc).__name__)
             return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)
-        return _answer(hand_off)
+        return _answer(hand_off, issuer_origin)
 
     return _handle
 
 
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
-    audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
+    issuer_url: str, audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
     apps: Sequence[App] = (),
 ) -> None:
-    """Serve the issuer's hand-offs behind the door's own check of the browser's session.
-    `kinds` are the operations this door serves: an approval names no other. `apps` are those
-    the installation names."""
+    """Serve the issuer's hand-offs, which lead only to `issuer_url`, behind the door's own check of
+    the browser's session. `kinds` are the operations this door serves: an approval names no other.
+    `apps` are those the installation names."""
 
     async def _code(caller: Caller, body: CodeHandOff) -> HandOff:
         return await take_code(caller, challenge=body.challenge, user_code=body.user_code,
@@ -148,12 +160,15 @@ def register_issuer_hand_offs(
             bindings=bindings, kinds=named,
         )
 
-    app.router.add_post(f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, _code))
-    app.router.add_post(f"{HAND_OFF_PREFIX}/login", _view(LoginHandOff, portal_origin, _login))
+    origin = _origin(issuer_url)
     app.router.add_post(
-        f"{HAND_OFF_PREFIX}/consent", _view(ConsentHandOff, portal_origin, _consent))
+        f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, origin, _code))
     app.router.add_post(
-        f"{HAND_OFF_PREFIX}/decision", _view(ConsentDecision, portal_origin, _decision))
+        f"{HAND_OFF_PREFIX}/login", _view(LoginHandOff, portal_origin, origin, _login))
+    app.router.add_post(
+        f"{HAND_OFF_PREFIX}/consent", _view(ConsentHandOff, portal_origin, origin, _consent))
+    app.router.add_post(
+        f"{HAND_OFF_PREFIX}/decision", _view(ConsentDecision, portal_origin, origin, _decision))
 
 
 def resource_metadata(*, resource: str, issuer_url: str) -> Middleware:

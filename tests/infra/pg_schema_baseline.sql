@@ -430,6 +430,8 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
+ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -913,6 +915,7 @@ ADD CONSTRAINT watch_result_pkey PRIMARY KEY (id);
 ADD CONSTRAINT work_hold_pkey PRIMARY KEY (work);
 ALTER SEQUENCE public.relation_evidence_id_seq OWNED BY public.legacy_relation_evidence.id;
 ALTER TABLE ONLY public.access_statement
+ALTER TABLE ONLY public.account_relink
 ALTER TABLE ONLY public.activity_admission
 ALTER TABLE ONLY public.activity_event
 ALTER TABLE ONLY public.activity_event
@@ -1682,6 +1685,9 @@ CASE WHEN nora_graph_notice_shown(%3$L, n.state, n.exposure, %5$s)
 CASE WHEN nora_graph_notice_shown(%3$L, o.state, o.exposure, %4$s)
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
+CONSTRAINT account_relink_platform_check CHECK ((platform = 'whatsapp'::text)),
+CONSTRAINT account_relink_sealed_check CHECK (((sealed IS NULL) OR (state = 'showing'::text))),
+CONSTRAINT account_relink_state_check CHECK ((state = ANY (ARRAY['asked'::text, 'showing'::text, 'joining'::text, 'linked'::text, 'other_number'::text, 'no_number'::text, 'working'::text, 'failed'::text, 'closed'::text])))
 CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
 CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
 CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'workspace'::text]))))),
@@ -2828,6 +2834,7 @@ CREATE INDEX idx_turn_verdict_ungrounded ON public.turn_verdict USING btree (con
 CREATE INDEX idx_watch_result_latest ON public.watch_result USING btree (unit, watch_edge, id);
 CREATE SEQUENCE public.relation_evidence_id_seq
 CREATE TABLE public.access_statement (
+CREATE TABLE public.account_relink (
 CREATE TABLE public.activity_admission (
 CREATE TABLE public.activity_event (
 CREATE TABLE public.activity_head (
@@ -4514,6 +4521,7 @@ applied integer DEFAULT 0 NOT NULL,
 approval_id uuid,
 approved_at timestamp with time zone,
 array_to_string(sent || digest, ','), true);
+arrived_ms bigint
 artifact_id text,
 artifact_id text,
 as_of bigint,
@@ -4538,6 +4546,7 @@ as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
+asked_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 asker text NOT NULL,
 assembled_sha256 text,
 asserted_at bigint NOT NULL,
@@ -5523,6 +5532,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5619,6 +5629,7 @@ items text[] DEFAULT '{}'::text[] NOT NULL,
 items_posted integer,
 job_id uuid NOT NULL,
 jsonb_build_array(p_unit, p_id)::text, 781507
+key text NOT NULL,
 key text NOT NULL,
 key text NOT NULL,
 key uuid NOT NULL,
@@ -6419,6 +6430,7 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -6444,6 +6456,7 @@ place_label text,
 place_label text,
 platform text DEFAULT ''::text NOT NULL,
 platform text DEFAULT ''::text NOT NULL,
+platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
@@ -7168,8 +7181,10 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
+sealed text,
 seconds double precision,
 seconds integer NOT NULL,
+seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
 seen_at timestamp with time zone NOT NULL,
@@ -7321,6 +7336,7 @@ started_ts bigint NOT NULL,
 started_ts bigint NOT NULL,
 state jsonb NOT NULL,
 state text CONSTRAINT entity_state_not_null1 NOT NULL,
+state text DEFAULT 'asked'::text NOT NULL,
 state text DEFAULT 'bound'::text NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT entity_state_not_null NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT platform_object_state_state_not_null1 NOT NULL,
@@ -7623,7 +7639,6 @@ turned_off boolean DEFAULT false NOT NULL,
 type text NOT NULL,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
-unit text
 unit text CONSTRAINT entity_unit_not_null NOT NULL,
 unit text CONSTRAINT entity_unit_not_null1 NOT NULL,
 unit text CONSTRAINT graph_arrival_unit_not_null NOT NULL,
@@ -7704,6 +7719,7 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text,
 unit text,
 unit text,
 unit text,

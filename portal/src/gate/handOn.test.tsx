@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Language } from "../i18n";
 
-const LOGIN = "/v1/sign-in/issuer/login", CONSENT = "/v1/sign-in/issuer/consent", NEXT = `${location.origin}/oauth2/auth?login_verifier=v`;
+const LOGIN = "/v1/sign-in/issuer/login", CONSENT = "/v1/sign-in/issuer/consent", NEXT = `${location.origin}/oauth2/auth?login_verifier=v`, OWN = "https://auth.example/oauth2/auth?login_verifier=v";
 type Reply = { status?: number; body: object } | "away";
 let box: HTMLElement, root: Root | undefined, asked: { path: string; body: unknown }[], replies: Record<string, Reply>;
 beforeEach(() => {
@@ -41,7 +41,8 @@ afterEach(async () => {
 async function load(to: string, spoken: Language = "en") {
   history.pushState(null, "", to);
   await import("../start");
-  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { onward }, { language }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./HandOn"), import("../i18n")]);
+  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { onward }, { language, learn }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./HandOn"), import("../i18n")]);
+  await learn(spoken);
   language.set(spoken);
   const left = vi.spyOn(onward, "to").mockImplementation(() => {});
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
@@ -57,10 +58,11 @@ const type = (at: string, value: string) => act(async () => {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
-test.each([["login", "login_challenge", LOGIN], ["consent", "consent_challenge", CONSENT]])("the page for %s hands on what the issuer asks, once, and goes on by itself", async (step, name, path) => {
-  replies[path] = { body: { redirect_to: NEXT } };
-  const left = await load(`/sign-in/issuer/${step}?${name}=a-b_c%3D`);
-  await sees(() => expect(left.mock.calls).toEqual([[NEXT]]));
+test.each([["login", "login_challenge", LOGIN, NEXT], ["consent", "consent_challenge", CONSENT, NEXT], ["login", "login_challenge", LOGIN, OWN]])("the page for %s hands on what the issuer asks, once, and goes on by itself", async (step, name, path, next) => {
+  replies[path] = { body: { redirect_to: next } };
+  // What the address says of a way on is nothing to it.
+  const left = await load(`/sign-in/issuer/${step}?${name}=a-b_c%3D&redirect_to=https%3A%2F%2Fevil.example%2F`);
+  await sees(() => expect(left.mock.calls).toEqual([[next]]));
   expect(asked).toEqual([{ path, body: { challenge: "a-b_c=" } }]);
 });
 
@@ -80,7 +82,7 @@ test("whoever is not signed in signs in first, comes back to the same question a
 });
 
 test.each([
-  ["another site", "https://evil.example/oauth2/auth"], ["a script", "javascript:alert(1)"], ["an address without its scheme", "//evil.example/"], ["nothing", null],
+  ["a page made of its own address", "data:text/html,x"], ["a script", "javascript:alert(1)"], ["an address without its scheme", "//evil.example/"], ["nothing", null],
 ])("it is never led to %s", async (_, to) => {
   replies[LOGIN] = { body: { redirect_to: to } };
   const left = await load("/sign-in/issuer/login?login_challenge=c");

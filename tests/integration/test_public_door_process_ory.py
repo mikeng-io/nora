@@ -319,8 +319,9 @@ async def test_every_pool_of_the_door_closes_its_connections_after_use_when_told
                         "SELECT pg_backend_pid(), current_setting('application_name')"))).one())
             assert used[0][0] != used[1][0], used[0][1]
             names.add(used[0][1])
-    assert {"nora_public_door", "nora_public_door_ready", "nora_public_door_lock"} < names
-    assert len(names) == len(made) == 4
+    assert {"nora_public_door", "nora_public_door_identity", "nora_public_door_ready",
+            "nora_public_door_lock"} < names
+    assert len(names) == len(made) == 5
 
 
 def test_the_door_refuses_an_address_it_cannot_read_without_repeating_it(

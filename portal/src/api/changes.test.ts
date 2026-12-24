@@ -6,6 +6,7 @@ import { listen, live } from "./changes";
 
 class Stream {
   static CLOSED = 2;
+  static OPEN = 1;
   static all: Stream[] = [];
   readyState = 1;
   onopen = () => {};
@@ -31,7 +32,7 @@ beforeEach(() => {
   client.setQueryData(["claims"], "held");
   stop = listen(client);
 });
-afterEach(() => { stop(); vi.restoreAllMocks(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { stop(); delete (globalThis as { noraAsked?: object }).noraAsked; vi.restoreAllMocks(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const notice = (kind = "content_changed") => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "graph", collection: "messages", kind }) });
 const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
 
@@ -235,6 +236,57 @@ test("the first time, what was answered before the notices is read again once th
   client.setQueryData(["claims"], "newer");
   calm.set(true);
   return vi.waitFor(() => expect([stale(line("a")), stale(["claims"])]).toEqual([true, false]));
+});
+
+/** The page as it is where the notices were opened, and the threads and positions asked for, before the app was there. */
+async function before(told: string[] = [], who = "ines") {
+  stop();
+  vi.resetModules();
+  const [{ listen: anew }, { askedEarly }, { writtenBy }, cache] = await Promise.all([import("./changes"), import("./early"), import("../conversation/unsent"), import("./cache")]);
+  const now = Date.now(), source = new Stream("/v1/changes"), mine = cache.newCache(), THREADS = "/v1/graph/threads?unit=a", WHERE = "/v1/presence/positions";
+  writtenBy(who);
+  Object.assign(globalThis, { noraAsked: { who: "ines", at: now, turn: null, came: { [THREADS]: now - 300, [WHERE]: now - 100 }, stream: { source, opened: now - 200, told }, answers: { [THREADS]: Promise.resolve(new Response("early")), [WHERE]: Promise.resolve(new Response("early")) } } });
+  const read = (path: string) => vi.fn(async () => (await (askedEarly({ method: "GET", url: location.origin + path }) ?? new Response("anew"))).text());
+  const threads = read(THREADS), where = read(WHERE);
+  mine.setQueryData(["claims", "a"], "held");
+  const leave = [new QueryObserver(mine, { queryKey: ["threads", "a"], queryFn: threads }), new QueryObserver(mine, { queryKey: ["positions"], queryFn: where })].map((it) => it.subscribe(() => {}));
+  const opened = Stream.all.length;
+  stop = anew(mine);
+  await vi.advanceTimersByTimeAsync(100);
+  leave.forEach((off) => off());
+  return { asked: [threads.mock.calls.length, where.mock.calls.length], has: [mine.getQueryData(["threads", "a"]), mine.getQueryData(["positions"])], source, more: Stream.all.length - opened, claims: mine.getQueryState(["claims", "a"])?.isInvalidated };
+}
+
+test("notices that were opened before the app was there are gone on with, and only what was answered before they came is read again", async () => {
+  const { asked, has, more } = await before();
+  expect([asked, has, more]).toEqual([[2, 1], ["anew", "early"], 0]);
+});
+
+test("what those notices said before the app was there counts, and nothing that was asked before them is shown", async () => {
+  const { has, claims } = await before(['{"contract":"graph","collection":"holdings","kind":"content_changed"}']);
+  expect([has, claims]).toEqual([["anew", "anew"], true]);
+});
+
+test("notices that were opened for somebody else are closed, and others opened", async () => {
+  const { has, source, more } = await before([], "theo");
+  expect([has, source.readyState, more]).toEqual([["anew", "anew"], Stream.CLOSED, 1]);
+});
+
+test("a notice takes away what was asked before the app was there and no part of the page has taken", () => {
+  Object.assign(globalThis, { noraAsked: { answers: { a: 1 } } });
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"access_changed"}' });
+  expect((globalThis as { noraAsked?: object }).noraAsked).toEqual({ answers: {} });
+});
+
+test("once the page has what it shows, what came before the notices is taken by no later part of it, and nothing is once they began again", async () => {
+  const has = () => Object.keys((globalThis as unknown as { noraAsked: { answers: object } }).noraAsked.answers), now = Date.now();
+  Object.assign(globalThis, { noraAsked: { answers: { old: 1, young: 1, coming: 1 }, came: { old: now - 1, young: now + 1 } } });
+  Stream.all[0]!.onopen();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(has()).toEqual(["young", "coming"]);
+  Stream.all[0]!.onopen();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(has()).toEqual([]);
 });
 
 /** What is asked for on a page that shows this, with the cache as the portal has it. */
