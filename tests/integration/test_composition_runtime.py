@@ -4,17 +4,23 @@
 
 import base64
 import os
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+import sqlalchemy as sa
 
 import nora.documents
 from nora.agent import tool_choice
 from nora.app.composition import build_dependencies
 from nora.app.startup import StartupError
+from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.platform.instagram.media import InstagramMediaSource
 from tests.builders import override_config
 from tests.fakes import StaticTranscriptGraph
+from tests.infra.test_situation_staleness import intention
 from tests.test_composition import _spawned, cfg, owned_dependencies  # noqa: F401
 
 _HOME_POLICY = (
@@ -538,5 +544,29 @@ async def test_the_compute_lease_keeper_runs_whether_or_not_a_poller_does(
         assert (keeper["tell"] is not None) is enabled  # compute off wires no fire path
         assert keeper["durable_kinds"] == {"video"}
         assert _spawned(deps, "ComputeJobPoller.run") == []
+    finally:
+        await deps.background.cancel_all()
+
+
+async def test_an_intention_made_in_a_room_ends_at_its_deadline(cfg):
+    """Not while the room is being spoken in; the observer finds it under the slots' own key."""
+    deps = await build_dependencies(cfg)
+    try:
+        engine = deps.audit._engine
+        await intention(
+            SimpleNamespace(graph=SqlCognitiveGraph(engine)), "due", unit="nora",
+            origin_room="signal:g1", deadline=datetime(2026, 11, 1, 13, tzinfo=UTC),
+        )
+
+        async def ticked():
+            assert await deps.graph_observe.tick()
+            async with engine.connect() as conn:
+                row = await conn.execute(sa.select(INTENTION.c.state, INTENTION.c.ending))
+                return tuple(row.one())
+
+        assert await deps.slots.try_acquire(("signal", "g1")) is not None
+        assert await ticked() == ("open", None)
+        await deps.slots.release_and_dispatch(("signal", "g1"))
+        assert await ticked() == ("ended", "unknown")
     finally:
         await deps.background.cancel_all()
