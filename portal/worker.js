@@ -18,23 +18,19 @@ addEventListener("fetch", (e) => {
   else if (pathname.startsWith("/assets/")) e.respondWith(kept(e.request));
 });
 
-/** How long a page is waited for, in ms, where one is kept. */
-const PATIENCE = 4000;
-/** What a tunnel or a proxy answers for a server that is away. Any other answer is the server's own. */
-const away = ({ status }) => (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
-
-/** The server answers for every address it can; the kept page only stands in when it does not. */
-async function page(request) {
-  const answer = fetch(request).catch(() => undefined);
-  const first = await Promise.race([answer, new Promise((late) => setTimeout(late, PATIENCE))]);
-  if (first && !away(first)) return first;
-  return (await caches.match("/", SAME)) ?? (await answer) ?? Response.error();
+/** The page of the newest version that is wholly on this device: the one that waits for its turn, or else this one. It is the same for every address and says nothing of anybody. */
+async function held() {
+  const all = (await caches.keys()).filter((n) => n.startsWith("app-"));
+  return caches.match("/", { ...SAME, cacheName: registration.waiting ? all.at(-1) : NAME });
 }
 
-/** A built file never changes under its name, so one copy is enough. */
+/** A page opens from the device at once. While it is open the browser looks for a newer version by itself, and the next page to open has that. Where none is kept the server is asked. */
+const page = async (request) => (await held()) ?? fetch(request);
+
+/** A built file never changes under its name, so one copy is enough, whichever version took it in. */
 async function kept(request) {
   const cache = await caches.open(NAME);
-  const held = await cache.match(request, SAME);
+  const held = await caches.match(request, SAME);
   if (held) return held;
   const answer = await fetch(request);
   if (answer.ok) await cache.put(request, answer.clone());

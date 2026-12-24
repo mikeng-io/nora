@@ -19,6 +19,7 @@ COPY assets/nora-emblem.svg assets/nora-emblem-small.svg /nora/assets/
 COPY app/src/ /nora/app/src/
 COPY app/public/icons/ /nora/app/public/icons/
 COPY portal/ ./
+COPY deploy/portal/Caddyfile /nora/deploy/portal/
 # Without this the app shows invented people.
 ENV VITE_NORA_DATA=api
 RUN npm run build

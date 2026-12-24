@@ -1,46 +1,46 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const code = readFileSync(join(import.meta.dirname, "../worker.js"), "utf8");
-const KEPT = new Response("kept");
 type Asked = { request: { method: string; mode: string; url: string }; respondWith: (answer: Promise<Response>) => void };
 
-/** The worker with a server that gives this, and with the page kept or not. What it answers, or undefined where it lets a request pass. */
-async function answers(server: () => Promise<Response>, { path = "/you", kept = true } = {}) {
-  const heard: Record<string, (e: Asked) => void> = {};
-  const caches = { match: async (of: string) => (kept && of === "/" ? KEPT : undefined), open: async () => ({}), keys: async () => [] };
-  new Function("APP", "addEventListener", "caches", "fetch", "location", code)({ version: "1", files: [] }, (on: string, l: (e: Asked) => void) => { heard[on] = l; }, caches, server, { origin: "https://nora.example" });
+/** The worker on a device that holds these versions, oldest first, of which it is the first; the last may still wait for its turn. What it answers and what it asked the server for; undefined where it lets a request pass. */
+async function answers({ path = "/you", mode = "navigate", versions = ["1"], waiting = false, assets = {} as Record<string, string> } = {}) {
+  const heard: Record<string, (e: Asked) => void> = {}, server = vi.fn(async () => new Response("from the server"));
+  const names = ["notice", ...versions.map((v) => `app-${v}`)];
+  const match = async (of: string | Request, { cacheName }: { cacheName?: string } = {}) => {
+    const url = typeof of === "string" ? of : new URL(of.url).pathname, own = assets[url];
+    if (own) return new Response(own);
+    return url === "/" && cacheName && names.includes(cacheName) ? new Response(cacheName) : undefined;
+  };
+  const caches = { match, open: async () => ({ put: async () => {} }), keys: async () => names };
+  new Function("APP", "addEventListener", "caches", "fetch", "location", "registration", code)({ version: "1", files: [] }, (on: string, l: (e: Asked) => void) => { heard[on] = l; }, caches, server, { origin: "https://nora.example" }, { waiting: waiting ? {} : null });
   let answer: Promise<Response> | undefined;
-  heard.fetch!({ request: { method: "GET", mode: "navigate", url: `https://nora.example${path}` }, respondWith: (a) => { answer = a; } });
-  await vi.runAllTimersAsync();
-  return answer;
+  heard.fetch!({ request: { method: "GET", mode, url: `https://nora.example${path}` }, respondWith: (a) => { answer = a; } });
+  return answer && [await (await answer).text(), server.mock.calls.length];
 }
-const says = (status: number) => async () => ({ status }) as Response;
 
-afterEach(() => { vi.useRealTimers(); });
-
-test("a page opens from what is kept when the server is away, whoever says so for it, and any other answer is the server's own", async () => {
-  vi.useFakeTimers();
-  const got = async (status: number) => { const answer = await answers(says(status)); return answer === KEPT ? "kept" : answer?.status; };
-  expect(await Promise.all([200, 404, 500, 501, 502, 503, 504, 520, 530].map(got))).toEqual([200, 404, 500, 501, "kept", "kept", "kept", "kept", "kept"]);
-  expect(await answers(() => Promise.reject(new TypeError()))).toBe(KEPT);
-  expect(await answers(() => new Promise(() => {}))).toBe(KEPT);
+test("a page opens from the device without a word to the server, whichever its address is, and from the server where none is kept", async () => {
+  expect(await answers()).toEqual(["app-1", 0]);
+  expect(await answers({ path: "/threads/a" })).toEqual(["app-1", 0]);
+  expect(await answers({ versions: [] })).toEqual(["from the server", 1]);
 });
 
-test("where no page is kept, the server is waited for and its own words are shown", async () => {
-  vi.useFakeTimers();
-  expect((await answers(says(502), { kept: false }))?.status).toBe(502);
-  expect((await answers(() => new Promise((late) => setTimeout(late, 9_000, { status: 200 })), { kept: false }))?.status).toBe(200);
+test("the page of a newer version is shown as soon as all of it is on the device, and not before", async () => {
+  // What is still being taken in may lack a part.
+  expect(await answers({ versions: ["1", "2"] })).toEqual(["app-1", 0]);
+  expect(await answers({ versions: ["1", "2"], waiting: true })).toEqual(["app-2", 0]);
+  // Its files are there too, whichever version took them in.
+  expect(await answers({ path: "/assets/new.js", mode: "cors", versions: ["1", "2"], waiting: true, assets: { "/assets/new.js": "new" } })).toEqual(["new", 0]);
 });
 
 test("what the API gives to be opened is never answered with the app", async () => {
-  vi.useFakeTimers();
-  expect(await answers(says(502), { path: "/v1/files/blobs/a" })).toBeUndefined();
+  expect(await answers({ path: "/v1/files/blobs/a" })).toBeUndefined();
   // Nor does it stand between the browser and the issuer, whose answers lead on to an app.
-  expect(await answers(says(502), { path: "/oauth2/auth?client_id=example-game" })).toBeUndefined();
+  expect(await answers({ path: "/oauth2/auth?client_id=example-game" })).toBeUndefined();
   // Nor is the way back from a platform's sign-in, whose address holds what it answered.
-  expect(await answers(says(502), { path: "/self-service/methods/oidc/callback?code=c&state=s" })).toBeUndefined();
+  expect(await answers({ path: "/self-service/methods/oidc/callback?code=c&state=s" })).toBeUndefined();
 });
 
 /** The worker on a device: what it shows, which pages are open, and what it sends to Nora. */

@@ -2,8 +2,6 @@ import "./start";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
-import "@fontsource-variable/noto-sans-hk";
-import "@fontsource-variable/noto-sans-sc";
 import "./styles.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -21,6 +19,9 @@ if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js").t
   // An app that stays open for days asks for a newer one whenever it is looked at again.
   document.addEventListener("visibilitychange", () => { if (!document.hidden) worker.update().catch(() => {}); });
 }, () => {});
+
+// The Chinese letters are named in two hundred pieces, more than all of the app's own style, so the first page does not wait for that list. Until it is there the device's own letters stand.
+void import("./letters");
 
 timed(router);
 createRoot(document.getElementById("root")!, watched(router)).render(
