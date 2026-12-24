@@ -108,14 +108,14 @@ class WallPlace:
         return _EPOCH - _instant(self.last.sent_ms), 1
 
     @property
-    def in_posts(self) -> GalleryPlace:
+    def among_posts(self) -> GalleryPlace:
         """The place among the posts: those after it are the ones no page showed."""
         if isinstance(self.last, GalleryPlace):
             return self.last
         return GalleryPlace(self.last.unit, _instant(self.last.sent_ms), _LAST_POST)
 
     @property
-    def in_rooms(self) -> FilePlace:
+    def among_files(self) -> FilePlace:
         if isinstance(self.last, FilePlace):
             return self.last
         return FilePlace(self.last.unit, _ms(self.last.shared_at), _FIRST_FILE)

@@ -99,7 +99,7 @@ class WholeGallery:
 
         async def _of_posts() -> Looked[ShownItem]:
             found = await self._posts.looked(
-                viewer, unit=unit, limit=limit, after=after.in_posts if after else None,
+                viewer, unit=unit, limit=limit, after=after.among_posts if after else None,
                 person=person, since=since, until=until, words=words)
             return Looked(
                 tuple((WallPlace(shown.medium.place), shown) for shown in found.items),
@@ -109,7 +109,7 @@ class WholeGallery:
             wanted = tuple(word.casefold() for word in words.split())
             most = _LOOKED_THROUGH if wanted else limit
             page = await self._store.page(
-                scope, after=after.in_rooms if after else None, limit=most, since=since,
+                scope, after=after.among_files if after else None, limit=most, since=since,
                 until=until, texts=bool(wanted))
             shown = await self._shown(viewer, page.media)
             rows = []
