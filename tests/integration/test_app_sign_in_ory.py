@@ -16,9 +16,11 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import aiohttp
 import jwt
+import pytest
 
 from nora.domain.authentication import App
 from nora.domain.managed import PersonLifecycle
+from scripts import komodo_deploy
 from tests.integration.managed_ory import _docker
 from tests.integration.test_client_sign_in_ory import _Browser, _World, _world, pytestmark
 from tests.integration.test_public_door_process_ory import paused
@@ -117,6 +119,55 @@ async def _accepted_without_nora(world: _World, consent: str) -> str:
             f"{world.hydra.admin_url}/admin/oauth2/auth/requests/consent/accept",
             params={"consent_challenge": consent}, json={"grant_scope": ["openid"]}) as resp:
         return str((await resp.json())["redirect_to"])
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["together", "apart"])
+async def test_the_issuer_signs_people_in_from_the_portals_origin_and_from_a_host_of_its_own(
+    tmp_path: Path, own: bool,
+) -> None:
+    portal = "https://portal.example"
+    settings = {"identity": {"managed": {"hydra_admin_url": "http://hydra:4445"}}, "api": {
+        "public": {"portal_origin": portal, "url": portal, **(
+            {"issuer_url": "https://auth.example"} if own else {})}}}
+    issuer = komodo_deploy.installed_issuer(settings)
+    assert issuer is not None
+    async with _world(tmp_path, apps=(GAME,), portal=portal,
+                      told=issuer.environment()) as world, _browsing(world, world.alpha) as alpha:
+        _register(world, GAME)
+        await world.bindings.set_display_name(person_id="person_alpha", display_name="Alpha")
+
+        async def follow(url: str) -> tuple[str, dict[str, str]]:
+            """A tunnel in front ends https and leads each host here; the issuer sees its own."""
+            assert url.startswith(f"{issuer.url}/oauth2/auth?"), url
+            return await _lands(alpha, url.replace(issuer.url, world.hydra.public_url, 1))
+
+        async def hand_on(page: str, step: str, asked: dict[str, str]) -> str:
+            assert page == f"{portal}/sign-in/issuer/{step}"
+            status, answered = await alpha.post(
+                step, {"challenge": asked[f"{step}_challenge"]}, origin=portal)
+            assert status == 200, answered
+            return str(answered["redirect_to"])
+
+        asked = _asks(world, GAME).replace(world.hydra.public_url, issuer.url, 1)
+        onward = await hand_on(*_step("login", await follow(asked)))
+        onward = await hand_on(*_step("consent", await follow(onward)))
+        back, said = await follow(onward)
+        assert (back, said["state"]) == (GAME.redirect_url, "generated-state")
+        status, got = await _token(
+            world, GAME, grant_type="authorization_code", code=said["code"],
+            redirect_uri=GAME.redirect_url, code_verifier=VERIFIER)
+        assert status == 200, got
+        claims = jwt.decode(got["id_token"], options={"verify_signature": False})
+        assert (claims["iss"], claims["name"]) == (issuer.url, "Alpha")
+        async with world.http.get(
+                f"{world.hydra.public_url}/.well-known/openid-configuration") as resp:
+            stated = await resp.json()
+        assert [stated[name] for name in ("issuer", "authorization_endpoint", "token_endpoint")
+                ] == [issuer.url, f"{issuer.url}/oauth2/auth", f"{issuer.url}/oauth2/token"]
+
+
+def _step(name: str, landed: tuple[str, dict[str, str]]) -> tuple[str, str, dict[str, str]]:
+    return landed[0], name, landed[1]
 
 
 async def _held_consents(world: _World) -> list[Any]:

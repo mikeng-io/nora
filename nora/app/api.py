@@ -299,9 +299,9 @@ def build_public_door(
     if (issuer is not None and issuer_url and resource_url and portal_origin
             and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
-            app, issuer=issuer, portal_origin=portal_origin, audience=resource_url, apps=apps,
-            bindings=bindings, kinds=frozenset(f"{o.contract.value}.{spec.kind}"
-                                               for o in operations for spec in o.kinds),
+            app, issuer=issuer, portal_origin=portal_origin, issuer_url=issuer_url,
+            audience=resource_url, apps=apps, bindings=bindings,
+            kinds=frozenset(f"{o.contract.value}.{k.kind}" for o in operations for k in o.kinds),
             fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))

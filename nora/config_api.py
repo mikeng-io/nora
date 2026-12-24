@@ -29,6 +29,7 @@ from nora.domain.api import (
 from nora.domain.authentication import App
 from nora.infra.push_keys import load_private_key
 
+_THIS_MACHINE = frozenset({"127.0.0.1", "localhost"})
 OPERATOR_TOKEN_NAME = "NORA_OPERATOR_TOKEN"  # noqa: S105 — a secret's name, not its value
 
 
@@ -76,6 +77,9 @@ class PublicDoorConfig(BaseModel):
             raise ValueError(f"{info.field_name} must be an http(s) URL without credentials")
         if info.field_name == "url" and value != f"{parsed.scheme}://{parsed.netloc}":
             raise ValueError("url must be an origin: no path and no final slash")
+        # Hydra's metadata may state its address with a final slash, and then it is named with one.
+        if value.removesuffix("/") != f"{parsed.scheme}://{parsed.netloc}":
+            raise ValueError(f"{info.field_name} must be an origin: no path")
         return value
 
     @model_validator(mode="after")
@@ -107,7 +111,7 @@ class AppConfig(BaseModel):
     def _address(cls, value: str, info: ValidationInfo) -> str:
         parsed = urlsplit(value)
         # What the issuer sends back is a code: over plain http only to this very machine.
-        here = parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}
+        here = parsed.scheme == "http" and parsed.hostname in _THIS_MACHINE
         if (not (parsed.scheme == "https" or here) or not parsed.hostname or "@" in parsed.netloc
                 or "#" in value or "\\" in value or value != value.strip()
                 or any(ch.isspace() or not ch.isprintable() for ch in value)):
@@ -166,21 +170,26 @@ class ApiConfig(BaseModel):
     def _apps_can_be_told(self) -> ApiConfig:
         if not self.apps:
             return self
-        issuer = (self.public.issuer_url or self.public.url).rstrip("/")
-        if not issuer or issuer != self.public.portal_origin:
-            raise ValueError("[api.apps] needs [api.public] url, and the issuer at portal_origin")
+        issuer = (self.public.issuer_url or self.public.url).removesuffix("/")
+        # Hosts, not origins: a browser gives a cookie to every port of a host.
+        own = {urlsplit(url).hostname for url in (self.public.portal_origin, self.public.url)}
+        host, secure = urlsplit(issuer).hostname, issuer.startswith("https://")
+        if not issuer or not (
+                (secure or host in _THIS_MACHINE) if issuer == self.public.portal_origin
+                else secure and host not in own):
+            raise ValueError("[api.apps] needs [api.public] url, and the issuer over https at "
+                             "portal_origin or on a host of its own")
         if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) for name in self.apps):
             raise ValueError("an [api.apps] id is lower-case letters, digits and hyphens")
         # The issuer makes a person's number out of this host, so two apps on one would share it.
         hosts = [_host_of(app.redirect_url) for app in self.apps.values()]
         if len(hosts) != len(set(hosts)):
             raise ValueError("each of [api.apps] needs a redirect_url on a host of its own")
-        # A page there acts with the session of whoever opens it, and a cookie knows no port.
-        own = {urlsplit(url).hostname for url in (self.public.portal_origin, self.public.url)}
-        if any(urlsplit(url).hostname in own
+        # A page there acts with the session of whoever opens it, or stands where they sign in.
+        if any(urlsplit(url).hostname in own | {host}
                for app in self.apps.values() for url in (app.url, app.redirect_url)):
-            raise ValueError("an [api.apps] address must not be on the portal's own host, "
-                             "whatever its port")
+            raise ValueError("an [api.apps] address must not be on the portal's own host "
+                             "or the issuer's, whatever its port")
         return self
 
     @model_validator(mode="after")

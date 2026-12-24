@@ -1,23 +1,50 @@
-"""The way from the portal's origin to the issuer: what is passed on, what is closed, and what the
-issuer never sees. The issuer and the door are stand-ins that tell what arrived."""
+"""The way to the issuer, on the portal's origin and on a host of its own: what is passed on, what
+is closed, and what the issuer never sees. The issuer and the door are stand-ins
+that tell what arrived."""
 
 from __future__ import annotations
 
 import json
 import threading
+from dataclasses import dataclass
 
 import pytest
 
-from tests.infra.test_portal_files_server import PAGE, RECIPE, Door, released, serving
+from scripts.komodo_deploy import Issuer
+from tests.infra.test_portal_files_server import (
+    PAGE,
+    RECIPE,
+    Answer,
+    Door,
+    Portal,
+    released,
+    serving,
+)
+
+PORTAL, OWN = "portal.example", "auth.example"
+TOGETHER = Issuer(f"https://{PORTAL}", f"https://{PORTAL}")
+APART = Issuer(f"https://{OWN}", f"https://{PORTAL}", OWN)
 
 
-@pytest.fixture(scope="module")
-def portal(tmp_path_factory):
+@dataclass
+class Shape:
+    """The file server for one shape of the settings, asked at the issuer's host unless told."""
+
+    server: Portal
+    issuer: str
+
+    def get(self, path: str, **headers: str) -> Answer:
+        return self.server.get(path, **{"Host": self.issuer, **headers})
+
+
+@pytest.fixture(scope="module", params=[TOGETHER, APART], ids=["together", "apart"])
+def portal(tmp_path_factory, request):
     issuer = Door()
     threading.Thread(target=issuer.serve_forever, daemon=True).start()
     try:
-        with serving(tmp_path_factory.mktemp("portal"), issuer=issuer.server_port) as server:
-            yield server
+        with serving(tmp_path_factory.mktemp("portal"), issuer=issuer.server_port,
+                     settings=request.param) as server:
+            yield Shape(server, request.param.host or PORTAL)
     finally:
         issuer.shutdown()
         issuer.server_close()
@@ -31,16 +58,20 @@ def _asked(portal, path: str, **headers: str) -> tuple[str, dict[str, str]]:
 
 @pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-game&state=a%2Fb",
                                   "/.well-known/openid-configuration", "/.well-known/jwks.json"])
-def test_what_an_apps_sign_in_uses_reaches_the_issuer_on_the_portals_origin(portal, path):
-    forged = {"X_Forwarded_For": "203.0.113.7", "Cf_Connecting_Ip": "203.0.113.7"}
-    asked, given = _asked(portal, path, Host="portal.example", **forged)
-    assert (asked, given["host"]) == (path, "portal.example")
+def test_what_an_apps_sign_in_uses_reaches_the_issuer_on_its_host(portal, path):
+    forged = {"X_Forwarded_For": "203.0.113.7", "Cf_Connecting_Ip": "203.0.113.7",
+              "X_Forwarded_Host": "203.0.113.7"}
+    asked, given = _asked(portal, path, **forged)
+    assert (asked, given["host"]) == (path, portal.issuer)
     assert "203.0.113.7" not in json.dumps(given)
+    # A host is the same in capitals and with a port.
+    assert _asked(portal, path, Host=f"{portal.issuer.upper()}:443")[0] == path
 
 
 def test_a_code_is_exchanged_at_the_issuer(portal):
-    connection = portal.connect()
-    connection.request("POST", "/oauth2/token", body="grant_type=authorization_code&code=c")
+    connection = portal.server.connect()
+    connection.request("POST", "/oauth2/token", body="grant_type=authorization_code&code=c",
+                       headers={"Host": portal.issuer})
     assert json.loads(connection.getresponse().read()) == {
         "body": "grant_type=authorization_code&code=c"}
     connection.close()
@@ -48,14 +79,47 @@ def test_a_code_is_exchanged_at_the_issuer(portal):
 
 def test_the_door_keeps_its_own_addresses(portal):
     # Either stand-in answers alike, so the issuer is taken away to tell them apart.
-    portal.docker("stop", "-t", "1", f"{portal.container}-issuer")
+    server = portal.server
+    server.docker("stop", "-t", "1", f"{server.container}-issuer")
     try:
-        assert portal.get("/.well-known/oauth-protected-resource").status == 200
-        assert portal.get("/v1/system/health").status == 200
+        for host in (PORTAL, "unknown.example"):
+            assert portal.get("/.well-known/oauth-protected-resource", Host=host).status == 200
+            assert portal.get("/v1/system/health", Host=host).status == 200
         away = portal.get("/oauth2/auth?client_id=example-game")
         assert away.status == 502 and PAGE not in away.body
     finally:
-        portal.docker("start", f"{portal.container}-issuer")
+        server.docker("start", f"{server.container}-issuer")
+
+
+@pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-game", "/oauth2/token",
+                                  "/.well-known/openid-configuration", "/.well-known/jwks.json",
+                                  "/oauth2/%61uth", "/oauth2/register"])
+@pytest.mark.parametrize("host", [PORTAL, "unknown.example", f"{PORTAL}.{OWN}", f"x.{OWN}"])
+def test_no_other_host_has_anything_of_an_issuer_on_a_host_of_its_own(portal, host, path):
+    if portal.issuer == PORTAL:  # with the portal it has no host, and any is answered alike
+        assert portal.get(path, Host=host).status == portal.get(path).status
+        return
+    # Who says for whom it was asked is not believed.
+    answer = portal.get(path, Host=host, X_Forwarded_Host=OWN, Forwarded=f"host={OWN}")
+    assert (answer.status, answer.body) == (404, "")
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html", "/worker.js", "/assets/index-1a2b3c4d.js",
+                                  "/sign-in/issuer/login?login_challenge=c", "/v1",
+                                  "/v1/system/health", "/.well-known/oauth-protected-resource",
+                                  "/.well-known/", "/admin/clients", "/userinfo", "/v1/%2e%2e/"])
+def test_a_host_of_the_issuers_own_has_no_page_and_nothing_of_the_api(portal, path):
+    if portal.issuer == PORTAL:
+        assert portal.get(path).status == 200
+        return
+    answer = portal.get(path, X_Forwarded_Host=PORTAL)
+    assert (answer.status, answer.body) == (404, "")
+
+
+@pytest.mark.parametrize("host", [PORTAL, "unknown.example"])
+def test_the_portal_and_an_unknown_host_have_the_app(portal, host):
+    assert portal.get("/sign-in/issuer/login?login_challenge=c", Host=host).body == PAGE
+    assert portal.get("/admin/clients", Host=host).body == PAGE
 
 
 @pytest.mark.parametrize("cookie", [
@@ -66,7 +130,8 @@ def test_the_door_keeps_its_own_addresses(portal):
 def test_the_issuer_is_never_given_somebodys_session_and_keeps_its_own_cookies(portal, cookie):
     given = _asked(portal, "/oauth2/auth", Cookie=cookie)[1]["cookie"]
     assert "made-up" not in given and "ory_hydra_login_csrf=c" in given
-    assert _asked(portal, "/v1/system/health", Cookie=cookie)[1]["cookie"] == cookie
+    door = _asked(portal, "/v1/system/health", Host=PORTAL, Cookie=cookie)[1]
+    assert door["cookie"] == cookie
 
 
 @pytest.mark.parametrize("path", ["/oauth2/register", "/oauth2/device/auth", "/oauth2", "/oauth2/",
@@ -78,11 +143,6 @@ def test_the_issuer_is_never_given_somebodys_session_and_keeps_its_own_cookies(p
 def test_the_rest_of_the_issuer_is_closed(portal, path):
     answer = portal.get(path)
     assert (answer.status, answer.body) == (404, "")
-
-
-@pytest.mark.parametrize("path", ["/admin/clients", "/health/ready", "/userinfo"])
-def test_an_address_of_the_issuers_outside_oauth_is_a_page_of_the_app(portal, path):
-    assert portal.get(path).body == PAGE
 
 
 def test_the_file_server_reaches_the_issuers_public_port_alone():
@@ -98,12 +158,13 @@ def test_the_file_server_reaches_the_issuers_public_port_alone():
 
 
 def test_the_image_carries_the_way_to_the_issuer_where_the_release_names_it():
-    [named] = released("x-nora-portal-issuer")["services"]["portal"]["environment"]
-    name, _, route = named.partition("=")
-    assert name == "NORA_ISSUER_ROUTES"
-    folder, _, file = route.rpartition("/")
+    assert released("x-nora-portal-issuer")["services"]["portal"][
+        "environment"] == TOGETHER.routes()  # what a wrapper that knows one shape alone adds
+    named = [settings.routes()[0].partition("=")[2] for settings in (TOGETHER, APART)]
+    [folder], files = {route.rpartition("/")[0] for route in named}, [
+        f"deploy/portal/{route.rpartition('/')[2]}" for route in named]
     [copied] = [line.split()[1:] for line in RECIPE.read_text().splitlines()
                 if line.startswith("COPY deploy/portal/")]
-    assert copied == ["deploy/portal/Caddyfile", f"deploy/portal/{file}", f"{folder}/"]
+    assert copied == ["deploy/portal/Caddyfile", *files, f"{folder}/"]
     kept = RECIPE.with_name("Dockerfile.dockerignore").read_text().splitlines()
-    assert f"!deploy/portal/{file}" in kept
+    assert {f"!{file}" for file in files} <= set(kept)

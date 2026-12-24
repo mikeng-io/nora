@@ -2159,7 +2159,8 @@ x-nora-issuer:
         SECRETS_SYSTEM: ${ORY_HYDRA_SECRET_SYSTEM:-}
         SECRETS_COOKIE: ${ORY_HYDRA_SECRET_COOKIE:-}
         OIDC_SUBJECT_IDENTIFIERS_PAIRWISE_SALT: ${ORY_HYDRA_PAIRWISE_SALT:-}
-        # The wrapper writes the issuer's URL here, from the host's config.toml.
+        # The wrapper writes the issuer's URL here, from the host's config.toml, and URLS_LOGIN,
+        # URLS_CONSENT and URLS_ERROR beside it: the portal's pages by their whole address.
         URLS_SELF_ISSUER: ""
       configs:
         - source: ory-hydra
@@ -2245,6 +2246,9 @@ x-nora-issuer:
             enforced_for_public_clients: true
         sqa:
           opt_out: true
+
+# Says that this release's file server can also keep the issuer on a host of its own.
+x-nora-issuer-host: true
 
 # The way from the web app to the issuer, which the wrapper adds while both are installed. A section
 # of its own: an installed wrapper takes each section it knows whole, and an older one knows no issuer.

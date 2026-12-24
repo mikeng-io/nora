@@ -52,7 +52,8 @@ Without a door there, the pages open and `/v1/` answers 502.
 
 Where the [issuer](../../docs/operations/ory.md#the-issuer) is installed, the release adds a fourth service,
 `portal-issuer`, and gives the file server [the way to it](issuer.caddy). Without it nothing here knows of
-one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin:
+one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin or on
+[a host of the issuer's own](issuer-host.caddy):
 
 | address | is |
 |---|---|
@@ -62,6 +63,9 @@ one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in
 
 - **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
   out. `/userinfo` is closed too, though the issuer's metadata names it: an ID token already says it all.
+- **With a host of its own,** that host gives these four and a 404 for all else, `/v1/` and every page
+  included. Every other host has the app, and a 404 for the four. The file server goes by the `Host` it is
+  asked with and by no forwarded one, so what stands in front must pass that on.
 - **None of the four may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
   and as it was sent, another address of the issuer's.
 - **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
