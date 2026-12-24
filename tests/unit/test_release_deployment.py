@@ -139,7 +139,7 @@ def test_failed_health_readback_preserves_the_previous_success_receipt(tmp_path,
 
     def execute(command, *, stage, output=False):
         commands.append(command)
-        if '-find-' in stage or stage == 'ory-network':
+        if '-find-' in stage or stage in ('ory-network', 'issuer-network'):
             return ''
         if 'config' in command and command[0:2] == ['docker', 'compose']:
             resolved = copy.deepcopy(compose)

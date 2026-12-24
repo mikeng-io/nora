@@ -63,7 +63,8 @@ relay, in the extension `x-nora-portal`, which Compose ignores. While the host's
 settings in the candidate image before it changes anything, pulls, starts and verifies the three with
 the rest, and a door that does not get ready blocks the attempt like any other service. The door runs
 Nora's own image, so the two are always one version. With Ory installed, it joins that network and
-Kratos is given the portal's origin.
+Kratos is given the portal's origin. With the [issuer](../../docs/operations/ory.md#the-issuer) installed, it
+joins that network too, and the cohort has a fourth service, `portal-issuer`.
 
 - **Off**, nothing of them is pulled or made, and what an earlier apply made is removed: the
   containers and networks labelled `io.nora.release.portal=true`.
