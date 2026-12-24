@@ -106,6 +106,12 @@ class _Bindings:
     async def identity_held(self, person: str) -> bool:
         return False
 
+    async def standings_of(self, people: Any) -> dict[str, Any]:
+        from nora.domain.managed import PersonStanding
+
+        return {asked: PersonStanding(await self.person(asked), (asked,), held=False)
+                for asked in people}
+
 
 def _reads(graph: _Graph, *, engine: Any = None, bindings: Any = None,
            **changes: Any) -> ThreadReads:
