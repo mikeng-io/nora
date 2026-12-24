@@ -3,7 +3,10 @@ import type { Holding } from "../api/holdings";
 import { parts, t, tn, type MessageKey } from "../i18n";
 import { list, useNames } from "../shell/people";
 import { clock, stretch } from "../time";
+import { onlyLink, shortly } from "../conversation/lines";
 import { called } from "../threads/called";
+import { Linked } from "../threads/Linked";
+import { sentName } from "../threads/sent";
 import { zone } from "../zone";
 import { NORA, type Knot } from "./model";
 
@@ -18,7 +21,7 @@ const APP: Keys = { pinned: "graph.what.pinned", unpinned: "graph.what.unpinned"
 const HAPPENED: Keys = { edit: "graph.what.edit", removal: "graph.what.removal", reaction: "graph.what.reaction" };
 const KIND = { item: "graph.what.notice", aggregate: "graph.what.worked", claim: "graph.what.believes", intention: "graph.what.means" } as const satisfies Record<Holding["kind"], MessageKey>;
 /** What stands for a row whose words are not there: withheld, or none was given with a picture. */
-const NONE: Keys = { exchange: "graph.bare.talk", page: "graph.bare.page", post: "graph.bare.post", edit: "graph.bare.message", removal: "graph.bare.removal", message: "graph.bare.message", media: "graph.bare.media", change: "graph.bare.message" };
+const NONE: Keys = { exchange: "graph.bare.talk", page: "graph.bare.page", post: "graph.bare.post", edit: "graph.bare.message", removal: "graph.bare.removal", message: "graph.bare.message", media: "sent.image", change: "graph.bare.message" };
 /** Whose words are somebody's own; a conversation has its name, or else its first words. */
 const QUOTED = new Set(["message", "edit", "post", "exchange"]);
 const HOW: Keys = { told: "graph.how.told", deduced: "graph.how.deduced", induced: "graph.how.induced", abduced: "graph.how.abduced" };
@@ -46,21 +49,32 @@ const messagesOf = ({ lines }: Holding) => lines.filter((l) => l.type === "cites
 const answers = ({ replies, reactions }: Holding) => list().format([!!replies && tn("graph.replies", replies), !!reactions && tn("graph.reactions", reactions)].filter((n) => n !== false));
 /** Whether a row is a note of Nora's own, which has a name and says more below it. */
 export const noted = ({ kind }: Holding) => kind === "claim" || kind === "intention";
+/** Whether its words are what a picture shows, which nobody said. */
+const depicted = (r: Holding) => !!r.text && r.attached.some((a) => a.description === r.text);
+/** What came with a message where that says it all: it has no words, or only those of the picture. */
+const thingsOf = (r: Holding) => (r.text && !depicted(r) ? "" : list().format(r.attached.map(sentName)));
+/** Its words, short of what no one can read in a web address. */
+const textOf = (r: Holding) => r.text && shortly(r.text);
 /** The words of a row: what a note of hers is called, else its own or of what it is about, that they stay where they were said, what it is when it has none, or, until they were read, that they are to come. */
 export function wordsOf({ row: r, read }: Knot): string {
   if (!read) return "…";
   if (r.words === "direct_room") return t("graph.private");
-  if (r.form === "reaction" && r.emoji) return r.text ? t("graph.reactedTo", { emoji: r.emoji, words: r.text }) : t("graph.reacted", { emoji: r.emoji });
-  if (r.form === "count" && answers(r)) return r.text ? t("graph.countTo", { answers: answers(r), words: r.text }) : t("graph.count", { answers: answers(r) });
-  return (noted(r) ? r.text && called(r) : r.title ?? r.text) ?? t(NONE[r.form ?? ""] ?? "threads.untitled");
+  const thing = thingsOf(r), words = textOf(r)!;
+  if (r.form === "reaction" && r.emoji) return thing ? t("graph.reactedThing", { emoji: r.emoji, thing }) : r.text ? t("graph.reactedTo", { emoji: r.emoji, words }) : t("graph.reacted", { emoji: r.emoji });
+  if (r.form === "count" && answers(r)) return thing ? t("graph.countThing", { answers: answers(r), thing }) : r.text ? t("graph.countTo", { answers: answers(r), words }) : t("graph.count", { answers: answers(r) });
+  return (noted(r) ? r.text && called(r) : r.title ?? (thing || words)) ?? t(NONE[r.form ?? ""] ?? "threads.untitled");
 }
 /** Whether the words are somebody's own, to be shown as they were said. */
-export const quoted = ({ row: r, read }: Knot) => read && !!r.text && !r.title && (QUOTED.has(r.form ?? "") || r.what === "pinned" || r.what === "unpinned");
-export const saidOf = (k: Knot) => (quoted(k) ? t("graph.quote", { words: k.row.text! }) : wordsOf(k));
+export const quoted = ({ row: r, read }: Knot) => read && !!r.text && !r.title && !depicted(r) && !onlyLink(r.text) && (QUOTED.has(r.form ?? "") || r.what === "pinned" || r.what === "unpinned");
+export const saidOf = (k: Knot) => (quoted(k) ? t("graph.quote", { words: textOf(k.row)! }) : wordsOf(k));
 /** The words of a row where they stand alone in the picture, so they say themselves that somebody questions them. */
 export const labelOf = (k: Knot) => (k.read && k.row.state === "disputed" ? t("graph.questioned", { words: wordsOf(k) }) : saidOf(k));
-/** The words of a row where they are read; they come in softly when they were still on their way. */
-export const Words = ({ k }: { k: Knot }) => <span key={String(k.read)} className="gwd">{saidOf(k)}</span>;
+/** The words of a row where they are read, with the web addresses in them as `links` where one can press them; they come in softly when they were still on their way. */
+export function Words({ k, links }: { k: Knot; links?: boolean }) {
+  const { text } = k.row, linked = links && k.read && !!text && k.row.form === "message" && !depicted(k.row);
+  const [before, after] = quoted(k) ? t("graph.quote", { words: "\0" }).split("\0") : ["", ""];
+  return <span key={String(k.read)} className="gwd">{linked ? <>{before}<Linked text={text} />{after}</> : saidOf(k)}</span>;
+}
 
 export function useRowWords() {
   const names = useNames();

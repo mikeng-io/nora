@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
+from nora.memory.adapters.query_engine_holdings import media_shown
 from nora.memory.app.subject_claims import _SHOWN_PARTS
 from nora.memory.domain.operations import MemoryOperationKind
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -148,6 +149,8 @@ class SqlSubjectClaims:
             ids = tuple(claim["id"] for claim, _ in chosen)
             citations = (await conn.execute(
                 _citations(unit, ids, viewer_rooms))).mappings().all()
+            shows = await media_shown(conn, unit, {
+                row["message"] for row in citations if row["message"] is not None})
             dispute_times = dict((await conn.execute(sa.select(
                 DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
             ).where(
@@ -160,7 +163,8 @@ class SqlSubjectClaims:
             entry = {"ref": citation["target"], "kind": "unknown"}
             if citation["message"] is not None:
                 entry.update(kind="message", text=citation["body"], said_at=citation["ts"],
-                             person_id=citation["person_id"])
+                             person_id=citation["person_id"],
+                             shows=shows.get(citation["message"], {}))
             by_claim[citation["claim"]].append(entry)
         shown = {claim["id"]: claim["grade"] for claim, _ in visible}
         # A grade the viewer may not see leaves the guess it grades as it stands.

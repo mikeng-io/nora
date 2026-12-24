@@ -182,7 +182,7 @@ test("what Nora believes says how old it is and how much was said since", async 
 });
 
 test("what a thread comes from has the newest first and what happened the oldest", async () => {
-  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null });
+  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [] });
   one({
     ...sample("thread-dinner"), rests_on: [said("second", "2026-12-02T09:00:00Z"), said("undated", null), said("first", "2026-12-01T09:00:00Z")],
     happened: [
@@ -198,7 +198,7 @@ test("what a thread comes from has the newest first and what happened the oldest
 
 test("whose name Nora cannot tell is somebody, in a list, in a sentence and beside what they said", async () => {
   const nameless = { id: "person-x", name: null };
-  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null }] });
+  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [] }] });
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect(box.querySelector(".seer .from b")?.textContent).toBe("Somebody"));
   expect([namesOf([nameless], undefined), namesOf([people.mei, nameless], undefined, true)]).toEqual(["Somebody", "Mei and somebody"]);
@@ -229,13 +229,17 @@ test("of many notes of one matter the newest say how it stands, and the others w
 
 test("what it comes from shows three, then all of them, and what one person said in a row stands together", async () => {
   await show(() => <ThreadPage id="thread-print" />);
-  await sees(() => expect(button("Show all 9")).toBeTruthy());
+  await sees(() => expect(button("Show all 11")).toBeTruthy());
   const seen = () => [...box.querySelectorAll(".seer")].map((g) => g.querySelectorAll(".piece").length);
   expect(seen()).toEqual([1, 2]);
-  await press("Show all 9");
-  expect(seen().reduce((a, b) => a + b)).toBe(9);
-  const link = box.querySelector<HTMLAnchorElement>(".site")!;
-  expect([link.textContent, link.href]).toEqual(["example.com", "https://www.example.com/paper/washi"]);
+  await press("Show all 11");
+  expect(seen().reduce((a, b) => a + b)).toBe(11);
+  // Each link by its site and what its address says of the page, beside words or alone.
+  expect([...box.querySelectorAll<HTMLAnchorElement>(".seen .site")].map((a) => [a.textContent, a.href, a.closest(".bub")!.textContent])).toEqual([
+    ["example.com · washi", "https://www.example.com/paper/washi", "this one sells it by weight example.com · washi"],
+    ["en.wikipedia.org · Relief printing", "https://en.wikipedia.org/wiki/Relief_printing", "en.wikipedia.org · Relief printing"],
+  ]);
+  expect([...box.querySelectorAll(".seen .bub[data-sent]")].map((b) => b.textContent)).toEqual(["A voice message", "A table with three cut lino blocks and an open tin of blue ink"]);
   expect(button("Show fewer")).toBeTruthy();
 });
 

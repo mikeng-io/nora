@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypeVar, cast
@@ -18,6 +18,7 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentKind, SentThing
 from nora.memory.app.api_reads import ActivePerson
 from nora.memory.app.subject_claims import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -61,10 +62,23 @@ class ClaimListParams(BaseModel):
         return value
 
 
+class SentWith(BaseModel):
+    """A picture, a voice message or a file that came with a message."""
+
+    kind: SentKind
+    description: str | None = Field(None, description=(
+        "What it shows, in Nora's words; null while that is not known."))
+
+
+def sent_with(things: Iterable[SentThing]) -> list[SentWith]:
+    return [SentWith(kind=thing.kind, description=thing.description) for thing in things]
+
+
 class ClaimSource(BaseModel):
     """One visible message supporting a claim; never carries a room key or graph id."""
 
-    text: str
+    text: str | None = Field(description="Null for one that was sent without words.")
+    attached: list[SentWith] = Field(default=[], description="What it was sent with.")
     sent_at: datetime
     sent_by: PersonRef | None = None
 
@@ -132,6 +146,7 @@ def _to_item(shown: ShownClaim) -> ClaimItem:
         sources=[
             ClaimSource(
                 text=src.text,
+                attached=sent_with(src.attached),
                 sent_at=src.said_at,
                 sent_by=person_ref(src.said_by) if src.said_by is not None else None,
             )
