@@ -63,10 +63,10 @@ test("each app that is named has a place under the name it is given, on one page
   expect([before!.isConnected, box.querySelectorAll("iframe").length]).toEqual([false, 1]);
 });
 
-test("an app may hold the pointer and fill the screen, and neither lead the portal away nor use what is the portal's", async () => {
+test("an app may use forms, hold the pointer and fill the screen, and neither lead the portal away nor use what is the portal's", async () => {
   await open([FIRST]);
   await sees(() => expect(shown()).toBeTruthy());
-  expect(shown()!.getAttribute("sandbox")!.split(" ").sort()).toEqual(["allow-pointer-lock", "allow-popups", "allow-popups-to-escape-sandbox", "allow-same-origin", "allow-scripts"]);
+  expect(shown()!.getAttribute("sandbox")!.split(" ").sort()).toEqual(["allow-forms", "allow-pointer-lock", "allow-popups", "allow-popups-to-escape-sandbox", "allow-same-origin", "allow-scripts"]);
   expect(shown()!.getAttribute("allow")).toBe("fullscreen; autoplay");
   // A frame does not tell that nothing came up in it, so the way to its own page is there from the start.
   const alone = box.querySelector<HTMLAnchorElement>(".main header a")!;

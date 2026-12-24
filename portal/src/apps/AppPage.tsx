@@ -9,8 +9,8 @@ import { useOwnName } from "../shell/tab";
 import { ReadNotice } from "../threads/ReadNotice";
 import { useApps } from "./apps";
 
-/** What an app may do here: run, keep what is its own, hold the pointer and open a tab. Not among it is leading the portal anywhere else. */
-const MAY = "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-popups-to-escape-sandbox";
+/** What an app may do here: run, keep what is its own, use forms, hold the pointer and open a tab. Not among it is leading the portal anywhere else. */
+const MAY = "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-popups allow-popups-to-escape-sandbox";
 
 /** An app, running from its own address inside the portal under the name the installation gives it. A frame does not tell whether anything came up in it, so
     the way to the app's own page is always there. */

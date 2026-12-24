@@ -415,6 +415,19 @@ async def test_the_app_holds_the_pointer_and_the_screen_and_nothing_of_the_porta
         await asyncio.sleep(0.5)
         assert await page.js("return location.href") == site.page
 
+        # A form reaches the app's own script and its own server, and not the portal's window.
+        assert await inside("""document.body.insertAdjacentHTML('beforeend',
+                '<form target="_top"><input name="note"><button>Keep</button></form>');
+            const form = document.querySelector('form'); let heard = 0;
+            form.addEventListener('submit',
+                (e) => { heard++; e.preventDefault(); }, { once: true });
+            form.querySelector('button').click(); form.querySelector('button').click();
+            form.target = '_self'; return heard""") == 1
+        await asyncio.sleep(0.5)
+        assert await page.js("return location.href") == site.page
+        await inside("document.querySelector('form').requestSubmit()")
+        await page.until("location.search === '?note='", app.url)
+
         # In a frame of its own the app shows its own page, and none of the portal's.
         pages = [site.portal + path for path in (
             "/", "/sign-in", "/sign-in/issuer/consent", "/sign-in/issuer/login")]

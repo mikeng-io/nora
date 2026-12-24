@@ -440,9 +440,9 @@ redirect_url = "https://app.example/enter/back"
   address too, where it works either way.
 - **The app must let the portal frame it.** Where it sends `X-Frame-Options` or a policy with
   `frame-ancestors`, that has to name `portal_origin`, and best nothing else.
-- **What the app may do in there** is run, keep what is its own, hold the pointer, fill the screen, play sound and
-  open a link in a new tab. It gets no microphone, camera, place or clipboard. Two things are easy
-  to miss: a `form` in it is never submitted, not even to its own script, and `alert` and the like do nothing.
+- **What the app may do in there** is run, keep what is its own, use forms, hold the pointer, fill the screen, play sound and
+  open a link in a new tab. It gets no microphone, camera, place or clipboard, and `alert` and
+  the like do nothing.
 
 A new version of an app needs nothing here. After a change of an entry, [apply](ory.md#letting-an-app-know-who-somebody-is):
 the public door, Nora and the file server each take the entries when they start.

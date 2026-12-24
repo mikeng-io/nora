@@ -15,7 +15,7 @@ Every [app](../api/callers.md#apps) the installation names is a place in the men
 same for all of them: its name, the app in a frame, and the way to the app's own address. The portal knows no app.
 What one is, does and looks like is the app's own, so a new version of it, or another app, changes nothing here.
 
-- **It runs from its own address and reaches nothing of the portal.** It may keep what is its own, hold the pointer,
+- **It runs from its own address and reaches nothing of the portal.** It may keep what is its own, use forms, hold the pointer,
   fill the screen, play sound and open a link in a new tab. It cannot lead the portal anywhere, and is lent no
   microphone, camera, place or clipboard.
 - **Only a named app comes up there**, and its [sign-in](sign-in.md#inside-an-apps-frame), which runs inside the frame.
