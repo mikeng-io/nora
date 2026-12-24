@@ -50,6 +50,7 @@ from nora.memory.adapters.message_graph_ids import SqlMessageGraphIds
 from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
+from nora.memory.adapters.proactive_claims import free_at as reminder_free_at  # noqa: F401
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot

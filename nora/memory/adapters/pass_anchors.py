@@ -78,6 +78,7 @@ class AnchorRead:
     whole_unit: bool = False
     standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
     standing_cut: bool = False  # that read had more rows than it kept
+    witness_gone: bool = False  # a complete read no longer holds what made the intention due
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
@@ -93,6 +94,7 @@ class _Seeds:
     required_since: datetime | None = None
     partial: str | None = None
     gathering_triggers: tuple[tuple[str, int], ...] = ()
+    witness_gone: bool = False
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
@@ -249,7 +251,7 @@ class SqlPassAnchors:
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
-            stimulus_heads=seeds.stimulus_heads,
+            witness_gone=seeds.witness_gone, stimulus_heads=seeds.stimulus_heads,
         )
 
     async def _gathering_seeds(
@@ -349,6 +351,8 @@ class _AnchorQueries:
             (str(image.get("origin_room") or self._scope.room),),
             _identities(image),
             required_since=since,
+            witness_gone=not {*witness} <= {
+                entry.graph_id for entry in related if not entry.deleted_source},
         )
 
     async def wake(self, data: WakeInput) -> _Seeds:

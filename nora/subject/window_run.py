@@ -120,7 +120,7 @@ async def _proactive_state(
             for r in active
         )
         due = await conn.execute(
-            sa.select(s.graph_id, s.eligible_at)
+            sa.select(s.graph_id, memory.wire.reminder_free_at())
             .select_from(
                 GRAPH_STIMULUS.join(INTENTION, (i.unit == s.unit) & (i.id == s.graph_id))
                 .outerjoin(GRAPH_STIMULUS_CLAIM, match),
@@ -131,7 +131,8 @@ async def _proactive_state(
                 sa.or_(c.state.is_(None), c.state == "released"),
             ),
         )
-        # A held child waits for its wake, so the poller would never take it up.
+        # A held child waits for its wake, so the poller would never take it up. The time is past
+        # `until` when all that is left rests after a failure.
         held = await memory.wire.held_intentions(conn, unit)
         next_due = min((at for graph_id, at in due if (unit, graph_id) not in held), default=None)
     return in_flight, parked, next_due
@@ -465,6 +466,8 @@ async def run_window(
                         continue
                 if review_step is not None and review_step[1] == "review_stranded":
                     raise EvidenceError("window ended with failed scheduled review")
+                if proactive_due is not None:
+                    raise EvidenceError("window ended with a failed due reminder")
                 unclaimed_context = step.unclaimed_context
                 break
     except TimeoutError:

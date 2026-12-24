@@ -3,10 +3,13 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from itertools import pairwise
 
+import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.app.loop_nudges import LoopNudges
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import (
@@ -38,12 +41,12 @@ async def seed_due(scenario, graph_id="scheduled", **fields):
     return graph_id
 
 
-async def publish_due(scenario, graph_id):
+async def publish_due(scenario, graph_id, at=DUE):
     from nora.domain.graph_stimuli import GraphStimulus
 
     async with scenario.engine.begin() as conn:
         await SqlGraphStimuli.append_in(conn, GraphStimulus(
-            UNIT, "intention_due", graph_id, DUE, "clock", occurrence=DUE.isoformat(),
+            UNIT, "intention_due", graph_id, at, "clock", occurrence=at.isoformat(),
         ))
 
 
@@ -57,8 +60,9 @@ def slots():
 
 
 class Delivery:
-    def __init__(self, store, acts, *, fails_first=False):
+    def __init__(self, store, acts, *, fails_first=0, clock=lambda: DUE):
         self.store = store
+        self.clock = clock
         self.acts = ActEnvelope(acts)
         self.fails_first = fails_first
         self.seen = []
@@ -68,7 +72,7 @@ class Delivery:
         assert target.conversation_id == ROOM
         self.seen.append(claim.pass_id)
         try:
-            if self.fails_first and len(self.seen) == 1:
+            if len(self.seen) <= self.fails_first:
                 raise RuntimeError("generated failure before delivery")
             context = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")
             authority = ActAuthority(UNIT, intention=claim.due.intention, room=context.room,
@@ -80,13 +84,25 @@ class Delivery:
                 lambda result: Outcome("done" if result.ok else "failed"),
             )
         finally:
-            await self.store.settle(claim, DUE)
+            await self.store.settle(claim, self.clock())
 
 
-def poller(scenario, store, delivery, room_slots):
+class _Nudges(LoopNudges):
+    """Keeps the times asked for."""
+
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def send(self, kind, key, at=None):
+        self.sent.append(at)
+
+
+def poller(scenario, store, delivery, room_slots, **settings):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return ProactivePoller(store, room_slots, ProactiveLanding(scenario.policy, access, {"signal"}),
-                           delivery, lambda: DUE, tick_seconds=1, timeout_seconds=BOUND)
+                           delivery, delivery.clock, tick_seconds=1, timeout_seconds=BOUND,
+                           **settings)
 
 
 async def test_two_pollers_claim_one_occurrence_once(scenario):
@@ -138,11 +154,13 @@ async def test_a_due_intention_delivers_once_and_closes_only_on_a_reply_outcome(
     await seed_due(scenario)
     store = SqlProactiveClaims(scenario.engine)
     _, acts = wiring(scenario)
-    delivery = Delivery(store, acts, fails_first=True)
+    now = DUE
+    delivery = Delivery(store, acts, fails_first=1, clock=lambda: now)
     worker = poller(scenario, store, delivery, slots())
     await worker.poll()
     [failed] = await claim_rows(scenario)
     assert failed["state"] == "released" and delivery.sender.sent == []
+    now += timedelta(minutes=1)
     await worker.poll()
     [closed] = await claim_rows(scenario)
     assert closed["state"] == "closed" and closed["pass_id"] != failed["pass_id"]
@@ -151,6 +169,64 @@ async def test_a_due_intention_delivers_once_and_closes_only_on_a_reply_outcome(
     assert delivery.seen == [failed["pass_id"], closed["pass_id"]]
     async with scenario.engine.connect() as conn:
         assert list(await conn.scalars(sa.select(NORA_ACT.c.trigger_id))) == [closed["pass_id"]]
+
+
+#: Minutes after it was due at which a reminder that keeps failing is tried.
+TRIES = (0, 1, 3, 7, 15, 31, 63, 127, 255, 511)
+
+
+@pytest.mark.parametrize("outage_ends", [True, False], ids=["back for the last try", "never back"])
+async def test_a_failing_reminder_rests_twice_as_long_each_time_and_is_parked_at_the_tenth(
+    scenario, outage_ends,
+):
+    await seed_due(scenario)
+    store = SqlProactiveClaims(scenario.engine)
+    _, acts = wiring(scenario)
+    now, nudges = DUE, _Nudges()
+    delivery = Delivery(store, acts, fails_first=9 if outage_ends else 99, clock=lambda: now)
+    worker = poller(scenario, store, delivery, slots(), nudges=nudges)
+    for tried, (minute, following) in enumerate(pairwise(TRIES), 1):
+        now = DUE + timedelta(minutes=minute)
+        await worker.look(UNIT)
+        assert len(delivery.seen) == tried
+        free = DUE + timedelta(minutes=following)
+        assert await worker.left(UNIT) == nudges.sent[-1] == free
+        now = free - timedelta(seconds=1)
+        # A process that has tried nothing yet leaves it at rest too, and names the same time.
+        another = poller(scenario, store, delivery, slots())
+        await another.look(UNIT)
+        assert len(delivery.seen) == tried and await another.left(UNIT) == free
+    now = DUE + timedelta(minutes=TRIES[-1])
+    await worker.look(UNIT)
+    [claim] = await claim_rows(scenario)
+    assert (claim["state"], claim["attempts"]) == (("closed", 9) if outage_ends else ("parked", 10))
+    assert delivery.sender.texts == (["Generated reply"] if outage_ends else [])
+    assert await worker.left(UNIT) is None
+    now += timedelta(days=30)
+    await worker.look(UNIT)
+    assert len(delivery.seen) == len(TRIES)
+
+
+async def test_one_occurrence_at_rest_holds_up_no_other(scenario):
+    await seed_due(scenario)
+    store = SqlProactiveClaims(scenario.engine)
+    _, acts = wiring(scenario)
+    delivery = Delivery(store, acts, fails_first=1)
+    worker = poller(scenario, store, delivery, slots())
+    await worker.look(UNIT)
+    await publish_due(scenario, "scheduled", DUE - timedelta(seconds=1))
+    await worker.look(UNIT)
+    assert sorted((row["state"], row["attempts"]) for row in await claim_rows(scenario)) == [
+        ("closed", 0), ("released", 1)]
+
+
+async def test_a_pass_that_has_a_reminder_is_waited_for_until_its_bound(scenario):
+    await seed_due(scenario)
+    store = SqlProactiveClaims(scenario.engine)
+    [due] = await store.due_intentions(DUE)
+    assert await store.claim(due, DUE) is not None
+    worker = poller(scenario, store, Delivery(store, None), slots())
+    assert await worker.left(UNIT) == DUE + timedelta(seconds=BOUND)
 
 
 async def test_restart_releases_stale_claims_and_rejects_the_old_act_identity(scenario):

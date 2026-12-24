@@ -32,6 +32,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_DEED,
+    GRAPH_STIMULUS_CLAIM,
     INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
@@ -148,6 +149,13 @@ def setup(
     return poller, sender, services
 
 
+async def _rested(scenario):
+    """End the rest of a failed reminder; the clock, and so what the turn is shown, stays."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).values(
+            settled=GRAPH_STIMULUS_CLAIM.c.settled - timedelta(days=1)))
+
+
 async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario):
     class RetryOnce(ScriptedRunner):
         async def invoke(self, **call):
@@ -161,6 +169,7 @@ async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario)
     runner = RetryOnce(())
     poller, _, _ = setup(scenario, runner, defer_tools=True)
     await poller.poll()
+    await _rested(scenario)
     await poller.poll()
 
     first, second = runner.calls
@@ -533,9 +542,11 @@ async def test_a_post_withdrawn_after_it_fired_reaches_neither_the_model_nor_the
             await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
                 network="instagram", item_id="post", source_state="gone", recorded_at=DUE))
     runner = ScriptedRunner((_SEND,))
-    poller, sender, _ = setup(scenario, runner)
+    scenario, roster = _group_with_roster(scenario, (PERSON,))
+    poller, sender, _ = setup(scenario, runner, roster=roster)
     await poller.poll()
     assert (len(runner.calls), len(sender.sent)) == ((0, 0) if withdrawn else (1, 1))
+    assert [row["state"] for row in await claim_rows(scenario)] == ["closed"]
     assert withdrawn or "Generated social item" in runner.calls[0]["tag_message"]
 
 
@@ -610,6 +621,7 @@ async def test_a_released_recheck_can_deliver_once_on_a_later_poll(scenario):
     [first] = await claim_rows(scenario)
     assert sender.sent == []
 
+    await _rested(scenario)
     await worker.poll()
     [closed] = await claim_rows(scenario)
     assert (closed["state"], closed["attempts"]) == ("closed", 1)
@@ -617,21 +629,6 @@ async def test_a_released_recheck_can_deliver_once_on_a_later_poll(scenario):
     await worker.poll()
     assert len(runner.calls) == 2 and len(sender.sent) == 1
     assert await claim_rows(scenario) == [closed]
-
-
-async def test_three_unavailable_rechecks_park_the_claim(scenario):
-    await seed_due(scenario)
-    runner = ScriptedRunner((_SEND,), (_SEND,), (_SEND,))
-    worker, sender, services = setup(scenario, runner)
-    for attempt, state in enumerate(("released", "released", "parked"), 1):
-        await _unavailable_poll(scenario, worker)
-        [claim] = await claim_rows(scenario)
-        assert (claim["state"], claim["attempts"]) == (state, attempt)
-    await worker.poll()
-
-    assert len(runner.calls) == 3 and sender.sent == []
-    assert await claim_rows(scenario) == [claim]
-    assert services.metrics.get("nora_proactive_stimulus_parked_total") == 1
 
 
 async def test_restart_recovery_releases_an_incomplete_recheck_without_counting_it(scenario):

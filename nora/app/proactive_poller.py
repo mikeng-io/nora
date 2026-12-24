@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
-from math import inf
 from time import monotonic
 from typing import Protocol
 
@@ -13,7 +12,7 @@ from nora.domain.models import ConversationTarget
 from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
-from nora.memory import DueIntention, OpenClaim, ProactiveClaim
+from nora.memory import DueIntention, ProactiveClaim
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
@@ -23,7 +22,7 @@ log = logging.getLogger(__name__)
 class ClaimStore(Protocol):
     async def recover(self, now: datetime, bound: timedelta) -> None: ...
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]: ...
-    async def open_claims(self, unit: str) -> tuple[OpenClaim, ...]: ...
+    async def next_free(self, unit: str, now: datetime, bound: timedelta) -> datetime | None: ...
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None: ...
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
@@ -69,8 +68,6 @@ class ProactivePoller:
     ) -> None:
         self._nudges = nudges or LoopNudges(clock)
         self._pause = self._nudges.pause(WorkKind.REMINDER)
-        # When the look that last tried each occurrence ended, so a nudge never retries one sooner.
-        self._tried: dict[tuple[str, str, str], float] = {}
         self._store = store
         self._slots = slots
         self._landing = landing
@@ -100,39 +97,27 @@ class ProactivePoller:
             self._metrics.gauge_function("nora_proactive_last_tick_age_seconds", self._poll_age)
         while True:
             try:
-                await self.poll(paced=True)
+                await self.poll()
             except Exception:
                 log.exception("Proactive poll failed")
             await self._pause.sleep(self._tick_seconds)
 
     async def left(self, unit: str) -> datetime | None:
-        """When what `unit` still owes can be tried: at this loop's pace, or once a claim whose
-        pass ended without settling it is free again. None when it owes nothing."""
-        now, tick = self._clock(), timedelta(seconds=self._tick_seconds)
-        claims = await self._store.open_claims(unit)
-        tried = {(claim.intention, claim.occurrence): claim.released for claim in claims}
-        times = [claim.claimed + self._bound for claim in claims if claim.released is None]
-        times += [(tried.get((due.intention, due.occurrence)) or now) + tick
-                  for due in await self._store.due_intentions(now) if due.unit == unit]
-        return min(times, default=None)
+        """When what `unit` still owes can be tried: at this loop's pace, or when the store frees
+        what rests or is held. None when it owes nothing."""
+        now = self._clock()
+        times = [await self._store.next_free(unit, now, self._bound)]
+        if any(due.unit == unit for due in await self._store.due_intentions(now)):
+            times.append(now + timedelta(seconds=self._tick_seconds))
+        return min((at for at in times if at is not None), default=None)
 
     async def look(self, unit: str) -> None:
-        """One look for `unit` by a process that may have made none before: what any process tried
-        within the last tick rests, as it does in this loop."""
-        now, mono = self._clock(), self._mono()
-        for claim in await self._store.open_claims(unit):
-            if claim.released is not None:
-                self._tried[unit, claim.intention, claim.occurrence] = (
-                    mono - (now - claim.released).total_seconds())
-        await self.poll(unit=unit, paced=True)
+        """One look for `unit` alone, by a process that may have made none before."""
+        await self.poll(unit=unit)
 
-    async def poll(
-        self, *, intention: str | None = None, unit: str | None = None, paced: bool = False,
-    ) -> None:
-        """Fire what is due. A `paced` look leaves an occurrence tried within the last tick."""
+    async def poll(self, *, intention: str | None = None, unit: str | None = None) -> None:
+        """Fire what is due. The store leaves out what rests after a failure."""
         now = self._clock()
-        since = self._mono() - self._tick_seconds
-        self._tried = {key: at for key, at in self._tried.items() if at > since}
         await self._store.recover(now, self._bound)
         waiting = await self._store.due_intentions(now)
         for due in waiting:
@@ -140,21 +125,16 @@ class ProactivePoller:
                 continue
             if unit is not None and due.unit != unit:
                 continue
-            if paced and (due.unit, due.intention, due.occurrence) in self._tried:
-                continue
             try:
                 await self._process(due)
             except Exception:
                 log.exception("Proactive occurrence failed")
             self._last_poll = self._mono()
-        ended = self._last_poll = self._mono()
-        self._tried = {key: min(at, ended) for key, at in self._tried.items()}
-        if waiting:
-            # Once a look, after its last pass: one ask for each would start looks in between.
-            rest = min((at + self._tick_seconds - ended for at in self._tried.values()),
-                       default=self._tick_seconds)
-            send_nudge(self._nudges, WorkKind.REMINDER, waiting[0].unit,
-                       self._clock() + timedelta(seconds=rest))
+        self._last_poll = self._mono()
+        # Once a look, after its last pass: one ask for each would start looks in between.
+        for owed in sorted({due.unit for due in waiting}):
+            if (at := await self.left(owed)) is not None:
+                send_nudge(self._nudges, WorkKind.REMINDER, owed, at)
 
     async def _process(self, due: DueIntention) -> None:
         target = await self._landing.resolve(due)
@@ -174,5 +154,4 @@ class ProactivePoller:
         claim = await self._store.claim(due, self._clock())
         if claim is None:
             return
-        self._tried[due.unit, due.intention, due.occurrence] = inf  # until this look ends
         await self._proactive.run(claim, target)

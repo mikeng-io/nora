@@ -34,6 +34,7 @@ from nora.engagement.stages import deliver, invoke
 from nora.memory import (
     RECHECK_UNAVAILABLE,
     STOPPED,
+    WITNESS_GONE,
     ActAuthority,
     ActEnvelope,
     ActRefused,
@@ -73,6 +74,9 @@ class DeliveryRecheck(Protocol):
 class _PassView(Protocol):
     @property
     def intention_visible(self) -> bool: ...
+
+    @property
+    def witness_gone(self) -> bool: ...
 
     @property
     def shown(self) -> frozenset[str]: ...
@@ -356,6 +360,10 @@ class ProactiveFire:
                     ), floor, scope, now,
                 )
                 if not assembled.intention_visible:
+                    if assembled.witness_gone and live.available and not live.degraded:
+                        # Settled: a later item makes it due again. An unread room proves nothing.
+                        await self._acts.record_silence(authority, reason=WITNESS_GONE)
+                        return
                     raise LookupError("Due intention or trigger is unavailable in this scope")
                 seed_pass_shown(assembled.shown)
                 prompt = assembled.render()
