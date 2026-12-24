@@ -292,7 +292,9 @@ async def _own_shared(
     except OrySignInError as exc:
         raise PublicDoorError(str(exc)) from None
     try:
-        doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics).doctrine_store
+        # Read once: every text shown asks for it, and the door's files are its image's own.
+        doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics,
+                                  reload="startup").doctrine_store
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
