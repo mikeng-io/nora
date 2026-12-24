@@ -274,7 +274,8 @@ class MobilityWrites:
             for identity, started in by_identity.items():
                 target = sa.update(table).where(
                     columns.subject_id == subject_id, columns.build_id == build,
-                    columns.state == "live", columns.started_ts.in_(started),
+                    columns.state == "live",
+                    columns.started_ts == sa.any_(sa.literal(started, sa.ARRAY(sa.BigInteger))),
                 )
                 copies = await self._aggregates.span_copies(
                     conn, identities, identity,

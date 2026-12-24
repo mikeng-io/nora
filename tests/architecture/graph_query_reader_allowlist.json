@@ -518,12 +518,13 @@
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.retire_missing_build",
-    "fingerprint": "f515fa85836ad5765eaf",
+    "fingerprint": "fabd0cfffb208a9890d6",
     "count": 1,
     "tables": "Dynamic aggregate families",
-    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
+    "purpose": "Live rows of every older build absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
+    "owner": "981ae82b9dcf03747455",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
   },
   {

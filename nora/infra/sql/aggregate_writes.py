@@ -468,9 +468,9 @@ class AggregateWrites:
     async def retire_missing_build(
         self,
         conn: AsyncConnection,
-        previous: int,
         new: int,
     ) -> None:
+        """Retire what the build `new` no longer has, from whichever older build it is live."""
         for name in COMPUTED_TABLES:
             table = METADATA.tables[name]
             newer = table.alias("newer")
@@ -484,7 +484,7 @@ class AggregateWrites:
                 (
                     await conn.execute(
                         sa.select(table).where(
-                            table.c.build_id == previous,
+                            table.c.build_id != new,
                             table.c.state == "live",
                             table.c.graph_id.is_not(None),
                             ~produced,
@@ -494,4 +494,7 @@ class AggregateWrites:
                 .mappings()
                 .all()
             )
-            await self.retire(conn, table, rows)
+            # Retiring a row retires its copy in every build, so once is enough: by the newest.
+            left = {(row["unit"], row["graph_id"]): row
+                    for row in sorted(rows, key=lambda row: row["build_id"])}
+            await self.retire(conn, table, left.values())

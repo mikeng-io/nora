@@ -21,7 +21,13 @@ from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_CORRIDORS, PRESENCE_DERIVED_PLACES
+from nora.infra.sql.schema import (
+    MESSAGES,
+    METADATA,
+    PRESENCE_CORRIDORS,
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_STAYS,
+)
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
 from nora.memory.adapters.act_store import SqlActStore, rebuild_deed
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
@@ -209,6 +215,36 @@ async def builds(pg_module_url):
             incremental.append(build)
         rebuilt = await record.runner.rebuild(through_ms=_WATERMARK, switch=False)
         yield engine, (*incremental, rebuilt)
+    finally:
+        await engine.dispose()
+
+
+async def test_a_switch_retires_what_only_a_build_before_the_last_still_has(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    record = RollupFixture(engine, people=_PEOPLE[:1])
+    try:
+        await _rest(record, _PEOPLE[0], _START, _HOMES[0], "Fixture home")
+        await _rest(record, _PEOPLE[0], _START + 2 * _HOUR, _PUB, "Fixture pub")
+        oldest = await record.runner.rebuild(through_ms=_START + 3 * _HOUR)
+        # A row of the oldest build that no later build has, as an earlier version left them.
+        async with engine.begin() as conn:
+            row = dict((await conn.execute(sa.select(PRESENCE_STAYS).where(
+                PRESENCE_STAYS.c.build_id == oldest).limit(1))).mappings().one())
+            row.pop("id")
+            row |= {"graph_id": "generated-left-over", "started_ts": row["started_ts"] + 1}
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=row["graph_id"], unit=record.unit, kind="aggregate"))
+        await record.runner.rebuild(through_ms=_START + 3 * _HOUR)
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(PRESENCE_STAYS).values(row))
+        current = await record.runner.rebuild(through_ms=_START + 3 * _HOUR)
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.select(REGISTRY.c.state).where(
+                REGISTRY.c.id == row["graph_id"])) == "tombstoned"
+            kept = (await conn.execute(sa.select(REGISTRY.c.state).join(
+                PRESENCE_STAYS, PRESENCE_STAYS.c.graph_id == REGISTRY.c.id,
+            ).where(PRESENCE_STAYS.c.build_id == current))).scalars().all()
+        assert kept and set(kept) == {"live"}
     finally:
         await engine.dispose()
 

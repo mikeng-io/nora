@@ -582,15 +582,20 @@ class SqlMobilityStore(MobilityWrites):
                 fix.id, fix.ts, fix.lat, fix.lng, fix.address, fix.is_driving, fix.recorded_at,
             )
             .where(
-                fix.person_id.in_(list(person_ids)), admitted_fix(),
+                admitted_fix(),
                 fix.recorded_at <= through_ms, ~copied_fix, graph_visible(PRESENCE_FIXES),
                 sa.tuple_(fix.recorded_at, fix.id) > sa.tuple_(after.recorded_ms, after.id),
             )
             .order_by(fix.recorded_at, fix.id)
             .limit(limit)
         )
+        # A page for each id: the index is in order within one person, so one read of several ids
+        # would sort all that remains of their history.
+        rows: list[Any] = []
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+            for person in set(person_ids):
+                rows += (await conn.execute(stmt.where(fix.person_id == person))).all()
+        rows = sorted(rows, key=lambda r: (r.recorded_at, r.id))[:limit]
         return [
             FixEvent(
                 position=EventPosition(int(r.recorded_at), int(r.id)),

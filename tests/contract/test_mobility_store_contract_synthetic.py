@@ -32,9 +32,11 @@ async def store(_pg_engine_scope, request: Any) -> AsyncIterator[Any]:
         await engine.dispose()
 
 
-async def _fix(store: Any, *, id: int, ts: int, recorded: int) -> None:
+async def _fix(
+    store: Any, *, id: int, ts: int, recorded: int, person: str = "p_alpha",
+) -> None:
     await store._seed_fix_for_test(
-        id=id, person_id="p_alpha", ts=ts, lat=LAT, lng=LNG, accuracy_m=50.0,
+        id=id, person_id=person, ts=ts, lat=LAT, lng=LNG, accuracy_m=50.0,
         wire_state="live", recorded_at=recorded,
     )
 
@@ -56,6 +58,20 @@ async def test_fixes_come_in_the_order_they_were_recorded_page_after_page(store)
     first = await _read(store, limit=3)
     assert [e.fix.id for e in first] == [2, 1, 3]
     assert [e.fix.id for e in await _read(store, after=first[-1].position)] == [4]
+
+
+async def test_a_person_with_two_ids_has_one_history_page_after_page(store):
+    async def page(after: EventPosition) -> list[Any]:
+        return await store.fixes_since(
+            person_ids=["p_former", "p_alpha"], after=after, through_ms=T0 + 100, limit=2,
+        )
+
+    for number, person in enumerate(("p_alpha", "p_former", "p_former", "p_alpha", "p_other"), 1):
+        await _fix(store, id=number, ts=T0 + number, recorded=T0 + number, person=person)
+    first = await page(START)
+    second = await page(first[-1].position)
+    assert [[e.fix.id for e in got] for got in (first, second)] == [[1, 2], [3, 4]]
+    assert await page(second[-1].position) == []
 
 
 async def test_the_latest_poll_is_the_newest_good_one_known_by_the_watermark(store):
