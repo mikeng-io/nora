@@ -46,12 +46,14 @@ def _listening(port: int) -> bool:
      "[identity] backend"),
     (MANAGED + "[api.public]\nenabled = true\nport = {port}\n", "[api.public] portal_origin"),
     (MANAGED + "[api.public]\nenabled = true\nport = {port}\n"
+     "portal_origin = \"https://portal.example/\"\n", "[api.public] portal_origin: "),
+    (MANAGED + "[api.public]\nenabled = true\nport = {port}\n"
      "portal_origin = \"https://portal.example\"\nurl = \"https://nora.example\"\n",
      "[identity.managed] hydra_admin_url"),
     (MANAGED + "hydra_admin_url = \"http://127.0.0.1:9\"\n[api.public]\nenabled = true\n"
      "port = {port}\nportal_origin = \"https://portal.example\"\n", "[api.public] url"),
-], ids=["absent", "disabled", "file identity", "no portal origin", "url without an issuer",
-        "issuer without a url"])
+], ids=["absent", "disabled", "file identity", "no portal origin", "no exact origin",
+        "url without an issuer", "issuer without a url"])
 def test_the_command_refuses_naming_the_setting_and_opens_no_port(
     example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], added: str, named: str,
@@ -94,3 +96,29 @@ def test_the_door_has_a_command_of_its_own_that_refuses_the_same_way(
         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 1
     assert "public door not started: [api.public] enabled" in ran.stderr
+
+
+def test_in_a_container_it_listens_where_the_command_says_and_not_the_file(
+    example_config_path: Path,
+) -> None:
+    held, folder = _held_port(), example_config_path.parent
+    (folder / "identity.toml").write_text("")
+    (folder / "policy.toml").write_text(
+        'default = "deny"\n[dm]\npersons = []\n[admin]\npersons = []\n'
+        '[units.family]\nworkspace = "default"\n'
+        '[[conversations]]\nplatform = "signal"\nid = "generated"\nunit = "family"\n'
+        'label = "Family"\npersons = []\n')
+    with example_config_path.open("a", encoding="utf-8") as config:
+        config.write(MANAGED + "[api.public]\nenabled = true\nport = 9111\n"
+                     "portal_origin = \"https://portal.example\"\n")
+    with held:
+        ran = subprocess.run(  # noqa: S603 -- this Python, a fixed module
+            [sys.executable, "-m", "nora.app.public_door_process", "--config",
+             str(example_config_path), "--host", "127.0.0.1",
+             "--port", str(held.getsockname()[1])],
+            capture_output=True, text=True, timeout=60, env={
+                "PATH": "/usr/bin:/bin",
+                "DATABASE_URL": "postgresql+asyncpg://door:generated@127.0.0.1:9/none"})
+    # The port the command names is taken; the file's own is free.
+    assert ran.returncode == 1
+    assert "[api.public] host and port: cannot listen" in ran.stderr

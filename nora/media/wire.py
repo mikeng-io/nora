@@ -309,7 +309,9 @@ def face_finder(cfg):
     return HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds)
 
 
-def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings):
+def recognition(
+    cfg, engine, *, references, blobs, metrics, opted_out, sightings, social_off=None,
+):
     """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
     from nora.media.adapters.held_items import SqlHeldItems
     from nora.media.adapters.learning_lock import LearningLock
@@ -320,7 +322,8 @@ def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings
     from nora.media.app.face_naming import FaceNaming, Turns
     from nora.media.app.recognition_loop import RecognitionLoop
 
-    items, turns = SqlHeldItems(engine, opted_out=opted_out), Turns()
+    items, turns = SqlHeldItems(
+        engine, opted_out=opted_out, social_off=social_off), Turns()
     look = FaceLook(
         finder=face_finder(cfg), blobs=blobs, frames=FfmpegFrames(),
     )

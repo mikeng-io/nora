@@ -92,7 +92,7 @@ class SocialPoller:
         roster: Roster,
         settings: SocialPollConfig,
         metrics: Metrics,
-        units: Mapping[str, Sequence[str]] | None = None,
+        units_of: Callable[[str], Awaitable[Sequence[str]]] | None = None,
         rooms: Mapping[str, Sequence[tuple[str, str]]] | None = None,
         timezone: str = "Asia/Hong_Kong",
         media: MediaSource | None = None,
@@ -102,7 +102,7 @@ class SocialPoller:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rand: Callable[[], float] = random.random,
     ) -> None:
-        self._units = units if units is not None else {}
+        self._units_of = units_of
         self._rooms = rooms if rooms is not None else {}
         self._timezone = ZoneInfo(timezone)
         self._source = source
@@ -249,7 +249,7 @@ class SocialPoller:
                     expected += hours[(local.weekday(), local.hour)] / weeks \
                         * (end - at).total_seconds() / 3600
                     at = end
-                units = self._units.get(member.person, ())
+                units = await self._units_of(member.person) if self._units_of else ()
                 rooms = tuple(room for unit in units for room in self._rooms.get(unit, ()))
                 if await self._store.social_activity(
                     person=member.person, units=units, rooms=rooms, now=now,

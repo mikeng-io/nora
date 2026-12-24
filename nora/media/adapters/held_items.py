@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
@@ -11,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.social_consent import SocialOff, known_off, who_is_off, withheld
 from nora.infra.sql.held_media import held_media, readable
 from nora.infra.sql.schema import FACE_WEIGHED, SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.media.domain.recognition import HeldItem, HeldMedium, LookResult
@@ -22,36 +22,29 @@ _W = FACE_WEIGHED.c
 _SETTLED = ("ok", "nothing_found", "failed")
 #: The most of one person's pictures a run reads, so nobody's crowd out the others'.
 _PICTURES_PER_PERSON = 60
-log = logging.getLogger("nora.media.held_items")
-
-#: Who of some posters turned social reading off; raises when that cannot be read.
-SocialOff = Callable[[Collection[str]], Awaitable[Collection[str]]]
-
-
-async def who_is_off(social_off: SocialOff, posters: Collection[str]) -> tuple[set[str], set[str]]:
-    """Which of `posters` turned social reading off, and which nobody can answer for now: one
-    whose choice cannot be read never settles it for the others."""
-    off: set[str] = set()
-    unknown: set[str] = set()
-    for poster in sorted(posters):
-        try:
-            off.update(await social_off((poster,)))
-        except Exception as exc:  # noqa: BLE001 - the message may name the person
-            log.warning("held items: a poster's choice was not read: %s", type(exc).__name__)
-            unknown.add(poster)
-    return off, unknown
 
 
 class SqlHeldItems:
-    def __init__(self, engine: AsyncEngine, *, opted_out: Collection[str]) -> None:
+    def __init__(
+        self, engine: AsyncEngine, *, opted_out: Collection[str],
+        social_off: SocialOff | None = None,
+    ) -> None:
         self._engine = engine
         self._opted_out = opted_out
+        self._social_off = social_off
 
-    def _readable(self) -> list[sa.ColumnElement[bool]]:
-        return readable(self._opted_out)
+    async def _posters(self, *which: sa.ColumnElement[bool]) -> set[str]:
+        async with self._engine.connect() as conn:
+            return set(await conn.scalars(sa.select(_I.person).distinct().where(*which)))
 
-    def _media(self) -> sa.Subquery:
-        return held_media(self._opted_out)
+    async def _media_by(self, posters: Collection[str]) -> sa.Subquery:
+        """What is held of `posters`, whole: raises when one of them cannot be asked."""
+        return held_media(self._opted_out if self._social_off is None
+                          else await known_off(self._social_off, posters))
+
+    async def _media(self) -> sa.Subquery:
+        return held_media(self._opted_out if self._social_off is None
+                          else await withheld(self._social_off, await self._posters()))
 
     async def _items(self, statement: Any) -> tuple[HeldItem, ...]:
         """The statement's media rows as items, in the order each item first appears."""
@@ -71,7 +64,8 @@ class SqlHeldItems:
         ) for key, row in first.items())
 
     async def item(self, network: str, item_id: str) -> HeldItem | None:
-        m = self._media()
+        m = await self._media_by(await self._posters(
+            _I.network == network, _I.item_id == item_id))
         found = await self._items(sa.select(m).where(
             m.c.network == network, m.c.item_id == item_id).order_by(m.c.unit, m.c.position))
         return found[0] if found else None
@@ -84,7 +78,7 @@ class SqlHeldItems:
     async def pictures(
         self, unit: str, posters: Collection[str], *, limit: int,
     ) -> tuple[HeldItem, ...]:
-        m = self._media()
+        m = await self._media_by(posters)
         turn = sa.func.row_number().over(
             partition_by=m.c.person,
             order_by=(m.c.taken_at.desc(), m.c.item_id, m.c.position),
@@ -102,14 +96,14 @@ class SqlHeldItems:
             sa.or_(_W.known.is_(None), _W.known == known)))
 
     async def waiting(self, unit: str, known: str, *, limit: int) -> tuple[HeldItem, ...]:
-        m = self._media()
+        m = await self._media()
         last = sa.select(_W.weighed_at).where(
             _W.unit == m.c.unit, _W.graph_id == m.c.graph_id).scalar_subquery()
         return await self._newest(
             m, self._waiting(m, unit, known), limit=limit, last=sa.func.max(last))
 
     async def count_waiting(self, unit: str, known: str) -> int:
-        m = self._media()
+        m = await self._media()
         async with self._engine.connect() as conn:
             return int(await conn.scalar(sa.select(
                 sa.func.count(m.c.graph_id.distinct())).where(
@@ -124,7 +118,7 @@ class SqlHeldItems:
     async def unlooked(
         self, units: Collection[str], *, limit: int, without: Collection[str],
     ) -> tuple[HeldItem, ...]:
-        m = self._media()
+        m = await self._media()
         latest = sa.select(_P.outcome, _P.faces).where(
             _P.network == m.c.network, _P.item_id == m.c.item_id,
         ).order_by(_P.recorded_at.desc(), _P.id.desc()).limit(1).correlate(m).lateral()
@@ -171,10 +165,13 @@ class SqlHeldItems:
 
     async def withdrawn(self, unit: str, occasions: Collection[str]) -> frozenset[str]:
         occasion = _I.network + ":" + _I.item_id
+        off = self._opted_out
+        if self._social_off is not None:  # What is withdrawn is forgotten: only a known no counts.
+            off, _ = await who_is_off(self._social_off, await self._posters())
         async with self._engine.connect() as conn:
             return frozenset(await conn.scalars(sa.select(occasion).where(
                 _I.unit == unit, occasion.in_(sorted(occasions)),
-                ~sa.and_(*self._readable()))))
+                ~sa.and_(*readable(off)))))
 
     async def units(self) -> tuple[str, ...]:
         async with self._engine.connect() as conn:

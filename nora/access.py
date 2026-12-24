@@ -4,7 +4,7 @@ unavailable without falling back to files. Social opt-outs span all aliases."""
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -104,8 +104,11 @@ class EmptyPersons:
         return True  # never volunteered: absent data opts OUT, not in
 
     def social_off_ids(self, among: Any = None) -> frozenset[str]:
-        """No descriptive identities to enumerate. Explicit candidates default to opt-out."""
-        return frozenset(among) if among else frozenset()
+        """Explicit candidates default to opt-out. Nobody is enumerated here, and an empty answer
+        would read as «nobody is off»."""
+        if among is None:
+            raise SocialPreferenceUnavailableError("no opt-outs are held in this view")
+        return frozenset(among)
 
     def instagram_handle(self, fbid: str) -> None:
         return None
@@ -158,6 +161,7 @@ class IdentityAccess:
         self._alias_map: dict[str, tuple[str, ...]] = {}
         self._alias_canonical: dict[str, str] = {}
         self._alias_ts = 0.0
+        self._known: tuple[PersonRef, ...] = ()
 
     def persons_view(self) -> Any:
         """The descriptive `Persons`-shaped read for sync consumers —
@@ -168,6 +172,16 @@ class IdentityAccess:
     @property
     def is_file_backend(self) -> bool:
         return self._persons is not None
+
+    @property
+    def live_social_off(self) -> Callable[[Collection[str]], Awaitable[frozenset[str]]] | None:
+        """What a reader of stored posts asks about their posters at each read; None under files,
+        whose loaded set already answers."""
+        return None if self.is_file_backend else self.social_off_ids
+
+    def known_refs(self) -> Collection[PersonRef]:
+        """Everybody known, for a sync caller: under managed, as of the last alias refresh."""
+        return self._known if self._persons is None else self._persons.by_person.values()
 
     @classmethod
     def for_files(cls, persons: Persons, policy: Policy | None) -> IdentityAccess:
@@ -416,12 +430,14 @@ class IdentityAccess:
             return
         forward: dict[str, tuple[str, ...]] = {}
         reverse: dict[str, str] = {}
-        for p in await self._bindings.persons():
+        people = await self._bindings.persons()
+        for p in people:
             formers = await self._bindings.former_persons(p.person_id)
             forward[p.person_id] = tuple(formers)
             for f in formers:
                 reverse[f] = p.person_id
         self._alias_map, self._alias_canonical, self._alias_ts = forward, reverse, now
+        self._known = tuple(_ref(p) for p in people)
 
     def subject_id_for(self, person_id: str) -> str:
         """The canonical person id — `Persons.subject_id_for`'s selected-
