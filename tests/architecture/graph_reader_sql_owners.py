@@ -17,13 +17,15 @@ ENGINE_SQL_OWNERS = (
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations.dated"),
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations.plans_without_day"),
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations.on_day"),
-       ("nora.memory.adapters.situation_ends", "SqlOpenSituations._said_again")}
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations._said_again"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.stored")}
     # The unit's open matters: what a reflection pass is told of by name, and which of them a new
     # one may be. Both read only what reads may see; a link or a part only ever keeps one back.
     | {("nora.memory.adapters.matters", "open_matters"),
        ("nora.memory.adapters.matters", "matters_like"),
        ("nora.memory.adapters.matters", "_hangs"),
        ("nora.memory.adapters.matters", "_parts"),
+       ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
@@ -117,8 +119,10 @@ ENGINE_SQL_OWNERS = (
             "settled_candidates",
             "deed_candidates",
             "open_anchor_ids",
-            # Whether an open matter goes on: a held one, or one with a newer part.
-            "_held",
+            # What hangs under an open matter, by every version of it, and whether one goes on:
+            # a wide filter, judged again over the rows the reader may see.
+            "ties",
+            "matter_at",
             "not_over",
             "deed_ids_serving",
             "stop_ids",

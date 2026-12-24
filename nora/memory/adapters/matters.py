@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
@@ -16,7 +16,12 @@ from nora.domain.lineage import split_room
 from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.query_engine_ranges import matter_at, not_over, recorded_room_kinds
+from nora.memory.adapters.query_engine_ranges import (
+    matter_at,
+    not_over,
+    recorded_room_kinds,
+    ties,
+)
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.app.matters import SAID_CHARS, MatterToJoin
 from nora.memory.domain.admission_ports import NewMatter
@@ -33,10 +38,10 @@ SUMMARY_CHARS = 160
 _C = CLAIM.c
 
 
-def _open(unit: str, at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
+def _open(unit: str, at: datetime, tied: sa.CTE) -> tuple[sa.ColumnElement[bool], ...]:
     return (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
-            _C.asserted_at <= at, matter_at(_C, at), visible_to_reads(CLAIM))
+            _C.asserted_at <= at, matter_at(_C, at, tied), visible_to_reads(CLAIM))
 
 
 def _named(title: str | None, summary: str | None, text: str) -> Named:
@@ -85,13 +90,14 @@ async def open_matters(
 ) -> Sequence[OpenMatter]:
     """Those that go on and hang under no other: the ones that end first, and then those without
     an end, the newest first."""
+    tied = ties(unit, at)
     # A part the reviser gave later than `at` is not told of in a read of that moment.
     known = sa.or_(_C.parts_checked_at.is_(None), _C.parts_checked_at <= at)
     rows = await conn.execute(sa.select(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
         sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
         _C.origin_room,
-    ).where(*_open(unit, at), not_over(_C, at), ~_hangs(at)).order_by(
+    ).where(*_open(unit, at, tied), not_over(_C, at, tied), ~_hangs(at)).order_by(
         _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id).limit(limit))
     return tuple(OpenMatter(row.id, row.sort, row.title, row.summary, _content_text(row.content),
                             row.valid_to, row.origin_room) for row in rows)
@@ -115,7 +121,8 @@ async def matters_like(
     rows = (await conn.execute(sa.select(
         _C.id, _C.title, _C.summary, _C.content, _C.valid_to, _hangs(at).label("hangs"),
     # One that nobody spoke of for long is no longer shown, but a new word takes it up again.
-    ).where(*held, matter_at(_C, at), sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
+    ).where(*held, matter_at(_C, at, ties(unit, at)),
+            sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
             ).order_by(_C.id))).all()
     words = {row.id: _named(row.title, row.summary, _content_text(row.content)) for row in rows}
     common = worn([words[row.id] for row in rows if not row.hangs])
@@ -140,7 +147,7 @@ class SqlMattersToJoin:
                 rows = (await conn.execute(sa.select(
                     _C.id, _C.sort, _C.title, _C.summary, _C.content, _C.valid_to,
                     _C.identities, _C.origin_room, _C.lineage,
-                ).where(*_open(unit, at), ~_hangs(at)).order_by(
+                ).where(*_open(unit, at, ties(unit, at)), ~_hangs(at)).order_by(
                     _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id))).all()
                 rooms = {row.id: _claim_rooms(row.origin_room, row.lineage) for row in rows}
                 parts = await _parts(conn, unit)
@@ -152,6 +159,22 @@ class SqlMattersToJoin:
                     frozenset(rooms[row.id]), direct.intersection(rooms[row.id]),
                     parts.get(row.id, 0),
                 ) for row in rows]
+        return found
+
+    async def still_hung(self, unit: str, links: Collection[str]) -> Mapping[str, Sequence[str]]:
+        """By each of these links, the live ones that say it now: itself, or the one that a later
+        version of the part took over."""
+        first, now, later = EDGE.alias("first").c, EDGE.alias("now").c, CLAIM.alias("later").c
+        part = sa.select(first.id.label("link"), first.src_id.label("id"), first.dst_id).where(
+            first.unit == unit, first.id.in_(links)).cte("part", recursive=True)
+        part = part.union(sa.select(part.c.link, later.id, part.c.dst_id).where(
+            later.unit == unit, later.replaces == part.c.id))
+        found: dict[str, list[str]] = {}
+        async with self._engine.connect() as conn:
+            for row in await conn.execute(sa.select(part.c.link, now.id).where(
+                now.unit == unit, now.src_id == part.c.id, now.dst_id == part.c.dst_id,
+                now.type == HANGS_BY, now.state == "live").order_by(now.id)):
+                found.setdefault(row.link, []).append(row.id)
         return found
 
 

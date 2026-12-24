@@ -8,7 +8,7 @@ import { Avatar, Avatars, nameOf, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import type { Event } from "../threads/event";
 import { ReadNotice } from "../threads/ReadNotice";
-import { calendar, dayLabel, dayOrClock, hourMinute, minuteOf } from "../time";
+import { calendar, dayLabel, dayOrClock, hourMinute, lastOf, minuteOf } from "../time";
 import { beginsAt, type Coming, type Week } from "./data";
 import { pickEvent, pickPlace, startOf } from "./moment";
 import { Block, EventMark, Head, PlaceMark } from "./parts";
@@ -18,13 +18,13 @@ export const titleOf = ({ title }: Pick<Event, "title">) => title ?? t("threads.
 /** "Tonight, 20:00", "Wednesday, 19:30", "Tuesday, in the morning", "Friday to Sunday", or the day alone while no more is known. */
 export function eventTime({ event, day }: Coming): string {
   // Once it has begun on an earlier day, only its end is still to come.
-  if (day < 0 && event.to) return t("span.until", { time: dayOrClock(event.to) });
+  if (day < 0 && event.to) return t("span.until", { time: dayOrClock(event.to, true) });
   const at = beginsAt({ event, day });
   const which = day ? dayLabel(startOf(day)) : t(event.from && minuteOf(at) >= 18 * 60 ? "event.tonight" : "circle.today");
-  const ends = event.to && Date.parse(event.to), later = !!ends && calendar.dateAt(ends) !== event.date;
+  const ends = event.to && Date.parse(event.to), later = !!ends && calendar.dateAt(lastOf(event.to!)) !== event.date;
   const time = event.from ? (ends && !later ? t("event.span", { from: hourMinute(at), to: hourMinute(ends) }) : hourMinute(at)) : event.part && t(`event.${event.part}`);
   const begins = time ? t("event.when", { day: which, time }) : which;
-  return later ? t("event.span", { from: begins, to: dayOrClock(event.to!) }) : begins;
+  return later ? t("event.span", { from: begins, to: dayOrClock(event.to!, true) }) : begins;
 }
 
 const either = inLanguage((l) => new Intl.ListFormat(l, { type: "disjunction" }));

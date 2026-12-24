@@ -69,6 +69,7 @@ from nora.memory.domain.threads import (
     is_open,
     is_open_intention,
     is_part,
+    is_past,
     is_situation,
     owed_at,
     parse_address,
@@ -263,6 +264,11 @@ class _Draft:
                      for place in (self.event.places if self.event else ())
                      if place.place_id is not None)
 
+    @property
+    def over(self) -> bool:
+        """Whether it is a matter that no longer goes on, by what the viewer may see alone."""
+        return is_situation(self.anchor) and is_past(self.anchor, self.kids, self.now, *self.parts)
+
     def event_key(self) -> EventKey:
         """Its place among the threads whose event has a time."""
         span = self.event.span() if self.event else None
@@ -330,7 +336,8 @@ class ThreadReads:
                 shape = await shape_of(read, walk, candidates, now)
             stands = shape.anchors if coming else shape.listed
             anchors = tuple(row for row in candidates if stands(row, now))
-            drafts = await _assemble(read, walk, anchors, now)
+            drafts = [draft for draft in await _assemble(read, walk, anchors, now)
+                      if not draft.over]
             if coming:
                 alone = each_once({d.anchor.graph_id: d.event for d in drafts}, anchors, shape, now)
                 drafts = [d for d in drafts if d.anchor.graph_id in alone
@@ -462,7 +469,7 @@ class ThreadReads:
             kind="intention" if anchor.kind == "intention" else "situation",
             text=text, state="open" if is_open(anchor) else "settled",
             reasoning=None if account else reasoning(anchor),
-            asserted_at=None if account else anchor.asserted_at,
+            asserted_at=None if account else _told(anchor),
             ending=ending(anchor), ended_at=None if is_open(anchor) else ended_at(anchor),
             items_since=draft.counts.get(anchor.graph_id),
             people=tuple({person.id: person for row in (anchor, *draft.parts)
@@ -741,12 +748,12 @@ async def _counts(
     """Items since each claim, one count per viewable room; a failed count fails the read."""
     by_room: dict[str, list[GraphRow]] = {}
     for row in rows:
-        if row.kind == "claim" and row.origin_room is not None and row.asserted_at is not None:
+        if row.kind == "claim" and row.origin_room is not None and _told(row) is not None:
             by_room.setdefault(row.origin_room, []).append(row)
     counts: dict[str, int | None] = {}
     for room, claims in by_room.items():
-        result = await read.items_since(room, tuple(c.asserted_at for c in claims
-                                                    if c.asserted_at is not None))
+        result = await read.items_since(room, tuple(
+            at for claim in claims if (at := _told(claim)) is not None))
         if result.status == "unavailable" and result.cause != "reading_room_unavailable":
             raise Unsettled
         if result.status == "partial":
@@ -758,7 +765,12 @@ async def _counts(
 
 def _changed(row: GraphRow) -> datetime | None:
     """When a row last changed; an ended intention shows its end, never when it was said."""
-    return ended_at(row) if _ended_intention(row) else row.asserted_at
+    return ended_at(row) if _ended_intention(row) else _told(row)
+
+
+def _told(row: GraphRow) -> datetime | None:
+    """When a row was written; a claim that was only dated later, when it was told."""
+    return said_at(row) if row.kind == "claim" else row.asserted_at
 
 
 def _at(row: GraphRow) -> datetime | None:

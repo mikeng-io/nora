@@ -102,7 +102,7 @@ SUBJECT_ROOM_KINDS = Site(
     "nora.memory.adapters.subject_claims", "_is_dm_origin", "6cba305067df34541f08",
 )
 _SUBJECTS = "nora.memory.adapters.subject_claims"
-SUBJECT_CLAIM_HEADS = Site(_SUBJECTS, "SqlSubjectClaims.read", "80b874ac4e8ed17fd075")
+SUBJECT_CLAIM_HEADS = Site(_SUBJECTS, "SqlSubjectClaims.read", "162f7f63adc3e3c3fee6")
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",

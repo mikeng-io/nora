@@ -125,11 +125,13 @@ class SqlSubjectClaims:
             readable_claims(viewer) if acting is None
             else actionable_claims(acting.kind, viewer)
         )
+        # What the operator only dated was still told when it was told.
+        told = sa.func.coalesce(CLAIM.c.occurred_at, CLAIM.c.asserted_at)
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             claims = (await conn.execute(sa.select(
                 CLAIM.c.id, CLAIM.c.part, CLAIM.c.content, CLAIM.c.reasoning,
-                CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
+                CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, told.label("asserted_at"),
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade, CLAIM.c.confidence,
                 CLAIM.c.valid_from, CLAIM.c.valid_to, CLAIM.c.sort,
                 CLAIM.c.title, CLAIM.c.summary, CLAIM.c.attribute, CLAIM.c.value,
@@ -137,7 +139,7 @@ class SqlSubjectClaims:
             ).select_from(rows.source).where(
                 CLAIM.c.unit == unit, rows.allowed,
                 *(() if acting is None else (CLAIM.c.id == acting.claim_id,)),
-            ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
+            ).order_by(told, CLAIM.c.id))).mappings().all()
         # Asked with the connection given back: the answer takes one of its own from this pool.
         visible = await self._visible(claims, viewer, viewer_rooms)
         if not visible or acting is not None:
@@ -219,8 +221,8 @@ class SqlSubjectClaims:
 async def _under(
     conn: AsyncConnection, unit: str, claims: Sequence[sa.RowMapping],
 ) -> dict[str, str]:
-    """The open matter among `claims` that each open situation of them hangs under, one step deep,
-    as in the list of threads."""
+    # The open matter among `claims` that each open situation of them hangs under, one step deep, as
+    # in the list of threads.
     now = await conn.scalar(sa.select(sa.func.now()))
     open_ones = {row["id"] for row in claims if row["part"] == DATED_PART and row["state"] == "live"
                  and row["sort"] in MATTERS and (row["valid_to"] is None or row["valid_to"] > now)}

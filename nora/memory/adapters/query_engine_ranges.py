@@ -207,40 +207,46 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
     ).order_by(c.id).limit(cap)
 
 
-def matter_at(claim: Any, at: datetime) -> sa.ColumnElement[bool]:
-    """`is_matter` in SQL, for a claim's columns."""
+#: Later than any time something was said.
+_HELD = sa.literal_column("'infinity'::timestamptz", sa.DateTime(timezone=True))
+
+
+def ties(unit: str, at: datetime) -> sa.CTE:
+    """What may keep a matter of the unit open: the times its parts were spoken of of late, and
+    `_HELD` for an open intention that rests on it. A link stays with the version it was made
+    to, so each is told of every later one too. Whoever may see them is not asked."""
+    e, part, i, later = EDGE.c, CLAIM.alias("part"), INTENTION.c, CLAIM.alias("later")
+    said = sa.func.coalesce(part.c.occurred_at, part.c.asserted_at)
+    parts = sa.select(e.dst_id.label("id"), said.label("said")).select_from(EDGE.join(
+        part, sa.and_(part.c.unit == e.unit, part.c.id == e.src_id),
+    )).where(e.unit == unit, e.type == "draws_on", e.state == "live",
+             part.c.part == "situation", part.c.state == "live", said > at - SILENT_FOR)
+    held = sa.select(e.dst_id, _HELD).select_from(EDGE.join(
+        INTENTION, sa.and_(i.unit == e.unit, i.id == e.src_id),
+    )).where(e.unit == unit, e.type == "rests_on", e.state == "live", i.state == "open")
+    first = sa.union(parts, held).subquery("tie")
+    tied = sa.select(first.c.id, first.c.said).cte("tied", recursive=True)
+    return tied.union(sa.select(later.c.id, tied.c.said).select_from(later.join(
+        tied, sa.and_(later.c.unit == unit, later.c.replaces == tied.c.id))))
+
+
+def matter_at(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
+    """`is_matter` in SQL, for a claim's columns and the unit's `ties`."""
     return sa.or_(claim.sort.in_(MATTERS), sa.and_(claim.sort.is_(None), sa.or_(
-        claim.valid_from > at, claim.valid_to > at, _held(claim))))
+        claim.valid_from > at, claim.valid_to > at,
+        sa.exists().where(tied.c.id == claim.id, tied.c.said == _HELD))))
 
 
-def _held(claim: Any) -> sa.ColumnElement[bool]:
-    e, i = EDGE.alias("held_edge"), INTENTION.alias("held_by")
-    return sa.exists(sa.select(1).select_from(e.join(
-        i, sa.and_(i.c.unit == e.c.unit, i.c.id == e.c.src_id),
-    )).where(
-        e.c.unit == claim.unit, e.c.dst_id == claim.id, e.c.type == "rests_on",
-        e.c.state == "live", i.c.state == "open",
-    ))
-
-
-def not_over(claim: Any, at: datetime) -> sa.ColumnElement[bool]:
+def not_over(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
     """Not `is_over` in SQL, for a matter's columns: a word of one of its parts counts for it."""
     day_over = sa.func.timezone(ZONE, sa.func.date_trunc(
         "day", sa.func.timezone(ZONE, claim.valid_from)) + timedelta(days=1))
     since = sa.func.greatest(at - SILENT_FOR, sa.case(
         (sa.and_(claim.sort == PLAN, day_over <= at), day_over)))
-    e, part = EDGE.alias("part_edge"), CLAIM.alias("part")
-    newer = sa.exists(sa.select(1).select_from(e.join(
-        part, sa.and_(part.c.unit == e.c.unit, part.c.id == e.c.src_id),
-    )).where(
-        e.c.unit == claim.unit, e.c.dst_id == claim.id, e.c.type == "draws_on",
-        e.c.state == "live", part.c.part == "situation", part.c.state == "live",
-        sa.func.coalesce(part.c.occurred_at, part.c.asserted_at) > since,
-    ))
     return sa.or_(claim.valid_to > at, sa.and_(claim.valid_to.is_(None), sa.or_(
         claim.sort.is_(None), claim.sort.not_in(AHEAD),
         sa.func.coalesce(claim.occurred_at, claim.asserted_at) > since,
-        _held(claim), newer)))
+        sa.exists().where(tied.c.id == claim.id, tied.c.said > since))))
 
 
 async def open_anchor_ids(
@@ -249,8 +255,9 @@ async def open_anchor_ids(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """A unit's open intentions and its matters not closed at `at` that a member could be
     shown: from `rooms`, or `roomless`, never internal. By id, each kind capped on its own.
-    `with_event` leaves only those that say when they take place, before the cap."""
-    i, c = INTENTION.c, CLAIM.c
+    `with_event` leaves only those that say when they take place, before the cap. A matter may be
+    kept by what the member may not see, so who reads them asks again of what they may."""
+    i, c, tied = INTENTION.c, CLAIM.c, ties(unit, at)
     no_room = sa.true() if roomless else sa.false()
     shown = ("external", "location")
     intentions = sa.select(i.id).where(
@@ -259,7 +266,7 @@ async def open_anchor_ids(
     ).order_by(i.id)
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        matter_at(c, at), not_over(c, at),
+        matter_at(c, at, tied), not_over(c, at, tied),
         (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
     if with_event:

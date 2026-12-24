@@ -8,11 +8,14 @@ from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
+from nora.app import end_situations_cli
 from nora.app.date_plans_cli import apply
 from nora.domain.api import ReadOutcome
 from nora.domain.prompt import HKT
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.memory import wire
+from nora.memory.adapters.graph_clock import _unpublished_expiry
 from nora.memory.adapters.threads_api import _to_item
 from tests.infra.test_graph_propose import about, claim_payload, propose, wake_scope
 from tests.infra.test_graph_threads import GROUP_KEY, ROOM, UNIT, A, B, _Graph, _reads
@@ -172,7 +175,8 @@ async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(
 async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_back(
     world, scenario, clean_pg_url, tmp_path, capsys,
 ):
-    dinner = await _plan(world, "claim:dinner", "Dinner", valid_to=_end(DAY))
+    told = datetime.now(UTC) - timedelta(days=60)
+    dinner = await _plan(world, "claim:dinner", "Dinner", valid_to=_end(DAY), asserted_at=told)
     await world.intention(ROOM, content="Book a table", rests_on=[dinner])
     await _plan(world, "claim:dated", "Release", valid_from=_start(DAY))
     await _plan(world, "claim:over", "Lunch", valid_to=_end(TODAY - timedelta(days=1)))
@@ -190,6 +194,10 @@ async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_ba
     assert "1 changed since, left as it is\n  1 written" in capsys.readouterr().out
     claims = await _claims(scenario)
     [dated] = [row for row in claims.values() if row["replaces"] == dinner]
+    assert dated["occurred_at"] == before["asserted_at"] == told, "it was told when it was told"
+    async with scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(CLAIM.c.id).where(
+            CLAIM.c.replaces == dinner, _unpublished_expiry())), "its end is still news"
     assert (dated["valid_from"], dated["valid_to"], dated["part_of_day"]) == (
         _start(DAY), _end(DAY), "evening")
     kept = ("content", "title", "sort", "reasoning", "confidence", "exposure", "origin_room",
@@ -204,3 +212,34 @@ async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_ba
     [again] = [r for r in (await _claims(scenario)).values() if r["replaces"] == dated["id"]]
     assert (again["valid_from"], again["valid_to"], again["part_of_day"]) == (
         None, _end(DAY), None)
+    assert again["occurred_at"] == told
+
+    # Cut short between its note and its write, or taken back: applied again, it is written.
+    note = tmp_path / "days.applied.json"
+    note.write_text(note.read_text() + json.dumps(
+        {"unit": UNIT, "id": "claim:never-written", "was": dinner}) + "\n")
+    assert await apply(clean_pg_url, scenario.policy, plan, back=False) == 0
+    [last] = [r for r in (await _claims(scenario)).values() if r["replaces"] == again["id"]]
+    assert (last["valid_from"], last["occurred_at"]) == (_start(DAY), told)
+
+
+async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as_old_as_it_was(
+    world, scenario, clean_pg_url, tmp_path,
+):
+    told = datetime.now(UTC) - timedelta(days=60)
+    question = await _plan(world, "claim:soup", "Which soup", sort="question", asserted_at=told,
+                           identities=[A])
+    going = await _plan(world, "claim:move", "The move", sort="ongoing", asserted_at=told,
+                        identities=[A])
+    plan = tmp_path / "ends.json"
+    plan.write_text(json.dumps({"ends": [{"unit": UNIT, "id": key, "why": "its day has passed",
+        "valid_to": (told + timedelta(days=1)).isoformat()} for key in (question, going)]}))
+    for back in (False, True):
+        assert await end_situations_cli.apply(clean_pg_url, scenario.policy, plan, back=back) == 0
+    [thread] = await _threads(world)
+    assert (thread.title, thread.asserted_at, thread.changed_at) == ("The move", told, told)
+    claims = await wire.subject_claims(scenario.engine, access=IdentityAccess(
+        file_persons=scenario.persons, file_policy=scenario.policy)).read(
+        unit=UNIT, viewer=A, viewer_rooms=frozenset({("signal", ROOM)}))
+    assert {(claim["title"], claim["asserted_at"]) for claim in claims} == {
+        ("Which soup", told), ("The move", told)}
