@@ -114,12 +114,10 @@ class PassAssembler:
         }
 
     async def still_visible(
-        self, ids: Iterable[str], scope: PassScope, room: ReadingRoom, now: datetime,
+        self, ids: Iterable[str], scope: PassScope, now: datetime,
     ) -> bool:
-        """Whether `room`, the one of `scope` as it is now, may be shown all of these rows that
-        the pass could be shown."""
-        return await self._anchors.still_visible(
-            tuple(sorted(ids)), scope.unit, scope.room, room, now)
+        """Whether the room of `scope` may be shown each of these rows, or nobody may any more."""
+        return await self._anchors.still_visible(tuple(sorted(ids)), scope.unit, scope.room, now)
 
     async def assemble(
         self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],

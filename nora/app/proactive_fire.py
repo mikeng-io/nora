@@ -97,7 +97,7 @@ class FireAssembler(Protocol):
     ) -> _PassView: ...
 
     async def still_visible(
-        self, ids: Iterable[str], scope: PassScope, room: ReadingRoom, now: datetime,
+        self, ids: Iterable[str], scope: PassScope, now: datetime,
     ) -> bool: ...
 
 
@@ -449,7 +449,7 @@ class ProactiveFire:
             if not live.available or not shown or (joined and room.asked > asked):
                 return False
             return await self._assembler.still_visible(
-                shown, scope, replace(scope.room, live=live), self._clock(),
+                shown, replace(scope, room=replace(scope.room, live=live)), self._clock(),
             )
         except Exception as error:  # noqa: BLE001 - a look that fails lets nothing out
             log.error("Room look before a proactive send failed (%s)", type(error).__name__)
