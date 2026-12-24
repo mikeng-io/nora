@@ -209,8 +209,8 @@ class DoorParts:
     apps: tuple[App, ...] = ()
     #: What people send in (`nora.media`'s `DoorUploads`).
     uploads: Any = None
-    #: The gallery, given the portal's member access.
-    gallery: Callable[[Any], Any] | None = None
+    #: The gallery, given the portal's member access and the reads of a direct line's files.
+    gallery: Callable[[Any, LineFileReads], Any] | None = None
     #: The files people sent, given the same and the reads of a direct line's files.
     attachments: Callable[[Any, LineFileReads], Any] | None = None
     #: Whether the change stream is served.
@@ -511,9 +511,9 @@ def public_door(parts: DoorParts) -> web.Application:
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
     viewer_access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-    gallery = None if parts.gallery is None else parts.gallery(viewer_access)
     line_files = LineFileReads(access=access, primary_unit=unit, rows=parts.transcript,
                                screen=parts.screen, blobs=parts.shared.blobs)
+    gallery = None if parts.gallery is None else parts.gallery(viewer_access, line_files)
     attachments = parts.attachments and parts.attachments(viewer_access, line_files)
     label = functools.partial(room_label, parts.policy)
     own_room = functools.partial(primary_room, parts.policy)

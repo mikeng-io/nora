@@ -15,6 +15,7 @@ from nora.domain.api import OperationAnswer, OperationOutcome, Read, ReadOutcome
 from nora.media.app.gallery import GalleryReads, PostAuthority, Unsettled, now_utc, posters
 from nora.media.app.marks import MarkReads, UnitReferences, by_person, faces_in, looked_at
 from nora.media.app.one_look import OneLook
+from nora.media.app.whole_gallery import WholeGallery
 from nora.media.domain.face_operations import (
     FaceCommitUncertainError,
     FaceOperation,
@@ -203,6 +204,6 @@ class OwnFaces:
 class Gallery:
     """What the public door reads of the gallery, and what a person may say of their own face."""
 
-    reads: GalleryReads
+    reads: GalleryReads | WholeGallery
     marks: MarkReads
     own: OwnFaces

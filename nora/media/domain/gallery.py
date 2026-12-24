@@ -124,6 +124,10 @@ class PostMedium:
     reading: str | None = None
 
     @property
+    def place(self) -> GalleryPlace:
+        return GalleryPlace(self.unit, self.shared_at, self.key)
+
+    @property
     def is_video(self) -> bool:
         return self.media_type.startswith("video/")
 

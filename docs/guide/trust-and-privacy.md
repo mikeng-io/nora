@@ -60,6 +60,9 @@ Your private conversation with Nora belongs to her home circle, and is yours.
 - **A photo you send her in the portal is kept as you took it, for you alone.** She works
   with a copy without what your camera wrote into it, such as the place. A video keeps
   what the camera wrote, so whoever she passes it on to could read where it was taken.
+- **Whoever may view a chat in the portal finds the pictures and files sent there**, those from
+  before they joined too. What was sent to vanish is left out, wherever the app says so, and a
+  shared chat's video is shown only as a still, because the file may say where it was filmed.
 
 ## Notices on your devices
 
