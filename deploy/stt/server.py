@@ -101,8 +101,9 @@ def _load_transformers(cfg: dict[str, Any]):
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 
+    # Unset, `use_kernels` downloads compute code from the Hub and runs it.
     model = AutoModelForSpeechSeq2Seq.from_pretrained(
-        cfg["model"], dtype=torch.float32, low_cpu_mem_usage=True,
+        cfg["model"], dtype=torch.float32, low_cpu_mem_usage=True, use_kernels=False,
     )
     processor = AutoProcessor.from_pretrained(cfg["model"])
     return pipeline(
