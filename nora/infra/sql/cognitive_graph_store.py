@@ -67,7 +67,9 @@ _CONTENT: dict[sa.Table, tuple[str, ...]] = {
     ENTITY: (
         "name", "aliases", "pointer_kind", "pointer_ref", "source_ref_kind", "source_ref_value",
     ),
-    CLAIM: ("content", "prediction", "window_end", "grade"),
+    CLAIM: (
+        "content", "prediction", "window_end", "grade", "short_name", "attribute", "value",
+    ),
     INTENTION: (
         "content",
         "done_when_form",

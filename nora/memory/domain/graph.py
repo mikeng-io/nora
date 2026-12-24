@@ -31,6 +31,11 @@ Reasoning = Literal["told", "deduced", "induced", "abduced"]
 Confidence = Literal["low", "medium", "high"]
 
 ClaimPart = Literal["fact", "trait", "guess", "lesson", "situation", "grade", "skill", "sighting"]
+#: Which attribute a fact states, for a person's profile to stand it under.
+ClaimAttribute = Literal[
+    "home", "work", "education", "birthday", "languages", "relationship", "nickname", "owns",
+    "diet", "request", "other",
+]
 Grade = Literal["confirmed", "refuted", "expired", "holds", "weakened"]
 PointerKind = Literal["identity", "room", "unit", "nora", "source"]
 

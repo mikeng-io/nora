@@ -100,9 +100,6 @@ _EXCUSES = {
 SUBJECT_ROOM_KINDS = Site(
     "nora.memory.adapters.subject_claims", "_is_dm_origin", "6cba305067df34541f08",
 )
-SUBJECT_CLAIM_HEADS = Site(
-    "nora.memory.adapters.subject_claims", "SqlSubjectClaims.read", "80b874ac4e8ed17fd075",
-)
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
@@ -520,10 +517,6 @@ def _guarded_replacements(
                 # Room kinds are read for the unit, no longer joined to each claim.
                 assert old_guard == new_guard == "guarded"
                 assert old_tables == new_tables | {"claim"}
-            elif new == SUBJECT_CLAIM_HEADS:
-                # A forget may take a claim only its actor's own live dispute hid.
-                assert old_guard == new_guard == "guarded"
-                assert new_tables == old_tables | {"dispute", "registry"}
             else:
                 assert old_tables == new_tables | DROPPED_TABLES.get(new, set()), (old, new)
             if new_guard == "excused":

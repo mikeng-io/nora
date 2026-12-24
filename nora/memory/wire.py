@@ -22,6 +22,7 @@ from nora.infra.sql.rollups import SqlRollupStore
 from nora.memory.adapters.act_store import HoldRoom, SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
+from nora.memory.adapters.claim_naming import SqlUnnamedClaims as SqlUnnamedClaims
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.cutover_import import import_graph as import_graph
@@ -100,6 +101,8 @@ from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.asked_about import AskedAboutRows
+from nora.memory.app.claim_naming import name_claims as name_claims
+from nora.memory.app.claim_naming import render_naming as render_naming
 from nora.memory.app.condition_matcher import DeliveryAudiences
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.events import IntentionEvents, PlaceNames

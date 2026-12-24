@@ -432,6 +432,20 @@ async def test_each_row_a_thread_reaches_is_judged_on_its_own(world, scenario):
     assert sorted(row.text for row in thread.rests_on) == ["Group says hi", "own fact"]
 
 
+async def test_a_situation_says_what_it_is_called_and_when_it_holds(world, scenario):
+    ends = datetime.now(UTC) + timedelta(days=3)
+    shown = {"origin_room": GROUP_KEY, "part": "situation", "exposure": "external"}
+    await scenario.claim("claim:named", **shown, content={"text": "A long careful note"},
+                         short_name="Trip in May", valid_from=AT, valid_to=ends)
+    await scenario.claim("claim:withheld", **shown, content={"text": f"Holds {CANARY}"},
+                         short_name="A name of what is withheld")
+    await world.intention(ROOM, content="Plan the party")
+    page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
+    glance = {t.text: (t.short_name, t.since, t.until) for t in map(_to_item, page.items)}
+    assert glance == {"A long careful note": ("Trip in May", AT, ends),
+                      None: (None, None, None), "Plan the party": (None, None, None)}
+
+
 async def test_a_settled_anchor_leaves_the_list_and_reads_settled(world, scenario):
     said = await world.message("msg-concert", "Concert last night")
     concert = await world.situation("Concert last night", ROOM, (said,))

@@ -68,6 +68,7 @@ from nora.memory.domain.threads import (
     waits_on,
     was_anchor,
 )
+from nora.memory.domain.time_trigger import aware_instant
 
 _SOURCE = "graph.threads"
 _ORDER = "owed_at,waits_on_viewer desc,changed_at desc,id"
@@ -188,6 +189,10 @@ class ShownThread:
     #: Whom an intention is owed to: a person's id or `nora`.
     owed_to: str | None
     event: ShownEvent | None = None
+    #: What a situation is called, and the span it holds in; an intention says when in its event.
+    short_name: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -413,12 +418,14 @@ class ThreadReads:
         # An ended intention's header is its account alone: sentence, people, ending, time.
         account = anchor.kind == "intention" and not is_open(anchor)
         rests = draft.rests if detail else ()
+        text = self._text(anchor)
+        since, until, called = _glance(anchor)
         return ShownThread(
             id=draft.key.address, unit=draft.unit, anchor=anchor.graph_id,
             room=self._guard.room(anchor.origin_room, draft.rooms, self._room_label,
                                   self._primary_room),
             kind="intention" if anchor.kind == "intention" else "situation",
-            text=self._text(anchor), state="open" if is_open(anchor) else "settled",
+            text=text, state="open" if is_open(anchor) else "settled",
             reasoning=None if account else reasoning(anchor),
             asserted_at=None if account else anchor.asserted_at,
             ending=ending(anchor), ended_at=None if is_open(anchor) else ended_at(anchor),
@@ -439,6 +446,8 @@ class ThreadReads:
             stoppable=draft.stoppable, stopped=draft.stopped,
             key=draft.key, owed_to=owed_to(anchor, people),
             event=self._event(draft, people, places),
+            short_name=self._guard.safe_text(called) if called and text else None,
+            since=since, until=until,
         )
 
     def _text(self, row: GraphRow) -> str | None:
@@ -561,6 +570,16 @@ def _event_of(row: GraphRow, walk: Walk) -> Event | None:
         log.warning("%s: the event of %s cannot be read", _SOURCE, row.graph_id)
         walk.complete = False
         return None
+
+
+def _glance(row: GraphRow) -> tuple[datetime | None, datetime | None, str | None]:
+    """The span a claim holds in and what it is called; nothing of an intention."""
+    if row.kind != "claim":
+        return None, None, None
+    image = row.image or {}
+    name = image.get("short_name")
+    return (aware_instant(image.get("valid_from")), aware_instant(image.get("valid_to")),
+            name if isinstance(name, str) else None)
 
 
 def _lies_in(

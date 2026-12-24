@@ -33,6 +33,7 @@ from nora.memory.app.subject_claims import (
     TextScreen,
     ViewerAccess,
 )
+from nora.memory.domain.graph import ClaimAttribute, Confidence
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 T = TypeVar("T")
@@ -75,12 +76,20 @@ class ClaimItem(BaseModel):
     unit: str
     part: ClaimPart
     text: str | None = None
+    short_name: str | None = Field(None, description=(
+        "What it is called, in a few words; null while it has no such name."))
+    attribute: ClaimAttribute | None = Field(None, description=(
+        "Which attribute a fact states; null for any other claim and while it is not said."))
+    value: str | None = Field(None, description="The value of `attribute`; null without one.")
     state: ClaimState
     reasoning: ClaimReasoning | None = None
+    confidence: Confidence | None = Field(None, description="How sure Nora is.")
     asserted_at: datetime
     prediction: str | None = None
-    #: When what a guess expects should have happened by.
-    until: datetime | None = None
+    since: datetime | None = Field(None, description="When it begins to hold; null when not said.")
+    until: datetime | None = Field(None, description=(
+        "When it stops holding, or by when what a guess expects should have happened; null when "
+        "not said."))
     verdict: ClaimVerdict | None = None
     disputed_at: datetime | None = None
     room: RoomRef | None = None
@@ -102,11 +111,16 @@ def _to_item(shown: ShownClaim) -> ClaimItem:
         unit=shown.unit,
         part=shown.part,
         text=shown.text,
+        short_name=shown.short_name,
+        attribute=shown.attribute,
+        value=shown.value,
         state=shown.state,
         reasoning=shown.reasoning,
+        confidence=shown.confidence,
         asserted_at=shown.asserted_at,
         prediction=shown.prediction,
-        until=shown.window_end,
+        since=shown.since,
+        until=shown.until,
         verdict=shown.verdict,
         disputed_at=shown.disputed_at,
         room=room_ref(shown.room),

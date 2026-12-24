@@ -222,6 +222,9 @@ CLAIM = sa.Table(
     sa.Column("prediction", sa.Text),
     sa.Column("window_end", sa.DateTime(timezone=True)),
     sa.Column("grade", sa.Text),
+    sa.Column("short_name", sa.Text),
+    sa.Column("attribute", sa.Text),
+    sa.Column("value", sa.Text),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
     sa.CheckConstraint(
         "part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade', 'skill', 'sighting')",
@@ -239,6 +242,12 @@ CLAIM = sa.Table(
         "CASE WHEN part = 'grade' AND state <> 'tombstoned' THEN grade IS NOT NULL AND grade IN "
         "('confirmed', 'refuted', 'expired', 'holds', 'weakened') ELSE grade IS NULL END",
         name="ck_claim_grade"),
+    sa.CheckConstraint(
+        "attribute IS NULL OR (part = 'fact' AND attribute IN ('home', 'work', 'education', "
+        "'birthday', 'languages', 'relationship', 'nickname', 'owns', 'diet', 'request', "
+        "'other'))",
+        name="ck_claim_attribute"),
+    sa.CheckConstraint("(attribute IS NULL) = (value IS NULL)", name="ck_claim_value"),
 )
 
 INTENTION = sa.Table(

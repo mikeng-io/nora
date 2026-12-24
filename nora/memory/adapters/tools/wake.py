@@ -88,6 +88,23 @@ _INSTANT_FIELDS = frozenset(
 )
 
 
+#: What people read of a claim at a glance, written beside its content.
+_LABEL_FIELDS = {
+    "short_name": (
+        "What people see this claim called: a few words a person would say, in the language of "
+        "content. No clock times, evidence or doubt. Send it with a fact, trait, guess or "
+        "situation."
+    ),
+    "attribute": (
+        "For a fact: which attribute it states, with its value. Use request for what a person "
+        "asks of you about themselves, and other when nothing else fits."
+    ),
+    "value": (
+        "The attribute's value alone, in a few words that are true of everyone the fact is about."
+    ),
+}
+
+
 def _describe_inputs(name: str, schema: dict) -> None:
     """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
@@ -95,6 +112,8 @@ def _describe_inputs(name: str, schema: dict) -> None:
         for field_name, field in owner.get("properties", {}).items():
             if field_name in _INSTANT_FIELDS:
                 field.setdefault("description", _INSTANT)
+            if name == "graph_propose" and field_name in _LABEL_FIELDS:
+                field["description"] = _LABEL_FIELDS[field_name]
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "

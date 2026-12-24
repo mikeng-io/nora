@@ -183,6 +183,11 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
+    #: What a person reads of it at a glance. A revision without one has none: the name of the
+    #: note it replaces is not its own.
+    short_name: str | None = None
+    attribute: str | None = None
+    value: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -160,6 +160,12 @@ class ThreadItem(BaseModel):
     room: RoomRef | None = None
     kind: ThreadKind
     text: str | None = None
+    short_name: str | None = Field(None, description=(
+        "What a situation is called, in a few words; null while it has no such name, and for an "
+        "intention."))
+    since: datetime | None = Field(None, description=(
+        "When a situation begins, as Nora was told; an intention says when in its `event`."))
+    until: datetime | None = Field(None, description="When a situation ends; null when not said.")
     state: ThreadState
     reasoning: str | None = None
     asserted_at: datetime | None = None
@@ -209,6 +215,7 @@ def _header(shown: ShownThread) -> dict[str, Any]:
         "id": shown.id, "unit": shown.unit, "anchor": shown.anchor,
         "room": room_ref(shown.room),
         "kind": shown.kind, "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
+        "short_name": shown.short_name, "since": shown.since, "until": shown.until,
         "asserted_at": shown.asserted_at, "items_since": shown.items_since,
         "people": [person_ref(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,

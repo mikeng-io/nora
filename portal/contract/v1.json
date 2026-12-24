@@ -454,6 +454,50 @@
       "title": "Asserted At",
       "type": "string"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "enum": [
+         "home",
+         "work",
+         "education",
+         "birthday",
+         "languages",
+         "relationship",
+         "nickname",
+         "owns",
+         "diet",
+         "request",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute a fact states; null for any other claim and while it is not said.",
+      "title": "Attribute"
+     },
+     "confidence": {
+      "anyOf": [
+       {
+        "enum": [
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How sure Nora is.",
+      "title": "Confidence"
+     },
      "disputed_at": {
       "anyOf": [
        {
@@ -526,6 +570,33 @@
       ],
       "default": null
      },
+     "short_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it is called, in a few words; null while it has no such name.",
+      "title": "Short Name"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it begins to hold; null when not said.",
+      "title": "Since"
+     },
      "sources": {
       "items": {
        "$ref": "#/components/schemas/ClaimSource"
@@ -569,7 +640,21 @@
        }
       ],
       "default": null,
+      "description": "When it stops holding, or by when what a guess expects should have happened; null when not said.",
       "title": "Until"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The value of `attribute`; null without one.",
+      "title": "Value"
      },
      "verdict": {
       "anyOf": [
@@ -8128,6 +8213,33 @@
       ],
       "default": null
      },
+     "short_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no such name, and for an intention.",
+      "title": "Short Name"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
+      "title": "Since"
+     },
      "state": {
       "enum": [
        "open",
@@ -8159,6 +8271,20 @@
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation ends; null when not said.",
+      "title": "Until"
      }
     },
     "required": [
@@ -8425,6 +8551,33 @@
       ],
       "default": null
      },
+     "short_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no such name, and for an intention.",
+      "title": "Short Name"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
+      "title": "Since"
+     },
      "state": {
       "enum": [
        "open",
@@ -8456,6 +8609,20 @@
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation ends; null when not said.",
+      "title": "Until"
      }
     },
     "required": [
