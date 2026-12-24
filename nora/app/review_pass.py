@@ -15,6 +15,7 @@ from nora.agent.surface import deferred_surface
 from nora.app.cognition_agent_runner import CognitionAgentRunner
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
 from nora.domain.lineage import room_key
+from nora.domain.stimuli import LIMIT_STOP_REASONS
 from nora.instructions.dreamer import DreamerInstructions
 from nora.language.catalogue_render import render_tool_catalogue
 from nora.memory import (
@@ -23,6 +24,7 @@ from nora.memory import (
     AdmissionResult,
     AssembledPass,
     CreateClaim,
+    GradeCheck,
     PassContext,
     PassName,
     PassScope,
@@ -73,8 +75,7 @@ class ReviewAssembler(Protocol):
 class ReviewSurface(Protocol):
     def bind(
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
-        stage: Callable[[list[Proposal | Refusal], set[str]],
-                        Awaitable[list[Refusal | Unavailable | None]]],
+        stage: Callable[[list[Proposal | Refusal], set[str]], Awaitable[list[GradeCheck]]],
     ) -> list[Any]: ...
 
 
@@ -108,7 +109,7 @@ class _Held:
 
 
 class _GradeBatch:
-    """The grades admission would store now, one per due row. A refusal keeps the others."""
+    """The grades admission would store now: each due row's last proposal, unless refused."""
 
     def __init__(
         self, due: tuple[_Due, ...], admission: ReviewAdmission, context: PassContext,
@@ -116,16 +117,41 @@ class _GradeBatch:
         self.due = dict(due)
         self.grades: dict[str, CreateClaim] = {}
         self._admission, self._context = admission, context
+        # Tool calls of one turn run together, and each is told what became of the others' grades.
+        self._one_call = asyncio.Lock()
 
     async def stage(
         self, proposals: list[Proposal | Refusal], shown: set[str],
-    ) -> list[Refusal | Unavailable | None]:
-        return [await self._stage(proposal, shown) for proposal in proposals]
+    ) -> list[GradeCheck]:
+        async with self._one_call:
+            return await self._stage_call(proposals, shown)
+
+    async def _stage_call(
+        self, proposals: list[Proposal | Refusal], shown: set[str],
+    ) -> list[GradeCheck]:
+        tried = []
+        for proposal in proposals:
+            held = set(self.grades)
+            problem = await self._stage(proposal, shown)
+            tried.append((proposal, problem, held - self.grades.keys()))
+        # Only the end of the call says which of its grades are kept.
+        checks = []
+        for proposal, problem, lost in tried:
+            if problem is not None or not isinstance(proposal, CreateClaim):
+                checks.append(GradeCheck(problem, dropped=not lost <= self.grades.keys()))
+                continue
+            kept = self.grades.get(grade_target(proposal) or "")
+            checks.append(GradeCheck(
+                dropped=kept is None, replaced=kept is not None and kept.id != proposal.id,
+            ))
+        return checks
 
     async def _stage(
         self, proposal: Proposal | Refusal, shown: set[str],
     ) -> Refusal | Unavailable | None:
         if isinstance(proposal, Refusal):
+            # It names no row, and a run has one: the judge no longer stands by what it staged.
+            self.grades.clear()
             return proposal
         target = grade_target(proposal) if isinstance(proposal, CreateClaim) else None
         if not isinstance(proposal, CreateClaim) or target is None or target not in self.due:
@@ -134,6 +160,8 @@ class _GradeBatch:
         outcome = await self._admission.check_grade(grade, self._context, shown)
         if outcome is None:
             self.grades[target] = grade
+        else:
+            self.grades.pop(target, None)
         return outcome
 
 
@@ -212,13 +240,13 @@ class ReviewPass:
             opens = max(opens, previous.retry_at)
         return max(opens, now)
 
-    def _hold(self, unit: str, rows: Iterable[_Due], started: datetime) -> None:
+    def _hold(self, unit: str, rows: Iterable[_Due], since: datetime) -> None:
         """Double each row's wait per attempt. A graded row leaves the due set, and its hold."""
         held = self._held.setdefault(unit, {})
         for row in rows:
             attempts = held[row].attempts + 1 if row in held else 1
             wait = min(REVIEW_RETRY_SECONDS * 2 ** min(attempts - 1, 16), REVIEW_RETRY_MAX_SECONDS)
-            held[row] = _Held(attempts, started + timedelta(seconds=wait))
+            held[row] = _Held(attempts, since + timedelta(seconds=wait))
 
     async def _tick(self, unit: str, now: datetime) -> None:
         try:
@@ -304,6 +332,13 @@ class ReviewPass:
             }):
                 with act_event("review-prefill", ActAuthority(unit)) as prefill:
                     assembled = await self._assembler.assemble("review", data, (), scope, now)
+                if assembled.review_next is not None and (
+                    assembled.status == "unavailable" or not assembled.review_due
+                ):
+                    # Only the row this run chose waits, so it never keeps the others from theirs.
+                    self._cursors[key] = assembled.review_next
+                    chosen = assembled.review_next.target[1]
+                    self._hold(unit, (row for row in due if row[0] == chosen), self._clock())
                 if assembled.status == "unavailable":
                     annotate(**{"nora.outcome": "unavailable"})
                     self._record_review("unavailable")
@@ -313,24 +348,24 @@ class ReviewPass:
                     annotate(**{"nora.outcome": "nothing_found"})
                     return False
                 if not assembled.review_due:
-                    self._cursors[key] = assembled.review_next
                     annotate(**{"nora.outcome": "nothing_found"})
                     return False
                 # Replace only the revisions the judge can see on this page.
                 revisions = dict(due)
                 revisions.update(assembled.review_due)
                 reviewed = frozenset(revisions.items())
-                started = self._clock()
                 self._cursors[key] = assembled.review_next
                 outcome = "failed"
                 try:
-                    self._attempts[unit] = _UnitAttempt(
-                        room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
-                    )
-                    self._hold(unit, assembled.review_due, started)
                     if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
                         outcome = "closed"
                 finally:
+                    # Both waits count from the end, so a long run does not use up its own pause.
+                    ended = self._clock()
+                    self._attempts[unit] = _UnitAttempt(
+                        room, reviewed, ended + timedelta(seconds=REVIEW_RETRY_SECONDS),
+                    )
+                    self._hold(unit, assembled.review_due, ended)
                     annotate(**{"nora.outcome": outcome})
                     self._record_review(outcome, monotonic() - t0)
                 return True
@@ -378,7 +413,9 @@ class ReviewPass:
                 trace_attributes={"review.unit": scope.unit, "review.pass_id": context.pass_id},
             )
             shown = pass_shown()
-            if result.stop_reason != "end_turn" or not batch.grades or not shown:
+            # Each staged grade was checked alone, so running out of room keeps the finished ones.
+            finished = result.stop_reason in ("end_turn", *LIMIT_STOP_REASONS)
+            if not finished or not batch.grades or not shown:
                 return False
             admitted = await self._admission.admit(batch.grades.values(), context, shown)
             for outcome in admitted.outcomes:

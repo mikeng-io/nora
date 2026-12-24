@@ -37,6 +37,15 @@ class Unavailable:
 
 
 @dataclass(frozen=True, slots=True)
+class GradeCheck:
+    """What became of one proposed grade by the end of the call that proposed it."""
+
+    problem: Refusal | Unavailable | None = None  # None: admission would store it.
+    replaced: bool = False  # A later grade in the call was kept in its place.
+    dropped: bool = False  # A problem in the call dropped the row's grade, and none is kept now.
+
+
+@dataclass(frozen=True, slots=True)
 class AdmissionResult:
     outcomes: tuple[Stored | Refusal | Unavailable, ...]
     revisions: tuple[Stored, ...]

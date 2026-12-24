@@ -48,6 +48,7 @@ from nora.memory.domain.admission_ports import AdmissionResult as AdmissionResul
 from nora.memory.domain.admission_ports import (
     AdmissionUnavailableError as AdmissionUnavailableError,
 )
+from nora.memory.domain.admission_ports import GradeCheck as GradeCheck
 from nora.memory.domain.admission_ports import RoomSlots as RoomSlots
 from nora.memory.domain.admission_ports import Unavailable as Unavailable
 from nora.memory.domain.admission_proposals import CloseIntention as CloseIntention

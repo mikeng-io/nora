@@ -13,7 +13,6 @@ from nora.memory.adapters.query_engine_review import (
     lesson_evidence_ids,
 )
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import ReviewCursor, ReviewInput, ReviewTarget
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
 from nora.memory.domain.retrieval import RetrievalScope, RetrievalUnavailableError
@@ -21,6 +20,8 @@ from nora.memory.domain.retrieval import RetrievalScope, RetrievalUnavailableErr
 _STATES = ("live", "awaiting_weighing")
 # ponytail: show the lesson tally and at most three counted verdicts, contradictions first.
 _LESSON_VERDICT_CAP = 3
+# Shown three due guesses, most runs of the real judge ended with nothing saved; shown one, none.
+_DUE_ROWS_PER_RUN = 1
 
 
 class SqlReviewTargets:
@@ -102,8 +103,8 @@ async def review_anchors(
             *priority[row.graph_id],
         )
     )
-    page = declaration("review").bounds(now).rows // (2 + _LESSON_VERDICT_CAP)
-    return await _review_page(read, chosen[:page], priority, now, incomplete=len(keys) > cap)
+    page = chosen[:_DUE_ROWS_PER_RUN]
+    return await _review_page(read, page, priority, now, incomplete=len(keys) > cap)
 
 
 async def _review_page(
