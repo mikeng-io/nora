@@ -67,7 +67,7 @@ of several owners; a collection is never shared by two.
 | `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
-| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
+| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `setups`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
@@ -127,6 +127,11 @@ document](conventions.md#versions) holds each one's shape.
   It names no setting, host or version, and never says whether a credential is there. Ways to
   sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
+- *Setups* has one item, for [whoever looks after the primary
+  unit](../web/manage.md#this-nora) and nobody else: how each connection is, since when, and when
+  somebody last wrote there; the model used for each job; which optional parts are on; and the
+  version that runs. It is told from the settings and from what running Nora recorded. It names no
+  credential, address, number or account. To anybody else it reads as nothing found.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
   to the error service her own errors go to only where the operator switched that on, without who

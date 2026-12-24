@@ -15,7 +15,8 @@ import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { useNow } from "../now";
-import { Avatar, hue, nameOf, platformName } from "../shell/people";
+import { Avatar, hue, nameOf } from "../shell/people";
+import { RoomLine } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
@@ -106,10 +107,7 @@ export function PersonPage({ id }: { id: string }) {
                   {shared.map((r) => (
                     <li key={r.id}>
                       <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
-                        <div>
-                          <b>{r.name ?? t("room.unnamed")}</b>
-                          <div className="small soft">{platformName(r.platform)}</div>
-                        </div>
+                        <RoomLine room={r} />
                       </Link>
                     </li>
                   ))}

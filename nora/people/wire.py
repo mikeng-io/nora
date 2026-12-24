@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from nora.people.app.proofs import OwnProofs
     from nora.people.app.provider_sign_in import ProviderSignIn
     from nora.people.app.social_choice import SocialChoiceOperations
+    from nora.people.domain.member_lists import MemberListReads
     from nora.people.domain.proofs import ProofAuthority
     from nora.people.domain.recognition import LearnedErasure
     from nora.people.domain.sessions import (
@@ -271,12 +272,14 @@ class DoorPeople:
     reach: PeopleInReach
     looks: LookOperations
     audiences: Mapping[ChangeFeed, ChangeAudience]
+    member_lists: MemberListReads
 
 
 def door_people(
     engine: AsyncEngine, services: ManagedServices, *, room_label: RoomLabel,
 ) -> DoorPeople:
     """Built over the door's own engine, so no read waits for a running Nora."""
+    from nora.people.adapters.member_lists import SqlMemberLists
     from nora.people.adapters.people_in_reach import SqlPeopleInReach
     from nora.people.app.change_audiences import (
         ManagedChangeAudience,
@@ -295,7 +298,7 @@ def door_people(
         ChangeFeed.OWN: OwnChangeAudience(),
         ChangeFeed.MANAGED: ManagedChangeAudience(
             topology=services.topology, authority=services.authority),
-    })
+    }, SqlMemberLists(engine))
 
 
 def portal_links(
@@ -393,13 +396,14 @@ def own_proofs(
 def manage_people_routes(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     sessions: SessionAuthority, services: Mapping[str, frozenset[str]] | None,
+    member_lists: MemberListReads | None = None,
 ) -> list[CollectionRoute[Any]]:
     """Who is within a resource somebody manages, and what changed in who holds it."""
     from nora.people.adapters.management_people_api import access_changes_route, people_route
 
     return [
         people_route(topology=topology, authority=authority, reads=reads, sessions=sessions,
-                     services=services),
+                     services=services, member_lists=member_lists),
         access_changes_route(topology=topology, authority=authority, reads=reads,
                              services=services),
     ]

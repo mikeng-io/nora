@@ -45,12 +45,14 @@ from nora.app.composition_recognition import (
     recognition_erasers,
 )
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
-from nora.app.documents_service import primary_room, room_label
+from nora.app.documents_service import primary_room
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.page_visits_api import page_visits_route
 from nora.app.plugins import plugin_rail_lines
+from nora.app.room_names import RoomNames
+from nora.app.setup_api import Setup
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
@@ -87,6 +89,8 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_holds import SqlRoomHolds
+from nora.infra.sql.room_names import SqlRoomNames
+from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import OfferHolders, OfferReads, SqlOfferHolders
 from nora.obs.metrics import Metrics
@@ -167,6 +171,8 @@ class DoorParts:
 
     shared: SharedParts
     policy: Policy
+    #: What a room is called in every read, by the name its platform shows.
+    room_names: RoomNames
     sessions: KratosSessionAuthority
     kratos_public: KratosPublicClient
     #: Records a code's request and checks the code; None leaves both sign-in steps unavailable.
@@ -200,6 +206,8 @@ class DoorParts:
     #: None while notifications are off: then nobody needs to know who looks.
     looked_at: LookedAt | None
     installation: InstallationItem
+    #: How she is connected and what is on, for whoever looks after the primary unit.
+    setup: Setup
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -441,9 +449,10 @@ def _parts(
         content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
         canary=cfg.doctrine.canary)
 
+    names = RoomNames(policy, SqlRoomNames(engine))
     thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
-        shared=shared, policy=policy, sessions=sessions,
+        shared=shared, policy=policy, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in,
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
@@ -481,18 +490,16 @@ def _parts(
         social=wires["people"].own_choices(shared.managed),
         proofs=wires["people"].own_proofs(
             shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None, engine=engine),
-        recorded_health=recorded_health,
-        herself=Herself.from_config(cfg, doctrine),
+        recorded_health=recorded_health, herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
         looked_at=open_portals(cfg, engine),
         installation=installation_item(cfg), apps=cfg.api.named_apps(),
-        database_url=database_url,
-        portal_origin=cfg.api.public.portal_origin,
+        setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine)),
+        database_url=database_url, portal_origin=cfg.api.public.portal_origin,
         live_changes=cfg.api.public.live_changes,
         fresh_proof_seconds=ory.fresh_proof_seconds,
-        people=wires["people"].door_people(
-            engine, shared.managed, room_label=functools.partial(room_label, policy)),
+        people=wires["people"].door_people(engine, shared.managed, room_label=names),
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
@@ -510,8 +517,8 @@ def _parts(
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
         gallery=door_gallery(cfg, engine, shared, policy, registration, screen, thread_graph,
-                             functools.partial(_beside, cfg, database_url, owned=owned)),
-        attachments=door_attachments(engine, shared, policy, screen),
+                             functools.partial(_beside, cfg, database_url, owned=owned), names),
+        attachments=door_attachments(engine, shared, policy, screen, names),
         owned=tuple(owned),
     )
 
@@ -546,7 +553,7 @@ def public_door(parts: DoorParts) -> web.Application:
                                screen=parts.screen, blobs=parts.shared.blobs)
     gallery = None if parts.gallery is None else parts.gallery(viewer_access, line_files)
     attachments = parts.attachments and parts.attachments(viewer_access, line_files)
-    label = functools.partial(room_label, parts.policy)
+    label = parts.room_names
     own_room = functools.partial(primary_room, parts.policy)
     offers = OfferReads(
         graph=parts.thread_graph(viewer_access), bindings=managed.bindings,
@@ -556,7 +563,8 @@ def public_door(parts: DoorParts) -> web.Application:
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
-        room_label=label, primary_room=own_room, presence=parts.presence,
+        room_label=label, server_label=label.server, primary_room=own_room,
+        presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
@@ -566,7 +574,8 @@ def public_door(parts: DoorParts) -> web.Application:
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
-        installation=parts.installation, people=parts.people, notifications=parts.notifications,
+        installation=parts.installation, setup=parts.setup, people=parts.people,
+        notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer, drafts=parts.drafts, offers=offers,
     )

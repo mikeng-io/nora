@@ -67,6 +67,9 @@ reconciliation repairs missed events.
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
+- **Every room's list is read now and then**, also where nobody calls Nora: when she
+  starts and some times a day, one room after the other. What the platform
+  [calls the room](resources.md#what-a-room-is-called) comes with it.
 
 ## What each platform can report
 

@@ -12,7 +12,8 @@ import { parts, t } from "../i18n";
 import { nowMs } from "../now";
 import { useAct } from "../shell/act";
 import { Glaze } from "../shell/Glaze";
-import { Avatar, Avatars, hue, list, platformName, useNames } from "../shell/people";
+import { Avatar, Avatars, hue, list, useNames } from "../shell/people";
+import { RoomLine, useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { galleryOpen } from "../pictures/data";
@@ -218,7 +219,7 @@ function NotYet({ week }: { week: Week }) {
 
 /** What a place is and to whom, in a few words. */
 function usePlaceLine(): (p: MapPlace) => string {
-  const names = useNames();
+  const names = useNames(), roomName = useRoomName();
   const me = useMe()?.person.id;
   return (p) => {
     if (p.unit) {
@@ -226,7 +227,7 @@ function usePlaceLine(): (p: MapPlace) => string {
       return p.note ? t("place.savedWith", { names: by, note: p.note }) : t("place.savedBy", { names: by });
     }
     // Nobody saved a place that came with somebody's location, so it is told by the room that keeps it.
-    if (p.kind === "saved") return t("place.keptIn", { circle: p.room?.name ?? t("room.unnamed") });
+    if (p.kind === "saved") return t("place.keptIn", { circle: p.room ? roomName(p.room) : t("room.unnamed") });
     const others = p.people.filter((b) => b.id !== me);
     if (others.length === p.people.length) return t("place.homeOf", { names: names(others) });
     return others.length ? t("place.yourHomeWith", { names: names(others) }) : t("place.yourHome");
@@ -285,7 +286,7 @@ function Rooms() {
           {items.map((r) => (
             <li key={r.id}>
               <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-                <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
+                <RoomLine room={r} />
               </Link>
             </li>
           ))}
@@ -373,6 +374,7 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
 }
 
 function PlaceView({ place }: { place: MapPlace }) {
+  const roomName = useRoomName();
   const { day: turned, hidden } = view.use();
   // The record of a day never names a place that somebody saved for their group, so that nobody came there cannot be said.
   const lately = place.unit ? NO_DAYS : LATELY;
@@ -426,7 +428,7 @@ function PlaceView({ place }: { place: MapPlace }) {
           ))}
         </ul>
       </Block>}
-      <p className="small soft" style={{ marginTop: 24 }}>{place.unit ? t("place.seenByGroup", { group: group(place.unit) }) : t("place.seenBy", { circle: place.room?.name ?? t("room.unnamed") })}</p>
+      <p className="small soft" style={{ marginTop: 24 }}>{place.unit ? t("place.seenByGroup", { group: group(place.unit) }) : t("place.seenBy", { circle: place.room ? roomName(place.room) : t("room.unnamed") })}</p>
       {refers("place") && <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />

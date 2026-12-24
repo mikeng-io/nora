@@ -8,6 +8,8 @@ import re
 import subprocess
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +21,7 @@ from scripts.ci_images import image_for_ci
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "deploy/portal/Caddyfile"
+ISSUER_ROUTES = ROOT / "deploy/portal/issuer.caddy"
 RECIPE = ROOT / "deploy/portal/Dockerfile"
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -82,9 +85,9 @@ class _Answer(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"body": (first + rest).decode()}).encode())
 
 
-def released() -> dict:
+def released(section: str = "x-nora-portal") -> dict:
     """What a release adds for the web app, as docker-compose.yml describes it."""
-    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())["x-nora-portal"]
+    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())[section]
 
 
 @dataclass
@@ -123,7 +126,14 @@ class Portal:
 
 @pytest.fixture(scope="module")
 def portal(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("portal")
+    with serving(tmp_path_factory.mktemp("portal")) as server:
+        yield server
+
+
+@contextmanager
+def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
+    """The file server beside a stand-in for the door and, with the port of one on this host,
+    beside an issuer too, as a release adds the way there."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -134,19 +144,28 @@ def portal(tmp_path_factory):
     threading.Thread(target=door.serve_forever, daemon=True).start()
     name = f"nora-portal-test-{uuid.uuid4().hex[:10]}"
     stack = released()
+    way = {} if issuer is None else released("x-nora-portal-issuer")["services"]
     del stack["services"]["public-door"]
     server, relay = stack["services"]["portal"], stack["services"]["portal-relay"]
     # The Caddy the image is made from, with other files in it.
     del server["build"]
     caddy = image_for_ci(re.findall(r"^FROM (\S+)$", RECIPE.read_text(), re.M)[-1])
     server.update(image=caddy, container_name=name, environment=[
-        f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}"], volumes=[
-        f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro"])
+        f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}",
+        *way.get("portal", {}).get("environment", [])],
+        volumes=[f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro",
+                 f"{ISSUER_ROUTES}:/etc/caddy/issuer.caddy:ro"])
     # Only here is the server on `portal-front` too: its door runs on this host, not beside it.
     server.update(networks=["portal", "portal-front"],
                   extra_hosts=["host.docker.internal:host-gateway"])
     relay.update(image=image_for_ci(relay["image"]), container_name=f"{name}-relay",
                  ports=["127.0.0.1::8080"])
+    if issuer is not None:  # its stand-in runs on this host too, and not on the release's network
+        stack["services"]["portal-issuer"] = way["portal-issuer"]
+        stack["services"]["portal-issuer"].update(
+            image=relay["image"], container_name=f"{name}-issuer",
+            networks=["portal", "portal-front"], extra_hosts=["hydra:host-gateway"],
+            command=["TCP-LISTEN:4444,fork,reuseaddr", f"TCP:hydra:{issuer}"])
     path = folder / "compose.json"
     path.write_text(json.dumps(stack))
     compose = ["docker", "compose", "-p", name, "-f", str(path)]
@@ -224,8 +243,10 @@ def test_only_a_file_that_never_changes_under_its_name_is_kept_for_long(portal, 
     assert answer.body == FILES[path.strip("/") or "index.html"]
 
 
-def test_an_unknown_address_is_a_page_of_the_app(portal):
-    answer = portal.get("/people/somebody?tab=1")
+# Without an issuer its addresses are like any other: the last is one, where none is added.
+@pytest.mark.parametrize("path", ["/people/somebody?tab=1", "/oauth2/auth?client_id=x"])
+def test_an_unknown_address_is_a_page_of_the_app(portal, path):
+    answer = portal.get(path)
     assert (answer.status, answer.body) == (200, PAGE)
     assert answer.headers["Content-Type"].startswith("text/html")
 

@@ -45,6 +45,8 @@ class ViewableRoom:
     name: str | None
     platform: str
     unit: str
+    #: The name of the server the room is in; None for a room in none.
+    server: str | None = None
 
 
 def _decode_room_address(key: str) -> tuple[str, str] | None:
@@ -125,6 +127,7 @@ async def list_own_rooms(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
+    server_label: RoomLabel | None = None,
 ) -> tuple[Outcome, tuple[ViewableRoom, ...] | None]:
     """List every registered group room the caller may view in one batched authority check."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
@@ -169,6 +172,7 @@ async def list_own_rooms(
                     name=name,
                     platform=platform,
                     unit=unit,
+                    server=(server_label(platform, primary_id) or None) if server_label else None,
                 )
             )
         if isinstance(registry, PolicyRegistry) and (

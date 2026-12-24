@@ -44,11 +44,13 @@ from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reach import (
     ReachedResource,
     ShownStatement,
+    address_parts,
     list_statements,
     read_reach,
     statement_key,
     still_held,
 )
+from nora.people.app.management_reads import RoomLabel
 from nora.people.app.management_subjects import (
     STATEMENT_BOUND,
     ShownSubject,
@@ -216,10 +218,22 @@ def _ok(source: str, observed_at: datetime, payload: T, *, partial: bool) -> Rea
     )
 
 
-def _project_resource(item: ReachedResource) -> ResourceItem:
+def _shown_name(
+    item: ReachedResource, room_label: RoomLabel | None, server_label: RoomLabel | None,
+) -> str | None:
+    """What the web app calls it: a room or server by its platform's own name, as last seen."""
+    said = room_label if item.kind == "room" else server_label if item.kind == "space" else None
+    return (said(*address_parts(item.address)) if said is not None else "") or item.name
+
+
+def _project_resource(
+    item: ReachedResource, room_label: RoomLabel | None = None,
+    server_label: RoomLabel | None = None,
+) -> ResourceItem:
     settings = item.settings
     return ResourceItem.model_validate({
-        "id": item.id, "kind": item.kind, "name": item.name, "parent": item.parent,
+        "id": item.id, "kind": item.kind, "parent": item.parent,
+        "name": _shown_name(item, room_label, server_label),
         "actions": sorted(action.value for action in item.actions),
         "platform": item.platform, "retired": item.retired,
         "origin": "discovered" if item.discovered else "declared",
@@ -320,6 +334,7 @@ def _page(
 
 def resources_route(
     *, topology: TopologySource, authority: AuthorityService,
+    room_label: RoomLabel | None = None, server_label: RoomLabel | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[ResourceItem]:
     """Declare the `management` `resources` collection and its one-item read."""
@@ -342,7 +357,7 @@ def resources_route(
             return _unavailable(_RESOURCES_SOURCE, observed_at)
         if not reach.resources:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
-        items = [_project_resource(item) for item in reach.resources]
+        items = [_project_resource(item, room_label, server_label) for item in reach.resources]
         page = _page(items, [item.id for item in items], request, "id", {},
                      partial=reach.partial)
         return _ok(_RESOURCES_SOURCE, observed_at, page, partial=reach.partial)
@@ -355,7 +370,8 @@ def resources_route(
         if found is None:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
         return _ok(
-            _RESOURCES_SOURCE, observed_at, _project_resource(found), partial=not found.listed)
+            _RESOURCES_SOURCE, observed_at, _project_resource(found, room_label, server_label),
+            partial=not found.listed)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="resources", stable_name="resources",

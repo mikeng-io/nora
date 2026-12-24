@@ -193,6 +193,7 @@ class AdapterHealth:
     #: the bridge does not say, as a bridge on the queue does not: Nora keeps those.
     set_aside: int | None = None
     set_aside_oldest_seconds: float | None = None
+    signed_out: bool = False  # Her account there stays shut until a person mends it.
 
 
 @dataclass(frozen=True)
@@ -221,14 +222,15 @@ class EngagementRequest:
 
 @dataclass(frozen=True)
 class Roster:
-    """Current platform room membership, or an unavailable read.
-
-    An available roster can be empty. ID forms such as a phone number and an
-    ACI stay grouped as one member."""
+    """Current platform room membership, or an unavailable read. An available roster can be empty.
+    ID forms such as a phone number and an ACI stay grouped as one member. The names are the
+    platform's own for the room and its server, "" where it did not say."""
 
     available: bool
     members: tuple[frozenset[str], ...] = ()
     member_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
+    room_name: str = field(default="", compare=False)
+    server_name: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -262,8 +264,7 @@ class ChannelDirectory(Protocol):
 
 @runtime_checkable
 class RosterSource(Protocol):
-    """Optional live membership capability. Return an unavailable roster on failure
-    so the turn can continue."""
+    """Optional live membership: a failed read is an unavailable roster, so the turn goes on."""
 
     platform: str
 
@@ -272,8 +273,7 @@ class RosterSource(Protocol):
 
 @runtime_checkable
 class PlatformAdapter(Protocol):
-    """Each adapter parses its own wire events because transports differ. Use the
-    same platform key for identity, health and routing."""
+    """Parses its own wire events. One platform key serves identity, health and routing."""
 
     platform: str
 

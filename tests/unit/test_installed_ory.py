@@ -27,6 +27,15 @@ ORY_SECRETS = {
     "ORY_KRATOS_SECRET_PAGINATION": "p" * 32,
     "ORY_KRATOS_SECRET_CIPHER": "s" * 32,
 }
+ISSUER_SECRETS = {
+    "ORY_HYDRA_DB_PASSWORD": "generated-hydra-db",
+    "ORY_HYDRA_SECRET_SYSTEM": "h" * 32,
+    "ORY_HYDRA_SECRET_COOKIE": "k" * 32,
+    "ORY_HYDRA_PAIRWISE_SALT": "g" * 32,
+}
+ISSUER = "https://nora.example"
+WITH_ISSUER = (f'[identity.managed]\ndeploy_ory = true\nhydra_admin_url = "http://hydra:4445"\n'
+               f'[api.public]\nurl = "{ISSUER}"\n')
 ORY_SERVICES = {"ory-provision", "kratos-migrate", "keto-migrate", "kratos", "keto"}
 ORY_MEMBERS = ORY_SERVICES | {"db", "nora", "presence", "analytics"}
 DOCKER_CLI = pytest.mark.skipif(shutil.which("docker") is None, reason="Docker CLI is required")
@@ -131,6 +140,48 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
 
 
 @DOCKER_CLI
+def test_the_issuer_shares_a_network_with_nora_and_the_database_alone(
+    release, tmp_path, monkeypatch,
+):
+    path, _, _, variables = release
+    env = write_env(tmp_path / "compose.env", variables | ORY_SECRETS | ISSUER_SECRETS)
+    prefix = compose(path, env, "ory-issuer-model")
+    control = tmp_path / "control"
+    control.mkdir()
+
+    def model(issuer: str | None) -> dict:
+        overlay = komodo_deploy.ory_overlay(prefix, control, issuer)
+        assert all(Path(file).stat().st_mode & 0o777 == 0o600 for file in overlay[1::2])
+        return json.loads(komodo_deploy.run([*prefix, *overlay, "config", "--format", "json"],
+                                            stage="render-installed-issuer", output=True))
+
+    without, installed = model(None), model(ISSUER)
+    hydra = installed["services"]["hydra"]
+    assert hydra["environment"]["URLS_SELF_ISSUER"] == ISSUER
+    assert hydra["environment"]["DSN"].startswith("postgres://hydra:generated-hydra-db@db:5432/")
+    development = yaml.safe_load((ROOT / "deploy/ory/compose.yaml").read_text())["services"]
+    assert hydra["image"] == development["hydra"]["image"].removeprefix(
+        "${NORA_CI_IMAGE_PREFIX:-}") == installed["services"]["hydra-migrate"]["image"]
+    assert "--dev" not in hydra["command"]
+    # Whoever reaches its admin port can answer the issuer for anybody.
+    assert installed["networks"]["ory-issuer"]["internal"] is True
+    assert {name for name, service in installed["services"].items()
+            if "ory-issuer" in (service.get("networks") or {})} == {
+                *komodo_deploy.ISSUER_SERVICES, "db", "nora"}
+    for name in komodo_deploy.ISSUER_SERVICES:
+        service = installed["services"].pop(name)
+        assert set(service["networks"]) == {"ory-issuer"}
+        assert "ports" not in service and "volumes" not in service
+    # Beside its own services, network and files nothing of the installation has moved.
+    del installed["networks"]["ory-issuer"]
+    for name in ("db", "nora"):
+        del installed["services"][name]["networks"]["ory-issuer"]
+    for name in ("hydra-provision", "ory-hydra"):
+        del installed["configs"][name]
+    assert installed == without
+
+
+@DOCKER_CLI
 def test_the_discord_file_changes_only_what_the_installed_kratos_needs(
     release, tmp_path, monkeypatch,
 ):
@@ -209,7 +260,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Nine changes independent of Ory are allowed only forward, from a base that predates them.
+    # Ten changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -244,6 +295,13 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     if not old_db.get("command"):
         assert new_db.pop("shm_size")
         new_db["command"] = old_db.get("command")
+    # What a page waits for is never swapped, and the embedder has room for what it holds.
+    for name in ("nora", "db", "presence", "embedder"):
+        before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
+        for limit in ("mem_limit", "memswap_limit"):
+            if limit in after:
+                after.pop(limit)
+                before.pop(limit, None)
     old_check, new_check = (model["services"]["bridge-projection"]["healthcheck"]
                             for model in (old_model, new_model))
     if "/ready" not in " ".join(old_check["test"]):
@@ -277,7 +335,7 @@ def transaction(release, tmp_path, monkeypatch):
     path, manifest, runtime, variables = release
     config = runtime / "config.toml"
     config.write_text("[identity.managed]\ndeploy_ory = false\n")
-    write_env(runtime / ".env", variables | ORY_SECRETS)
+    write_env(runtime / ".env", variables | ORY_SECRETS | ISSUER_SECRETS)
     monkeypatch.setattr(komodo_deploy, "__file__", str(tmp_path / "komodo_deploy.py"))
     (tmp_path / "verify-deploy.py").write_text(
         "def containers_for_services(*args): return []\n"
@@ -287,14 +345,16 @@ def transaction(release, tmp_path, monkeypatch):
     model = {
         "name": project,
         "services": {s: {"image": i} for s, i in manifest["services"].items()},
-        "x-nora-ory": json.loads(path.read_text())["x-nora-ory"],
+        **{key: value for key, value in json.loads(path.read_text()).items()
+           if key.startswith("x-nora-")},
     }
     model["services"]["nora"]["volumes"] = [
         {"target": "/app/config.toml", "source": str(config)},
     ]
     model["services"]["stt"].update(mem_limit=8 * 1024**3, memswap_limit=8 * 1024**3)
     calls = []
-    state = {"network": None, "containers": (), "attached": False}
+    issuer = {"network": None, "containers": (), "attached": False}
+    state = {"network": None, "containers": (), "attached": False, "issuer": issuer}
 
     def run(command, *, stage, output=False):
         calls.append((stage, command))
@@ -307,8 +367,13 @@ def transaction(release, tmp_path, monkeypatch):
             return json.dumps(model)
         if stage == "stamp-readback":
             return json.dumps(manifest)
+        return parts(command, stage)
+
+    def parts(command, stage):
+        state = whole["issuer"] if stage.startswith("issuer-") else whole
+        stage = stage.replace("issuer-", "ory-", 1)
         if stage == "ory-create":
-            state["network"] = f"{project}_ory"
+            state["network"] = f"{project}_ory" + ("-issuer" if state is not whole else "")
         if stage == "ory-network":
             return state["network"] or ""
         if stage == "ory-find-db":
@@ -329,6 +394,7 @@ def transaction(release, tmp_path, monkeypatch):
             assert not state["attached"]
         return ""
 
+    whole = state
     monkeypatch.setattr(komodo_deploy, "run", run)
     prefix = compose(path, runtime / ".env", project)
     return prefix, manifest, runtime, calls, state
@@ -406,6 +472,73 @@ def test_the_bridges_reader_password_is_judged_before_anything_is_touched(
         komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
     assert not calls and not (tmp_path / "release-attempt.json").exists()
     assert password is None or password not in str(error.value)
+
+
+def test_the_issuer_follows_the_rest_of_ory_and_nora_starts_when_it_is_ready(transaction):
+    prefix, manifest, runtime, calls, _ = transaction
+    (runtime / "config.toml").write_text(WITH_ISSUER)
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    lifecycle = {"pull", "ory-ready", "issuer-db-attach", "issuer-hydra-provision",
+                 "issuer-hydra-migrate", "issuer-ready", "recreate"}
+    assert [stage for stage, _ in calls if stage in lifecycle] == [
+        "pull", "ory-ready", "issuer-db-attach", "issuer-hydra-provision",
+        "issuer-hydra-migrate", "issuer-ready", "recreate"]
+    assert set(next(cmd for stage, cmd in calls if stage == "pull")) >= {
+        *ORY_SERVICES, *komodo_deploy.ISSUER_SERVICES}
+
+
+def test_an_installation_that_names_no_issuer_is_asked_for_nothing_new(transaction):
+    prefix, manifest, runtime, calls, _ = transaction
+    env = dict(line.split("=", 1) for line in (runtime / ".env").read_text().splitlines())
+    write_env(runtime / ".env", {k: v for k, v in env.items() if k not in ISSUER_SECRETS})
+    (runtime / "config.toml").write_text(
+        '[identity.managed]\ndeploy_ory = true\nhydra_admin_url = "http://elsewhere:4445"\n')
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert not [cmd for _, cmd in calls if any("hydra" in token for token in cmd)]
+
+
+@pytest.mark.parametrize("key,bad", [
+    ("ORY_HYDRA_DB_PASSWORD", None),
+    ("ORY_HYDRA_SECRET_SYSTEM", "generated-short"),
+    ("ORY_HYDRA_SECRET_COOKIE", None),
+    ("ORY_HYDRA_PAIRWISE_SALT", "generated-short"),
+    ("ORY_HYDRA_DSN", "postgres://hydra:generated@db:5432/nora?sslmode=disable"),
+])
+def test_the_issuers_credentials_are_checked_before_pull(
+        transaction, tmp_path, monkeypatch, key, bad):
+    prefix, manifest, runtime, calls, _ = transaction
+    (runtime / "config.toml").write_text(WITH_ISSUER)
+    monkeypatch.delenv(key, raising=False)
+    env = dict(line.split("=", 1) for line in (runtime / ".env").read_text().splitlines())
+    env.pop(key, None)
+    write_env(runtime / ".env", env if bad is None else env | {key: bad})
+    with pytest.raises(ValueError, match="malformed Ory") as error:
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert not calls and (bad is None or bad not in str(error.value))
+
+
+@pytest.mark.parametrize("public", ["", 'url = "http://nora.example"', 'url = "https://a/b"'])
+def test_an_issuer_without_a_public_https_address_is_refused_before_pull(transaction, public):
+    prefix, manifest, runtime, calls, _ = transaction
+    (runtime / "config.toml").write_text(WITH_ISSUER.replace(f'url = "{ISSUER}"', public))
+    with pytest.raises(ValueError, match="https origin"):
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert not calls
+
+
+def test_an_issuer_named_no_more_is_removed_and_the_rest_of_ory_stays(transaction):
+    prefix, manifest, runtime, calls, state = transaction
+    (runtime / "config.toml").write_text("[identity.managed]\ndeploy_ory = true\n")
+    state["issuer"].update(network="ory-transaction_ory-issuer", containers=["generated-hydra"],
+                           attached=True)
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    stages = [stage for stage, _ in calls]
+    assert [s for s in stages if s in {"issuer-remove-containers", "issuer-detach",
+                                       "issuer-remove-network", "ory-ready"}] == [
+        "issuer-remove-containers", "issuer-detach", "issuer-remove-network", "ory-ready"]
+    assert "ory-remove-containers" not in stages
+    assert "label=io.nora.release.issuer=true" in next(
+        cmd for stage, cmd in calls if stage == "issuer-find-containers")
 
 
 def test_key_off_removes_labelled_containers_detaches_db_and_reconciles(transaction):

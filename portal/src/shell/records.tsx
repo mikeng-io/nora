@@ -1,16 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import type { LinkProps } from "@tanstack/react-router";
-import { FileText, UsersRound } from "lucide-react";
+import { FileText } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { Unserved } from "../api/client";
 import { askable, refers } from "../api/messages";
 import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
 import { PlaceIcon } from "../circle/parts";
+import { Brand } from "../gate/Brand";
 import { t } from "../i18n";
 import { useThreads } from "../threads/data";
 import { Spool } from "./icons";
-import { Avatar, platformName, useNames } from "./people";
+import { Avatar, useNames } from "./people";
+import { roomNote } from "./rooms";
 
 /** Something the person may see that has a name and a page. */
 export type Known = { kind: "thread" | "person" | "place" | "room" | "document"; id: string; name: string; note: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search">; /** Whether Nora can be asked about it. */ asks: boolean };
@@ -39,7 +41,7 @@ function useAll() {
     })),
     ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } }, asks: askable.thread(th) })),
     ...(week?.read.places ?? []).map((p): Known => ({ kind: "place", id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, to: { to: "/circle", search: { place: p.id } }, asks: refers("place") })),
-    ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: <UsersRound className="i" aria-hidden="true" />, to: { to: "/rooms/$id", params: { id: r.id } }, asks: false })),
+    ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: roomNote(r), mark: <Brand of={r.platform} />, to: { to: "/rooms/$id", params: { id: r.id } }, asks: false })),
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } }, asks: askable.document(d) })),
   ], [threads, persons, week, rooms, documents, names]);
   const read = (r: { error: unknown; data?: { payload: unknown } | undefined }) => ({ error: r.error, answered: !!r.data, partly: (r.data?.payload as { complete?: boolean } | null | undefined)?.complete === false });

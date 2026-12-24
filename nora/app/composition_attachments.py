@@ -8,14 +8,14 @@ import importlib
 from collections.abc import Callable
 from typing import Any
 
-from nora.app.documents_service import primary_room, room_label
+from nora.app.documents_service import primary_room
 from nora.conversation import LineFileReads
 from nora.memory import ReleaseGuard
 
 
 def room_rules(
     shared: Any, policy: Any, screen: Callable[[str], str | None], viewer: Any,
-    line_files: LineFileReads, *, source: str,
+    line_files: LineFileReads, *, source: str, room_names: Callable[[str, str], str],
 ) -> dict[str, Any]:
     """Who may see what was sent in a room, as `room_authority` of the media area takes it:
     `line_files` alone says what of a direct room is shown."""
@@ -24,12 +24,13 @@ def room_rules(
         "people": ReleaseGuard(
             source=source, bindings=shared.managed.bindings, screen=screen).active_people,
         "primary_room": functools.partial(primary_room, policy),
-        "room_label": functools.partial(room_label, policy),
+        "room_label": room_names,
     }
 
 
 def door_attachments(
     engine: Any, shared: Any, policy: Any, screen: Callable[[str], str | None],
+    room_names: Callable[[str, str], str],
 ) -> Callable[[Any, LineFileReads], Any]:
     """The files people sent, once given the portal's member access and the reads of a direct
     line's files, which alone say what of a direct room is shown and open it."""
@@ -37,6 +38,7 @@ def door_attachments(
 
     def attachments(viewer: Any, line_files: LineFileReads) -> Any:
         return media.attachments(engine, blobs=shared.blobs, screen=screen, **room_rules(
-            shared, policy, screen, viewer, line_files, source="files.attachments"))
+            shared, policy, screen, viewer, line_files, source="files.attachments",
+            room_names=room_names))
 
     return attachments

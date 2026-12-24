@@ -29,7 +29,7 @@ from nora.domain.ports import OutboundQuote
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_EVENT, MESSAGES
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeRoster
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
 from nora.platform.bridge.rehydrate import message_from_dict
@@ -37,6 +37,7 @@ from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.parser import BotSelf, Captured, parse_update
+from nora.platform.telegram.roster import TelegramRoster
 from nora.testing.telegram_bot_api import FakeBotApi
 
 pytestmark = pytest.mark.integration
@@ -456,6 +457,16 @@ async def test_admitted_messages_survive_a_bridge_restart_and_an_app_restart(wor
     await store._engine.dispose()
 
 
+async def test_a_groups_title_is_read_and_its_members_never_are(world):
+    client = await world.client(world.bridge())
+    roster = TelegramRoster(BridgeRoster("telegram", BridgeEndpoint(
+        str(client.make_url("")).rstrip("/"), BEARER)))
+    told = await roster.roster(conversation_id=str(GROUP))
+    assert (told.available, told.members, told.room_name) == (False, (), "Sample room")
+    unknown = await roster.roster(conversation_id="-1009000000404")
+    assert (unknown.available, unknown.room_name) == (False, "")
+
+
 # ---- 10 · token, reachability, second readers ------------------------------------------
 
 
@@ -582,7 +593,7 @@ async def test_every_route_refuses_a_caller_without_the_bearer(world, headers):
     client = await world.client(bridge)
     routes = [(r.method, r.resource.canonical.replace("{aid}", "x"))
               for r in client.server.app.router.routes() if r.method != "HEAD"]
-    assert len(routes) == 5
+    assert len(routes) == 6
     for method, path in routes:
         assert (await client.request(method, path, headers=headers)).status == 401, path
     allowed = await client.get("/v1/health", headers={"Authorization": f"Bearer {BEARER}"})

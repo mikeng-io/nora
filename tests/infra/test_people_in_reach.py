@@ -54,6 +54,7 @@ from nora.people import (
     SqlPeopleInReach,
 )
 from nora.people.adapters.file_backend import FileTopologySource
+from nora.people.adapters.member_lists import SqlMemberLists
 from nora.people.adapters.operations_api import ProfileOperation
 from nora.people.domain.people_in_reach import Look
 from nora.policy import Policy
@@ -148,7 +149,7 @@ class World:
         sessions.mint(VIEWER_TOKEN, PersonSession(
             session_id="sess-viewer", external_id=VIEWER, authenticated_at=now,
             expires_at=now + timedelta(hours=1), methods=("code",)))
-        people = DoorPeople(self.reach, self.looks, {})
+        people = DoorPeople(self.reach, self.looks, {}, SqlMemberLists(self.engine))
         self.client = await aiohttp_client(build_public_door(
             routes=public_routes(
                 bindings=self.bindings, sessions=sessions, topology=self.topology,

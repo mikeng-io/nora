@@ -1473,7 +1473,7 @@ test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read
   const ctx = fakeCtx();
   ctx.sock.groupMetadata = async (jid) => {
     assert.equal(jid, fixture.conversation_id);
-    return { participants: fixture.participants };
+    return { subject: fixture.subject, participants: fixture.participants };
   };
   const lidToPhone = fixture.lid_to_phone;
   const v1 = createV1({ store: null, ctx, attachments: null, self: () => null,
