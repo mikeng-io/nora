@@ -1,0 +1,315 @@
+"""The web app in a release: its image is always published, and the installed wrapper runs the
+public door, the file server and its relay only while `[api.public]` is enabled."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from scripts import komodo_deploy, release_bundle, secret_delivery
+from tests.unit.test_installed_ory import DOCKER_CLI, ORY_SECRETS, today_env
+
+ROOT = Path(__file__).resolve().parents[2]
+PORTAL = {"public-door", "portal", "portal-relay"}
+PROJECT = "portal-release"
+ORIGIN = "https://portal.example"
+ON = f"""[identity]
+backend = "managed"
+[api.public]
+enabled = true
+portal_origin = "{ORIGIN}"
+"""
+MODEL_KEY = "GENERATED_MODEL_KEY"
+
+
+def _source() -> dict[str, Any]:
+    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+
+
+def _release() -> tuple[dict[str, Any], dict[str, Any]]:
+    images = {name: f"{release_bundle.REGISTRY}{name}@sha256:" + f"{number:x}" * 64
+              for number, name in enumerate(release_bundle.BUILDS)}
+    tree, manifest = release_bundle.render(_source(), images, "v8.1.0", "b" * 40)
+    manifest["artifacts"] = {name: {"image": image} for name, image in images.items()}
+    return tree, manifest
+
+
+class Host:
+    """A host with the wrapper installed: Compose reads the files for real, and every command that
+    would change something is recorded and answered as Docker answers it."""
+
+    def __init__(self, directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.runtime, self.control = directory / "runtime", directory / "control"
+        self.runtime.mkdir()
+        self.control.mkdir()
+        self.tree, self.manifest = _release()
+        self.calls: list[tuple[str, list[str]]] = []
+        self.models: list[dict[str, Any]] = []
+        self.answers: dict[str, str] = {}
+        self.unwell: dict[str, Any] = {}
+        self._run = komodo_deploy.run
+        shutil.copy(ROOT / "scripts/verify-deploy.py", self.control)
+        monkeypatch.setattr(komodo_deploy, "__file__", str(self.control / "komodo_deploy.py"))
+        monkeypatch.setattr(komodo_deploy, "run", self.run)
+        monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+        self.credentials = {
+            **today_env((ROOT / "docker-compose.yml").read_text(), self.runtime), **ORY_SECRETS,
+            MODEL_KEY: "generated-model-key", "GENERATED_FILES_KEY": "generated$files"}
+
+    def configure(self, text: str) -> None:
+        (self.runtime / "config.toml").write_text(text)
+        (self.runtime / "secret.toml").write_text("[credentials]\n" + "".join(
+            f"{name} = {json.dumps(value)}\n" for name, value in self.credentials.items()))
+
+    def deploy(self) -> dict[str, Any]:
+        """Apply the release and answer the Compose model its services were started from."""
+        path = self.control / "compose.json"
+        path.write_text(json.dumps(self.tree))
+        self.calls.clear()
+        self.models.clear()
+        komodo_deploy.apply_release(["docker", "compose", "-p", PROJECT, "-f", str(path)],
+                                    self.manifest, self.runtime, PROJECT)
+        return self.models[-1]
+
+    def stage(self, name: str) -> list[list[str]]:
+        return [command for stage, command in self.calls if stage == name]
+
+    def run(self, command: list[str], *, stage: str, output: bool = False) -> str:
+        self.calls.append((stage, command))
+        if "config" in command and command[:2] == ["docker", "compose"]:
+            text = self._run(command, stage=stage, output=True)
+            if stage == "final-compose-config":
+                self.models.append(json.loads(text))
+            return text
+        if stage == "stamp-readback":
+            return json.dumps(self.manifest)
+        if stage == "readback":
+            return self._read_back(command)
+        return self.answers.get(stage, "")
+
+    def _read_back(self, command: list[str]) -> str:
+        if command[1] == "image":
+            return command[3]
+        started = [name for name in self.models[-1]["services"]
+                   if any(name in up for up in self.stage("recreate"))]
+        if command[1] == "ps":
+            return "\n".join(started)
+        return json.dumps([{
+            "Id": name, "Image": self.models[-1]["services"][name]["image"],
+            "RestartCount": self.unwell.get(name, 0), "State": {"Running": True},
+            "Config": {"Labels": {"com.docker.compose.project": PROJECT,
+                                  "com.docker.compose.service": name}},
+        } for name in command[3:]])
+
+
+@pytest.fixture
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
+    return Host(tmp_path, monkeypatch)
+
+
+def test_a_release_publishes_the_portals_image_and_asks_no_host_to_run_it():
+    tree, manifest = _release()
+    assert "portal" in release_bundle.BUILDS and "portal" not in release_bundle.REUSE_RECIPES
+    assert not PORTAL & (set(tree["services"]) | set(manifest["services"]))
+    services = tree["x-nora-portal"]["services"]
+    assert services["portal"]["image"] == manifest["artifacts"]["portal"]["image"]
+    assert services["public-door"]["image"] == manifest["services"]["nora"]
+    assert not any("build" in service for service in services.values())
+    assert all(mount.startswith("${NORA_RUNTIME_ROOT:?}/")
+               for mount in services["public-door"]["volumes"])
+    release_bundle.validate_manifest({k: v for k, v in manifest.items() if k != "artifacts"})
+
+
+@pytest.mark.parametrize("fault", ["missing", "mutable"])
+def test_a_release_without_the_portals_pinned_image_is_refused(fault: str):
+    images = {name: f"{release_bundle.REGISTRY}{name}@sha256:" + "a" * 64
+              for name in release_bundle.BUILDS}
+    if fault == "missing":
+        del images["portal"]
+    else:
+        images["portal"] = f"{release_bundle.REGISTRY}portal:latest"
+    with pytest.raises(ValueError):
+        release_bundle.render(_source(), images, "v8.1.0", "b" * 40)
+
+
+@DOCKER_CLI
+def test_switched_off_a_deployment_is_what_it_was_without_the_portal(host: Host):
+    host.configure("[api.public]\nenabled = false\n")
+    with_portal, calls = host.deploy(), list(host.calls)
+    del host.tree["x-nora-portal"]
+    without = host.deploy()
+    assert with_portal.pop("x-nora-portal")
+    assert json.dumps(with_portal) == json.dumps(without)
+
+    def changed(commands: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+        return [(stage, command) for stage, command in commands if stage in ("pull", "recreate")]
+
+    assert changed(calls) == changed(host.calls) != []
+    assert not PORTAL & {word for _, command in calls for word in command}
+
+
+@DOCKER_CLI
+@pytest.mark.parametrize("ory", [False, True])
+def test_switched_on_it_adds_the_door_the_file_server_and_its_relay(host: Host, ory: bool):
+    managed = f"[identity.managed]\ndeploy_ory = {str(ory).lower()}\n"
+    host.answers = {"ory-network": "generated_ory", "ory-find-db": "database",
+                    "ory-db-endpoint": '{"generated_ory": {"Aliases": ["db"]}}'} if ory else {}
+    host.configure(ON.replace("true", "false") + managed)
+    without = host.deploy()
+    host.configure(ON + managed)
+    model = host.deploy()
+    assert set(model["services"]) - set(without["services"]) == PORTAL
+    assert set(model["networks"]) - set(without["networks"]) == {"portal", "portal-front"}
+    for stage in ("pull", "recreate"):
+        [command] = host.stage(stage)
+        assert set(command) >= PORTAL
+    kratos = model["services"].get("kratos")
+    added = {} if kratos is None else {
+        name: kratos["environment"].pop(name)
+        for name in set(kratos["environment"]) - set(without["services"]["kratos"]["environment"])}
+    assert added == (komodo_deploy.passkey_settings(ORIGIN) if ory else {})
+    # Nothing else of the installation moved.
+    assert {name: service for name, service in model["services"].items()
+            if name not in PORTAL} == without["services"]
+    joined = {name: set(service["networks"]) for name, service in model["services"].items()}
+    assert joined["public-door"] == {"nora", "face-recogniser", "portal"} | (
+        {"ory"} if ory else set())
+
+
+@DOCKER_CLI
+def test_the_file_server_reaches_the_door_and_nothing_else(host: Host):
+    host.configure(ON)
+    model = host.deploy()
+    services, networks = model["services"], model["networks"]
+    assert {name for name, service in services.items()
+            if "portal" in service.get("networks", {})} == PORTAL
+    assert set(services["portal"]["networks"]) == {"portal"}
+    assert set(services["portal-relay"]["networks"]) == {"portal", "portal-front"}
+    assert networks["portal"]["internal"] is True
+    assert networks["portal"]["driver_opts"] == {
+        "com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
+    assert "ports" not in services["portal"] and "ports" not in services["public-door"]
+    [port] = services["portal-relay"]["ports"]
+    assert (port["host_ip"], port["published"]) == ("127.0.0.1", "3401")
+    host.credentials["NORA_PORTAL_PORT"] = "4500"
+    host.configure(ON)
+    [port] = host.deploy()["services"]["portal-relay"]["ports"]
+    assert (port["host_ip"], port["published"]) == ("127.0.0.1", "4500")
+
+
+@DOCKER_CLI
+def test_the_door_gets_the_credentials_it_reads_and_no_other(host: Host):
+    host.configure(f'''{ON}[llm]
+api_key_env = "{MODEL_KEY}"
+[media.rustfs]
+secret_key_env = "GENERATED_FILES_KEY"
+[media.describe.video]
+api_key_env = "{MODEL_KEY}"
+''')
+    services = host.deploy()["services"]
+    assert services["nora"]["environment"][MODEL_KEY] == "generated-model-key"
+    door = services["public-door"]["environment"]
+    assert door["GENERATED_FILES_KEY"].replace("$$", "$") == "generated$files"
+    assert set(door) == {
+        "DATABASE_URL", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD", "GENERATED_FILES_KEY",
+        "MEDIA_ENCRYPTION_KEY", "NORA_OTP_SECRET", "NORA_PRESENCE_DIRECTORY_KEY", "SENTRY_DSN",
+        "LANGFUSE_OTLP_HEADERS", "TZ"}
+    for name in ("portal", "portal-relay"):
+        assert set(services[name].get("environment") or {}) <= {"NORA_PUBLIC_DOOR"}
+
+
+@DOCKER_CLI
+def test_a_door_that_does_not_stay_up_blocks_the_release_like_any_service(host: Host):
+    host.configure(ON)
+    host.unwell["public-door"] = 1
+    with pytest.raises(RuntimeError, match="public-door: not healthy"):
+        host.deploy()
+    assert not (host.control / "release-deploy.json").exists()
+    with pytest.raises(RuntimeError, match="blocked"):
+        host.deploy()
+    (host.control / "release-attempt.json").unlink()
+    host.unwell.clear()
+    host.deploy()
+    assert (host.control / "release-deploy.json").exists()
+
+
+@DOCKER_CLI
+def test_settings_the_door_refuses_stop_the_release_before_anything_changes(
+    host: Host, monkeypatch: pytest.MonkeyPatch,
+):
+    host.configure(ON)
+
+    def run(command: list[str], *, stage: str, output: bool = False) -> str:
+        if stage == "public-door-validation":
+            assert "public_door_process" in command[-1]
+            raise komodo_deploy.CommandError(stage, 1, None)
+        return host.run(command, stage=stage, output=output)
+
+    monkeypatch.setattr(komodo_deploy, "run", run)
+    with pytest.raises(komodo_deploy.CommandError, match="public-door-validation"):
+        host.deploy()
+    assert not host.stage("recreate") and not (host.control / "release-attempt.json").exists()
+
+
+@DOCKER_CLI
+def test_switching_it_off_removes_what_the_release_started_before_ory_loses_its_network(
+    host: Host,
+):
+    host.configure("[api.public]\nenabled = false\n")
+    host.answers = {"portal-find-containers": "door\nserver\nrelay",
+                    "portal-find-networks": "inside\nfront", "ory-network": "generated_ory"}
+    host.deploy()
+    label = "label=io.nora.release.portal=true"
+    assert all(label in command and f"label=com.docker.compose.project={PROJECT}" in command
+               for stage in ("portal-find-containers", "portal-find-networks")
+               for command in host.stage(stage))
+    order = [stage for stage, _ in host.calls]
+    assert host.stage("portal-remove-containers") == [
+        ["docker", "rm", "-f", "door", "server", "relay"]]
+    assert host.stage("portal-remove-networks") == [
+        ["docker", "network", "rm", "inside", "front"]]
+    assert (order.index("portal-remove-containers") < order.index("portal-remove-networks")
+            < order.index("ory-remove-network") < order.index("recreate"))
+    tree = host.tree["x-nora-portal"]
+    assert all(part["labels"] == {"io.nora.release.portal": "true"}
+               for part in (*tree["services"].values(), *tree["networks"].values()))
+
+
+@DOCKER_CLI
+def test_an_older_release_without_the_web_app_still_deploys_and_removes_it(
+    host: Host, capsys: pytest.CaptureFixture[str],
+):
+    host.configure(ON)
+    del host.tree["x-nora-portal"]
+    host.answers = {"portal-find-containers": "door"}
+    model = host.deploy()
+    assert not PORTAL & set(model["services"])
+    assert host.stage("portal-remove-containers") and host.stage("recreate")
+    assert "carries no web app" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value", ['"true"', "1"])
+def test_the_switch_is_a_strict_boolean(host: Host, value: str):
+    host.configure(f"[api.public]\nenabled = {value}\n")
+    with pytest.raises(ValueError, match="enabled requires a TOML boolean"):
+        host.deploy()
+    assert not host.calls
+
+
+def test_the_doors_credentials_are_named_from_the_settings_it_reads():
+    config = {"store": {"database_url_env": "A"}, "obs": {"errors": {"dsn_env": "B"}},
+              "otp": {"secret_env": "C", "api_token_env": "NOT_OTP_BEARER"},
+              "presence": {"directory_key_env": "D", "password_env": "NOT_PRESENCE"},
+              "identity": {"managed": {"kratos_admin_key_env": "E", "keto_key_env": "F"},
+                           "authentication": {"portal": {"key_env": "NOT_OLD_PORTAL"}}},
+              "media": {"encryption_key_env": "G", "rustfs": {"access_key_env": "H"}},
+              "bridges": {"token_env": "NOT_BRIDGE"}}
+    names = [*"ABCDEFGH", "NOT_OTP_BEARER", "NOT_PRESENCE", "NOT_OLD_PORTAL", "NOT_BRIDGE"]
+    given = secret_delivery.public_door_credentials(config, dict.fromkeys(names, "generated"))
+    assert set(given) == set("ABCDEFGH")

@@ -1,0 +1,12 @@
+# Only what the build reads, and none of what a checkout has made.
+*
+!.release-please-manifest.json
+!assets/nora-emblem*.svg
+!app/src/
+!app/public/icons/
+!portal/
+!deploy/portal/Caddyfile
+portal/node_modules/
+portal/dist/
+portal/public/
+portal/src/api/contract.gen.ts
