@@ -13,7 +13,7 @@ export type HoldingsAsked = { unit: string; cursor: string | null; limit: number
 /** The most lines that a row is sent with. One that has as many may have more. */
 export const LINES = 64;
 
-export const holdings = ({ cursor, ...asked }: HoldingsAsked) => read(api.GET("/v1/graph/holdings", { params: { query: { ...asked, ...(cursor && { cursor }) } } }));
+export const holdings = ({ cursor, ...asked }: HoldingsAsked, signal?: AbortSignal) => read(api.GET("/v1/graph/holdings", { params: { query: { ...asked, ...(cursor && { cursor }) } }, ...(signal && { signal }) }));
 /** At most 50 rows by name, with their words. One that may not be seen is missing, like one that never was. */
-export const holdingWords = (unit: string, ids: string[]) => read(api.GET("/v1/graph/holdings", { params: { query: { unit, ids: ids.join() } } }));
-export const holding = (id: string) => read(api.GET("/v1/graph/holdings/{id}", { params: { path: { id } } }));
+export const holdingWords = (unit: string, ids: string[], signal?: AbortSignal) => read(api.GET("/v1/graph/holdings", { params: { query: { unit, ids: ids.join() } }, ...(signal && { signal }) }));
+export const holding = (id: string, signal?: AbortSignal) => read(api.GET("/v1/graph/holdings/{id}", { params: { path: { id } }, ...(signal && { signal }) }));

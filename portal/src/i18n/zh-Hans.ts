@@ -309,7 +309,7 @@ export const hans: Catalogue = {
   "read.graph": "Nora 记着的内容",
   "graph.title": "Nora 记着的一切",
   "graph.lead": "每一针是发生过的事。线由此升起，连到她相信的和打算做的，事情办好就落下。",
-  "graph.coming": "正在读取最近三个月的内容，读完后就会显示。",
+  "graph.coming": "正在读取最近三个月的内容，从最新的开始。",
   "graph.leadHers": "每个结是 Nora 相信的事，每个环是她打算做的事。线连起彼此的依据，事情办好就落下。",
   "graph.stage": "脉络图。左右键沿时间移动，向上看由此而来的，向下看所依据的，按 Enter 打开。",
   "graph.kinds": "只看一种",
