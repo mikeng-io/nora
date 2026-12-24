@@ -174,8 +174,8 @@ test("while a thread is being stopped it can no longer be kept", async () => {
 test("a settled thread with nothing left to do has no part for what comes next", async () => {
   one({ ...sample("thread-taipei"), state: "settled", ending: "ceased", ended_at: "2026-12-20T09:00:00Z" });
   await show(() => <ThreadPage id="thread-taipei" />);
-  await sees(() => expect(headings()).not.toContain("What Nora does next"));
-  expect(headings()).toContain("Where this comes from");
+  await sees(() => expect(headings()).toContain("Where this comes from"));
+  expect(headings()).not.toContain("What Nora does next");
 });
 
 test("what Nora believes says how old it is and how much was said since", async () => {

@@ -134,7 +134,7 @@ export const hant: Catalogue = {
   "threads.begin": "叫 Nora 記住一件事",
   "threads.more": "更多事情",
   "threads.filter": "誰的事情",
-  "threads.fresh.other": "{count} 項新的",
+  "threads.fresh.other": "新增 {count} 項",
   "threads.when.dated": "已有時間",
   "threads.when.today": "今天",
   "threads.when.week": "這一週",
@@ -151,7 +151,7 @@ export const hant: Catalogue = {
   "ahead.title": "Nora 接下來會做的事",
 
   "thread.notThere": "你看不到這件事。它可能因為一些你看不到的內容而改過。",
-  "thread.andOthers.other": "{names}、{other}等{count}位",
+  "thread.andOthers.other": "{names}、{other}和另外 {count} 位",
   "thread.changedBy": "{name}改過",
   "thread.asOf": "{age}所知",
   "thread.inGraph": "在脈絡中的位置",

@@ -679,6 +679,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .course li:first-child::before { left: 22px; } .course li:last-child::before { right: auto; width: 22px; }
 .course li[data-as=next]::before { background: var(--copper); }
 .course li > :is(a, [role=img]) { position: absolute; left: 0; top: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 99px; }
+.course li > :is(a, [role=img]):focus-visible { outline-offset: -7px; }
 .course i { width: 14px; height: 14px; border-radius: 99px; border: 2px solid var(--course, var(--p8)); background: var(--canvas); transition: scale .2s var(--in); }
 .course li[data-as=said] i { background: var(--course, var(--p8)); }
 .course li[style] { --course: oklch(var(--hue-dot) var(--h)); }
