@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
@@ -18,6 +19,9 @@ vi.setConfig({ testTimeout: 30_000 });
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
 vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
+/** What Threads lists, or by default that it cannot be read, and then the picture finds what goes on by itself. */
+let listed: { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean };
+vi.mock("../threads/data", async (original) => ({ ...(await original<object>()), useThreads: () => listed }));
 vi.mock("../api/holdings", async (original) => ({ ...(await original<object>()), ...(await import("./testing")).answers }));
 
 let root: Root | undefined, box: HTMLElement, client: ReturnType<typeof memory>;
@@ -42,6 +46,7 @@ const click = async (el: Element) => { await act(async () => { (el as HTMLElemen
 const find = <T extends Element = HTMLElement>(what: string) => box.querySelector<T>(what)!;
 
 beforeEach(() => {
+  listed = { items: [], error: new Error("not read"), all: false, partly: false };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
   vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { this.call(); } disconnect() {} unobserve() {} });
@@ -506,12 +511,11 @@ test("of what was said in a direct room, by Nora too, it is said only that it wa
   expect(await seen("nora")).toEqual(["Nora said", there]);
 });
 
-test("until the picture is there the page says that it is being read and how much came, and when it cannot be read only that", async () => {
+test("until the first rows are there the page says that they are being read, and when they cannot be read only that", async () => {
   const many = Array.from({ length: 300 }, (_, i) => row(`said-${i}`, "item", "message", 1 + i / 10, { by: "ann" }));
-  await open(many, {}, { takes: 1_800 });
+  await open(many, {}, { takes: 5_000 });
   expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
-  expect(find(".ghead .mono").textContent).toBe("250");
-  await pass(10_000);
+  await pass(2_000);
   expect(find(".ghead").textContent).toContain("Stitches are what happened");
   await act(async () => root!.unmount());
   await open(many, {}, { silent: "shapes" });

@@ -44,7 +44,7 @@ export function Labels({ held, open, onScene }: { held: Held; open: (k: Knot) =>
       })}
       {Array.from({ length: TICKS }, (_, i) => <span key={i} className="gtick" aria-hidden="true" />)}
       {Array.from({ length: TAGS }, (_, i) => <span key={i} className="gtag" aria-hidden="true" />)}
-      {matters.filter((k) => k.read).map((k) => <Flag key={k.row.id} k={k} graph={graph} open={open} />)}
+      {matters.filter((k) => k.read || k.matter).map((k) => <Flag key={k.row.id} k={k} graph={graph} open={open} />)}
     </div>
   );
 }

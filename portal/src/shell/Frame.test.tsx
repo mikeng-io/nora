@@ -10,6 +10,7 @@ vi.hoisted(() => { globalThis.matchMedia = ((media: string) => ({ media, matches
 import { newCache } from "../api/cache";
 import { Frame } from "./Frame";
 import { askAgain, present } from "./session";
+import { onceDone } from "../testWait";
 
 test("the menu says who is where beside every page but Circle, whose own list does", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -24,7 +25,7 @@ test("the menu says who is where beside every page but Circle, whose own list do
   const box = document.body.appendChild(document.createElement("div")), root = createRoot(box);
   await act(async () => { await router.load(); root.render(<QueryClientProvider client={newCache()}><RouterProvider router={router as never} /></QueryClientProvider>); });
   const menu = () => box.querySelector(".rail")!.textContent!;
-  const now = (there: boolean) => vi.waitFor(() => act(async () => expect([menu().includes("Theo"), !!box.querySelector(".now")]).toEqual([there, there])), 5_000);
+  const now = (there: boolean) => vi.waitFor(() => onceDone(() => expect([menu().includes("Theo"), !!box.querySelector(".now")]).toEqual([there, there])), 5_000);
   await now(true);
   await act(async () => { await router.navigate({ to: "/circle" as never }); });
   await now(false);

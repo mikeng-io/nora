@@ -35,6 +35,7 @@ import { NoraStatus } from "./Frame";
 import { Jump, jump } from "./Jump";
 import { askAgain, doubt, present, useManages } from "./session";
 import { Waiting } from "./states";
+import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root, client: QueryClient;
 async function show(what: () => ReactNode) {
@@ -241,15 +242,15 @@ test("where the rooms themselves are not read yet, what hangs on them is still t
   await reads(() => <ThreadsPage />, ["Threads"]);
   await reads(() => <MusicPage />, ["The music"]);
   await show(() => <Panel />);
-  await vi.waitFor(() => act(async () => expect(box.textContent).toContain("Sunday hikers")));
+  await vi.waitFor(() => onceDone(() => expect(box.textContent).toContain("Sunday hikers")));
   doubt();
   await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
-  await vi.waitFor(() => act(async () => expect(seen().late).toEqual(["Your rooms"])));
+  await vi.waitFor(() => onceDone(() => expect(seen().late).toEqual(["Your rooms"])));
 });
 
 test("a thread the list has shown keeps its name while the rest of it is read, and the map has its shape beside its words", async () => {
   await show(() => <ThreadsPage />);
-  await vi.waitFor(() => act(async () => expect(count(".threads .row")).toBe(7)));
+  await vi.waitFor(() => onceDone(() => expect(count(".threads .row")).toBe(7)));
   const listed = client.getQueryData(["threads", "unit-sample"]);
   await act(async () => root.unmount());
   demo.answers.set("late");
@@ -267,17 +268,17 @@ test("a search that cannot be made says so, and is not shown as one that found n
   const field = box.querySelector<HTMLInputElement>("#doc-search")!;
   demo.answers.set("unread");
   await type(field, "peak");
-  await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: [], unread: ["Documents"] })));
+  await vi.waitFor(() => onceDone(() => expect(seen()).toEqual({ late: [], nothing: [], unread: ["Documents"] })));
   demo.answers.set("nothing");
   await type(field, "peaks");
-  await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
+  await vi.waitFor(() => onceDone(() => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
   // That nothing was found for other words is no answer to these.
   demo.answers.set("late");
   await type(field, "the peak");
   expect(seen()).toEqual({ late: ["Documents"], nothing: [], unread: [] });
   demo.answers.set("now");
   await type(field, "peak");
-  await vi.waitFor(() => act(async () => expect(count(".leaves > li")).toBeGreaterThan(0)));
+  await vi.waitFor(() => onceDone(() => expect(count(".leaves > li")).toBeGreaterThan(0)));
   // What was found stays while somebody types on, so that it does not come and go with every letter.
   demo.answers.set("late");
   await type(field, "peaks and");
@@ -535,7 +536,7 @@ test("the jump box says that not everybody can be shown, rather than that nobody
   const alone: Parameters<typeof routes.unshift>[0] = ["GET", /\/identities$/, () => new Response(JSON.stringify({ outcome: "ok", when: "", payload: { items: [{ ...people.you, self: true, look: null }], complete: false, next_cursor: null, order: "" } }))];
   routes.unshift(alone);
   await show(() => <Jump />);
-  await vi.waitFor(() => act(async () => expect(seen().late).toEqual([])));
+  await vi.waitFor(() => onceDone(() => expect(seen().late).toEqual([])));
   await type(box.querySelector<HTMLInputElement>(".jump input")!, "ravi person");
   expect([box.querySelector(".jumpsays")?.textContent, seen().nothing]).toEqual(["Not everybody can be shown now.", []]);
   routes.splice(routes.indexOf(alone), 1);
@@ -544,10 +545,10 @@ test("the jump box says that not everybody can be shown, rather than that nobody
 test("one press asks again for everything on the page that failed, and nothing is offered where that would not help", async () => {
   demo.answers.set("unread");
   await show(() => <YouPage view="control" show={() => {}} />);
-  await vi.waitFor(() => act(async () => expect(count(".note.bad")).toBeGreaterThan(3)));
+  await vi.waitFor(() => onceDone(() => expect(count(".note.bad")).toBeGreaterThan(3)));
   demo.answers.set("late");
   await act(async () => again()!.click());
-  await vi.waitFor(() => act(async () => expect([count(".tacked") > 3, count(".note.bad")]).toEqual([true, 0])));
+  await vi.waitFor(() => onceDone(() => expect([count(".tacked") > 3, count(".note.bad")]).toEqual([true, 0])));
   for (const [error, offered] of [[new Unavailable(), true], [new SignedOut(), false]] as const) {
     await act(async () => root.unmount());
     await show(() => <ReadNotice error={error} what="This" />);
@@ -572,17 +573,17 @@ test("what no route serves is not asked for again by a press meant for something
     const never = useQuery({ queryKey: ["never"], queryFn: () => { asked.never++; throw new Unserved("w"); } }), once = useQuery({ queryKey: ["once"], queryFn: () => { asked.once++; throw new Unavailable("w"); } });
     return <><ReadNotice error={never.error} what="This" /><ReadNotice error={once.error} what="That" /></>;
   });
-  await vi.waitFor(() => act(async () => expect([count(".unserved"), count(".note.bad"), count("button")]).toEqual([1, 1, 1])));
+  await vi.waitFor(() => onceDone(() => expect([count(".unserved"), count(".note.bad"), count("button")]).toEqual([1, 1, 1])));
   await act(async () => again()!.click());
-  await vi.waitFor(() => act(async () => expect(asked).toEqual({ never: 1, once: 2 })));
+  await vi.waitFor(() => onceDone(() => expect(asked).toEqual({ never: 1, once: 2 })));
 });
 
 test("what was there before stays with its note, and is not asked for twice at a time", async () => {
   const answer = vi.fn().mockRejectedValueOnce(new Unavailable("w")).mockReturnValue(new Promise(() => {}));
   await show(function Kept() { return <ReadNotice error={useQuery({ queryKey: ["kept"], queryFn: answer, initialData: 1, staleTime: 0 }).error} what="This" />; });
-  await vi.waitFor(() => act(async () => expect(again()?.disabled).toBe(false)));
+  await vi.waitFor(() => onceDone(() => expect(again()?.disabled).toBe(false)));
   await act(async () => again()!.click());
-  await vi.waitFor(() => act(async () => expect(again()!.disabled).toBe(true)));
+  await vi.waitFor(() => onceDone(() => expect(again()!.disabled).toBe(true)));
   await act(async () => again()!.click());
   expect([count(".note.bad"), answer.mock.calls.length]).toEqual([1, 2]);
 });

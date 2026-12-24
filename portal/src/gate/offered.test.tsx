@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root | undefined, cache: QueryClient | undefined;
 /** What answers before the sample does. */
@@ -111,7 +112,7 @@ test("where the ways cannot be read, or there is none, it says so and offers no 
   await act(async () => root?.unmount());
   vi.resetModules();
   await open("/sign-in", true, {}, null);
-  await vi.waitFor(() => act(async () => expect(box.textContent).toContain("The ways to sign in can't be read right now.")), { timeout: 8_000 });
+  await vi.waitFor(() => onceDone(() => expect(box.textContent).toContain("The ways to sign in can't be read right now.")), { timeout: 8_000 });
   expect([box.querySelector("form"), buttons()]).toEqual([null, ["Try again"]]);
 });
 
