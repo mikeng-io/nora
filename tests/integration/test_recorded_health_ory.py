@@ -83,4 +83,4 @@ async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_the
         assert (status, body["payload"]["items"]) == (200, [
             {"id": "installation", "timezone": cfg.cognition.timezone,
              "map_seconds": cfg.presence.retention_days * 86_400, "notification_key": None,
-             "uploads": None}])
+             "uploads": None, "apps": []}])

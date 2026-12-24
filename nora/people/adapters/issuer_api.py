@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated, Any, TypeVar
 
 from aiohttp import web
@@ -17,6 +17,7 @@ from aiohttp.typedefs import Middleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nora.domain.api import Caller
+from nora.domain.authentication import App
 from nora.domain.managed import OutcomeStatus, denied
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.client_sign_in import (
@@ -59,7 +60,7 @@ class LoginHandOff(_Body):
 
 
 class ConsentHandOff(_Body):
-    """The page asks which client is waiting, to name it."""
+    """The page asks which client is waiting, to name it; an app is answered at once."""
 
 
 class ConsentDecision(_Body):
@@ -120,9 +121,11 @@ def _view(
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
     audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
+    apps: Sequence[App] = (),
 ) -> None:
     """Serve the issuer's hand-offs behind the door's own check of the browser's session.
-    `kinds` are the operations this door serves: an approval names no other."""
+    `kinds` are the operations this door serves: an approval names no other. `apps` are those
+    the installation names."""
 
     async def _code(caller: Caller, body: CodeHandOff) -> HandOff:
         return await take_code(caller, challenge=body.challenge, user_code=body.user_code,
@@ -132,7 +135,8 @@ def register_issuer_hand_offs(
         return await answer_login(caller, challenge=body.challenge, issuer=issuer)
 
     async def _consent(caller: Caller, body: ConsentHandOff) -> HandOff:
-        return await describe_consent(caller, challenge=body.challenge, issuer=issuer)
+        return await describe_consent(caller, challenge=body.challenge, issuer=issuer,
+                                      bindings=bindings, apps=apps)
 
     async def _decision(caller: Caller, body: ConsentDecision) -> HandOff:
         named = None if body.kinds is None else frozenset(body.kinds)

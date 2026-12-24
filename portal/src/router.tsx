@@ -1,7 +1,9 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect } from "@tanstack/react-router";
 import { sampled } from "./api/demo";
 import { CirclePage } from "./circle/CirclePage";
+import { GamePage } from "./game/GamePage";
 import { Approve } from "./gate/Approve";
+import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { wanted } from "./gate/way";
@@ -48,6 +50,16 @@ const signIn = createRoute({
   validateSearch: (s: Record<string, unknown>): { next?: string | undefined } => ({ next: wanted(s.next) }),
   component: function Door() {
     return <SignIn next={signIn.useSearch().next} />;
+  },
+});
+/** Where the issuer sends the browser on somebody's way into an app: `login` and `consent` hand on what it asks, and any other step says that it came to nothing. */
+const handOn = createRoute({
+  getParentRoute: () => root,
+  path: "/sign-in/issuer/$step",
+  staticData: { called: "signin.go" },
+  component: function Step() {
+    const { step } = handOn.useParams(), search = handOn.useSearch() as Record<string, unknown>;
+    return <HandOn key={step} step={step} search={search} />;
   },
 });
 /** What it asks for is invented, so outside the sample there is no such page. */
@@ -133,6 +145,7 @@ const pictures = createRoute({
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
 const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
+const game = createRoute({ getParentRoute: () => frame, path: "/game", staticData: { called: "nav.game" }, component: GamePage });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
@@ -215,8 +228,8 @@ const other = createRoute({
 });
 
 const routeTree = root.addChildren([
-  signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, manage, status, other]),
+  signIn, handOn, approve, privacy, terms,
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, game, documents, document_, file, sent, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({
