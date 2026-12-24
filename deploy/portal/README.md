@@ -36,8 +36,8 @@ version of Nora, and removes them when the setting is off again:
 **If the switch-on failed,** the attempt stays recorded, and switching off again is refused as well. Read why
 it failed, then clear the record under the deploy lock ([how](../komodo/README.md#failure-and-recovery)) and deploy once more.
 
-[Signing clients in](../../docs/design/api/callers.md#client-sign-in) needs Hydra's own addresses, which are
-not passed on. The old portal is another service and stays as it is.
+[Signing clients in](../../docs/design/api/callers.md#client-sign-in) needs more of Hydra's addresses than
+[are passed on](#the-way-to-the-issuer). The old portal is another service and stays as it is.
 
 To look at the pages alone on this machine, without the separation below:
 
@@ -48,12 +48,34 @@ docker run --rm -p 127.0.0.1:3401:8080 -e NORA_PUBLIC_DOOR=host.docker.internal:
 
 Without a door there, the pages open and `/v1/` answers 502.
 
+## The way to the issuer
+
+Where the [issuer](../../docs/operations/ory.md#the-issuer) is installed, the release adds a fourth service,
+`portal-issuer`, and gives the file server [the way to it](issuer.caddy). Without it nothing here knows of
+one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin:
+
+| address | is |
+|---|---|
+| `/oauth2/auth` | where an app sends the browser |
+| `/oauth2/token` | where an app's server exchanges its code |
+| `/.well-known/openid-configuration`, `/.well-known/jwks.json` | how an app finds both, and the issuer's keys |
+
+- **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
+  out. `/userinfo` is closed too, though the issuer's metadata names it: an ID token already says it all.
+- **None of the four may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
+  and as it was sent, another address of the issuer's.
+- **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
+- **The file server reaches no admin port.** Hydra has its public and its admin side in one container, so a
+  relay stands between, on both networks, and forwards the public port alone. It holds at most 100
+  connections.
+
 ## What is kept apart
 
 The file server reads what strangers send, so it stands on `portal`, an isolated network with two others
-on it: the door and the relay. That network needs Docker Engine 28 or later.
+on it: the door and the relay. An [issuer](#the-way-to-the-issuer) adds a second relay, `portal-issuer`.
+That network needs Docker Engine 28 or later.
 
-- **From `portal` it reaches the door and the relay.** It reaches no other container, no port of the host
+- **From `portal` it reaches the door and the relays.** It reaches no other container, no port of the host
   and not the internet, on Linux and in Docker Desktop alike.
 - **An ordinary network would not do.** In Docker Desktop it leads to every port published on the host,
   those on `127.0.0.1` too, such as Nora's app API and database. On Linux it leads to what the host opens
@@ -62,7 +84,8 @@ on it: the door and the relay. That network needs Docker Engine 28 or later.
   of that is open to the relay.
 - **The door is on Nora's own networks as well,** since it reads her database, her files, Kratos and Keto.
   It is given only the credentials it reads.
-- **What joins `portal` is within the file server's reach.** Put nothing there but the door.
+- **What joins `portal` is within the file server's reach.** Put nothing there but the door and, with an
+  issuer, the relay to it.
 
 ## How many it lets in
 

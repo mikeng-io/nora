@@ -171,7 +171,7 @@
 | operations | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) | how the cutover catch-up puts the backfill's graph onto production's current data and proves it |
 | operations | [operations/graph-cutover.md](operations/graph-cutover.md) | the offline cutover that replaces a pre-graph production database with a copy of itself that carries the backfill's graph |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
-| operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |
+| operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
 | operations | [operations/work-door.md](operations/work-door.md) | how to run Nora so that she waits for nothing and works only when asked |

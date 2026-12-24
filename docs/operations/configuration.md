@@ -87,7 +87,9 @@ not an identity-file hot reload. See the
 Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
 It defaults to false and can be enabled while the backend is still `file`.
 The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
-(public), `http://keto:4466` (read) and `http://keto:4467` (write). Which
+(public), `http://keto:4466` (read) and `http://keto:4467` (write). The
+[issuer](ory.md#the-issuer) is installed with them only where `hydra_admin_url` names the host
+`hydra` exactly: `http://hydra:4445`. Which
 services can reach those listeners, the trust that rests on, and the
 authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
 [Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
@@ -375,8 +377,9 @@ any more, so turning notifications off and on, or a long stop, rings nobody for 
 
 ### Client sign-ins
 
-They are off, and no installed release carries the issuer, Ory Hydra, yet. A door with
-them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
+They are off until the [issuer](ory.md#the-issuer), Ory Hydra, is installed. The installed one
+serves [apps](#apps) alone so far: it lets no client register itself, and the portal has no page yet
+where a person approves one. A door with them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
 as unavailable and names no issuer.
 
 They need `[api.public] url` and `[identity.managed] hydra_admin_url`, Hydra's private
@@ -426,11 +429,12 @@ redirect_url = "https://game.example/enter/back"
   `127.0.0.1`. The issuer makes the number an app is
   told out of the host and port of `redirect_url`, so two apps on one would be told the same, and one
   that moves meets everybody as a stranger.
-- The issuer must hold the same client: public, `pairwise`, the grant `authorization_code`, the
+- The issuer must hold the same client, which [one command](ory.md#letting-an-app-know-who-somebody-is)
+  registers: public, `pairwise`, the grant `authorization_code`, the
   response `code`, the scope `openid`, that one redirect address, and no audience or lifetimes of its
   own. Nora refuses a client that is registered with anything else, whatever it asks.
 
-The public door reads the entries when it starts.
+The public door reads the entries when it starts, and so does Nora: give both the same file.
 
 ### What the status read shows
 

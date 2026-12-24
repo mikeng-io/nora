@@ -6,6 +6,7 @@
 !app/public/icons/
 !portal/
 !deploy/portal/Caddyfile
+!deploy/portal/issuer.caddy
 portal/node_modules/
 portal/dist/
 portal/public/
