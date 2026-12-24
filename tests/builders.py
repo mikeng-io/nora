@@ -7,6 +7,7 @@ others. Nothing outside this module may construct or copy a config object.
 
 from __future__ import annotations
 
+import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -101,3 +102,10 @@ def load_example_config(tmp_path: Path) -> Config:
     (the integration harness, a module-level driver); a test function takes
     the `example_config` fixture instead."""
     return _load_config(copy_example_config(tmp_path))
+
+
+def without_range(answer: object) -> str:
+    """A graph answer without the range it searched, which ends now and changes by the minute."""
+    text, found = re.subn(r"\S+T\d\d:\d\d\S* to \S+T\d\d:\d\d\S*", "", str(answer))
+    assert found == 1
+    return text

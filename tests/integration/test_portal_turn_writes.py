@@ -64,7 +64,7 @@ from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
-from tests.builders import override_config
+from tests.builders import override_config, without_range
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario
 from tests.integration.portal_world import (
@@ -387,7 +387,7 @@ async def test_a_matter_out_of_the_persons_reach_reads_as_one_that_does_not_exis
         _read(key), _commit("revise", base=key),
         _read("intention:none"), _commit("revise", base="intention:none")))
 
-    assert SUPPER not in str(read) and read == missing_read
+    assert SUPPER not in str(read) and without_range(read) == without_range(missing_read)
     assert _refusal(answer) == _refusal(missing)
     assert await web.matters() == before
 
