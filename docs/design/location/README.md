@@ -74,6 +74,11 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   trip could have seen the position then, so nothing else is asked. The place of a current
   position and since when it is there follow the rule of a stay too: without an audience
   for that time the position stands alone, and the answer says that it is not known.
+- **A gap is told as a quiet phone only when it was one.** A phone may say nothing for half an
+  hour or more between two of somebody's stays and trips. The later one then says since when, if
+  one circle was shared with the viewer and read all that time and only no position came. In
+  every other case nothing is said and no reason given, alike for a pause, for a time that was
+  not granted and for one that was not read: nobody is told that somebody paused.
 - **Time together is worked out from what the viewer sees**, never read from what was computed
   for the unit, so that somebody hidden neither appears nor joins two others. It names only
   people who were all there for the whole of it and all near one another: whoever leaves ends

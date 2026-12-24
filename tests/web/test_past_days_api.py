@@ -335,6 +335,96 @@ async def test_a_quiet_phone_parts_nothing_unless_another_circle_heard_it(
         assert [i["id"] for i in trips["items"]] == [trip]
 
 
+async def _quiet(aiohttp_client: Any, world: World) -> list[tuple[str, datetime | None]]:
+    """Every leg of Bob's day, oldest first, with since when his phone had been quiet before it."""
+    legs = []
+    for path in ("stays", "trips"):
+        _, payload = await _ask(aiohttp_client, world, path, person="bob")
+        assert payload is not None
+        legs += [(i["since"], path, i["quiet_since"]) for i in payload["items"]]
+    return [(path, since and datetime.fromisoformat(since)) for _, path, since in sorted(legs)]
+
+
+async def _day_with_a_gap(world: World, *circles: str) -> str:
+    """At home until four, nothing for 45 minutes, on the way until five, and there at once."""
+    await world.stay("bob", hour(2), hour(4), seen_by=circles)
+    trip = await world.trip("bob", hour(4.75), hour(5), seen_by=circles)
+    await world.stay("bob", hour(5.1), hour(6), seen_by=circles)
+    return trip
+
+
+async def test_a_leg_after_a_quiet_phone_says_since_when(
+    aiohttp_client: Any, world: World,
+) -> None:
+    trip = await _day_with_a_gap(world, "c1")
+    await world.stay("bob", hour(6.8), hour(7))
+    assert await _quiet(aiohttp_client, world) == [
+        ("stays", None), ("trips", hour(4)), ("stays", None), ("stays", hour(6))]
+    client = await aiohttp_client(world.app())
+    _, body = await _get(client, f"trips/{trip}")
+    assert body["payload"]["quiet_since"] == "2026-12-18T04:00:00+08:00"
+
+
+@pytest.mark.parametrize("why", [
+    "paused", "not_known", "left_the_circle", "location_off", "not_in_the_room", "not_polled",
+    "heard_elsewhere", "one_stray_position"])
+async def test_a_gap_that_is_more_than_a_quiet_phone_is_like_any_other(
+    aiohttp_client: Any, world: World, why: str,
+) -> None:
+    start, end = hour(4.1), hour(4.6)
+    if why in ("paused", "not_known"):
+        off = WireState.SHARING_OFF if why == "paused" else WireState.UNAVAILABLE
+        await world.shares("bob", off, at=start)
+        await world.shares("bob", WireState.LIVE, at=end)
+    elif why == "left_the_circle":
+        await world.record_circles(start, {"c1": ["alice", "carol"]})
+        await world.record_circles(end, {"c1": ["alice", "bob", "carol"]})
+    elif why == "location_off":
+        await world.record_policy(start, location=False)
+        await world.record_policy(end)
+    elif why == "not_in_the_room":
+        await world.record_roster(start, "alice", "carol")
+        await world.record_roster(end, "alice", "bob", "carol")
+    elif why == "not_polled":
+        await world.not_polled(start, end)
+    else:
+        await world.fixes("bob", hour(4.3), hour(4.3), spot=ROAD,
+                          circle="c2" if why == "heard_elsewhere" else "c1")
+    await _day_with_a_gap(world, "c1")
+    assert await _quiet(aiohttp_client, world) == [
+        ("stays", None), ("trips", None), ("stays", None)]
+
+
+@pytest.mark.parametrize(("shared", "paused", "told"), [
+    (("c1", "c2"), ("c2",), True), (("c1", "c2"), ("c1", "c2"), False), (("c1",), ("c1",), False),
+])
+async def test_a_reader_of_two_circles_is_told_by_one_that_was_shared_with_all_the_time(
+    aiohttp_client: Any, world: World, shared: tuple[str, ...], paused: tuple[str, ...],
+    told: bool,
+) -> None:
+    """Bob shares with both circles; Alice is in `shared`."""
+    await world.shares("bob", circle="c2")
+    await world.polled(BEGAN, NOW, circle="c2")
+    world.circles.update({c: frozenset({"alice", "bob"}) for c in shared})
+    await world.record_circles(BEGAN + timedelta(hours=1), {c: ["alice", "bob"] for c in shared})
+    for circle in paused:
+        await world.shares("bob", WireState.SHARING_OFF, circle=circle, at=hour(4.1))
+        await world.shares("bob", WireState.LIVE, circle=circle, at=hour(4.6))
+    await _day_with_a_gap(world, "c1", "c2")
+    assert await _quiet(aiohttp_client, world) == [
+        ("stays", None), ("trips", hour(4) if told else None), ("stays", None)]
+
+
+@pytest.mark.parametrize("cut", [False, True])
+async def test_a_gap_across_midnight_is_told_with_the_leg_that_ends_it(
+    aiohttp_client: Any, world: World, cut: bool,
+) -> None:
+    """A stay that had begun before the window is told from midnight on, so nothing led to it."""
+    await world.stay("bob", hour(-3), hour(-2))
+    await world.stay("bob", hour(-1 if cut else 0.5), hour(1.5))
+    assert await _quiet(aiohttp_client, world) == [("stays", None if cut else hour(-2))]
+
+
 async def test_positions_that_are_all_far_apart_are_not_an_empty_day(
     aiohttp_client: Any, world: World,
 ) -> None:

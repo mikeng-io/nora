@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from nora.domain.mobility import DWELL_CAP_MS
-from nora.domain.past_days import Episodes, StayRow, TripRow
+from nora.domain.past_days import Episodes, Readings, StayRow, TripRow
+from nora.domain.presence import WireState
 from nora.location.domain.days import (
     Allowed,
     Grant,
@@ -15,6 +16,7 @@ from nora.location.domain.days import (
     Told,
     past_days,
     together,
+    told,
 )
 
 MINUTE = 60_000
@@ -76,6 +78,31 @@ def test_what_was_allowed_before_positions_were_kept_becomes_unknown() -> None:
     assert ALWAYS.kept_from(60 * MINUTE) == Allowed(
         (Grant("c1", "family", 60 * MINUTE, END),), ((0, 60 * MINUTE),))
     assert ALWAYS.kept_from(-1) == ALWAYS
+
+
+def test_only_a_quiet_of_the_granted_circle_and_unit_and_inside_the_grant_is_told() -> None:
+    always = ((0, END),)
+    mine, other_unit, other_circle = (
+        ("bob", "c1", "family"), ("bob", "c1", "work"), ("bob", "c2", "family"))
+    allowed = Allowed((Grant("c1", "family", 100, 200),), ())
+    times = told(allowed, BOB, Readings(
+        states={("bob", "c1"): ((0, WireState.LIVE),)}, polled={"c1": always},
+        seen=dict.fromkeys((mine, other_unit, other_circle), always),
+        quiet={mine: ((90, 110), (120, 160), (190, 201)), other_unit: ((130, 140),),
+               other_circle: ((130, 140),)}))
+    assert times.quiet == ((120, 160),)
+
+
+def test_a_quiet_after_a_leg_that_is_not_told_is_not_told() -> None:
+    def quiet(hidden: bool) -> list[int | None]:
+        found = past_days(
+            {"bob": BOB}, {"bob": Told(ALWAYS.grants, ALWAYS.grants, (), (
+                (60 * MINUTE, 95 * MINUTE),))},
+            Episodes((replace(_stay(0, 60, "Gym"), held=hidden), _stay(95, 200, "Office")), (),
+                     {"bob": 2 * END}), from_ms=0, to_ms=END, now_ms=2 * END)
+        return [stay.quiet_from for stay in found.stays]
+
+    assert (quiet(False), quiet(True)) == ([None, 60 * MINUTE], [None])
 
 
 def test_whoever_is_near_only_one_of_two_is_not_with_both() -> None:

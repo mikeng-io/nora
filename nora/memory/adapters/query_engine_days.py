@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.mobility import DWELL_CAP_MS, Stay
 from nora.domain.past_days import (
+    QUIET_MS,
     Episodes,
     EpisodeTarget,
     Interval,
@@ -48,6 +49,8 @@ _AT_PLACE_M = 150.0
 _MOST_ROWS = 20_000
 # ponytail: a day of ten people, each four hours on the way at a position every three seconds.
 _MOST_POINTS = 50_000
+#: What a row of `_recorded` says in place of a state of sharing.
+_QUIET = "quiet"
 
 
 class SqlPastDays:
@@ -93,6 +96,7 @@ class SqlPastDays:
         states: dict[tuple[str, str], list[tuple[int, int, WireState]]] = {}
         polled: dict[str, list[Interval]] = {}
         seen: dict[tuple[str, str, str], list[Interval]] = {}
+        quiet: dict[tuple[str, str, str], list[Interval]] = {}
         if targets:
             async with self._engine.connect() as conn:
                 rows = (await conn.execute(_recorded(
@@ -100,7 +104,10 @@ class SqlPastDays:
                         t.person_id: from_ms - DWELL_CAP_MS for t in targets
                     } if seen_from is None else seen_from))).all()
             for r in rows:
-                if r.state is not None:
+                if r.state == _QUIET:
+                    quiet.setdefault((r.person_id, r.circle_id, r.unit), []).append(
+                        (r.from_ms, r.to_ms))
+                elif r.state is not None:
                     states.setdefault((r.person_id, r.circle_id), []).append(
                         (r.from_ms, r.to_ms, WireState(r.state)))
                 elif r.person_id is not None:
@@ -115,6 +122,7 @@ class SqlPastDays:
                     for k, v in states.items()},
             polled={k: tuple(sorted(v)) for k, v in polled.items()},
             seen={k: tuple(sorted(v)) for k, v in seen.items()},
+            quiet={k: tuple(sorted(v)) for k, v in quiet.items()},
         )
 
     async def trip(self, trip_id: str) -> tuple[str, int, int] | None:
@@ -317,11 +325,17 @@ def _recorded(
         fix.unit == whose.c.unit, fix.ts.between(whose.c.first, hi + DWELL_CAP_MS),
         admitted_fix(), visible_unregistered_row(PRESENCE_FIXES),
     ).offset(0).correlate(whose).lateral("received")
+    # Read once and used twice: as intervals, and for each long quiet between two of them.
     positions = sa.select(
         whose.c.person_id, whose.c.circle_id, whose.c.unit, received.c.at,
-    ).select_from(whose.join(received, sa.true()))
-    return sa.union_all(changes, _joined(polls, poll_gap_ms), _joined(
-        positions, DWELL_CAP_MS, _seen_elsewhere(_asked("family", targets))))
+    ).select_from(whose.join(received, sa.true())).cte("positions")
+    # A long quiet has the word for it as its `state`.
+    m = _stepped(positions.c)
+    quiet = sa.select(
+        m.person_id, m.circle_id, m.unit, sa.literal(_QUIET, sa.Text), m.before, m.at,
+    ).where(m.at - m.before >= QUIET_MS)
+    return sa.union_all(changes, _joined(polls.subquery().c, poll_gap_ms), _joined(
+        positions.c, DWELL_CAP_MS, _seen_elsewhere(_asked("family", targets))), quiet)
 
 
 def _seen_elsewhere(family: Any) -> Callable[[Any], sa.ColumnElement[bool]]:
@@ -344,15 +358,19 @@ def _seen_elsewhere(family: Any) -> Callable[[Any], sa.ColumnElement[bool]]:
     return inside
 
 
+def _stepped(given: Any) -> Any:
+    """Each key's moments, each with the one before it."""
+    key = (given.person_id, given.circle_id, given.unit)
+    return sa.select(*key, given.at, sa.func.lag(given.at).over(
+        partition_by=key, order_by=given.at).label("before")).subquery().c
+
+
 def _joined(
-    moments: sa.Select[Any], gap_ms: int,
+    moments: Any, gap_ms: int,
     parts: Callable[[Any], sa.ColumnElement[bool]] = lambda _: sa.true(),
 ) -> sa.Select[Any]:
     """Each key's moments as intervals, parted by a gap over `gap_ms` of which `parts` holds."""
-    given = moments.subquery().c
-    key = (given.person_id, given.circle_id, given.unit)
-    m = sa.select(*key, given.at, sa.func.lag(given.at).over(
-        partition_by=key, order_by=given.at).label("before")).subquery().c
+    m = _stepped(moments)
     key = (m.person_id, m.circle_id, m.unit)
     parted = sa.case(
         (m.before.is_(None), 1), (m.at - m.before <= gap_ms, 0), (parts(m), 1), else_=0)
