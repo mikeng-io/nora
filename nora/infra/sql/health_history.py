@@ -79,8 +79,32 @@ def _readings(
             selects.append(sa.select(newest.subquery()))
         else:
             entering = newest.where(h.at_ms <= start_ms)
-            selects += [sa.select(entering.subquery()), mine.where(h.at_ms > start_ms)]
+            selects += [sa.select(entering.subquery()), *_told_apart(
+                mine.where(h.at_ms > start_ms), part.silence_ms)]
     return sa.union_all(*selects).subquery()
+
+
+def _told_apart(readings: Any, silence_ms: int) -> tuple[Any, Any]:
+    """The readings that can tell something: of a span too short to hold a silence, in which all
+    say the same, only the first and the last."""
+    r = readings.subquery().c
+    spans = sa.select(
+        r.track, r.part, r.silence_ms, r.stands_ms,
+        sa.func.min(r.at_ms).label("first_ms"), sa.func.max(r.at_ms).label("last_ms"),
+        sa.func.min(r.id).label("first_id"), sa.func.max(r.id).label("last_id"),
+        sa.func.min(r.outcome).label("outcome"),
+        (sa.func.min(r.outcome) == sa.func.max(r.outcome)).label("alike"),
+    ).group_by(r.track, r.part, r.silence_ms, r.stands_ms, r.at_ms // silence_ms).cte().c
+    ends = sa.values(sa.column("last", sa.Boolean), name="ends").data([(False,), (True,)])
+    alike = sa.select(
+        spans.track, spans.part, spans.silence_ms, spans.stands_ms,
+        sa.case((ends.c.last, spans.last_ms), else_=spans.first_ms).label("at_ms"),
+        sa.case((ends.c.last, spans.last_id), else_=spans.first_id).label("id"), spans.outcome,
+    ).select_from(spans.track.table.join(ends, sa.or_(
+        ~ends.c.last, spans.last_ms > spans.first_ms))).where(spans.alike)
+    mixed = readings.join(spans.track.table, sa.and_(
+        ~spans.alike, SOURCE_HEALTH.c.at_ms.between(spans.first_ms, spans.last_ms)))
+    return alike, mixed
 
 
 def _pieces(readings: Any, *, start_ms: int, now_ms: int) -> Any:
