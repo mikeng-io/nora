@@ -20,9 +20,11 @@ from nora.memory.domain.matters import (
     is_matter,
     is_over,
     last_day,
+    named,
     same_company,
     sounds_alike,
     stated_sort,
+    worn,
 )
 
 NOW = datetime(2026, 12, 20, 4, tzinfo=UTC)
@@ -68,8 +70,19 @@ def test_a_matter_is_over_when_its_time_passed_or_when_nothing_was_said_of_it_fo
     ("Release 8.0.3 waits for approval", "Dinner on Saturday", False),
     ("Dinner", "Dinner", False), ("", "", False),
 ])
-def test_two_names_sound_alike_when_they_share_half_of_their_words(one, other, alike):
-    assert sounds_alike(one, other) is alike and sounds_alike(other, one) is alike
+def test_two_names_sound_alike_when_they_share_enough_of_their_words(one, other, alike):
+    mine, theirs = named(one, ""), named(other, "")
+    assert sounds_alike(mine, theirs) is alike and sounds_alike(theirs, mine) is alike
+
+
+def test_other_words_for_a_matter_are_found_in_its_note_and_worn_ones_do_not_count():
+    party = named("聖誕聚會安排未定", "大家想聖誕節一齊食飯，日子同地點未定。")
+    meal = named("聖誕食飯", "有人問邊日得閒。")
+    assert not sounds_alike(meal, named("聖誕聚會安排未定", ""))
+    assert sounds_alike(meal, party) and sounds_alike(party, meal)
+    others = [named(f"{what}安排未定", "") for what in ("燒烤", "搬屋", "行山", "維修", "旅行")]
+    assert sounds_alike(others[0], others[1])
+    assert not sounds_alike(others[0], others[1], worn(others))
 
 
 def test_a_word_outside_the_list_is_no_sort():

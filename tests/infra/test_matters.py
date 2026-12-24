@@ -53,7 +53,7 @@ async def test_a_second_plan_for_the_same_day_and_people_is_refused_with_the_one
         assert held["status"] == "admitted", held
         names = _plan(about=mine, title="Names for the 27th", content="Two have said yes.")
         [twice] = (await propose(scenario, [names]))["operations"]
-        assert (twice["status"], twice["reason"]) == ("refused", "same_matter")
+        assert (twice["status"], twice.get("reason")) == ("refused", "same_matter")
         assert "apart" in twice["note"] and "Dinner on the 27th" in json.dumps(
             twice["neighbourhood"])
         for other in (
@@ -86,7 +86,7 @@ async def test_a_matter_without_a_day_is_refused_where_one_that_sounds_like_it_i
         assert held["status"] == "admitted", held
         again = [note("聖誕聚會入名安排"), note("聖誕聚會安排", valid_to=DINNER.isoformat())]
         for twice in (await propose(scenario, again))["operations"]:
-            assert (twice["status"], twice["reason"]) == ("refused", "same_matter"), twice
+            assert (twice["status"], twice.get("reason")) == ("refused", "same_matter"), twice
         for other in (note("熱水爐維修"), note("聖誕聚會入名安排", about=theirs),
                       note("聖誕聚會入名安排", sort="noticed"),
                       note("聖誕聚會入名安排", apart="That one is the office party.")):
@@ -168,3 +168,24 @@ async def test_the_operator_hangs_only_open_situations_under_each_other(
     assert await _hanging(scenario) == {("fact", "dinner")}
     async with scenario.engine.connect() as conn:
         assert await conn.scalar(sa.select(sa.func.count()).select_from(CLAIM)) == 3
+
+
+async def test_a_note_written_or_revised_with_a_copied_header_is_stored_without_it(scenario):
+    await scenario.item("observed-source")
+    await _people(scenario)
+    header = "Do not share. Room room:ee9f4778814f. Situation, reported with high confidence. "
+    note = _plan(about=[about(f"entity-{PERSON}")], title="Do not share. Dinner on the 27th",
+                 summary=header + "No place yet.", content=header + "Mei looks for a place.")
+    async def stored(id_: str) -> tuple:
+        async with scenario.engine.connect() as conn:
+            return tuple((await conn.execute(sa.select(
+                CLAIM.c.title, CLAIM.c.summary, CLAIM.c.content).where(CLAIM.c.id == id_))).one())
+
+    with wake_scope("observed-source", f"entity-{PERSON}"):
+        [held] = (await propose(scenario, [note]))["operations"]
+        [new] = (await propose(scenario, [
+            {**note, "op": "revise", "base": held["id"]}]))["operations"]
+    for id_ in (held["id"], new["id"]):
+        title, summary, content = await stored(id_)
+        assert (title, summary) == ("Dinner on the 27th", "No place yet.")
+        assert "Mei looks for a place." in str(content) and "Do not share" not in str(content)

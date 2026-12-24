@@ -25,6 +25,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
+from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored_skill
 
 Sort = Literal["plan", "question", "ongoing", "noticed"]
@@ -202,7 +203,7 @@ def parse_graph_operation(
                             basis="inferred", reasoning=shared["reasoning"],
                             confidence=shared["confidence"]),),
             )
-        body = _string(raw, "content")
+        body = without_row_header(_string(raw, "content"))
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
         said = claim_parts(raw, part)
         claim = CreateClaim(

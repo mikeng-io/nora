@@ -79,6 +79,7 @@ class NewMatter:
 
     sort: str
     name: str
+    says: str
     valid_to: datetime | None
 
 

@@ -50,6 +50,7 @@ from nora.memory.adapters.memory_intake import (
     raise_dispute_dependency as raise_dispute_dependency,
 )
 from nora.memory.adapters.message_graph_ids import SqlMessageGraphIds
+from nora.memory.adapters.note_cleaning import SqlHeadedNotes as SqlHeadedNotes
 from nora.memory.adapters.open_events import EventsToday as EventsToday
 from nora.memory.adapters.open_events import open_events as open_events
 from nora.memory.adapters.pass_anchors import SqlPassAnchors

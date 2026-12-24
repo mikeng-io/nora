@@ -18,16 +18,18 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.query_engine_ranges import matter_at, not_over, recorded_room_kinds
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
-from nora.memory.app.matters import MatterToJoin
+from nora.memory.app.matters import SAID_CHARS, MatterToJoin
 from nora.memory.domain.admission_ports import NewMatter
 from nora.memory.domain.admission_proposals import AddEdge, Retire, Scope
-from nora.memory.domain.matters import PLAN, last_day, sounds_alike
+from nora.memory.domain.matters import PLAN, Named, last_day, named, sounds_alike, worn
 from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
 
 #: How many open matters a reflection pass is told of by name.
 MATTERS_SHOWN = 80
 #: So much of a note stands for its name where it has none.
 NAME_CHARS = 80
+#: So much of a matter's note is told beside its name, where it has no summary.
+SUMMARY_CHARS = 160
 _C = CLAIM.c
 
 
@@ -35,6 +37,10 @@ def _open(unit: str, at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
     return (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
             _C.asserted_at <= at, matter_at(_C, at), visible_to_reads(CLAIM))
+
+
+def _named(title: str | None, summary: str | None, text: str) -> Named:
+    return named(title or text[:NAME_CHARS], f"{summary or ''} {text[:SAID_CHARS]}")
 
 
 def _hangs(at: datetime) -> sa.ColumnElement[bool]:
@@ -53,6 +59,7 @@ class OpenMatter:
     id: str
     sort: str | None
     title: str | None
+    summary: str | None
     text: str
     valid_to: datetime | None
     origin_room: str | None
@@ -66,11 +73,12 @@ async def open_matters(
     # A part the reviser gave later than `at` is not told of in a read of that moment.
     known = sa.or_(_C.parts_checked_at.is_(None), _C.parts_checked_at <= at)
     rows = await conn.execute(sa.select(
-        _C.id, _C.sort, sa.case((known, _C.title)).label("title"), _C.content, _C.valid_to,
+        _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
+        sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
         _C.origin_room,
     ).where(*_open(unit, at), not_over(_C, at), ~_hangs(at)).order_by(
         _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id).limit(limit))
-    return tuple(OpenMatter(row.id, row.sort, row.title, _content_text(row.content),
+    return tuple(OpenMatter(row.id, row.sort, row.title, row.summary, _content_text(row.content),
                             row.valid_to, row.origin_room) for row in rows)
 
 
@@ -81,14 +89,24 @@ async def matters_like(
     day, and then those that sound like it where not both have an end. As of `at`, or of the
     database's own now."""
     at = at or cast("datetime", await conn.scalar(sa.select(sa.func.now())))
-    rows = (await conn.execute(sa.select(
-        _C.id, _C.sort, _C.title, _C.content, _C.valid_to,
-    ).where(*_open(unit, at), not_over(_C, at)).order_by(_C.id))).all()
     day = last_day(matter.valid_to, ZoneInfo(ZONE)) if matter.valid_to else None
-    on_that_day = [row.id for row in rows if matter.sort == PLAN and day and row.valid_to
-                   and row.sort in (PLAN, None) and day[0] < row.valid_to <= day[1]]
+    held = (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
+            _C.exposure != "operator", _C.asserted_at <= at, visible_to_reads(CLAIM))
+    # What is said of a day after it is over still belongs to what was planned for it.
+    on_that_day = () if day is None or matter.sort != PLAN else (await conn.scalars(
+        sa.select(_C.id).where(
+            *held, sa.or_(_C.sort == PLAN, _C.sort.is_(None)),
+            _C.valid_to > day[0], _C.valid_to <= day[1]).order_by(_C.id))).all()
+    rows = (await conn.execute(sa.select(
+        _C.id, _C.title, _C.summary, _C.content, _C.valid_to, _hangs(at).label("hangs"),
+    # One that nobody spoke of for long is no longer shown, but a new word takes it up again.
+    ).where(*held, matter_at(_C, at), sa.or_(_C.valid_to.is_(None), _C.valid_to > at),
+            ).order_by(_C.id))).all()
+    words = {row.id: _named(row.title, row.summary, _content_text(row.content)) for row in rows}
+    common = worn([words[row.id] for row in rows if not row.hangs])
+    mine = _named(matter.name, None, matter.says)
     alike = [row.id for row in rows if not (day and row.valid_to)
-             and sounds_alike(matter.name, row.title or _content_text(row.content)[:NAME_CHARS])]
+             and sounds_alike(mine, words[row.id], common)]
     return (*on_that_day, *alike)
 
 

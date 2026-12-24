@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
 from nora.memory.domain.matters import stated_sort
+from nora.memory.domain.row_header import without_row_header
 
 TITLE_MAX = 60
 SUMMARY_MAX = 280
@@ -53,5 +54,5 @@ def unknown_attribute(raw: Mapping[str, object]) -> bool:
 
 
 def _line(value: object, longest: int) -> str | None:
-    text = " ".join(value.split()) if isinstance(value, str) else ""
+    text = " ".join(without_row_header(value).split()) if isinstance(value, str) else ""
     return text if 0 < len(text) <= longest else None

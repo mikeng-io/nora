@@ -6,7 +6,9 @@ everything else was only noticed (docs/design/cognition/claims.md «Situations»
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections import Counter
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from typing import Final, Literal
 
@@ -19,7 +21,7 @@ MATTERS: Final = SORTS[:3]
 AHEAD: Final = SORTS[:2]
 #: A plan or a question without an end is over once nothing was said of it for so long.
 SILENT_FOR: Final = EXCHANGE_AGE
-_PIECES = re.compile(r"[\u3400-\u9fff]+|[^\W_\u3400-\u9fff]+")
+_PIECES = re.compile(r"[\u3400-\u9fff]+|\d+(?:\.\d+)+|[^\W_\u3400-\u9fff]+")
 
 MatterRefusal = Literal["same_matter"]
 
@@ -53,23 +55,46 @@ def is_over(
             and last_said <= now - SILENT_FOR)
 
 
-def sounds_alike(one: str, other: str) -> bool:
-    """Whether two names of matters share so many of their words that a writer is asked whether
-    they are one. It only asks: a yes or no is the writer's."""
-    mine, theirs = _pieces(one), _pieces(other)
-    shared = len(mine & theirs)
-    return shared >= 2 and 2 * shared >= min(len(mine), len(theirs))
+@dataclass(frozen=True, slots=True)
+class Named:
+    """What a matter is called and what its note says, by the words in them."""
+
+    name: frozenset[str]
+    all: frozenset[str]
 
 
-def _pieces(name: str) -> set[str]:
+def named(name: str, says: str) -> Named:
+    words = _pieces(name)
+    return Named(words, words | _pieces(says))
+
+
+def worn(matters: Sequence[Named]) -> frozenset[str]:
+    """The words so many matters have that they tell none from another, such as "not yet"."""
+    seen = Counter(word for one in matters for word in one.all)
+    return frozenset(word for word, times in seen.items() if times > max(3, len(matters) // 4))
+
+
+def sounds_alike(one: Named, other: Named, common: frozenset[str] = frozenset()) -> bool:
+    """Whether two matters may be one, so that a writer is asked: two or more of the words one is
+    called by stand in the other's note, and they are not few of them. The answer is the
+    writer's."""
+    def within(name: frozenset[str], note: frozenset[str]) -> bool:
+        words = name - common
+        shared = len(words & note)
+        return shared >= 2 and 5 * shared >= 2 * len(words)
+
+    return within(one.name, other.all) or within(other.name, one.all)
+
+
+def _pieces(text: str) -> frozenset[str]:
     # Chinese has no gaps between words, so it is compared by pairs of characters.
     found: set[str] = set()
-    for piece in _PIECES.findall(name.casefold()):
+    for piece in _PIECES.findall(text.casefold()):
         if "\u3400" <= piece[0] <= "\u9fff":
             found.update(piece[at:at + 2] for at in range(max(1, len(piece) - 1)))
-        elif len(piece) > 3 or piece.isdigit():
+        elif len(piece) > 3 or piece[0].isdigit():
             found.add(piece)
-    return found
+    return frozenset(found)
 
 
 def last_day(valid_to: datetime, zone: tzinfo) -> tuple[datetime, datetime]:

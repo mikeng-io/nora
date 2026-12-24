@@ -422,9 +422,11 @@ class AdmissionService:
         if (not isinstance(proposal, CreateClaim) or proposal.sort not in MATTERS
                 or proposal.apart):
             return None
-        mine, says = choice.row, proposal.title or str(proposal.content or "")[:80]
+        mine, note = choice.row, str(proposal.content or "")
         held = await self._store.matters_like(
-            mine.unit, context.clock, NewMatter(proposal.sort, says, proposal.valid_to))
+            mine.unit, context.clock, NewMatter(
+                proposal.sort, proposal.title or note[:80], f"{proposal.summary or ''} {note}",
+                proposal.valid_to))
         for id_, row in held.items():
             # What was said in a direct room is no reason to hold a matter back in another.
             if row.room_is_dm == mine.room_is_dm and (
