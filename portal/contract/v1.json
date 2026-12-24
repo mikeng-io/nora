@@ -7454,20 +7454,6 @@
       "title": "Id",
       "type": "string"
      },
-     "not_seen_since": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "When the stay or trip before this stay ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
-      "title": "Not Seen Since"
-     },
      "person": {
       "$ref": "#/components/schemas/PersonRef"
      },
@@ -7486,6 +7472,20 @@
      "point": {
       "$ref": "#/components/schemas/Coordinate",
       "description": "The middle of the stay, for the map to draw it at, with or without a place; `accuracy_m` is how far the stay reached around it."
+     },
+     "previously_seen_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the stay or trip before this stay ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
+      "title": "Previously Seen At"
      },
      "since": {
       "format": "date-time",
@@ -8602,7 +8602,10 @@
       "description": "The positions received, in order, and none between: of a trip read by id, and of every trip where one `date` is asked for. Null in a list of any other window.",
       "title": "Line"
      },
-     "not_seen_since": {
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "previously_seen_at": {
       "anyOf": [
        {
         "format": "date-time",
@@ -8614,10 +8617,7 @@
       ],
       "default": null,
       "description": "When the stay or trip before this trip ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
-      "title": "Not Seen Since"
-     },
-     "person": {
-      "$ref": "#/components/schemas/PersonRef"
+      "title": "Previously Seen At"
      },
      "since": {
       "format": "date-time",

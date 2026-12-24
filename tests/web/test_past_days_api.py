@@ -341,7 +341,7 @@ async def _unseen(aiohttp_client: Any, world: World) -> list[tuple[str, datetime
     for path in ("stays", "trips"):
         _, payload = await _ask(aiohttp_client, world, path, person="bob")
         assert payload is not None
-        legs += [(i["since"], path, i["not_seen_since"]) for i in payload["items"]]
+        legs += [(i["since"], path, i["previously_seen_at"]) for i in payload["items"]]
     return [(path, since and datetime.fromisoformat(since)) for _, path, since in sorted(legs)]
 
 
@@ -362,7 +362,7 @@ async def test_a_leg_after_a_long_gap_says_since_when_nobody_was_seen(
         ("stays", None), ("trips", hour(4)), ("stays", None), ("stays", hour(6))]
     client = await aiohttp_client(world.app())
     _, body = await _get(client, f"trips/{trip}")
-    assert body["payload"]["not_seen_since"] == "2026-12-18T04:00:00+08:00"
+    assert body["payload"]["previously_seen_at"] == "2026-12-18T04:00:00+08:00"
 
 
 @pytest.mark.parametrize("why", [

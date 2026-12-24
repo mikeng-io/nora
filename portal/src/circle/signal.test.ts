@@ -22,9 +22,9 @@ const named = (name: string) => ({ id: name, name, kind: null });
 const coordinate = ([longitude, latitude]: LngLat) => ({ latitude, longitude, accuracy_m: null });
 const line: LngLat[] = [[0, 0], [0.01, 0]];
 const stay = (who: string, place: string, from: number, to: number, point = line[0]!): Schemas["Stay"] =>
-  ({ id: `${who}${from}`, person: person(who), place: named(place), point: coordinate(point), since: iso(from), until: iso(to), not_seen_since: null });
+  ({ id: `${who}${from}`, person: person(who), place: named(place), point: coordinate(point), since: iso(from), until: iso(to), previously_seen_at: null });
 const way: Schemas["Trip"] = {
-  id: "t", person: person("p"), from_place: named("home"), to_place: named("away"), since: iso(600), until: iso(1800), not_seen_since: null, guesses: null, kind: "unknown",
+  id: "t", person: person("p"), from_place: named("home"), to_place: named("away"), since: iso(600), until: iso(1800), previously_seen_at: null, guesses: null, kind: "unknown",
   line: [600, 900, 1200, 1500, 1800].map((s) => ({ ...coordinate([(0.01 * (s - 600)) / 1200, 0]), taken_at: iso(s) })),
 };
 const kept = (id: string, point: LngLat): MapPlace => ({ id, name: `The ${id}`, kind: "saved", people: [], unit: null, room: { id: "r", name: "Room" }, note: null, saved_by: null, saved_at: null, coordinate: { latitude: point[1], longitude: point[0] }, at: point, radius_m: 60, revision: null });

@@ -150,9 +150,9 @@ function met(stays: Stayed[]): (Omit<Stayed, "person"> & { people: Person[] })[]
 
 type Lists = { stays: S["Stay"]; trips: S["Trip"]; "times-together": S["TimeTogether"] };
 const LISTS: { [K in keyof Lists]: (day: { stays: Stayed[]; trips: Went[] }) => Lists[K][] } = {
-  stays: ({ stays }) => stays.map(({ person, key, from, to }) => ({ id: `stay-${person.id}-${from}`, person, place: named(key), point: coordinate(spot(key)), since: iso(from), until: iso(to), not_seen_since: null })),
+  stays: ({ stays }) => stays.map(({ person, key, from, to }) => ({ id: `stay-${person.id}-${from}`, person, place: named(key), point: coordinate(spot(key)), since: iso(from), until: iso(to), previously_seen_at: null })),
   trips: ({ trips }) => trips.map(({ person, ends, heard, from, to }) => ({
-    id: `trip-${person.id}-${from}`, person, from_place: ends[0] ? named(ends[0]) : null, to_place: ends[1] ? named(ends[1]) : null, since: iso(from), until: iso(to), not_seen_since: null, guesses: null, kind: "unknown",
+    id: `trip-${person.id}-${from}`, person, from_place: ends[0] ? named(ends[0]) : null, to_place: ends[1] ? named(ends[1]) : null, since: iso(from), until: iso(to), previously_seen_at: null, guesses: null, kind: "unknown",
     line: heard.map(({ at, place }) => ({ ...coordinate(place), taken_at: iso(at) })),
   })),
   "times-together": ({ stays }) => met(stays).map(({ key, from, to, people }) => ({ id: `met-${key}-${from}`, people, place: named(key), since: iso(from), until: iso(to) })),
