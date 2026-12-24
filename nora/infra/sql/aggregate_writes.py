@@ -34,6 +34,20 @@ _PRESENCE_INTERVAL = frozenset(
         "presence_corridors",
     }
 )
+#: The tables a build of the statistics computes, each row with its build.
+COMPUTED_TABLES = (
+    "presence_stays",
+    "presence_trips",
+    "presence_derived_places",
+    "presence_corridors",
+    "presence_occupancy",
+    "presence_place_rhythm",
+    "rollup_colocation",
+    "rollup_outing",
+    "rollup_daybook",
+    "rollup_tie",
+    "rollup_response",
+)
 _GROWING_SPANS = frozenset({"presence_derived_places", "presence_corridors"})
 _POSITIONS = {
     "presence_trips": ("subject_id", "circle_id"),
@@ -457,19 +471,7 @@ class AggregateWrites:
         previous: int,
         new: int,
     ) -> None:
-        for name in (
-            "presence_stays",
-            "presence_trips",
-            "presence_derived_places",
-            "presence_corridors",
-            "presence_occupancy",
-            "presence_place_rhythm",
-            "rollup_colocation",
-            "rollup_outing",
-            "rollup_daybook",
-            "rollup_tie",
-            "rollup_response",
-        ):
+        for name in COMPUTED_TABLES:
             table = METADATA.tables[name]
             newer = table.alias("newer")
             produced = sa.exists().where(

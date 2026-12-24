@@ -274,6 +274,17 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Lists the constraints left NOT VALID on the offline cutover result, to validate "
         "each in a rolled-back transaction; returns names only.",
     ),
+    **{
+        Site(_CHECK, "_cited_only_in_old_builds", fingerprint): (
+            "a168fc0a20f6960fccdd",
+            "Counts cited statistics rows on the offline cutover result that are registered as "
+            "live and that the current build doesn't hold; returns one count.",
+        )
+        for fingerprint in (
+            "00ae2241499ec926e8f4", "10036f0a7f8a060c5ee4", "3f39617ea4ebe7f3955a",
+            "a16d12bb92352c86e792",
+        )
+    },
     Site(_CHECK, "_claimable_before", "fa6f8183fbde946f37a9"): (
         "72082cbb7ebc3198a738",
         "Counts unclaimed due stimuli from before the stop whose intention is a visible open "
@@ -295,7 +306,7 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "offline cutover result; returns one count.",
     ),
     Site(_CHECK, "check_settled", "e48f8e987f213379a31d"): (
-        "2f0e73db9752f0870321",
+        "0a8ebad328869a241b01",
         "Counts claimed wake claims on the offline cutover result; returns one count.",
     ),
 }

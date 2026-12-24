@@ -14,14 +14,17 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.infra.sql.aggregate_writes import COMPUTED_TABLES
 from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
     GRAPH_SEARCH,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
+    REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema import MESSAGES, METADATA, ROLLUP_BUILD
 from nora.memory.adapters.cutover_settle import (
     WRITER,
     SettleInputs,
@@ -52,6 +55,7 @@ async def check_settled(engine: AsyncEngine, inputs: SettleInputs, *, owed: int)
             "claimable_before_stop": await _claimable_before(conn, inputs.stop),
             "claimed_wakes": await _count(conn, sa.select(sa.func.count()).where(
                 GRAPH_STIMULUS_CLAIM.c.state == "claimed")),
+            "cited_only_in_old_builds": await _cited_only_in_old_builds(conn),
         }
     counts["broken_constraints"] = await _broken_constraints(engine)
     counts["stale_support"] = await _stale_support(engine)
@@ -127,6 +131,22 @@ async def _stale_support(engine: AsyncEngine) -> int:
         finally:
             await transaction.rollback()
     return changed
+
+
+async def _cited_only_in_old_builds(conn: AsyncConnection) -> int:
+    """Cited rows registered as live that the current build lacks: their beliefs can't be read."""
+    r, e, b = REGISTRY.c, EDGE.c, ROLLUP_BUILD.c
+    current = sa.select(b.id).where(b.status == "current")
+    left = 0
+    for name in COMPUTED_TABLES:
+        c = METADATA.tables[name].c
+        left += await _count(conn, sa.select(sa.func.count()).where(
+            r.table_name == name, r.state == "live",
+            sa.exists().where(e.unit == r.unit, e.dst_id == r.id, e.state == "live"),
+            ~sa.exists().where(c.unit == r.unit, c.graph_id == r.id, c.state == "live",
+                               c.build_id.in_(current)),
+        ))
+    return left
 
 
 async def _gap_unmarked(

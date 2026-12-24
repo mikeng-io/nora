@@ -224,6 +224,9 @@ The checks read the result alone and write nothing; each is a count that must be
 - **Owners.** No wake is claimed, and a trial gap run, rolled back, raises nothing.
 - **Evidence.** A trial count of every claim's support, rolled back, changes none. So the check runs
   after the last build of the statistics: a stay it withdrew or brought back would show here.
+- **Statistics.** No live edge points at a stay, trip or other computed row that is registered as live and
+  that the current build doesn't hold (`cited_only_in_old_builds`). A belief that cites one can't be
+  read at all.
 
 Production's own tables are checked by the runbook: its digest across the steps after registration,
 and its count of rows and files against the production dump. A

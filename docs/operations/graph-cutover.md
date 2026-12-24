@@ -464,10 +464,11 @@ data, closed to others. A block in brackets [passed only if it prints `exit 0`](
    build them all again while nobody can write a message. Built here, a failure costs nothing. They come
    before the settle because beliefs cite stays: the new version withdraws some stays, brings back others
    that the import had marked as missing, and only the settle counts evidence. They are built twice
-   because the old version's build can end later than the last reading. The first build then keeps that end,
-   the next one ends at the last reading, and the stays between the two go. It needs no Redis and no other
-   service in file identity. With `[analytics] enabled` false, leave out the three `statistics` lines here and
-   in step 6.
+   because the old version's build ends by the clock, which can be later than the last reading. The first
+   build can keep that end. The next one ends at the last reading of the slowest source, without those more
+   than 15 minutes behind the newest, and a stay that ended between the two goes until a later reading
+   shows its end. It needs no Redis and no other service in file identity. With `[analytics] enabled` false,
+   leave out the three `statistics` lines here and in step 6.
 
    Then rule on every list `plan` gives, and run it again until it prints `exit 0`. A list that waits is no
    failure. The settle runs once: it refuses a database in which it has started before.
@@ -536,7 +537,8 @@ data, closed to others. A block in brackets [passed only if it prints `exit 0`](
    ```
 
    The check names each count that isn't zero under `waiting`. `stale_support` there means that this last build
-   changed what a belief cites. Nothing later counts that again, so stop and find the cause.
+   changed what a belief cites. Nothing later counts that again, so stop and find the cause. Do the same for
+   `cited_only_in_old_builds`: a belief that cites such a row can't be read.
 
    *The dump* that is installed, with the baselines for the next steps:
 

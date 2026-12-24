@@ -20,7 +20,7 @@ from tests.infra.rollup_fixtures import RollupFixture
 _T0 = 1_767_312_000_000
 _MIN = 60_000
 _HERE, _NEAR, _FAR = (22.40, 114.10), (22.4065, 114.10), (22.30, 114.20)
-_LAST_READING = _T0 + 100 * _MIN  # of a quiet platform; the old version read on to _OLD_END
+_LAST_READING = _T0 + 200 * _MIN  # of the slowest source; the old version read on to _OLD_END
 _OLD_END = _T0 + 300 * _MIN
 
 
@@ -60,12 +60,12 @@ async def _believe(record, claim_id: str, stay: str) -> None:
 async def _as_imported(record, engine) -> None:
     """The old version's statistics with claims that cite stays of both versions."""
     person = record.people[0]
-    visits = ((_HERE, 0, 30), (_NEAR, 32, 62), (_FAR, 70, 140), (_HERE, 150, 200), (_FAR, 210, 230))
+    visits = ((_HERE, 0, 30), (_NEAR, 32, 62), (_FAR, 70, 140), (_HERE, 150, 200), (_FAR, 210, 214))
     for place, start, end in visits:
         for minute in range(start, end + 1, 2):
             await record.fix(person, _T0 + minute * _MIN, lat=place[0], lng=place[1])
     await record.health("discord", "", "transition", "up", _LAST_READING)
-    said = await record.message("signal", _T0 + 250 * _MIN, person=person, body="Generated words")
+    said = await record.message("signal", _T0 + 205 * _MIN, person=person, body="Generated words")
     await record.runner.rebuild(through_ms=_OLD_END)
     new = await _stays(record)
     # The old version saw one stay in the two near places. Its switch leaves the new version's stay
@@ -81,7 +81,23 @@ async def _as_imported(record, engine) -> None:
             hidden_at=_OLD_END))
     await _believe(record, "only the new version has it", new[32])
     await _believe(record, "only the old version has it", old[0])
-    await _believe(record, "after the last reading", old[150])
+    await _believe(record, "still going on at the last reading", old[150])
+
+
+def _deps(record) -> AnalyticsDependencies:
+    return AnalyticsDependencies(
+        runner=record.runner, persons=None, subjects=(), metrics=record.metrics, metrics_port=0,
+        tick_seconds=0.0,
+    )
+
+
+def _inputs(record) -> SettleInputs:
+    began = epoch_ms(_T0)
+    return SettleInputs(
+        stop=epoch_ms(_OLD_END), snapshot_at=began, backfill_began={record.unit: began},
+        rooms=record.policy, person=lambda person: person, registration=record.registration,
+        self_ids=lambda _platform: frozenset({"generated-nora"}), opted_out=frozenset(),
+    )
 
 
 async def _builds(engine) -> list[int]:
@@ -95,16 +111,7 @@ async def test_two_rebuilds_before_the_settle_and_one_after_keep_every_count(
 ) -> None:
     record = RollupFixture(engine)
     await _as_imported(record, engine)
-    deps = AnalyticsDependencies(
-        runner=record.runner, persons=None, subjects=(), metrics=record.metrics, metrics_port=0,
-        tick_seconds=0.0,
-    )
-    began = epoch_ms(_T0)
-    inputs = SettleInputs(
-        stop=epoch_ms(_OLD_END), snapshot_at=began, backfill_began={record.unit: began},
-        rooms=record.policy, person=lambda person: person, registration=record.registration,
-        self_ids=lambda _platform: frozenset({"generated-nora"}), opted_out=frozenset(),
-    )
+    deps, inputs = _deps(record), _inputs(record)
 
     for _ in range(before_the_settle):
         await _run_built(deps, rebuild=True)
@@ -123,8 +130,28 @@ async def test_two_rebuilds_before_the_settle_and_one_after_keep_every_count(
         counts = dict((await conn.execute(sa.select(s.claim_id, s.support_count))).tuples().all())
     assert counts == {
         "only the new version has it": 1, "only the old version has it": 0,
-        "after the last reading": 0,
+        "still going on at the last reading": 0,
     }
     built = await _builds(engine)
     await _tick(deps, {}, {})
     assert await _builds(engine) == built, "the first start finds nothing to build"
+
+
+async def test_the_check_finds_a_cited_stay_that_only_an_old_build_holds(engine) -> None:
+    record = RollupFixture(engine)
+    await _as_imported(record, engine)
+
+    async def left() -> int:
+        checked = await check_settled(engine, _inputs(record), owed=0)
+        return checked.counts["cited_only_in_old_builds"]
+
+    await _run_built(_deps(record), rebuild=True)
+    assert await left() == 0
+    # A build that never became current registers its stays, and no switch retires them.
+    await RollupFixture(engine, stay_radius_m=1000).runner.rebuild(
+        through_ms=_OLD_END, switch=False)
+    assert await left() == 1
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(EDGE).where(
+            EDGE.c.id == "edge:only the old version has it").values(state="retired"))
+    assert await left() == 0, "nobody reads a row that nothing cites"
