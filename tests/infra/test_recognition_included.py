@@ -13,16 +13,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.api import recognition as wired_recognition
 from nora.app.composition_recognition import recognition_erasers
+from nora.config import RecognitionConfig
 from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema import PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media.domain.recognition import PersonStanding
+from nora.people import RecognitionOperations
 from tests.infra.recognition_world import FRIENDS, World, learn_here
 
 People = Collection[tuple[str, ...]]
 ADA = ("ada", "ada-old")
+
+NAMING = RecognitionConfig(enabled=True)
 
 
 @pytest.fixture
@@ -252,7 +256,7 @@ async def test_they_are_told_once_on_every_device_and_can_turn_it_off_there(
         return people
 
     operations = wired_recognition(
-        engine=engine, bindings=SqlBindingStore(engine), running=True, included=let_in)
+        engine=engine, bindings=SqlBindingStore(engine), settings=NAMING, included=let_in)
 
     async def own() -> tuple[str, bool]:
         found = await operations.own("ada")
@@ -286,7 +290,7 @@ async def test_somebody_also_in_an_open_unit_reads_that_it_is_not_so_everywhere(
     async def units_of(person_id: str) -> tuple[str, ...]:
         return "friends", "family"
 
-    operations = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), running=True,
+    operations = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), settings=NAMING,
                                    included=let_in, units_of=units_of)
     found = await operations.own("ada")
     assert found is not None
@@ -299,9 +303,50 @@ async def test_somebody_also_in_an_open_unit_reads_that_it_is_not_so_everywhere(
 async def test_being_told_is_no_answer(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.execute(sa.insert(MANAGED_PERSON).values(person_id="ada"))
-    operations = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), running=True)
+    operations = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), settings=NAMING)
     await operations.submit(_caller(), kind="acknowledge_recognition", operation_id=uuid4())
     found = await operations.own("ada")
     assert found is not None and found.state == "unanswered"
     async with engine.connect() as conn:
         assert (await conn.execute(sa.select(PERSON_CONSENT))).all() == []
+
+
+@pytest.mark.parametrize("state", ["included", "on"])
+async def test_being_named_in_rooms_pictures_too_is_told_once_more_even_after_a_yes(
+    engine: AsyncEngine, state: str,
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MANAGED_PERSON).values(person_id="ada"))
+
+    async def everybody(people: People, unit: str | None) -> People:
+        return people
+
+    def operations(**more: bool) -> RecognitionOperations:
+        return wired_recognition(
+            engine=engine, bindings=SqlBindingStore(engine), included=everybody,
+            settings=RecognitionConfig(enabled=True, **more))
+
+    async def own(**more: bool) -> tuple[str, bool, bool]:
+        found = await operations(**more).own("ada")
+        assert found is not None
+        return found.state, found.told, found.group_pictures
+
+    async def say(kind: str, **more: bool) -> None:
+        await operations(**more).submit(_caller(), kind=kind, operation_id=uuid4())
+
+    await say("acknowledge_recognition" if state == "included" else "turn_on_recognition")
+    assert await own() == (state, True, False)
+    assert await own(group_pictures=True) == (state, False, True)
+    await say("acknowledge_recognition", group_pictures=True)
+    assert await own(group_pictures=True) == (state, True, True)
+
+
+async def test_a_yes_given_where_rooms_pictures_are_named_covers_them(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MANAGED_PERSON).values(person_id="ada"))
+    operations = wired_recognition(
+        engine=engine, bindings=SqlBindingStore(engine),
+        settings=RecognitionConfig(enabled=True, group_pictures=True))
+    await operations.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
+    found = await operations.own("ada")
+    assert found is not None and (found.state, found.told) == ("on", True)

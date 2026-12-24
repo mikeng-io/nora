@@ -59,7 +59,7 @@ class JoinWiring:
     media_join: Any
 
 
-def join(cfg, media_objects, metrics) -> JoinWiring:
+def join(cfg, media_objects, metrics, *, names=None) -> JoinWiring:
     # Share one join across transcript builders so none shows bare handles where another shows
     # comprehension.
     content_checks = cfg.content_checks.enabled
@@ -71,6 +71,7 @@ def join(cfg, media_objects, metrics) -> JoinWiring:
         # Bound every query, including callers without wait_for. Keep this timeout shorter than the
         # standing store timeout.
         timeout_seconds=cfg.media.join_timeout_seconds,
+        names=names,
     )
     return JoinWiring(media_join=media_join)
 
@@ -312,15 +313,18 @@ def face_finder(cfg):
 def recognition(
     cfg, engine, *, references, blobs, metrics, opted_out, sightings, social_off=None,
 ):
-    """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
+    """Naming beside social perception, and the loops that learn and that name in rooms: `cfg` is
+    `[media.recognition]`."""
     from nora.media.adapters.held_items import SqlHeldItems
     from nora.media.adapters.learning_lock import LearningLock
     from nora.media.adapters.learning_process import LearnApart
+    from nora.media.adapters.room_pictures import SqlRoomPictures
     from nora.media.adapters.video_frames import FfmpegFrames
     from nora.media.app.face_learning_run import LearningRun
     from nora.media.app.face_look import FaceLook
     from nora.media.app.face_naming import FaceNaming, Turns
     from nora.media.app.recognition_loop import RecognitionLoop
+    from nora.media.app.room_naming import RoomNaming
 
     items, turns = SqlHeldItems(
         engine, opted_out=opted_out, social_off=social_off), Turns()
@@ -335,9 +339,13 @@ def recognition(
         look=look, items=items, references=references, sightings=sightings, naming=naming,
         learner=LearnApart(timeout_seconds=600), metrics=metrics, turns=turns,
     )
+    rooms = RoomNaming(
+        units=items.units, pictures=SqlRoomPictures(engine), naming=naming, turns=turns,
+        metrics=metrics,
+    ) if cfg.group_pictures else None
     return naming, RecognitionLoop(
         items=items, naming=naming, learning=learning, lock=LearningLock(engine),
-        last_learned=references.last_learned, metrics=metrics, turns=turns,
+        last_learned=references.last_learned, metrics=metrics, turns=turns, rooms=rooms,
     )
 
 
@@ -378,11 +386,12 @@ def lapsed_files(engine, *, blobs) -> LapsedFiles | None:
 
 def gallery(
     engine, *, posts, screen, blobs, social_off, names_person, references, finder,
-    told, writes=None, rooms=None,
+    told, writes=None, rooms=None, faces=None,
 ) -> Any:
     """The gallery for the public door. Memory gives `posts` (who may see and be named),
     `names_person` and `told` (writes what a person says). `references` is None while recognition
-    is off, `rooms` None or `room_authority`'s. A small `engine` needs `writes` beside it."""
+    is off, `rooms` None or `room_authority`'s, `faces` None or who is in rooms' pictures. A small
+    `engine` needs `writes` beside it."""
     from nora.media.adapters.face_operations import SqlFaceOperations
     from nora.media.adapters.gallery_store import SqlGallery
     from nora.media.adapters.sent_media_store import SqlSentMedia
@@ -396,11 +405,13 @@ def gallery(
     look = None if references is None or blobs is None else OneLook(finder=finder, blobs=blobs)
     reads = GalleryReads(store=store, posts=posts, screen=screen, blobs=blobs)
     whole = None if rooms is None else WholeGallery(
-        posts=reads, store=SqlSentMedia(engine), authority=rooms, screen=screen, blobs=blobs)
+        posts=reads, store=SqlSentMedia(engine), authority=rooms, screen=screen, blobs=blobs,
+        faces=faces)
     return Gallery(
         whole or reads,
         MarkReads(store=store, posts=posts, look=look, references=references, rooms=whole),
         OwnFaces(store=store, posts=posts, look=look, references=references, told=told,
+                 rooms=whole,
                  operations=None if references is None or told is None else SqlFaceOperations(
                      writes or engine, reads=engine, references=references, told=told,
                      identity_ids=references.identity_ids)))

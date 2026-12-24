@@ -52,24 +52,26 @@ IdentityIds = Callable[[str], Awaitable[tuple[str, ...] | None]]
 
 @dataclass(frozen=True)
 class OwnRecognition:
-    """What the holder is shown of their own recognition. `told`: they closed the notice that they
-    are included, or never needed one. `everywhere`: False while that is so in some of their units
-    alone, and the others need their yes."""
+    """What the holder is shown of their own recognition. `told`: they closed the notice of what
+    they did not answer to, or never needed one. `everywhere`: False while they are included in some
+    of their units alone. `group_pictures`: rooms' pictures name them too."""
 
     state: ShownState
     since: datetime | None
     told: bool = True
     everywhere: bool = True
+    group_pictures: bool = False
 
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def _told(person_id: str) -> OperationRecord:
-    """The one record that a person was told they are included, whichever device they read it on."""
+def _told(person_id: str, *, group_pictures: bool) -> OperationRecord:
+    """The one record that a person was told, on any device; rooms' pictures are told of anew."""
+    what = "recognition-told-rooms" if group_pictures else "recognition-told"
     return OperationRecord(
-        f"recognition-told:{person_id}", ACKNOWLEDGE_RECOGNITION, OperationJournalState.COMPLETE,
+        f"{what}:{person_id}", ACKNOWLEDGE_RECOGNITION, OperationJournalState.COMPLETE,
         MappingProxyType({}), snapshot=MappingProxyType({"actor": person_id}),
         outcome=OperationOutcome.COMPLETE.value)
 
@@ -127,8 +129,10 @@ class RecognitionOperations:
         running: bool,
         included: Included | None = None,
         units_of: Callable[[str], Awaitable[Collection[str]]] | None = None,
+        group_pictures: bool = False,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
+        self._group_pictures = group_pictures
         self._included = included
         self._units_of = units_of
         self._bindings = bindings
@@ -147,14 +151,17 @@ class RecognitionOperations:
             included = (self._running and self._included is not None
                         and answered(choices, ids) is None
                         and bool(await self._included((ids,), None)))
-            told = not included or any(
-                [await self._bindings.operation(_told(i).operation_id) for i in ids])
+            state, since = shown_state(choices, ids, running=self._running, included=included)
+            # Whoever said yes was asked of posts alone, unless the question named rooms as well.
+            told = state not in ("included", *(("on",) if self._group_pictures else ())) or any(
+                [await self._bindings.operation(_told(
+                    i, group_pictures=self._group_pictures).operation_id) for i in ids])
             everywhere = not included or await self._included_everywhere(ids)
         except Exception as exc:  # noqa: BLE001 — unknown, never a guess
             log.error("recognition state unavailable: error=%s", type(exc).__name__)
             return None
-        state, since = shown_state(choices, ids, running=self._running, included=included)
-        return OwnRecognition(state, since, told, everywhere)
+        return OwnRecognition(
+            state, since, told, everywhere, self._running and self._group_pictures)
 
     async def _included_everywhere(self, ids: tuple[str, ...]) -> bool:
         if self._included is None or self._units_of is None:
@@ -206,6 +213,10 @@ class RecognitionOperations:
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         return await self._apply(recorded or pending, ids, actor, observed_at)
 
+    async def _note_told(self, person_id: str) -> None:
+        await self._bindings.record_operation(
+            _told(person_id, group_pictures=self._group_pictures))
+
     async def _apply(
         self, pending: OperationRecord, ids: tuple[str, ...], actor: str, observed_at: datetime,
     ) -> OperationAnswer[ManagementOperation]:
@@ -213,12 +224,13 @@ class RecognitionOperations:
             TURN_OFF_RECOGNITION, ACKNOWLEDGE_RECOGNITION))
         try:
             if told:
-                await self._bindings.record_operation(_told(ids[0]))
+                await self._note_told(ids[0])
             elif off:
                 ids = await _turn_off(actor, identity_ids=self._bindings.identity_ids,
                                       choices=self._choices, erasers=self._erasers)
             else:
                 await self._choices.turn_on(ids, set_by=actor)
+                await self._note_told(ids[0])
             stored = await self._choices.choices(ids)
         except Exception as exc:  # noqa: BLE001 — may be partly applied; off may be resent
             log.error("recognition choice not applied: error=%s", type(exc).__name__)

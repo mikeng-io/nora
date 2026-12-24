@@ -10,7 +10,12 @@ from typing import Any
 import pytest
 
 from nora.access import IdentityAccess
-from nora.app.composition_recognition import included_members, recognition, ways_in
+from nora.app.composition_recognition import (
+    included_members,
+    recognition,
+    room_picture_names,
+    ways_in,
+)
 from nora.config import RecognitionConfig
 from nora.domain.access_contract import ANYONE, Action, Effect, Statement
 from nora.domain.identity import Identifier
@@ -140,3 +145,17 @@ def test_the_ways_in_are_those_that_are_on_here() -> None:
 
 def test_members_are_asked_unless_the_operator_says_otherwise() -> None:
     assert RecognitionConfig().members == "asked"
+
+
+@pytest.mark.parametrize("on", [False, True])
+async def test_pictures_of_rooms_have_a_switch_of_their_own_that_is_off(on: bool) -> None:
+    assert RecognitionConfig().group_pictures is False
+    access, _ = await _access()
+    cfg = _cfg(members="asked")
+    cfg.media.recognition = RecognitionConfig(enabled=True, group_pictures=on)
+    persons = SimpleNamespace(social_off_ids=set)
+    wired = recognition(cfg, None, access, persons, SimpleNamespace(), None, None)
+    assert (wired.loop._rooms is not None) == on, "whether anybody looks at them"
+    assert (room_picture_names(cfg, None, None) is not None) == on, "whether anybody is told"
+    cfg.media.recognition = RecognitionConfig(enabled=False, group_pictures=True)
+    assert room_picture_names(cfg, None, None) is None

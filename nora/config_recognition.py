@@ -16,6 +16,8 @@ class RecognitionConfig(BaseModel):
     enabled: bool = False
     # `asked`: only whoever said yes is recognised. `included`: every member who has not said no.
     members: Literal["asked", "included"] = "asked"
+    # Also names, never learns, whoever is sure in pictures people send in group rooms.
+    group_pictures: bool = False
     url: str = "http://face-recogniser:8000"
     # The service's own limit is 10 s per picture, waiting for a slot included.
     timeout_seconds: float = Field(default=15.0, gt=0)

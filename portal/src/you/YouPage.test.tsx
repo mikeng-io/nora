@@ -14,7 +14,7 @@ vi.mock("glisse", () => ({
 }));
 
 let root: Root | undefined, box: HTMLElement;
-type Recognition = { state: string; since: string | null; everywhere?: boolean } | null;
+type Recognition = { state: string; since: string | null; everywhere?: boolean; group_pictures?: boolean } | null;
 type Reply = { status: number; body: unknown };
 type Sent = { id: string; kind: string; unit?: string; subject?: string };
 type Key = { id: string; kind?: string; label: string | null; removable?: boolean | null; reason?: string | null };
@@ -870,4 +870,9 @@ test("whoever is included sees the switch on, and turns it off like a yes", asyn
   await press(button("Turn it off"));
   await sees(() => expect(lever()?.getAttribute("aria-checked")).toBe("false"));
   expect(sent.map((s) => s.kind)).toEqual(["turn_off_recognition"]);
+});
+
+test.each([["on", true], ["included", true], ["off", false]])("under You a switch that is %s says whether group chats are covered: %s", async (state, said) => {
+  await open({ state, since: null, group_pictures: true });
+  expect(box.textContent!.includes("pictures people send in group chats here")).toBe(said);
 });

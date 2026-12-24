@@ -18,8 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.changes import media_changed, references_changed
 from nora.domain.sightings import TakenBack
 from nora.infra.sql.changes import publish
+from nora.infra.sql.cognitive_graph_schema import MEDIA_ITEM
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.recognition_lock import lock_people
+from nora.infra.sql.room_pictures import named_in_rooms
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_recognition import FACE_REFERENCE, FACE_REFUSAL
 from nora.media.domain.face_references import (
@@ -287,11 +289,13 @@ class SqlFaceReferences:
         i = SOCIAL_ITEM.c
         shown = (await conn.execute(
             sa.select(i.media_ref, i.person).where(i.unit == unit, i.graph_id == item))).first()
-        if shown is None:
+        sent = None if shown else (await conn.execute(named_in_rooms(
+            MEDIA_ITEM.c.unit == unit, MEDIA_ITEM.c.graph_id == item))).first()
+        if shown is None and sent is None:
             return None
-        pictures = (shown.media_ref or "").split(",")
+        pictures = [sent.sha256] if sent else (shown.media_ref or "").split(",")
         # What was only claimed reaches no further here than when the faces were compared.
-        near = shown.person in ids or reference in pictures
+        near = (shown is not None and shown.person in ids) or reference in pictures
         rests = await conn.scalar(sa.select(sa.exists().where(
             _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference,
             sa.or_(_R.learned, sa.literal(near)))))

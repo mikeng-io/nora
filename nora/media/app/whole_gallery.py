@@ -1,18 +1,22 @@
 """Read use cases for `files/media` as a whole: a unit's posts, and beside them the pictures and
-videos people sent in the rooms a person may view now and in their own direct rooms. Nobody is
-named in those. Nothing here logs a hash, a name, a room or a word searched for."""
+videos people sent in the rooms a person may view now and in their own direct rooms. Whom Nora
+recognised in one is told where it is opened. Nothing here logs a hash, a name, a room or a word
+searched for."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Collection
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Protocol
 
 from nora.domain.api import NamedRoom, Page, Read
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.media import sniff_media_type
+from nora.domain.sightings import PictureFaces
 from nora.media.app.gallery import (
     AT_ONCE,
     BLOBS_SOURCE,
@@ -20,6 +24,7 @@ from nora.media.app.gallery import (
     ORDER,
     SERVED_TYPES,
     GalleryReads,
+    Named,
     NotVisible,
     OpenedMedium,
     ShownMedium,
@@ -44,6 +49,8 @@ from nora.media.domain.sent_media import (
     one_page,
 )
 
+log = logging.getLogger("nora.media.gallery")
+
 #: How many of the rooms' pictures one page of a search looks through, beside as many of the posts'.
 _LOOKED_THROUGH = 300
 
@@ -59,9 +66,19 @@ class ShownRoomMedium:
     full: str | None
     reading: str | None = None
     may_tell_where: bool = False
+    #: Whom Nora recognised in it, whether she looks for faces there and whether she could.
+    people: tuple[Named, ...] = ()
+    faces_sought: bool = False
+    faces_seen: bool = False
 
 
 ShownItem = ShownMedium | ShownRoomMedium
+
+
+class RoomFaces(Protocol):
+    async def of(self, message: int, sha256: str) -> PictureFaces | None:
+        """Who is in the picture of one message; None where nobody looks for faces."""
+        ...
 
 
 async def _tells(blob: CheckedBlob, media_type: str) -> bool:
@@ -79,8 +96,9 @@ class WholeGallery:
     def __init__(
         self, *, posts: GalleryReads, store: SentMediaStore, authority: Authority,
         screen: Callable[[str], str | None], blobs: CheckedBlobs | None = None,
-        clock: Callable[[], datetime] = now_utc,
+        clock: Callable[[], datetime] = now_utc, faces: RoomFaces | None = None,
     ) -> None:
+        self._faces = faces
         self._posts = posts
         self._store = store
         self._authority = authority
@@ -171,28 +189,47 @@ class WholeGallery:
             return await self._posts.get_medium(viewer, ref)
 
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[ShownItem, bool]:
-            shown = await self._one(viewer, scope, key)
+            shown = await self._with_people(await self._one(viewer, scope, key))
             if shown.room is None or shown.full is None or self._blobs is None:
                 return shown, True
             blob = await self._blobs.open(key=shown.medium.file.sha256)
             tells = blob is not None and await _tells(blob, sniff_media_type(blob.head))
-            shown = await self._one(viewer, scope, key)  # It may have gone while that was read.
+            # It, or a name in it, may have gone while that was read.
+            shown = await self._with_people(await self._one(viewer, scope, key))
             return replace(shown, full=None, may_tell_where=True) if tells else shown, True
 
         return await answered(
             MEDIA_SOURCE, self._clock(), lambda: self._authority.twice(viewer, _load))
 
-    async def may_see(self, viewer: str, ref: str) -> bool | None:
-        """Whether the viewer may see the room's picture `ref` names; None when it names none."""
+    async def _with_people(self, shown: ShownRoomMedium) -> ShownRoomMedium:
+        if self._faces is None or shown.room is None or shown.medium.is_video:
+            return shown
+        try:
+            found = await self._faces.of(shown.medium.file.row, shown.medium.file.sha256)
+            named = {} if found is None else await self._authority.people(found.people)
+        except Exception as exc:  # noqa: BLE001 - the picture is shown, and that names are missing
+            log.warning("files.media: who is in a picture was not read: %s", type(exc).__name__)
+            return replace(shown, faces_sought=True)
+        if found is None:
+            return shown
+        people = {person.id: person for person in named.values()}
+        return replace(shown, people=tuple(people[one] for one in sorted(people)),
+                       faces_sought=True, faces_seen=found.looked)
+
+    async def opened(self, viewer: str, ref: str) -> ShownRoomMedium | None:
+        """The room's picture `ref` names, as the viewer may see it now; None when they may not,
+        or when it names none."""
         key = decode_file(ref)
         if key is None:
             return None
 
-        async def _load(scope: FileScope, _units: frozenset[str]) -> bool:
+        async def _load(
+            scope: FileScope, _units: frozenset[str],
+        ) -> ShownRoomMedium | None:
             try:
-                return bool(await self._one(viewer, scope, key))
+                return await self._with_people(await self._one(viewer, scope, key))
             except NotVisible:
-                return False
+                return None
 
         return await self._authority.twice(viewer, _load)
 

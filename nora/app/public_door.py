@@ -435,7 +435,7 @@ def _parts(
         identities=SqlRoomHolds(engine, work=True),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings, units_of=access.member_units,
-            running=cfg.media.recognition.enabled, included=included_members(cfg, access)),
+            included=included_members(cfg, access), settings=cfg.media.recognition),
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
             admin_key=admin_key),

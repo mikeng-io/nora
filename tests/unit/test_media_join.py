@@ -654,3 +654,54 @@ async def test_legacy_missing_or_screened_cache_never_invents_a_reading():
     got = await _join([_obj(description="own scene")]).enrich([rows[0], forged])
     assert "own scene" in got[0].body
     assert got[1].body == forged.body
+
+
+# ---------------------------------------------------------------- who is in a picture
+class _Names:
+    """Scaffolding: what may be said beside each picture, or a read that fails."""
+
+    def __init__(self, said: dict[tuple[int, str], str] | None) -> None:
+        self.said = said
+        self.asked: list[int] = []
+
+    async def beside(self, message_ids):
+        self.asked.extend(message_ids)
+        if self.said is None:
+            raise RuntimeError("the database is away")
+        return self.said
+
+
+def _naming(names: _Names, *objs: MediaObject) -> MediaJoin:
+    return MediaJoin(store=FakeMediaObjectStore(objs), screen=_screen, metrics=Metrics(),
+                     render_chars=12, names=names)
+
+
+async def test_who_is_in_a_picture_stands_after_its_reading_and_is_never_cut_with_it():
+    names = _Names({(1, SHA): "Nora recognised Ada in this picture"})
+    join = _naming(names, _obj(description="a bowl of noodles on a table"))
+
+    [here, elsewhere] = await join.enrich(
+        [_row("[image a3f2c1]"), _row("[image a3f2c1]", ts=2)], path="tag")
+
+    assert here.body == "[image a3f2c1: a bowl of no. Nora recognised Ada in this picture]"
+    assert elsewhere.body == "[image a3f2c1: a bowl of no]", "the same bytes in another message"
+
+
+async def test_a_picture_without_a_reading_still_says_who_is_in_it():
+    names = _Names({(1, SHA): "Nora recognised Ada in this picture"})
+    [row] = await _naming(names).enrich([_row("[image a3f2c1]")], path="fire")
+    assert row.body == "[image a3f2c1: Nora recognised Ada in this picture]"
+
+
+async def test_names_that_could_not_be_read_leave_the_reading_and_say_so():
+    [row] = await _naming(_Names(None), _obj(description="noodles")).enrich(
+        [_row("[image a3f2c1]")], path="transcript_read")
+    assert row.body == (
+        "[image a3f2c1: noodles. Nora could not check all of it for people she knows]")
+
+
+async def test_what_decides_whether_to_wake_is_not_told_who_is_in_a_picture():
+    names = _Names({(1, SHA): "Nora recognised Ada in this picture"})
+    [row] = await _naming(names, _obj(description="noodles")).enrich(
+        [_row("[image a3f2c1]")], path="wake")
+    assert (row.body, names.asked) == ("[image a3f2c1: noodles]", [])

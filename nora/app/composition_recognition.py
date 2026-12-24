@@ -58,6 +58,19 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
     )
 
 
+def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:
+    """Who is in the pictures of group rooms, for the transcripts. None while they are not named."""
+    if not (cfg.media.recognition.enabled and cfg.media.recognition.group_pictures):
+        return None
+
+    async def name_of(person_id: str) -> str | None:
+        ids = await access.identity_ids(person_id)
+        person = await access.person(ids[0]) if ids else None
+        return person.display_name if person else None
+
+    return importlib.import_module("nora.memory").wire.SqlRoomPictureNames(engine, name_of)
+
+
 def recognition_off(cfg: Any, engine: Any, access: Any) -> Any:
     """Turn one person's recognition off from chat. None while nobody is recognised."""
     if not cfg.media.recognition.enabled:

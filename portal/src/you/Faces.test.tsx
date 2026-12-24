@@ -18,7 +18,7 @@ vi.mock("glisse", () => ({
 
 /** What waits for an answer on a page, or says there what happened. */
 const BESIDE = ["undone", "drafts", "renewed", "leave", "forgets"];
-let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean; everywhere?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
+let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean; everywhere?: boolean; group_pictures?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
 /** The pages under the question: a full one, and what a first day shows. */
 async function open(at = "/") {
   const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
@@ -257,4 +257,26 @@ test("somebody who is also in a group open to anyone is asked about that one bes
   expect(card()!.textContent).toContain(t("faces.partly"));
   await press(t("faces.yesThere"));
   expect([sent, card()!.textContent!.includes(t("faces.saidYes"))]).toEqual([["turn_on_recognition"], true]);
+});
+
+test("where she names people in group chats too, the question and the notice say so", async () => {
+  recognition = { state: "unanswered", since: null, group_pictures: true };
+  await open();
+  expect(card()!.textContent).toContain(t("faces.chats"));
+  await leave();
+  signedOut();
+  present({ person: people.you, operator: false });
+  recognition = { state: "included", since: null, told: false, group_pictures: true };
+  await open();
+  expect(card()!.textContent).toContain(t("faces.chats"));
+});
+
+test("whoever said yes to posts alone is told that group chats came to it, with a way to turn it off beside it", async () => {
+  recognition = { state: "on", since: null, told: false, group_pictures: true };
+  await open();
+  const words = card()!.textContent!;
+  expect([words.includes(t("faces.chatsNew")), words.includes(t("faces.includedHow")), sent]).toEqual([true, false, []]);
+  expect([...card()!.querySelectorAll(".yesno button")].map((b) => b.textContent)).toEqual([t("you.recognition.offConfirm"), t("faces.understood")]);
+  await press(t("faces.understood"));
+  expect([card(), sent]).toEqual([null, ["acknowledge_recognition"]]);
 });

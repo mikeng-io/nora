@@ -356,6 +356,12 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.attachment_notices", "tell_small_copies"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._shown"),
 } | {
+    # Those of group rooms: which wait for a look, and whom she recognised in one that its
+    # reader is already shown. A name is told beside its message, never as a row of its own.
+    ("nora.infra.sql.room_pictures", "named_in_rooms"),
+    ("nora.media.adapters.room_pictures", "SqlRoomPictures.waiting"),
+    ("nora.memory.adapters.room_picture_names", "SqlRoomPictureNames._read"),
+} | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face._effect"),
@@ -363,7 +369,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.others"),
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.tell"),
     ("nora.memory.adapters.sightings", "_shows"),
-    ("nora.memory.adapters.sightings", "_with_post"),
+    ("nora.memory.adapters.sightings", "_with_pictures"),
+    ("nora.memory.adapters.sightings", "_pictures"),
+    ("nora.memory.adapters.sightings", "tell_names_lost"),
     ("nora.memory.adapters.sightings", "SightingErasure.erase_resting"),
     ("nora.memory.adapters.sightings", "SightingErasure.rested_on"),
     ("nora.memory.adapters.sightings", "SightingErasure.taken_back"),

@@ -2897,7 +2897,7 @@
       "title": "Caption"
      },
      "faces_sought": {
-      "description": "Whether Nora looks for faces in a picture like this one when its `marks` are read. False for a video and for what was sent in a room: marks that are then not complete are no fault, and never say that nobody is there.",
+      "description": "Whether Nora looks for faces in a picture like this one. False for a video, for what was sent in a direct room, and for what was sent in another while she names nobody there or from before she did: marks that are then not complete are no fault, and never say that nobody is there.",
       "title": "Faces Sought",
       "type": "boolean"
      },
@@ -2939,7 +2939,7 @@
       "type": "string"
      },
      "people": {
-      "description": "The people Nora is sure are in it and who may be named; nobody in what was sent in a room.",
+      "description": "The people Nora is sure are in it and who may be named. In a list they are left out of what was sent in a room: open it for them.",
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
@@ -3136,7 +3136,7 @@
       "type": "string"
      },
      "people": {
-      "description": "The people Nora is sure are in it and who may be named; nobody in what was sent in a room.",
+      "description": "The people Nora is sure are in it and who may be named. In a list they are left out of what was sent in a room: open it for them.",
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
@@ -6690,6 +6690,12 @@
       "title": "Everywhere",
       "type": "boolean"
      },
+     "group_pictures": {
+      "default": false,
+      "description": "Whether people are also named in pictures that somebody sends in a group room here.",
+      "title": "Group Pictures",
+      "type": "boolean"
+     },
      "since": {
       "anyOf": [
        {
@@ -6716,7 +6722,7 @@
      },
      "told": {
       "default": true,
-      "description": "False while they are `included` and have not closed the notice that says so: show it, then `acknowledge_recognition`.",
+      "description": "False while they are named without having answered to all of it, as `included` or in `group_pictures`, and have not closed the notice that says so: show it, then `acknowledge_recognition`.",
       "title": "Told",
       "type": "boolean"
      }

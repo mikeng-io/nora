@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.api import recognition as wired_recognition
+from nora.config import RecognitionConfig
 from nora.domain.api import (
     Caller,
     CallerKind,
@@ -352,7 +353,8 @@ async def test_the_holder_reads_that_they_have_not_answered_and_then_what_they_s
         assert read.outcome is ReadOutcome.OK and read.complete
         return read.payload.model_dump(mode="json")["recognition"]
 
-    assert await shown() == {"state": "unanswered", "since": None, "told": True, "everywhere": True}
+    assert await shown() == {"state": "unanswered", "since": None, "told": True, "everywhere": True,
+                             "group_pictures": False}
     await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
     assert (await shown())["state"] == "off"
     await ops.submit(_caller(), kind="turn_on_recognition", operation_id=uuid4())
@@ -363,11 +365,13 @@ async def test_the_holder_reads_that_they_have_not_answered_and_then_what_they_s
 async def test_where_nobody_is_recognised_it_reads_not_started_and_an_off_still_shows(
     engine: AsyncEngine,
 ) -> None:
-    ops = wired_recognition(engine=engine, bindings=SqlBindingStore(engine), running=False)
+    ops = wired_recognition(engine=engine, bindings=SqlBindingStore(engine),
+                            settings=RecognitionConfig())
 
     read = await _identity(engine, ops)
     assert read.payload.model_dump(mode="json")["recognition"] == {
-        "state": "not_started", "since": None, "told": True, "everywhere": True}
+        "state": "not_started", "since": None, "told": True, "everywhere": True,
+        "group_pictures": False}
 
     await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())
     assert (await ops.own(PERSON)).state == "off"  # type: ignore[union-attr]

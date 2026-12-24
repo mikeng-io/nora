@@ -262,7 +262,7 @@ class SqlMemoryIntake:
         """Forgetting takes a post, a name, or the picture a forgotten message carried."""
         here, wanted = SOCIAL_ITEM.c.unit == unit, text_array(targets)
         await tell_media(conn, media_lost, here, SOCIAL_ITEM.c.graph_id == sa.any_(wanted))
-        await tell_names_lost(conn, here, CLAIM.c.id == sa.any_(wanted))
+        await tell_names_lost(conn, CLAIM.c.unit == unit, CLAIM.c.id == sa.any_(wanted))
         carried = tuple(await conn.scalars(
             sa.select(sa.func.nora_forgotten_message_media(unit, wanted))))
         if carried:

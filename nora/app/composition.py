@@ -54,6 +54,7 @@ from nora.app.composition_platforms import (
     signal_link_delivery,
 )
 from nora.app.composition_proactive import build_proactive
+from nora.app.composition_recognition import room_picture_names
 from nora.app.composition_runtime import build_slots, tasks
 from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
@@ -428,10 +429,9 @@ async def _compose_dependencies(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,
         metrics=metrics)
     subagents_context = _subagents_subjects.subagents_context
-    _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects, metrics=metrics)
-    media_join = _media_join.media_join
-    _conversation_quote = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics)
-    quote_window = _conversation_quote.quote_window
+    media_join = _media_wire.join(cfg, media_objects, metrics, names=room_picture_names(
+        cfg, engine, access)).media_join
+    quote_window = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics).quote_window
     _stores_decision_log = build_decision_log(
         allowlist=allowlist, clock=clock, engine=engine, metrics=metrics
     )

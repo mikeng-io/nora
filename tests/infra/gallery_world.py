@@ -108,6 +108,8 @@ class GalleryWorld:
         self.writes: Any = None
         #: Who may see what was sent in a room; None where only posts are in the gallery.
         self.rooms: Any = None
+        #: Who is in the pictures of group rooms; None while nobody is named in them.
+        self.faces: Any = None
         self.client: Any = None
         self._posts = 0
 
@@ -145,7 +147,7 @@ class GalleryWorld:
             told=wire.told_sightings(
                 self.engine, self.engine.get_execution_options()["item_registration"],
                 self.world.policy, self.access),
-            writes=self.writes, rooms=self.rooms,
+            writes=self.writes, rooms=self.rooms, faces=self.faces,
             posts=MemberPosts(
                 graph=self.graph, viewer_access=self.ask, bindings=self.bindings,
                 screen=lambda text: None,

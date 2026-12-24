@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ScanFace, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
+import type { Schemas } from "../api/client";
 import { submit } from "../api/submit";
 import { t } from "../i18n";
 import { useProving, withProof } from "../shell/proof";
@@ -19,7 +20,7 @@ export function useRecognition() {
       return to === "on" ? withProof(say) : say();
     });
     // Nora said it is done, so that stands even when she cannot be read right after.
-    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString(), told: true, everywhere: true } });
+    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString(), told: true, everywhere: true, group_pictures: client.getQueryData(q.recognition.queryKey)?.payload?.group_pictures ?? false } });
     // With a no her names of them go everywhere, so nothing that was read with them stays.
     if (done) for (const key of ["pictures", "references"]) void client[to === "off" ? "resetQueries" : "invalidateQueries"]({ queryKey: [key] });
     await client.invalidateQueries({ queryKey: q.recognition.queryKey });
@@ -29,10 +30,10 @@ export function useRecognition() {
 }
 
 /** What a yes and a no mean, and both answers, neither of them put first. */
-export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean; onAnswer: (to: "on" | "off") => void }) {
+export function FaceAnswers({ by, busy, chats, onAnswer }: { by: string; busy: boolean; /** Whether she names people in group chats too. */ chats: boolean | undefined; onAnswer: (to: "on" | "off") => void }) {
   return (
     <>
-      <p>{t("faces.would")}</p>
+      <p>{t("faces.would")}{chats && <> {t("faces.chats")}</>}</p>
       <p>{t("faces.without")}</p>
       <p className="small soft">{t("faces.measures")} <Link to="/privacy">{t("faces.more")}</Link></p>
       <div className="yesno">
@@ -72,17 +73,18 @@ export function facesLed(person: string) {
   put.set({ stay, closed: true });
 }
 
-/** What is said once to whoever is recognised without having been asked, and the way out beside it. */
-function FaceTold({ everywhere, busy, onOff, onYes, onClose }: { everywhere: boolean; busy: boolean; onOff: () => void; onYes: () => void; onClose: () => void }) {
+/** What is said once to whoever is recognised without having been asked, or in more pictures than they said yes to, and the way out beside it. */
+function FaceTold({ own, busy, onOff, onYes, onClose }: { own: Schemas["RecognitionItem"]; busy: boolean; onOff: () => void; onYes: () => void; onClose: () => void }) {
+  const partly = own.everywhere === false;
   return (
     <>
-      <p>{t("faces.includedHow")}</p>
+      <p>{own.state === "on" ? t("faces.chatsNew") : <>{t("faces.includedHow")}{own.group_pictures && <> {t("faces.chats")}</>}</>}</p>
       <p>{t("faces.includedOff")}</p>
-      {!everywhere && <p>{t("faces.partly")}</p>}
+      {partly && <p>{t("faces.partly")}</p>}
       <p className="small soft"><Link to="/privacy">{t("faces.more")}</Link></p>
       <div className="yesno">
         <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onOff}>{t("you.recognition.offConfirm")}</button>
-        {!everywhere && <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onYes}>{t("faces.yesThere")}</button>}
+        {partly && <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onYes}>{t("faces.yesThere")}</button>}
         <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onClose}>{t("faces.understood")}</button>
       </div>
     </>
@@ -90,7 +92,7 @@ function FaceTold({ everywhere, busy, onOff, onYes, onClose }: { everywhere: boo
 }
 
 /** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent.
- * Where members are recognised without being asked it tells them so instead, until they closed it once on any device. */
+ * Where they are recognised without being asked, or in more than they were asked of, it tells them so instead, until they closed it once on any device. */
 export function FacesAsked() {
   const { person } = session.use(), { data, isError } = useQuery(q.recognition), client = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -117,12 +119,12 @@ export function FacesAsked() {
   };
   if (said) return <Card title={t(said === "on" ? "faces.saidYes" : "faces.saidNo")} close={close} label={t("faces.done")}><p role="status">{t(said === "on" ? "faces.afterYes" : "faces.afterNo")}</p></Card>;
   const open = here?.stay === stay ? !here.closed : !facesAsked.of(stay);
-  const own = data?.payload, told = own?.state === "included";
+  const own = data?.payload, told = own?.state === "included" || own?.state === "on";
   // A failed answer is told here, also when she cannot be read right after.
-  return (own?.state === "unanswered" || (told && !own.told)) && (!isError || failure) && open ? (
+  return (own?.state === "unanswered" || (told && own.told === false)) && (!isError || failure) && open ? (
     <Put stay={stay} told={told}>
       <Card title={t(told ? "faces.included" : "faces.title")} close={told ? understood : close} label={t(told ? "faces.done" : "faces.close")}>
-        {told ? <FaceTold everywhere={own.everywhere !== false} busy={busy} onOff={() => void answer("off")} onYes={() => void answer("on")} onClose={understood} /> : <FaceAnswers by="faces-title" busy={busy} onAnswer={(to) => void answer(to)} />}
+        {told ? <FaceTold own={own} busy={busy} onOff={() => void answer("off")} onYes={() => void answer("on")} onClose={understood} /> : <FaceAnswers by="faces-title" busy={busy} chats={own?.group_pictures} onAnswer={(to) => void answer(to)} />}
         {failure}
       </Card>
     </Put>

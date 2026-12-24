@@ -52,7 +52,9 @@ class OwnFaces:
         self, *, store: GalleryStore, posts: PostAuthority, look: OneLook | None,
         references: UnitReferences | None, told: ToldSightings | None,
         operations: FaceOperations | None, clock: Callable[[], datetime] = now_utc,
+        rooms: WholeGallery | None = None,
     ) -> None:
+        self._rooms = rooms
         self._store = store
         self._posts = posts
         self._look = look
@@ -153,13 +155,33 @@ class OwnFaces:
         return bool(await self._again(medium)) and await self._posts.still(person, access)
 
     async def _refuse_name(self, operations: FaceOperations, operation: FaceOperation) -> FaceWrite:
-        shown = await self._shown(operation.actor, decode_medium(operation.subject))
+        key = decode_medium(operation.subject)
+        if key is None and self._rooms is not None:
+            return await self._refuse_name_in_room(self._rooms, operations, operation)
+        shown = await self._shown(operation.actor, key)
         if shown is None:
             return await operations.reject(operation, "no_such_medium")
         # Whether anything named them is not looked at, so it is told to nobody.
         return await operations.refuse_name(
             operation, shown.medium.sha256,
             functools.partial(self._still, operation.actor, shown.medium, shown.access))
+
+    @staticmethod
+    async def _refuse_name_in_room(
+        rooms: WholeGallery, operations: FaceOperations, operation: FaceOperation,
+    ) -> FaceWrite:
+        async def _picture() -> str | None:
+            shown = await rooms.opened(operation.actor, operation.subject)
+            return None if shown is None or shown.room is None else shown.medium.file.sha256
+
+        picture = await _picture()
+        if picture is None:
+            return await operations.reject(operation, "no_such_medium")
+
+        async def _still() -> bool:
+            return await _picture() == picture
+
+        return await operations.refuse_name(operation, picture, _still)
 
     async def _name_own_face(
         self, operations: FaceOperations, operation: FaceOperation, since: datetime,

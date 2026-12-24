@@ -319,14 +319,15 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 
 def recognition(
-    *, engine: Any, bindings: BindingStore, running: bool, included: Any = None,
+    *, engine: Any, bindings: BindingStore, settings: Any, included: Any = None,
     units_of: Any = None,
 ) -> RecognitionOperations:
-    """People's recognition choice, erasing what is learned; `running`: whether anyone is
-    recognised, `included`: who counts as yes until they say no, in their `units_of`."""
+    """People's recognition choice, erasing what is learned; `settings` are `[media.recognition]`,
+    `included`: who counts as yes until they say no, in their `units_of`."""
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine), erasers=recognition_erasers(),
-        running=running, included=included, units_of=units_of)
+        running=settings.enabled, included=included, units_of=units_of,
+        group_pictures=settings.group_pictures)
 
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:

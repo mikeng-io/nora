@@ -22,6 +22,21 @@ class Sighting:
 
 
 @dataclass(frozen=True, slots=True)
+class PictureFaces:
+    """Whom Nora recognised in one picture, by id, and whether she could look at all of it."""
+
+    people: tuple[str, ...]
+    looked: bool
+
+
+def said_beside(people: Collection[str], *, looked: bool = True) -> str:
+    """What stands beside the reading of a picture; empty where there is nothing to say of it."""
+    found = f"Nora recognised {' and '.join(sorted(people))} in this picture" if people else ""
+    missed = "" if looked else "Nora could not check all of it for people she knows"
+    return ". ".join(filter(None, (found, missed)))
+
+
+@dataclass(frozen=True, slots=True)
 class TakenBack:
     """`author` disputed or forgot, `at` that time, a sighting of `about` in a post of these
     pictures."""

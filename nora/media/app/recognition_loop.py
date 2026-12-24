@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from nora.media.app.face_learning_run import LearningRun
 from nora.media.app.face_look import IN_A_ROW
 from nora.media.app.face_naming import FaceNaming, Turns
+from nora.media.app.room_naming import RoomNaming
 from nora.media.domain.recognition import HeldItems, RunLock
 from nora.obs.metrics import Metrics
 
@@ -33,7 +34,9 @@ class RecognitionLoop:
         last_learned: Callable[[str], Awaitable[datetime | None]], metrics: Metrics,
         turns: Turns, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        rooms: RoomNaming | None = None,
     ) -> None:
+        self._rooms = rooms
         self._items = items
         self._naming = naming
         self._learning = learning
@@ -50,6 +53,12 @@ class RecognitionLoop:
         self._held_up: Counter[str] = Counter()
 
     async def run(self) -> None:
+        async with asyncio.TaskGroup() as beside:
+            if self._rooms is not None:
+                beside.create_task(self._rooms.run())
+            beside.create_task(self._run())
+
+    async def _run(self) -> None:
         while True:
             await self._sleep(TICK_SECONDS)
             try:

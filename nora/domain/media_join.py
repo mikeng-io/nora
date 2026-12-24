@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Literal, Protocol, TypeVar, get_args
 
@@ -29,6 +29,7 @@ from nora.domain.media import (
 )
 from nora.domain.models import TranscriptRow, UnattributedRow
 from nora.domain.ports import MediaLookup, MediaObjectStore
+from nora.domain.sightings import said_beside
 
 log = logging.getLogger("nora.domain.media_join")
 
@@ -47,6 +48,8 @@ JoinPath = Literal[
     "unknown",
 ]
 JOIN_PATHS: tuple[str, ...] = get_args(JoinPath)
+#: Who gets the names of the people in a picture. Not `wake`: who is in one wakes nobody.
+NAMED_PATHS = frozenset({"tag", "fire", "transcript_read"})
 
 #: Bound each query and batch the rest because a one-pass backfill cannot recover truncated
 #: rows.
@@ -67,6 +70,12 @@ class JoinMetrics(Protocol):
     def observe(self, name: str, value: float, **labels: object) -> None: ...
 
 
+class PictureNames(Protocol):
+    async def beside(self, message_ids: Collection[int]) -> Mapping[tuple[int, str], str]:
+        """What to say of who is in the pictures of these messages, by message and digest."""
+        ...
+
+
 class MediaJoin:
     """Join each row to its stored readings with a separate render budget per attachment."""
 
@@ -79,7 +88,9 @@ class MediaJoin:
         render_chars: int = 240,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         query_blobs: int = DEFAULT_QUERY_BLOBS,
+        names: PictureNames | None = None,
     ) -> None:
+        self._names = names
         self._store = store
         self._screen = screen
         self._metrics = metrics
@@ -184,16 +195,25 @@ class MediaJoin:
         self._metrics.observe("nora_media_blobs_joined", len(wanted), path=path)
         self._count(path, "ok" if details else "nothing_found", "")
         held = frozenset(revoked)
-        visible_rows = (_without_media(row, held) for row in rows)
-        return tuple(
-            replace(row, body=enrich_placeholders(
-                body_with_custody_slots(row.body or "", row.media_json),
-                {sha[:HANDLE_CHARS]: details[sha[:HANDLE_CHARS]]
-                 for sha in shas_in(row.media_json) if sha[:HANDLE_CHARS] in details},
-            )) if any(sha[:HANDLE_CHARS] in details for sha in shas_in(row.media_json))
-            else row
-            for row in visible_rows
-        )
+        who = await self._who(rows, objects) if path in NAMED_PATHS else {}
+        return tuple(_with_details(_without_media(row, held), details, who) for row in rows)
+
+    async def _who(
+        self, rows: Sequence[Row], objects: Mapping[str, MediaObject],
+    ) -> Mapping[tuple[int, str], str]:
+        """What to say of who is in each row's pictures: a failed read is never nobody."""
+        if self._names is None:
+            return {}
+        sent = {(row.id, sha) for row in rows for sha in shas_in(row.media_json)}
+        try:
+            async with asyncio.timeout(self._timeout):
+                said = await self._names.beside(sorted({message for message, _ in sent}))
+        except Exception as exc:  # noqa: BLE001 - the message may name a person
+            log.warning("media join: who is in the pictures was not read: %s", type(exc).__name__)
+            self._metrics.inc("nora_errors_total", stage="recognition")
+            return {key: said_beside((), looked=False) for key in sent
+                    if (obj := objects.get(key[1])) and obj.media_type.startswith("image/")}
+        return {key: sanitize_description(text) for key, text in said.items()}
 
     async def _lookup(self, store: MediaObjectStore, shas: tuple[str, ...]) -> MediaLookup:
         """Bound lookup time because a hung query can consume the entire reply deadline."""
@@ -210,6 +230,23 @@ class MediaJoin:
             path = "unknown"
         self._metrics.inc(
             "nora_media_join_total", path=path, status=status, reason=reason)
+
+
+def _with_details(
+    row: Row, details: Mapping[str, str], who: Mapping[tuple[int, str], str],
+) -> Row:
+    """The row with, in each marker of its own media, the reading and then who is in it."""
+    beside = {}
+    for sha in shas_in(row.media_json):
+        handle = sha[:HANDLE_CHARS]
+        said = [details.get(handle, "").rstrip(), who.get((row.id, sha), "")]
+        if any(said):
+            beside[handle] = (" " if said[0].endswith((".", "!", "?")) else ". ").join(
+                filter(None, said)) if said[1] else details[handle]
+    if not beside:
+        return row
+    return replace(row, body=enrich_placeholders(
+        body_with_custody_slots(row.body or "", row.media_json), beside))
 
 
 def _without_media(row: Row, withheld: frozenset[str]) -> Row:
