@@ -386,10 +386,10 @@ services:
       - ./identity.toml:/app/identity.toml:ro
       - bridge-projection:/bridge-projection
     healthcheck:
-      # /live is process liveness — /health is authorization truth (503 while
-      # any platform's file may be stale). Docker must never restart on
-      # staleness: a stale grant already denies, a restart fixes nothing.
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/live"]
+      # /ready is 503 until the settings load, so a release whose publisher cannot
+      # read them is refused. It is not /health, which one unreachable bridge turns
+      # 503. Compose never restarts a container for being unhealthy.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/ready"]
       interval: 30s
       timeout: 5s
       start_period: 15s

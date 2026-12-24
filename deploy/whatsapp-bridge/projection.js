@@ -13,8 +13,9 @@
  *     room_receipt_senders:{conversation_id:[sender_id...|'*']} }
  *
  * Rules (docs/design/platform/README.md «Admission and receipt» + the private-projection amendment):
- *   - no valid projection at startup → refuse content capture/receipts
- *     (everything is denied)
+ *   - no valid projection at startup, or one the publisher withheld
+ *     (`access_unknown`) → nothing is captured, and `accessUnknown` says so:
+ *     that is not a denied room, so what is dropped is counted
  *   - denied/unconfigured room → no body/attachment capture, no journal row
  *   - allowed-room capture does NOT grant receipts. A group receipt
  *     additionally requires the sender in room_receipt_senders[room] (or the
@@ -26,6 +27,9 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+
+// The reasons of nora/platform/bridge/admission.py, `UnknownReason`.
+const UNKNOWN_REASONS = ['settings_unloaded', 'account_mismatch', 'list_unreadable'];
 
 export class Projection {
   constructor(dir, platform, { log = () => {}, pollMs = 2000 } = {}) {
@@ -93,6 +97,13 @@ export class Projection {
   }
 
   get valid() { return this.current !== null; }
+
+  /** Why nobody can say which rooms are allowed; null when this list decides. */
+  get accessUnknown() {
+    const given = this.current ? this.current.access_unknown : 'list_unreadable';
+    if (!given) return null;
+    return UNKNOWN_REASONS.includes(given) ? given : 'list_unreadable';
+  }
 
   /**
    * Whether this event may be captured at all (journal, attachments, bodies).

@@ -50,6 +50,9 @@ File shape (the frozen `nora-bridge-wire` contract):
   notification path (`Policy.music_channel_for` per guild). Never an
   admitted room; `{}` for every other platform.
 - `revision` — content hash bounded to `[0, 2^53-1]` (JS-exact integers).
+- `access_unknown` — only on a list the publisher withheld: `settings_unloaded` or
+  `account_mismatch`. It grants nothing, and it is not a denial: a bridge counts what
+  it drops (`nora_bridge_access_unknown_drops_total`), and Telegram's holds it.
 - `enabled:false` artifacts still carry the contract's deny shape; consumers
   treat the file as authoritative either way.
 
@@ -91,15 +94,18 @@ Config/policy/identity are mounted **read-only**; the publisher never opens
 
 | Route | Meaning |
 |---|---|
-| `GET /live` | Process liveness — always 200 while the process is up. Docker's healthcheck uses this: a stale projection must never trigger a restart (the file already denies; restarting fixes nothing). |
+| `GET /live` | Process liveness — always 200 while the process is up. |
+| `GET /ready` | 503 until config, policy and identity have loaded. Docker's healthcheck uses this, so a release that cannot read them is refused; an unreachable bridge does not turn it. |
 | `GET /health` | Authorization truth. Fleet mode: `{"ok": bool, "platforms": {p: status}}`, **200 only when every running publisher is fresh**. Single mode: that platform's status, 503 while stale. |
 | `GET /metrics` | Shared Prometheus registry. Each platform's failures degrade only its own projection. |
 
 Staleness is honest: an invalid reload keeps the last valid file on disk and
 reports `stale`; a failed write marks write-staleness until a new truth is
 verified on disk; a missing channel directory denies guild expansion rather
-than pretending empty scope. First boot with invalid config writes an
-explicit `enabled:false` deny artifact.
+than pretending empty scope. A start whose settings do not load keeps the file
+that `{platform}.last-good.json` confirms, for a day after the last confirmation
+(`KEEP_LAST_GOOD_SECONDS`), and otherwise writes a withheld one. Nothing is kept
+with `[identity] backend = "managed"`.
 
 ## Deployed shape
 

@@ -54,9 +54,20 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    account the projection lists as allowed to register rooms, and a private message whose
    whole text is a step of [carrying a link](../identity/linking.md#carrying-a-code). The
    bridge judges their form and sender; the app judges the rest. No credential or full identity
-   file is mounted into a bridge. A bridge without a valid projection captures
-   nothing; a reload that fails keeps the last good projection and reports it
-   stale.
+   file is mounted into a bridge. A reload that fails keeps the last good projection
+   and reports it stale.
+
+   A room that is **denied** and access that is **unknown** are two answers. The
+   publisher keeps the last good projection for a day after it was last confirmed
+   when it cannot load its settings, across its own restarts, and is unhealthy, so a
+   deployment that breaks them is refused. It keeps none where the installation's
+   identities are [managed](../identity/access.md#two-records-one-meaning), or without one
+   that it confirmed: it then publishes that access is unknown. While it is, no bridge
+   captures anything, because a body
+   may belong to a room that is denied. A bridge whose platform holds what is not
+   confirmed, as [Telegram](telegram.md#inbound-events-and-durable-capture) does, leaves
+   it there; any other counts each event it drops, by platform and reason and without
+   content, and logs each outage once. What is dropped for a denied room leaves nothing.
 2. **Normalise once.** A native event becomes one typed event: a message with
    its mentions, quote facts and media, an edit, a deletion, a reaction, a
    native observation or a summons. The app rehydrates this value and never

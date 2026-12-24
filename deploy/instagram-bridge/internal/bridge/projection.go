@@ -34,6 +34,24 @@ type Projection struct {
 	DeterministicTriggers []string            `json:"deterministic_triggers"`
 	ReceiptEmoji          *string             `json:"receipt_emoji"`
 	RoomReceiptSenders    map[string][]string `json:"room_receipt_senders"`
+	// Withheld is set only when the publisher could not vouch for any list.
+	Withheld string `json:"access_unknown"`
+}
+
+// unknownReasons are those of nora/platform/bridge/admission.py, `UnknownReason`.
+var unknownReasons = []string{"settings_unloaded", "account_mismatch", "list_unreadable"}
+
+// AccessUnknown says why nobody can tell which rooms are allowed, or "" when
+// this list decides. It is not a denied room: what is dropped is counted.
+func (p *Projection) AccessUnknown() string {
+	switch {
+	case p != nil && p.Withheld == "":
+		return ""
+	case p != nil && member(unknownReasons, p.Withheld):
+		return p.Withheld
+	default:
+		return "list_unreadable"
+	}
 }
 
 // member reports whether id is in the list — the literal "*" is the
@@ -145,7 +163,9 @@ func (s *ProjectionSource) Poll(ctx context.Context) {
 	s.current = &p
 	s.mtime = st.ModTime()
 	s.mu.Unlock()
-	s.seenValid.Store(true)
+	if p.AccessUnknown() == "" {
+		s.seenValid.Store(true)
+	}
 	slog.InfoContext(ctx, "admission projection loaded", "revision", p.Revision, "rooms", len(p.Rooms), "enabled", p.Enabled)
 }
 
