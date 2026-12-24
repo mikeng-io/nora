@@ -1559,7 +1559,7 @@ export const en = {
 
   "legal.privacy": "Privacy",
   "legal.terms": "Terms",
-  "legal.draft": "A draft, to be settled before the portal opens.",
+  "legal.changed": "Last changed on {date}.",
   "privacy.keeps": "What Nora keeps",
   "privacy.keepsText": "What is said in the rooms she is part of, also by people who never open this app, and what you say to her privately, with the pictures, voice notes and files sent there, and what she works out from it. Depending on how this Nora is set up, also what her members post on social networks, what you play or listen to, and when you are online. If you don't want her to follow your posts, you can switch that off under You, even while Nora can't say whether it is on. She may still look at them when somebody asks. A file you choose in the conversation goes to Nora at once, before you press Send, and if you take it off or never send it, she still keeps it for about a day.",
   "privacy.held": "Who holds it",

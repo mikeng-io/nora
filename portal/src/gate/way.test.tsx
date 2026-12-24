@@ -148,6 +148,7 @@ test("the privacy text leads back to where it was opened, and to the first page 
   await sees(() => expect(box.querySelector("a[href='/privacy']")).not.toBeNull());
   await act(async () => box.querySelector<HTMLElement>("a[href='/privacy']")!.click());
   await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Privacy"));
+  expect(box.textContent).toContain("Last changed on 25 December 2026.");
   await act(async () => box.querySelector<HTMLElement>("a.back")!.click());
   await sees(() => expect(at()).toBe("/sign-in?next=%2Fyou"));
   await act(async () => root!.unmount());

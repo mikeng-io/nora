@@ -1,12 +1,17 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
 import type { MouseEvent } from "react";
-import { t, type MessageKey } from "../i18n";
+import { inLanguage, t, type MessageKey } from "../i18n";
+import { BRITISH } from "../time";
 
 const PARTS: Record<"privacy" | "terms", [MessageKey, MessageKey][]> = {
   privacy: (["keeps", "held", "where", "faces", "who", "leaves", "forget", "device"] as const).map((k) => [`privacy.${k}`, `privacy.${k}Text`]),
   terms: [["terms.h1", "terms.p1"], ["terms.h2", "terms.p2"], ["terms.h3", "terms.p3"]],
 };
+
+/** When either text was last changed. */
+const CHANGED = Date.UTC(2026, 11, 25);
+const written = inLanguage((l) => new Intl.DateTimeFormat(BRITISH(l), { dateStyle: "long", timeZone: "UTC" }));
 
 /** Fixed text anyone can read without signing in. */
 export function Legal({ page }: { page: "privacy" | "terms" }) {
@@ -21,7 +26,7 @@ export function Legal({ page }: { page: "privacy" | "terms" }) {
     <main className="prose">
       <Link to="/" className="back" style={{ justifySelf: "start" }} onClick={back}><ChevronLeft className="i" aria-hidden="true" />Nora</Link>
       <h1>{t(page === "privacy" ? "legal.privacy" : "legal.terms")}</h1>
-      <p className="note">{t("legal.draft")}</p>
+      <p className="small soft">{t("legal.changed", { date: written().format(CHANGED) })}</p>
       {PARTS[page].map(([h, p]) => (
         <section key={h}>
           <h2>{t(h)}</h2>
