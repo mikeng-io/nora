@@ -1,16 +1,13 @@
 import { Check, CircleAlert, Clock, Info, TriangleAlert } from "lucide-react";
-import { createContext, use, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { createContext, use, useEffect, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import type { Schemas } from "../api/client";
 import { t } from "../i18n";
-import { onPaper } from "../shell/dark";
 import { blobUrl } from "../api/pictures";
 import type { Mark } from "./blocks";
-import { whenCalm } from "./calm";
+import { Reading } from "./near";
 
-export type Blob = Schemas["DocumentBlobRef"];
-/** What is being read: the document, or the message a card came in, whose ticks these are, and where its pictures are fetched. */
-export const Reading = createContext<{ id: string | null; blobs: Blob[]; ticks?: string }>({ id: null, blobs: [] });
+export { Near, Reading, useNear, type Blob } from "./near";
+
 /** Whether it is an earlier version of a document that is being read. */
 export const Past = createContext(false);
 /** Whether a block already stands on a panel, so that nothing draws another inside it. */
@@ -24,28 +21,6 @@ export function Marked({ mark }: { mark: Mark | undefined }) {
   if (!mark) return null;
   const Icon = MARK[mark];
   return <span className="bk-mark" data-mark={mark} role="img" aria-label={t(`block.mark.${mark}`)}><Icon className="i" aria-hidden="true" /></span>;
-}
-
-/** Whether a reader has come near a place on the page; for what is part of a whole that will be printed, also once the page is calm. */
-export function useNear(whole = false) {
-  const [near, setNear] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (near) return;
-    const view = new IntersectionObserver(([e]) => { if (e?.isIntersecting) setNear(true); }, { rootMargin: "700px 0px" });
-    view.observe(box.current!);
-    const off = whole ? whenCalm(() => setNear(true)) : undefined;
-    return () => { view.disconnect(); off?.(); };
-  }, [near, whole]);
-  return [box, near] as const;
-}
-
-/** Holds back what is costly to draw until a reader comes near it, or the page of a document is calm. On paper everything is there. */
-export function Near({ children, high }: { children: ReactNode; high: number }) {
-  const paper = onPaper.use();
-  const [box, near] = useNear(use(Reading).id !== null);
-  const drawn = near || paper;
-  return <div ref={box} className="bk-near" style={drawn ? undefined : { minHeight: high }}>{drawn && children}</div>;
 }
 
 export const Out = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener nofollow">{children}</a>;

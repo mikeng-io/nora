@@ -41,7 +41,8 @@ afterEach(async () => {
 async function load(to: string, spoken: Language = "en") {
   history.pushState(null, "", to);
   await import("../start");
-  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { onward }, { language }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./HandOn"), import("../i18n")]);
+  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { onward }, { language, learn }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./HandOn"), import("../i18n")]);
+  await learn(spoken);
   language.set(spoken);
   const left = vi.spyOn(onward, "to").mockImplementation(() => {});
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));

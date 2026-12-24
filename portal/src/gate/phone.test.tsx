@@ -1,8 +1,8 @@
 // The phone field: its country, how the number is written there, and the one form that leaves it. The numbers are those kept for examples.
 import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { setLanguage } from "../i18n";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { learn, setLanguage } from "../i18n";
 import PhoneField, { type Phone } from "./PhoneField";
 import { countries, firstCountry, search } from "./phone";
 
@@ -12,6 +12,7 @@ function Form() {
   phone = value;
   return <form onSubmit={(e) => (e.preventDefault(), submitted++)}><PhoneField id="acct" value={value} onChange={setValue} field={field} /></form>;
 }
+beforeAll(async () => { await learn("zh-Hant-HK"); await learn("zh-Hans"); });
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
