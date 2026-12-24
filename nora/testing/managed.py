@@ -32,6 +32,7 @@ from nora.domain.managed import (
     OperationRecord,
     Outcome,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
     check_unavailable,
     complete,
@@ -475,6 +476,22 @@ class FakeBindingStore(BindingStore):
             self._with_sources(m)
             for (p, _), m in self.memberships.items() if p == pid
         )
+
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+        self._up()
+        found = {}
+        for asked in person_ids:
+            if (person := await self.person(asked)) is not None:
+                found[asked] = PersonStanding(
+                    person, await self.identity_ids(asked) or (person.person_id,),
+                    await self.identity_held(asked))
+        return found
+
+    async def rosters_of(
+        self, scopes: Collection[Scope],
+    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
+        self._up()
+        return {scope: await self.members_of(scope) for scope in scopes}
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         self._up()

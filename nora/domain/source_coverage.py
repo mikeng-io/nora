@@ -13,7 +13,8 @@ from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
 
 CoverageState = Literal["covered", "outage", "unknown"]
 #: `presence_event`: the circle polled around a boundary. `silence`: every source over a
-#: person's silent days. `deadline`: `silence`, with a reading inside the window as well.
+#: person's silent days, a platform reporting throughout. `deadline`: every source healthy, with a
+#: reading inside the window.
 CoverageRule = Literal["presence_event", "silence", "deadline", "activity"]
 Source = tuple[str, str]
 

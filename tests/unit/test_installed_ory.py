@@ -209,7 +209,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Seven changes independent of Ory are allowed only forward, from a base that predates them.
+    # Eight changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -237,6 +237,9 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
+    if "NORA_PRESENCE_DIRECTORY_KEY" not in old_model["services"]["presence"]["environment"]:
+        assert new_model["services"]["presence"]["environment"].pop(
+            "NORA_PRESENCE_DIRECTORY_KEY") == ""
     old_check, new_check = (model["services"]["bridge-projection"]["healthcheck"]
                             for model in (old_model, new_model))
     if "/ready" not in " ".join(old_check["test"]):
@@ -409,3 +412,11 @@ def test_key_off_removes_labelled_containers_detaches_db_and_reconciles(transact
     assert [stage for stage, _ in calls if stage in expected] == expected
     assert "label=io.nora.release.ory=true" in next(
         cmd for stage, cmd in calls if stage == "ory-find-containers")
+
+
+def test_every_service_that_asks_or_answers_who_shares_a_circle_has_the_key():
+    base = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    asked = {**base["services"], **base["x-nora-portal"]["services"]}
+    key = "NORA_PRESENCE_DIRECTORY_KEY"
+    for name in ("nora", "presence", "public-door"):
+        assert key in str(asked[name]["environment"]), name

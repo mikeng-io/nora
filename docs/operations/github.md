@@ -252,9 +252,10 @@ a PR shows the name it reports under.
 ## Dependabot
 
 Security updates for Python, npm, Go and the base images, and monthly Actions and base-image
-version updates, are proposed by `.github/dependabot.yml`. Every PR is assigned to the
-maintainer and labelled by that file, because a Dependabot-triggered job cannot label. The
-security-only ecosystems commit as `security(deps)`, a user-visible type, so a patched
+version updates, are proposed by `.github/dependabot.yml`. The WhatsApp and Instagram bridges also
+get weekly version updates, because each speaks a platform's private protocol. Every PR is assigned
+to the maintainer and labelled by that file, because a Dependabot-triggered job cannot label. The
+language ecosystems commit as `security(deps)`, a user-visible type, so a patched
 dependency cuts a release by itself; Actions bumps stay `build(deps)`. Every `FROM` is pinned
 to a multi-arch digest and its directory must be listed under the `docker` ecosystem (a test
 enforces both). `apt` packages are still fetched live at build time.
@@ -370,8 +371,8 @@ freeform/design-anchored forms, and a SECURITY.md link for private disclosures.
 
 Dependabot security updates are grouped per ecosystem across the manifest
 directories in `.github/dependabot.yml`. Newly configured ecosystems have routine
-version-update PRs disabled; security updates remain enabled and are not delayed
-by the monthly version-update schedule. The repository's grouped-security setting
+version-update PRs disabled, except for the WhatsApp and Instagram bridges; security
+updates remain enabled and are not delayed by the version-update schedule. The repository's grouped-security setting
 also covers manifests outside explicit groups. GitHub cannot combine different
 security-update ecosystems into one Dependabot PR; an integration PR can land
 several reviewed groups together when needed.

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
-import { Search } from "lucide-react";
+import { CircleAlert, Search } from "lucide-react";
 import { useDeferredValue, useMemo } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
@@ -96,11 +96,12 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
   const [box, near] = useNear();
   const read = useQuery({ ...q.document(d.id), enabled: near }), whole = read.data?.payload;
   const root = useMemo(() => (whole ? readDocument(whole.spec) : null), [whole]);
+  const gone = !!read.data && !whole, unread = !!read.error && !whole;
   return (
     <li className="leaf">
-      <div ref={box} className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{near && read.isPending && <Waiting what={d.title} like="words" many={5} />}{!read.isPending && !whole && <div className="nocopy"><Cut /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
+      <div ref={box} className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{near && read.isPending && <Waiting what={d.title} like="words" many={5} />}{gone && <div className="nocopy"><Cut /></div>}{unread && <div className="nocopy"><CircleAlert strokeWidth={1} /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
-      <span className="small soft">{dotted([d.room && (d.room.name ?? t("room.unnamed")), clock(d.changed_at), !read.isPending && !whole && t("documents.noPreview")])}</span>
+      <span className="small soft">{dotted([d.room && (d.room.name ?? t("room.unnamed")), clock(d.changed_at), gone && t("documents.gone"), unread && t("documents.noPreview")])}</span>
     </li>
   );
 }

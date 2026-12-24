@@ -158,6 +158,19 @@ test("Discord stands beside the code where both would do, and is not offered to 
   expect(buttons()).toEqual(["Use your passkey", "It's me", "Leave it as it is"]);
 });
 
+test("while no app can send a code it is said so, and that it is asked again by itself; Discord still does", async () => {
+  ways = { code_platforms: [], codes_unavailable: true, passkey: true, providers: [] };
+  await ask(["code"]);
+  await sees(() => expect(box.textContent).toContain("This asks again by itself. Nothing was changed."));
+  expect([buttons(), box.querySelector("form"), box.textContent!.includes(NO_WAY)]).toEqual([[LEAVE], null, false]);
+  await act(async () => root.unmount());
+  ways = { ...ways, providers: ["discord"] };
+  root = createRoot(box);
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><ProofAsked /></QueryClientProvider>));
+  await ask(["code"]);
+  await sees(() => expect(buttons()).toEqual([DISCORD, LEAVE]));
+});
+
 test("the question can be left at every step", async () => {
   const asked = await ask();
   await press("Leave it as it is");
@@ -165,9 +178,10 @@ test("the question can be left at every step", async () => {
   const again: { end: Done | null } = { end: null };
   await act(async () => { void withProof(async () => ({ outcome: "denied", reason: "needs_proof", step: "sign_in" })).then((end) => { again.end = end; }); });
   await sees(() => expect(box.querySelector("#acct")).not.toBeNull());
+  localStorage.setItem("nora/country", "HK");
   await act(async () => {
     const field = box.querySelector<HTMLInputElement>("#acct")!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "+85200000000");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "+12025550123");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));

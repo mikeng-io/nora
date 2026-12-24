@@ -12,7 +12,6 @@ from typing import TypeVar
 from nora.agent.egress import mask_coordinates
 from nora.domain.api import NamedRoom, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.lineage import split_room
-from nora.domain.managed import PersonLifecycle
 from nora.domain.managed_ports import BindingStore
 
 log = logging.getLogger("nora.memory.api_reads")
@@ -135,19 +134,15 @@ class ReleaseGuard:
     async def active_people(self, raw_ids: Iterable[str]) -> dict[str, ActivePerson]:
         """Each raw id that resolves to an active, published person, under its canonical id."""
         people: dict[str, ActivePerson] = {}
-        for raw_id in dict.fromkeys(raw_ids):
-            if not raw_id:
+        asked = tuple(raw_id for raw_id in dict.fromkeys(raw_ids) if raw_id)
+        standings = await self._bindings.standings_of(asked)
+        for raw_id in asked:
+            standing = standings.get(raw_id)
+            if standing is None or not standing.usable:
                 continue
-            canonical = await self._bindings.canonical_person(raw_id)
-            if canonical is None:
-                continue
-            person = await self._bindings.person(canonical)
-            if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
-                continue
-            if await self._bindings.identity_held(canonical) is not False:
-                continue
+            person = standing.person
             name = self.safe_text(person.display_name) if person.display_name else None
             if name is None and person.display_name:
                 continue
-            people[raw_id] = ActivePerson(id=canonical, name=name)
+            people[raw_id] = ActivePerson(id=person.person_id, name=name)
         return people

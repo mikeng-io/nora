@@ -30,6 +30,7 @@ from nora.domain.managed import (
     OperationRecord,
     Outcome,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
 )
 from nora.domain.management import LinkSide, Operation, Scope
@@ -102,6 +103,16 @@ class PersonDirectory(Protocol):
 
     async def identity_held(self, person_id: str) -> bool:
         """An unfinished publication blocks the canonical identity across all scopes."""
+        ...
+
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+        """In one read, whom each of these ids names now; an id that names nobody is left out."""
+        ...
+
+    async def rosters_of(
+        self, scopes: Collection[Scope],
+    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
+        """`members_of` for each of these scopes, in one read."""
         ...
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:

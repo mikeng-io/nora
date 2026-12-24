@@ -48,7 +48,11 @@ from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
-from nora.testing.sign_in_codes import FakeSignInCodes
+from nora.testing.sign_in_codes import (
+    CODE_PLATFORMS,
+    FakeSignInCodes,
+    every_platform_well,
+)
 
 PORTAL_ORIGIN = "https://portal.example"
 OP_TOKEN = "synthetic-operator-token-sign-in-001"  # noqa: S105 — synthetic test fixture
@@ -143,6 +147,7 @@ async def _make_world(
         codes=stub_codes,
         opener=opener,
         account_sessions=AccountSessions(store, registry),
+        platforms=CODE_PLATFORMS, well=every_platform_well,
         max_in_flight=max_in_flight,
     )
     app = build_public_door(
@@ -224,12 +229,14 @@ def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
             codes=_StubSignInCodes(managed=False),
             opener=opener,
             account_sessions=AccountSessions(bindings, registry),
+            platforms=CODE_PLATFORMS, well=every_platform_well,
         )
 
     sign_in = CodeSignIn(
         codes=_StubSignInCodes(managed=True),
         opener=opener,
         account_sessions=AccountSessions(bindings, registry),
+        platforms=CODE_PLATFORMS, well=every_platform_well,
     )
 
     # Public door with sign-in steps refuses missing, wildcard, path, or non-http portal_origin.

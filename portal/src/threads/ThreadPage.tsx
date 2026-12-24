@@ -39,7 +39,7 @@ export function ThreadPage({ id }: { id: string }) {
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
   const title = head?.text ?? t("threads.untitled");
-  const places = useThreadPlaces(head), onMap = useOnMap(id, places), event = head ? eventOf(head) : null;
+  const { places, toCome } = useThreadPlaces(head), onMap = useOnMap(id, places), event = head ? eventOf(head) : null;
   /** Nora said that it is stopped, so that stands even before the thread is read again. */
   const [stopped, setStopped] = useState(false);
   const end = useRef<HTMLSpanElement>(null);
@@ -48,6 +48,8 @@ export function ThreadPage({ id }: { id: string }) {
   const anchor = detail?.anchor;
   /** She no longer names a question once it is closed. One that was read here stays, with what was picked. */
   const asked = useRef<Offer | null>(null), offer = (asked.current = detail?.offer ?? asked.current);
+  /** Until the thread is read, what the list showed it asking says where things will stand. */
+  const asking = offer ?? (detail ? null : head?.offer ?? null);
   const asks = !!head && askable.thread(head) && !over, stops = !!detail?.stoppable && !over;
 
   return (
@@ -78,7 +80,7 @@ export function ThreadPage({ id }: { id: string }) {
             </span>
           </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
-          <div className={event ? (offer && offer.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
+          <div className={event ? (asking && asking.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div className="matter">
                 <Sections thread={detail} offer={offer?.kind === "invitation" && event ? null : offer} />
@@ -99,13 +101,13 @@ export function ThreadPage({ id }: { id: string }) {
             {thread.isPending && <Waiting what={t("read.thread")} />}
             {event && (
               <div className="side">
-                {places.length > 0 && (
+                {places.length > 0 ? (
                   <Link className="scene" to="/circle" search={onMap} viewTransition>
                     <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} closest={16} margin={32} foot={places.length === 1 ? 32 : 60} />
                     <span><MapPin className="i" aria-hidden="true" />{places.length === 1 ? places[0]!.name : t("frame.openMap")}</span>
                   </Link>
-                )}
-                <TakesPlace event={event} asked={offer?.kind === "invitation" ? offer : null} pictured={places.length === 1 && event.places.length === 1} />
+                ) : toCome > 0 && <div className="scene"><Waiting what={t("read.map")} like="map" /></div>}
+                <TakesPlace event={event} asked={asking?.kind === "invitation" ? asking : null} pictured={(places.length || toCome) === 1 && event.places.length === 1} />
               </div>
             )}
           </div>

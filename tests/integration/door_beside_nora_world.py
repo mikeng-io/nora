@@ -23,6 +23,7 @@ from aiohttp import web
 
 from nora.__main__ import App, build_app
 from nora.app.public_door_process import PublicDoorProcess, public_door_process
+from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.access_contract import (
     Action,
     Effect,
@@ -35,10 +36,13 @@ from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.identity import Identifier
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.ports import AdapterHealth
 from nora.domain.resource_registry import room_address, unit_address
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
+from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.obs.metrics import Metrics
 from tests.integration.portal_world import Echo
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -240,6 +244,7 @@ class Beside:
     @asynccontextmanager
     async def door(self) -> AsyncIterator[Door]:
         """The door's process, as `nora public-door` makes it from the same file."""
+        await self.signal_well()
         process = public_door_process(self.config)
         await process.start()
         try:
@@ -248,6 +253,16 @@ class Beside:
                 yield Door(process, http)
         finally:
             await process.shutdown()
+
+    async def signal_well(self) -> None:
+        """The reading that `App.run` takes of a connected Signal, without which no code is
+        asked for."""
+        engine = create_sql_engine(self.database_url)
+        try:
+            await AdapterHealthRecorder(log=SqlSourceHealthLog(engine), metrics=Metrics()).sample(
+                AdapterHealth("signal", connected=True))
+        finally:
+            await engine.dispose()
 
     async def sign_in(self, door: Door, person: Person) -> str:
         """Ask at the door, let Nora send the code, redeem it at the door: the session's token."""

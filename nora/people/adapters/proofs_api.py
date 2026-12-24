@@ -102,7 +102,9 @@ class SignInWaysResponse(BaseModel):
     """The ways this installation offers, never whether anybody has set one up."""
 
     code_platforms: list[str] = Field(
-        description="Where a sign-in code can be sent, by platform; empty when no codes are.")
+        description="Where a sign-in code can be sent right now, by platform; empty when none can.")
+    codes_unavailable: bool = Field(
+        description="Whether codes are sent here, but on no platform right now.")
     passkey: bool = Field(description="Whether a passkey signs in here.")
     providers: list[str] = Field(
         description="Platforms whose own sign-in opens Nora here; empty when none does.")
@@ -243,9 +245,11 @@ def proof_steps(
         outcome, ceremony = await proofs.open_sign_in()
         if ceremony is None and outcome.status is not OutcomeStatus.DENIED:
             return SignInStepResult(status=503)
+        sendable = () if codes is None else await codes.sendable()
         return SignInStepResult(status=200, payload=SignInWaysResponse(
-            code_platforms=list(proofs.code_platforms), passkey=ceremony is not None,
-            providers=list(proofs.providers)))
+            code_platforms=list(sendable),
+            codes_unavailable=codes is not None and bool(codes.platforms) and not sendable,
+            passkey=ceremony is not None, providers=list(proofs.providers)))
 
     async def _passkey(_req: PasskeyRequest) -> SignInStepResult:
         _, ceremony = await proofs.open_sign_in()

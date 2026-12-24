@@ -17,7 +17,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
-from nora.domain.managed import CheckResult, PersonLifecycle, room_scope_id
+from nora.domain.managed import CheckResult, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
@@ -91,20 +91,17 @@ class PositionReads:
         if not any(self._location_unit(*room) for room in rooms):
             return {}  # Nobody can be shown, so the collector is asked nothing.
         circles = await self._current_circles()
+        located = {ManagedScope(ManagedScopeKind.ROOM, room_scope_id(*room)): (room, unit)
+                   for room in sorted(rooms) if (unit := self._location_unit(*room))}
+        rosters = await self._bindings.rosters_of(located)
+        people = await self._bindings.standings_of(
+            {member.person_id for members in rosters.values() for member in members})
         room_rosters: dict[RoomKey, tuple[str, frozenset[str]]] = {}
-        for platform, conv_id in sorted(rooms):
-            unit = self._location_unit(platform, conv_id)
-            if not unit:
-                continue
-            scope = ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, conv_id))
-            members = await self._bindings.members_of(scope)
-            roster: set[str] = set()
-            for member in members:
-                canonical = await self._bindings.canonical_person(member.person_id)
-                if canonical is None:
-                    raise _Unsettled
-                roster.add(canonical)
-            room_rosters[(platform, conv_id)] = (unit, frozenset(roster))
+        for scope, (room, unit) in located.items():
+            if any(member.person_id not in people for member in rosters[scope]):
+                raise _Unsettled
+            room_rosters[room] = (unit, frozenset(
+                people[member.person_id].person.person_id for member in rosters[scope]))
         return admitted_people(viewer, circles=circles, room_rosters=room_rosters)
 
     async def position_targets(
@@ -115,21 +112,17 @@ class PositionReads:
         """The name and identity family of each of `ordered_ids` who is active and not held."""
         names: dict[str, str | None] = {}
         targets: list[PositionTarget] = []
+        people = await self._bindings.standings_of(ordered_ids)
         for person_id in ordered_ids:
-            person = await self._bindings.person(person_id)
-            if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
+            standing = people.get(person_id)
+            if standing is None or not standing.usable:
                 continue
-            if await self._bindings.identity_held(person_id) is not False:
-                continue
-            family = await self._bindings.identity_ids(person_id)
-            if not family:
-                continue
-            names[person_id] = person.display_name or None
+            names[person_id] = standing.person.display_name or None
             entry = admitted[person_id]
             targets.append(
                 PositionTarget(
                     person_id=person_id,
-                    identity_ids=family,
+                    identity_ids=standing.identity_ids,
                     circles=entry.circles,
                     units=entry.units,
                 )

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Action, Place, Statement } from "../api/managed";
-import { above, ALLOWS, effective, given, inTree, looksAfter, reader, seen, states, toChoose, toMake, type Choice } from "./access";
+import { above, ALLOWS, effective, given, inTree, looksAfter, pending, reader, seen, states, toChoose, toMake, type Choice } from "./access";
 
 type Source = Statement["sources"][number];
 const AUTHORED: Source = { kind: "authored", resource: null }, LIST: Source = { kind: "member_list", resource: "room" };
@@ -16,6 +16,15 @@ test("what stands on a place is read as one thing, a deny wins, and a deny of on
   expect(given([...stands(BOTH), ...stands(BOTH, deny)])).toBe("shut");
   expect(given([...stands(BOTH), ...stands(["speak"], deny)])).toBe("look");
   expect([stands(["speak"], deny), stands(["view"], deny)].map(given)).toEqual(["mute", "blind"]);
+});
+
+test("of talking and looking, the one that is not in force yet is named where the other is", () => {
+  const wait = { in_force: false };
+  expect([
+    stands(BOTH), stands(BOTH, wait), stands(["speak"], wait),
+    [...stands(["view"]), ...stands(["speak"], wait)], [...stands(["speak"]), ...stands(["view"], wait)],
+    [...stands(["view"]), ...stands(["direct"], wait)],
+  ].map(pending)).toEqual([null, "all", "all", "speak", "view", "all"]);
 });
 
 /** What may stand for one action: allowed by nobody, somebody, a list or both, and denied or not. */

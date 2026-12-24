@@ -191,6 +191,22 @@ def split_room_scope_id(scope_id: str) -> tuple[str, str]:
 
 
 @dataclass(frozen=True)
+class PersonStanding:
+    """A person as one read found them, whichever of their ids was asked."""
+
+    person: ManagedPerson
+    #: The canonical id first, then the former ones in order.
+    identity_ids: tuple[str, ...]
+    #: Whether an unfinished publication holds the identity.
+    held: bool
+
+    @property
+    def usable(self) -> bool:
+        """Active, and not held."""
+        return not self.held and self.person.lifecycle is PersonLifecycle.ACTIVE
+
+
+@dataclass(frozen=True)
 class ManagedPerson:
     """Bindings establish account ownership. Kratos correlates identities and the revision
     detects concurrent changes.

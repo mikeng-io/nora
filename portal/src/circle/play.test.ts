@@ -34,6 +34,12 @@ test("on the way they never stand, go at their own pace to within a fifth, and s
   for (const f of between(drove, 200, 340)) expect(x(f)).toBeCloseTo(f.moment / 100, 0);
 });
 
+test("where another place is told for the same moment, they are there, and what only wavers is let be", () => {
+  const play = step(take(start(fix(0, 0), 3 * S), fix(45, 450), 48 * S), 49 * S, 54 * S);
+  expect(metres(playing(take(play, fix(45, 450, 500), 50 * S)).at, fix(45, 450, 500).place)).toBeLessThan(1);
+  expect(take(play, fix(45, 450, 10), 50 * S)).toBe(play);
+});
+
 test("with nothing more to play they come gently to a stand at the last position, and never go past the newest", () => {
   for (const f of drove) expect(x(f)).toBeLessThanOrEqual(Math.max(...drive.filter((d) => d.at + 3 * S <= f.now).map((d) => d.place[0])) / M + 1e-6);
   const end = drove.at(-1)!;

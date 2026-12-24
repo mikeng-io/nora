@@ -314,3 +314,9 @@ def test_the_doors_credentials_are_named_from_the_settings_it_reads():
     names = [*"ABCDEFGH", "NOT_OTP_BEARER", "NOT_PRESENCE", "NOT_OLD_PORTAL", "NOT_BRIDGE"]
     given = secret_delivery.public_door_credentials(config, dict.fromkeys(names, "generated"))
     assert set(given) == set("ABCDEFGH")
+
+
+def test_the_presence_service_is_given_the_key_it_asks_for_under_any_name():
+    config = {"presence": {"directory_key_env": "RENAMED", "password_env": "LOGIN",
+                           "refresh_url": "http://generated.invalid"}}
+    assert secret_delivery.service_references(config)["presence"] == {"RENAMED", "LOGIN"}

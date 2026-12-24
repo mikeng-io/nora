@@ -1,14 +1,21 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import { sampled } from "../api/demo";
+import { q } from "../api/queries";
 import { t } from "../i18n";
+import { Waiting } from "../shell/states";
 import { attempt } from "../shell/store";
 import type { End } from "./Passkey";
+import type { Phone } from "./PhoneField";
+
+/** It brings the numbers of every country with it, so it comes only once a code is asked for. */
+const PhoneField = lazy(() => import("./PhoneField"));
 
 const PLATFORMS = ["signal", "whatsapp"] as const;
 type Platform = (typeof PLATFORMS)[number];
-/** Those of the places she names where a code can be sent from here. */
+/** Those of the places she names, which are the ones that work now, where a code can be sent from here. */
 export const codesTo = (named: string[]) => PLATFORMS.filter((p) => named.includes(p));
 type Sent = { challenge: string; platform: Platform; at: number };
 
@@ -21,14 +28,15 @@ const kept = () => attempt(() => { const sent = JSON.parse(sessionStorage.getIte
 export const awaited = () => kept() !== null;
 const keep = (sent: Sent | null) => attempt(() => (sent ? sessionStorage.setItem(ASKED, JSON.stringify(sent)) : sessionStorage.removeItem(ASKED)), undefined);
 
-/** What a Chinese keyboard writes wide, as the plain digits it stands for, without what people and address books put between them. */
-const digits = (typed: string) => typed.normalize("NFKC").replace(/[^\d+]/g, "");
-/** The one form a number is sent in, or null where it does not say its country. Two noughts are how many phones write the plus. */
-const dialled = (typed: string) => { const number = digits(typed).replace(/^00/, "+"); return /^\+\d/.test(number) ? number : null; };
+/** What a Chinese keyboard writes wide, as the plain digits it stands for. */
+const digits = (typed: string) => typed.normalize("NFKC").replace(/\D/g, "");
 
 /** A code that Nora writes to an account she knows: which account, then the code. `check` is what it is good for. */
-export function CodeSteps({ to = [...PLATFORMS], check, done, leave, go, other, stays = false }: {
-  to?: Platform[]; check: (shown: { challenge_id: string; code: string }) => Promise<End>;
+export function CodeSteps({ to, without, check, done, leave, go, other, stays = false }: {
+  to: Platform[];
+  /** What stands in the place of the first step while no code can be sent. One that was sent already is still good. */
+  without: ReactNode;
+  check: (shown: { challenge_id: string; code: string }) => Promise<End>;
   /** Called once the code was taken, even if the form has been closed by then. The code is used, so the form waits for it. */
   done: () => void | Promise<void>;
   /** Left out where there is no other way to go. */
@@ -37,18 +45,22 @@ export function CodeSteps({ to = [...PLATFORMS], check, done, leave, go, other, 
   stays?: boolean;
 }) {
   const [sent, setSent] = useState(stays ? kept : null);
-  const [platform, setPlatform] = useState<Platform>(to[0] ?? "signal");
-  const [account, setAccount] = useState("");
+  const [chosen, setPlatform] = useState<Platform | null>(null);
+  const [phone, setPhone] = useState<Phone | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null), client = useQueryClient();
+  const platform = to.find((p) => p === chosen) ?? to[0];
   const step = useRef(sent);
   // The next field takes the focus, and says by itself what it waits for. A page that opens leaves it alone.
   useEffect(() => {
     if (step.current !== sent) field.current?.focus();
     step.current = sent;
   }, [sent]);
+
+  // What failed before all of them were gone says nothing of now.
+  useEffect(() => { if (!to.length) setError(null); }, [to.length]);
 
   const turn = (next: Sent | null) => {
     if (stays) keep(next);
@@ -62,15 +74,17 @@ export function CodeSteps({ to = [...PLATFORMS], check, done, leave, go, other, 
     field.current?.select();
   };
 
-  const askCode = async () => {
-    const number = dialled(account);
-    if (!number) return fail(t("signin.noCountry"));
+  const askCode = async (platform: Platform) => {
+    if (!phone?.text) return field.current?.focus();
+    if (!phone.sent) return fail(t("phone.cannot", { country: phone.named }));
     setBusy(true);
     setError(null);
-    const r = await api.POST("/v1/sign-in/code", { body: { platform, account: number } }).catch(() => null);
+    const r = await api.POST("/v1/sign-in/code", { body: { platform, account: phone.sent } }).catch(() => null);
     setBusy(false);
-    if (r?.data) turn({ challenge: r.data.challenge_id, platform, at: Date.now() });
-    else fail(t("signin.unavailable"));
+    if (r?.data) return turn({ challenge: r.data.challenge_id, platform, at: Date.now() });
+    fail(r?.response.status === 503 ? t("signin.cannotSend", { platform: t(`platform.${platform}`) }) : t("act.unreached"));
+    // It may have stopped working since the page asked where codes can go.
+    await client.invalidateQueries({ queryKey: q.ways.queryKey });
   };
   const checkCode = async (challenge: string) => {
     setBusy(true);
@@ -84,14 +98,19 @@ export function CodeSteps({ to = [...PLATFORMS], check, done, leave, go, other, 
     if (end !== "in") fail(t(end === "refused" ? "signin.wrongCode" : "signin.unavailable"));
   };
 
+  if (!sent && !platform) return (without || leave) && (
+    <div key="without" className="box">
+      {without}
+      {leave && <button type="button" className="b q" onClick={leave}>{other}</button>}
+    </div>
+  );
   if (!sent) return (
-    <form key="account" className="box" onSubmit={(e) => (e.preventDefault(), void askCode())}>
+    <form key="account" className="box" onSubmit={(e) => (e.preventDefault(), void askCode(platform!))}>
       <p className="soft">{t("signin.codeLede")}</p>
       {to.length > 1 && <SegmentedControl aria-label={t("signin.where")} value={platform} onValueChange={(p) => setPlatform(p as Platform)} items={to.map((p) => ({ value: p, label: t(`platform.${p}`) }))} />}
       <div className="field">
         <label htmlFor="acct">{t(platform === "signal" ? "signin.accountSignal" : "signin.accountWhatsapp")}</label>
-        <input ref={field} id="acct" className="input" type="tel" autoComplete="tel" placeholder="+852 …" aria-describedby="acct-hint" value={account} onChange={(e) => setAccount(e.target.value)} required />
-        <p id="acct-hint" className="small soft">{t("signin.country")}</p>
+        <Suspense fallback={<Waiting many={1} />}><PhoneField id="acct" field={field} value={phone} onChange={(next) => { if (next.text !== phone?.text || next.country !== phone.country) setError(null); setPhone(next); }} /></Suspense>
       </div>
       {error && <p className="note bad" role="alert">{error}</p>}
       <button className="b pri" disabled={busy}>{t("signin.sendCode")}</button>
@@ -103,8 +122,9 @@ export function CodeSteps({ to = [...PLATFORMS], check, done, leave, go, other, 
       <p id="code-sent" className="soft" role="status">{t("signin.codeSent", { platform: t(`platform.${sent.platform}`) })}</p>
       <div className="field">
         <label htmlFor="code">{t("signin.codeLabel")}</label>
-        <input ref={field} id="code" className="input mono" inputMode="numeric" autoComplete="one-time-code" aria-describedby="code-sent" value={code} onChange={(e) => setCode(digits(e.target.value).replace(/\D/g, ""))} required />
+        <input ref={field} id="code" className="input mono" inputMode="numeric" autoComplete="one-time-code" aria-describedby="code-sent" value={code} onChange={(e) => setCode(digits(e.target.value))} required />
       </div>
+      <p className="small soft">{t("signin.noneCame")}</p>
       {sampled && <p className="small soft">{t("sample.codeHint")}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
       <button className="b pri" disabled={busy}>{go}</button>
