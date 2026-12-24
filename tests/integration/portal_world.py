@@ -189,10 +189,9 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
              access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
              graph_tools: Any = None, asked_about: Any = None, custody: Custody | None = None,
              cards: Any = None, platform: Any = None) -> Process:
-    """One Nora process over the world's database. It reads the portal room's `lines`, what a
-    message was `asked_about` and files with `custody`; `graph` and `graph_tools` are what its
-    pass and its registry use of the graph, and `cards` what grounds a card. The group is on
-    `platform`, or on a sink."""
+    """One Nora process over the world's database. `graph` and `graph_tools` are what its pass and
+    its registry use of the graph, and `cards` what grounds a card. The group is on `platform`, or
+    on a sink."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)

@@ -431,10 +431,9 @@ async def test_a_delivered_reply_records_the_sent_outcome(exported_spans):
 
 
 async def test_a_send_cancelled_on_the_wire_stays_unresolved():
-    """`deliver` killed inside `adapter.send` never records an outcome:
-    `send_unresolved` must say so, and `nothing_answered` must veto the
-    recovery nets — the platform may already have the message, so sending the
-    same words again is how one reply lands twice."""
+    """`deliver` killed inside `adapter.send` never records an outcome: `send_unresolved` must say
+    so, and `nothing_answered` must veto the recovery nets. The platform may already have the
+    message, so the same words sent again are how one reply lands twice."""
     from nora.engagement.stages.deliver import nothing_answered
 
     adapter = _HangingAdapter()

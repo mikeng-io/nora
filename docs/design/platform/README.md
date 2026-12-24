@@ -97,7 +97,9 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    and identity are checked again when the backlog is consumed and before every
    effect; a revoked grant cancels the work. Where they cannot be checked, the event
    waits its turn for as long as that lasts. Waiting is not a failed attempt, and no
-   number of them gives the event up.
+   number of them gives the event up. A turn that has already acted, by a relay or a
+   reminder it set, waits only briefly and then ends unanswered, because running it
+   again would do that twice.
 
 Events from different conversations run in parallel. Within a conversation,
 ingest keeps arrival order, so an edit cannot be recorded before the message it
