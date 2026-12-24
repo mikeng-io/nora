@@ -4,8 +4,6 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-import pytest
-
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.loop_nudges import LoopNudges
 from nora.app.proactive_poller import ProactivePoller
@@ -23,7 +21,7 @@ from nora.memory import DueIntention, ProactiveClaim, WakeClaim, WakeClosed, Wak
 from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
-from tests.fakes import FakeClock, HeldLoopTime, settle
+from tests.fakes import HeldLoopTime, settle
 from tests.unit.test_compute_poller import _pending_job
 
 NOW = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
@@ -73,18 +71,19 @@ def _slots() -> ConversationSlots:
 
 
 class _Due:
-    """A claim store with one due intention for each name, free again after every attempt."""
+    """A claim store with one due intention for each name, which no attempt settles."""
 
     def __init__(self, *names: str) -> None:
         self.due = tuple(DueIntention("home", name, "once", NOW, "signal:conv-1", None, "clock")
                          for name in names)
-        self.looks = 0
 
     async def recover(self, now, bound): ...
 
     async def due_intentions(self, now):
-        self.looks += 1
         return self.due
+
+    async def next_free(self, unit, now, bound):
+        return None
 
     async def claim(self, due, now):
         return ProactiveClaim(due, now)
@@ -104,11 +103,11 @@ class _Landing:
         return ConversationTarget(*ROOM, "group")
 
 
-def _reminders(nudges, slots, *names, mono=None):
+def _reminders(nudges, slots, *names):
     turn = _Failing()
     return ProactivePoller(
         _Due(*names), slots, _Landing(), turn, lambda: NOW, tick_seconds=TICK,
-        timeout_seconds=30, nudges=nudges, **({} if mono is None else {"mono": mono}),
+        timeout_seconds=30, nudges=nudges,
     ), turn
 
 
@@ -118,63 +117,6 @@ async def test_a_reminder_whose_room_is_busy_is_looked_at_again_at_the_loops_own
     poller, turn = _reminders(nudges, slots, "one")
     await poller.poll()
     assert turn.tried == [] and nudges.sent == [(WorkKind.REMINDER, "home", NEXT_LOOK)]
-
-
-async def test_a_reminder_that_was_tried_is_looked_at_again_at_the_loops_own_pace():
-    nudges = _Sent()
-    poller, turn = _reminders(nudges, _slots(), "one")
-    await poller.poll()
-    assert turn.tried == ["one"] and nudges.sent == [(WorkKind.REMINDER, "home", NEXT_LOOK)]
-
-
-async def test_a_nudged_look_never_retries_a_failed_reminder_sooner_than_the_loop_would():
-    mono = FakeClock()
-    poller, turn = _reminders(_Sent(), _slots(), "one", mono=mono)
-    for _ in range(3):
-        await poller.poll(paced=True)
-        mono.advance(TICK / 4)
-    assert turn.tried == ["one"]
-    mono.advance(TICK / 4)
-    await poller.poll(paced=True)
-    assert turn.tried == ["one", "one"]
-
-
-class _TimesOut:
-    """A pass that runs for a minute and fails; `began` says when, on the loop's own time."""
-
-    def __init__(self, held) -> None:
-        self._held, self.began = held, []
-
-    async def run(self, claim, target):
-        self.began.append((claim.due.intention, self._held() - self._held.start))
-        await asyncio.sleep(60)
-        raise TimeoutError
-
-
-@pytest.mark.parametrize("others", [(), range(0, 1800, 7), (150,)],
-                         ids=["alone", "among other nudges", "one nudge in the rest"])
-async def test_reminders_that_keep_failing_are_retried_when_the_loop_would_by_itself(others):
-    async def began(kind):
-        with HeldLoopTime() as held:
-            def clock():
-                return NOW + timedelta(seconds=held() - held.start)
-
-            def other(second):
-                if second in others:
-                    nudges.send(WorkKind.REMINDER, "home")
-
-            nudges, turn, store = kind(clock), _TimesOut(held), _Due("one", "two")
-            poller = ProactivePoller(
-                store, _slots(), _Landing(), turn, clock, mono=held,
-                tick_seconds=TICK, timeout_seconds=90, nudges=nudges)
-            await _runs(held, poller.run(), 1800, each_second=other)
-            return turn.began, store.looks
-
-    by_itself, looks = await began(_Silent)
-    assert by_itself[:4] == [("one", 0), ("two", 60), ("one", 180), ("two", 240)]
-    nudged, nudged_looks = await began(LoopNudges)
-    assert nudged == by_itself
-    assert others or nudged_looks == looks
 
 
 # --- reflection ------------------------------------------------------------------------------

@@ -14,7 +14,7 @@ from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
-from tests.infra.test_proactive_pass import _SEND, ScriptedRunner, setup
+from tests.infra.test_proactive_pass import _SEND, ScriptedRunner, _rested, setup
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -37,6 +37,7 @@ async def test_only_the_answer_settles_a_delivery(scenario, progress):
         (progress, None, "released"), (_SEND[1], "already_delivered", "closed"),
     ):
         await poller.poll()
+        await _rested(scenario)
         result = runner.results[-1]
         assert result["status"] == "ok"
         guard = runner.calls[-1]["guard"]

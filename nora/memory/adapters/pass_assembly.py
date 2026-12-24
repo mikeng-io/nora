@@ -186,7 +186,7 @@ class PassAssembler:
             not isinstance(data, ProactiveInput) or data.event is not None
             or (data.intention in due_ids
                 and (data.witness is None or data.witness.graph_id in due_ids)), observed,
-            agenda_stimuli, review_due, seeds.review_next,
+            agenda_stimuli, review_due, seeds.review_next, seeds.witness_gone,
         )
 
     async def _read_pass(

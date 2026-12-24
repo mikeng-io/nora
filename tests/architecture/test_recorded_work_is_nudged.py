@@ -39,7 +39,7 @@ NO_NUDGE = {
     "memory/adapters/told_sightings.py:tell": "hides the claim; the one in its place is admitted",
     "memory/adapters/proactive_claims.py:claim": "takes the work",
     "memory/adapters/proactive_claims.py:_settle_claims":
-        "the poller asks again after each look, at its own pace",
+        "the poller asks again after each look, for when the rest ends",
     "memory/adapters/memory_intake.py:_forget_in": "hides the claim, so nothing falls due",
     "memory/adapters/memory_intake.py:_dispute_in":
         "hides the claim; what rests on it is weighed again, and that stimulus sends the nudge",

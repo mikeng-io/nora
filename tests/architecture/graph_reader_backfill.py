@@ -409,18 +409,23 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "Decides when the named unit is next owed a wake from the pending read the claim itself "
         "makes, under the same visibility guard; returns one time.",
     ),
-    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.open_claims",
-         "4e84dae9793226e3d086"): (
-        "4a28ac9d1a819f061d73",
-        "Reads the named unit's proactive claims that are held or were given back unfinished; "
-        "returns keys and times only.",
+    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.next_free",
+         "14678823ed7a724f5072"): (
+        "3533511763493c02e345",
+        "Reads when the named unit's resting occurrences may be tried again, from the due "
+        "list's own read under the same visibility guard; one time leaves the store.",
+    ),
+    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.next_free",
+         "e75915ea26941453f050"): (
+        "3533511763493c02e345",
+        "Reads when the named unit's oldest held proactive claim was made; returns one time.",
     ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)
     for symbol, fingerprint, owner, proof in (
-        ("_available", "1492637f9e13a1eb200a", "ecfc7e8e0b9d00c795cd",
-         "Lists due occurrences of open, visible intentions without a proactive claim or "
+        ("_waiting", "5742ea5a7d8bdf0d5202", "6ecdffb63df166a4e61c",
+         "Lists occurrences of open, visible intentions without a proactive claim or "
          "with a released one, less a repeating look that has told its person; returns "
          "scheduling keys, the delivery room and who is owed."),
         ("_look_told", "3cd93622edb77cb29cd9", "cd5ed95e679b26da2994",

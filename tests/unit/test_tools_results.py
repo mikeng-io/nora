@@ -7,7 +7,7 @@ from nora.agent.guards import Deliverer
 from nora.agent.tools import build_tool_specs, build_tools
 from nora.domain.media import MediaObject
 from nora.domain.notes import note_handle
-from nora.domain.ports import ImageResult
+from nora.domain.ports import ImageResult, SendResult
 from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
@@ -150,6 +150,33 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     )}
     assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
     assert sink.texts == ["係囉"]
+
+async def test_her_words_do_not_follow_a_gif_that_may_have_arrived(wiring):
+    """They went out as its caption: sent again, the room could read them twice."""
+    sends = []
+
+    class _MayHaveArrived(SinkSender):
+        async def send(self, target, text, *_args, **_kw):
+            sends.append(text)
+            return SendResult(ok=False, uncertain=True)
+
+    deliverer = Deliverer(
+        store=wiring["store"], adapter=_MayHaveArrived(), target=TARGET,
+        doctrine=wiring["doctrine"], canary="C", tag_id="t-maybe", nora_sender_id="nora",
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics(),
+    )
+    tools = {t.tool_name: t for t in build_tools(
+        store=wiring["store"], conversation_id="g1", conversation_type="group",
+        persons=wiring["persons"], deliverer=deliverer,
+        metrics=Metrics(), room=wiring["room"],
+        giphy_source=_GifSource(), reaction_picker=_Picker(_nod("with")),
+        image_generator=_ImageGenerator(),
+    )}
+    answer = await _call(tools["message_send"], text="係囉")
+    assert sends == ["係囉"]
+    assert answer["status"] == "held_for_review" and "may or may not" in answer["note"]
+    picture = await _call(tools["image_create"], prompt="a cat")
+    assert picture["status"] == "held_for_review" and "may or may not" in picture["note"]
 
 async def test_a_fire_turn_never_asks_the_picker(wiring):
     picker = _Picker(_nod("with"))

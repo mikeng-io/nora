@@ -21,7 +21,7 @@ from nora.agent.catalog.model import turn_occasion
 from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
-from nora.agent.prefill import engagement_floor
+from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room, trigger_message_ids
 from nora.agent.toolkit.results import send_message_text
@@ -489,7 +489,7 @@ class EngagementPipeline:
                 budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
                 terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
                 param_names=self._tool_registry.param_names_in(msg.platform),
-                audience=audience_names.TAG,
+                audience=audience_names.TAG, here=shown_room(ctx),
                 cacheable_tools=self._tool_registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,
                 reasoning_strip_store=self._reasoning_strip_store,

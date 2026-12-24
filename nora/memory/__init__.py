@@ -120,9 +120,10 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.presentations import GraphProfileReader as GraphProfileReader
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
+from nora.memory.domain.proactive import WITNESS_GONE as WITNESS_GONE
 from nora.memory.domain.proactive import DueIntention as DueIntention
-from nora.memory.domain.proactive import OpenClaim as OpenClaim
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
+from nora.memory.domain.proactive import Unfinished as Unfinished
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
 from nora.memory.domain.query_engine import DeedAccount as DeedAccount
