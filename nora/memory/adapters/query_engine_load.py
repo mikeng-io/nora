@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from itertools import batched
 from time import monotonic
 from typing import Any, cast
@@ -39,7 +39,7 @@ from nora.memory.adapters.retrieval_load import (
 )
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.graph import ClaimPart, PointerKind
-from nora.memory.domain.query_engine import GraphEdge, GraphRow
+from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphEdge, GraphRow
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.retrieval import (
     EvidenceHandle,
@@ -53,6 +53,9 @@ from nora.memory.domain.retrieval import (
     RetrievedSupport,
 )
 from nora.memory.domain.time_trigger import decode_time_trigger
+
+#: Causes that withhold single rows, which the load marks or leaves out; any other fails it.
+_ROW_CAUSES = ("tombstoned_since", *ROW_UNAVAILABLE)
 
 
 async def load_selected(
@@ -74,26 +77,46 @@ async def load_selected(
         raise RetrievalUnavailableError(cause) from exc
 
 
+def _withheld_cause(rows: Iterable[GraphRow]) -> str | None:
+    return next((row.unavailable for row in rows if row.unavailable), None)
+
+
+async def _selected_rows(
+    read: SqlGraphRead, ids: tuple[str, ...],
+) -> tuple[dict[str, GraphRow], str | None]:
+    """The selected rows but those whose content is withheld, and what withholds one."""
+    result = await read.open_rows(ids)
+    if result.status == "unavailable" and result.cause not in _ROW_CAUSES:
+        raise RetrievalUnavailableError(result.cause or "row_version_unavailable")
+    if {row.graph_id for row in result.values} != set(ids):
+        raise RetrievalUnavailableError("revision_unavailable")
+    base = {row.graph_id: row for row in result.values if row.unavailable is None}
+    withheld_cause = _withheld_cause(result.values)
+    if not base:
+        raise RetrievalUnavailableError(withheld_cause or "row_version_unavailable")
+    return base, withheld_cause
+
+
 async def _load_rows(
     read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str], fan_out: int,
 ) -> tuple[RetrievedRow, ...]:
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
     target = None if audience.scope.whole_unit else audience.target
-    result = await read.open_rows(tuple(distances))
-    if result.status == "unavailable" and result.cause != "tombstoned_since":
-        raise RetrievalUnavailableError(result.cause or "row_version_unavailable")
-    base = {row.graph_id: row for row in result.values}
-    if base.keys() != distances.keys():
-        raise RetrievalUnavailableError("revision_unavailable")
+    base, withheld_cause = await _selected_rows(read, tuple(distances))
     linked, endpoints = await read_edges(read, tuple(base), (), load_fan_out=fan_out)
     if linked.status == "unavailable":
         raise RetrievalUnavailableError(linked.cause or "evidence_unavailable")
-    all_edges = tuple(row.edge for row in linked.values if row.edge is not None)
+    links = tuple(row.edge for row in linked.values if row.edge is not None)
+    # A row whose content is withheld leaves with its edges, so no handle still points to it.
+    all_edges = tuple(edge for edge in links if not any(
+        endpoints[key].unavailable for key in (edge.source, edge.target)))
     citation_state = {key: row.deleted_source for key, row in endpoints.items()}
     support = await _claim_enrichment(read, base)
     current_grades = await _current_grades(read, all_edges)
-    references, reference_rows = await _reference_rows(read, base, all_edges)
+    references, reference_rows = await _reference_rows(read, base, links)
+    withheld_cause = withheld_cause or _withheld_cause(
+        (*endpoints.values(), *reference_rows.values()))
     marks = await place_marks(read, base)
     scheduled = tuple(
         row.graph_id
@@ -189,7 +212,7 @@ async def _load_rows(
                 prediction=cast(str | None, image.get("prediction")),
                 references=refs,
                 occurrence_delivery=deliveries.get(graph_id),
-                edge_cause=linked.stop.cause if linked.stop else None,
+                edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
                 source_rooms=_source_rooms(image),
             )
         )
@@ -340,7 +363,7 @@ async def _linked_rows(
     rows: list[GraphRow] = []
     for batch in batched(keys, min(budget.anchors, budget.candidates, budget.rows)):
         result = await read.open_rows(batch)
-        if result.status != "ok" and not (references and result.cause == "tombstoned_since"):
+        if result.status != "ok" and not (references and result.cause in _ROW_CAUSES):
             fallback = "reference_read_unavailable" if references else "grade_unavailable"
             raise RetrievalUnavailableError(result.cause or fallback)
         rows.extend(result.values)

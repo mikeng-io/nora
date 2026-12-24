@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     PRESENCE_EVENT,
     REGISTRY,
 )
+from nora.infra.sql.graph_revocation_schema import GRAPH_AGGREGATE_REVOCATION
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.presence_events import cite_colocation_events, cite_episode_events
 from nora.infra.sql.schema import (
@@ -95,6 +96,21 @@ async def _gathering_spans(scenario, build, key, people, start, end=None, *, hom
             valid_to_ms=end_ms, as_of_ms=end_ms,
         ))
     return stays
+
+
+async def _taken_back_stay(scenario):
+    """A real stay of the current build, one of whose inputs was taken back since."""
+    build = await _gathering_build(scenario)
+    key, = await _gathering_spans(
+        scenario, build, "walk", (PERSON,), AT - timedelta(hours=1), AT)
+    async with scenario.engine.begin() as conn:
+        native = await conn.scalar(
+            sa.select(PRESENCE_STAYS.c.id).where(PRESENCE_STAYS.c.graph_id == key))
+        await conn.execute(sa.insert(GRAPH_AGGREGATE_REVOCATION).values(
+            unit=UNIT, family="presence_stays", native_key=str(native),
+            build_id=build, revoked_at=AT, restored=False,
+        ))
+    return key
 
 
 async def _gathering_post(scenario, key, at=AT):

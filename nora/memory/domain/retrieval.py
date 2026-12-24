@@ -174,6 +174,7 @@ class RetrievedRow:
     grade: str | None = None
     prediction: str | None = None
     references: tuple[RetrievedReference, ...] = ()
+    #: Why the read that loaded this row left out an edge or a linked row.
     edge_cause: str | None = None
     pointer_ref: str | None = None
     room_id: str | None = None
