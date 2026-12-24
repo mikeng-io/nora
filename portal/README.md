@@ -47,6 +47,12 @@ Settings has switches for the sample: another person answering an offer, a phone
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
 
+## A phone number
+
+`src/gate/PhoneField.tsx` is the one field for it: the country, from a list that can be searched, and the number. `phone.ts` knows
+how each country writes its numbers from libphonenumber-js, whose table is loaded only with the field. A country that begins to
+give out numbers the table does not know is refused until the package is updated.
+
 ## Faces
 
 `src/shell/looks.ts` draws a face for each person with DiceBear's «Moods» (public domain), on the

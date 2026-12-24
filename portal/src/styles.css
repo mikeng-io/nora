@@ -431,6 +431,35 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .field label { font-size: 13px; font-weight: 500; }
 .input { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--p9); background: var(--raised); width: 100%; }
 .input:focus { outline: 2px solid var(--copper); outline-offset: 1px; }
+/* A phone number: its country and the number itself, joined as one field */
+.phone { display: flex; min-height: 44px; border-radius: 10px; border: 1px solid var(--p9); background: var(--raised); }
+.phone:has(> input:focus) { outline: 2px solid var(--copper); outline-offset: 1px; }
+.phone > input { flex: 1; width: 0; min-width: 0; padding: 0 14px; border: 0; outline: 0; background: none; font-variant-numeric: tabular-nums; }
+.dial { display: flex; flex: none; align-items: center; gap: 6px; padding: 0 10px 0 12px; border-right: 1px solid var(--p7); border-radius: 9px 0 0 9px; font-weight: 500; font-variant-numeric: tabular-nums; transition: background-color .1s var(--in); }
+.dial > svg.i { width: 16px; height: 16px; color: var(--soft); transition: rotate .24s var(--in); }
+.dial[aria-expanded=true] > svg.i { rotate: 180deg; }
+/* Two letters where the device draws no flag, so it has their room and their ink. */
+.flagged { min-width: 24px; flex: none; text-align: center; font: 500 18px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--body); white-space: nowrap; }
+.countries { position: fixed; inset: var(--under) auto var(--over) var(--x); width: max(var(--w), 280px); max-width: none; height: auto; max-height: var(--tall); padding: 0; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); overflow: hidden; }
+.countries[open] { display: flex; flex-direction: column; animation: swap .16s var(--in); }
+.countries::backdrop { background: none; }
+.countries .jumpin { flex: none; gap: 10px; padding: 0 2px 0 14px; }
+.countries .jumpin input { height: 48px; font-size: 15px; }
+.countries .jumpin svg.i { color: var(--soft); }
+.countries ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.countries li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border-radius: 12px; cursor: pointer; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.countries li[aria-selected=true] { background: color-mix(in oklab, var(--ink) 9%, transparent); }
+.countries li > svg.i { width: 18px; height: 18px; flex: none; color: var(--copper-t); }
+.countries [role=status]:not(:empty) { padding: 0 20px 16px; }
+.cn { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (hover: hover) { .dial:hover { background: var(--p4); } }
+/* On a phone it is a page of its own, as high as the keyboard leaves room for. */
+@media (max-width: 639px), (max-height: 480px) {
+  .countries { inset: var(--top) 0 auto; width: 100%; height: var(--high); max-height: none; border: 0; border-radius: 0; box-shadow: none; padding-top: env(safe-area-inset-top); }
+  .countries .jumpin { padding-inline: max(16px, env(safe-area-inset-left)) 8px; }
+  .countries .jumpin input { height: 60px; }
+  .countries ul { padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+}
 .sel { position: relative; display: inline-grid; align-items: center; }
 .sel select { appearance: none; width: 100%; min-height: 44px; padding: 0 42px 0 16px; border-radius: 99px; border: 1px solid var(--p9); background: var(--raised); font-weight: 500; cursor: pointer; transition: background-color .1s var(--in); }
 .sel select:hover { background: var(--p4); }
@@ -1893,7 +1922,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .say textarea { height: 44px; padding-block: 10px; }
   .ev .ask { width: 44px; height: 44px; margin: -4px 0; }
   .range { height: 44px; margin: -6px 0; }
-  .input, .sel select { font-size: 16px; }
+  .input, .sel select, .phone, .countries .jumpin input { font-size: 16px; }
   .gate a { display: inline-block; padding: 12px 4px; }
   .lg-button.lg-button, .lg-segmented.lg-segmented { --lg-control-size: 44px; }
 }
@@ -2373,7 +2402,7 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 
 /* Forced colours take away every ground. What only a ground tells is told by a line, and what is a colour and nothing else keeps it. */
 @media (forced-colors: active) {
-  :is(.nav, .groups a, .lg-menu-item > *)[aria-current], :is(.kinds, .gkinds) [aria-pressed=true], :is(.chip, .opt)[aria-pressed=true], .jump li[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is(.nav, .groups a, .lg-menu-item > *)[aria-current], :is(.kinds, .gkinds) [aria-pressed=true], :is(.chip, .opt)[aria-pressed=true], :is(.jump, .countries) li[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
   .tabs :is(a, button):not([aria-current=page], [aria-selected=true]) { border-color: Canvas; }
   .m .bub { border: 1px solid; }
   .lamp, .wrote, .when::before, .lane, .lane i, .picture .dot i { forced-color-adjust: none; }

@@ -67,7 +67,7 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { held, sent, session, client };
 }
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const lever = () => box.querySelector("[aria-labelledby=c-recognition]");
@@ -121,7 +121,7 @@ test("turning it on asks for a new sign-in, and then the same operation goes on 
   const { held, sent } = await open({ state: "off", since: null }, [{ status: 403, body: { error: "fresh_proof_required", step: "sign_in" } }, done]);
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await write("acct", "+85200000000");
+  await write("acct", "+12025550123");
   await send();
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
   held.recognition = { state: "on", since: "2026-12-01T00:00:00Z" };
@@ -137,7 +137,7 @@ const asks: Reply = { status: 403, body: { error: "fresh_proof_required", step: 
 async function toCode() {
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await write("acct", "+85200000000");
+  await write("acct", "+12025550123");
   await send();
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
   await write("code", "246810");
@@ -327,7 +327,7 @@ test("forgetting asks who is there, goes on by itself, and leaves the keyboard a
   await press(inSlip(TEA.text!, "Forget"));
   await press(inSlip(TEA.text!, "Forget it"));
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await write("acct", "+85200000000");
+  await write("acct", "+12025550123");
   await send();
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
   expect(slips()).toContain(TEA.text);
