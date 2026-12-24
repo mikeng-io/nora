@@ -781,7 +781,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec(
         "nora_proactive_stimulus_parked_total",
-        "Due intention occurrences parked after repeated unavailable delivery rechecks.",
+        "Due intention occurrences parked after repeated failed passes.",
         (),
     ),
     _CounterSpec("nora_wake_stimulus_parked_total",

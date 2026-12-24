@@ -34,6 +34,7 @@ from nora.engagement.stages import deliver, invoke
 from nora.memory import (
     RECHECK_UNAVAILABLE,
     STOPPED,
+    WITNESS_GONE,
     ActAuthority,
     ActEnvelope,
     ActRefused,
@@ -42,6 +43,7 @@ from nora.memory import (
     ProactiveClaim,
     ProactiveInput,
     ReadingRoom,
+    Unfinished,
     act_pass,
     record_pass_failure,
     record_pass_lost_tools,
@@ -72,7 +74,13 @@ class DeliveryRecheck(Protocol):
 
 class _PassView(Protocol):
     @property
+    def status(self) -> str: ...
+
+    @property
     def intention_visible(self) -> bool: ...
+
+    @property
+    def witness_gone(self) -> bool: ...
 
     @property
     def shown(self) -> frozenset[str]: ...
@@ -177,12 +185,16 @@ class ProactiveFire:
 
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None:
         agent = self._agent
+        unfinished: Unfinished = "failed"
         if target is None:
             try:
                 unit_authority = self._authority(claim, None, "")
                 await self._acts.record_silence(unit_authority, reason="no_destination")
+            except asyncio.CancelledError:
+                unfinished = "stopped"
+                raise
             finally:
-                await self._claims.settle(claim, self._clock())
+                await self._claims.settle(claim, self._clock(), unfinished=unfinished)
             return
         bind_tag_id(claim.pass_id)
         try:
@@ -201,19 +213,27 @@ class ProactiveFire:
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
-                        await self._turn(claim, ctx, authority, doctrine, adapter, identity, lost)
+                        if await self._turn(
+                            claim, ctx, authority, doctrine, adapter, identity, lost,
+                        ):
+                            unfinished = "held"
                 except TimeoutError:
                     await self._acts.record_failure(authority, "timeout")
+                    raise
+                except asyncio.CancelledError:
+                    unfinished = "stopped"  # The process ended the turn, as a crash would.
                     raise
                 finally:
                     unmarked = await self._mark_lost(authority, lost[0])
                     settled = await agent.wait_for(
                         self._claims.settle(
                             claim, self._clock(), lost=unmarked, room=authority.room,
+                            unfinished=unfinished,
                         ),
                         timeout=agent.timeout_seconds,
                     )
-                    annotate(**{"nora.outcome": settled or "unavailable"})
+                    outcome = "held" if unfinished == "held" else settled or "unavailable"
+                    annotate(**{"nora.outcome": outcome})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
@@ -282,7 +302,8 @@ class ProactiveFire:
         self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
         doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
         lost: list[int],
-    ) -> None:
+    ) -> bool:
+        """Run the turn. True when it was held back: this room may not be shown it now."""
         agent, room = self._agent, self._room
         registry, message = agent.registry, ctx.message
         target = message.target()
@@ -356,7 +377,13 @@ class ProactiveFire:
                     ), floor, scope, now,
                 )
                 if not assembled.intention_visible:
-                    raise LookupError("Due intention or trigger is unavailable in this scope")
+                    if assembled.witness_gone:  # A later item makes it due again.
+                        await self._acts.record_silence(authority, reason=WITNESS_GONE)
+                        return False
+                    if assembled.status == "unavailable":
+                        raise LookupError("Due intention or trigger could not be read")
+                    log.info("Proactive occurrence held back: its room may not be shown it now")
+                    return True
                 seed_pass_shown(assembled.shown)
                 prompt = assembled.render()
                 ok, _, reason, _, trace = await invoke.run(
@@ -378,6 +405,7 @@ class ProactiveFire:
                     )
                     if not handle.deliverer.called:
                         agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+                return False
             finally:
                 lost[0] = await record_pass_lost_tools()
 

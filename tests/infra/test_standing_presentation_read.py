@@ -187,11 +187,12 @@ async def test_standing_uses_only_scoped_delivery_for_the_elapsed_occurrence(
     assert f"Delivery {expected}." in await shown(now)
     assert "Delivery unknown." in await shown(now + timedelta(minutes=10))
     if verdict == "failed":
-        retry = await claims.claim(due, now)
+        rested = now + timedelta(minutes=1)
+        retry = await claims.claim(due, rested)
         assert retry is not None and retry.pass_id != claim.pass_id
-        assert "Delivery unknown." in await shown(now)
-        assert await claims.settle(retry, now) == "released"
-        assert "Delivery unknown." in await shown(now)
+        assert "Delivery unknown." in await shown(rested)
+        assert await claims.settle(retry, rested) == "released"
+        assert "Delivery unknown." in await shown(rested)
     if expected == "sent":
         assert "Delivery unknown." in await shown(now - timedelta(seconds=1))
         with refuse_count(scenario.engine, "SELECT graph_stimulus_claim.graph_id, nora_act"):

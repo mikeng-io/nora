@@ -41,6 +41,7 @@ class _Claims:
 
     async def settle(
         self, _claim: ProactiveClaim, _now: datetime, *, lost: int = 0, room: str | None = None,
+        unfinished: str = "",
     ) -> str:
         self.settlements += 1
         return "closed"
