@@ -575,6 +575,35 @@ async def test_an_answer_is_kept_until_another_process_changes_a_right(
         assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
 
 
+async def test_a_withdrawal_ends_every_answer_it_reached_not_only_the_one_asked_first(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+    b_speaks = [ask(ID_B, Action.SPEAK, R)]
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        for question in (_SPEAK, b_speaks):
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.ALLOWED]
+        assert (await writer.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        for question in (_SPEAK, b_speaks):
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.DENIED]
+
+
+async def test_a_change_to_somebody_else_leaves_an_answer_kept(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        await asker.ask(_SPEAK, TREE)
+        both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+        assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        assert len(counted.asked) == 1
+        # What was carried over still ends when a later change does reach it.
+        assert (await writer.rebuild(TREE, both[1:])).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+
+
 async def test_only_what_was_not_answered_yet_is_asked(
     keto_module: tuple[str, str], counted: type[_Counted],
 ) -> None:

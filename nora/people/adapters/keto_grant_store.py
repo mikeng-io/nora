@@ -294,9 +294,16 @@ class KetoGrantStore(GrantStore):
     def _held_under(
         self, stamp: frozenset[RelationTuple],
     ) -> dict[RelationTuple, CheckResult]:
-        """What is known under this stamp, as it stands now; nothing without one stamp."""
-        old = self._clock() - self._held_since >= _HELD_SECONDS
-        return {} if old or stamp != self._held_at or _stamp_of(stamp) is None else dict(self._held)
+        """What is known under this stamp; a change to another's rights ends none of it."""
+        held, now = _stamp_of(self._held_at), _stamp_of(stamp)
+        if held is None or now is None or self._clock() - self._held_since >= _HELD_SECONDS:
+            return {}
+        if (stamp != self._held_at and now.replaced == held.value
+                and _stamp_key(_EVERYONE) not in now.keys):
+            self._held = {row: answer for row, answer in self._held.items()
+                          if _stamp_key(row.subject_id) not in now.keys}
+            self._held_at = stamp
+        return dict(self._held) if stamp == self._held_at else {}
 
     def _hold(
         self, stamp: frozenset[RelationTuple], fresh: dict[RelationTuple, CheckResult],
@@ -313,8 +320,9 @@ class KetoGrantStore(GrantStore):
     async def _check_once(
         self, stamp: frozenset[RelationTuple], pending: tuple[RelationTuple, ...],
     ) -> tuple[CheckResult, ...]:
-        """One check for all who ask the same under the same stamp at the same time. Each still
-        reads the stamp itself afterwards, so a write that lands meanwhile refuses it to all."""
+        """One check for all who ask the same at once; each reads the stamp again after it."""
+        if _stamp_of(stamp) is None:
+            return await self._check(list(pending))
         key = (stamp, pending)
         task = self._checking.get(key)
         if task is None:
