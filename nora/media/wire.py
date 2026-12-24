@@ -378,9 +378,8 @@ def gallery(
     told, writes=None, rooms=None,
 ) -> Any:
     """The gallery for the public door. Memory gives `posts` (who may see and be named),
-    `names_person` (the rule that narrows a list) and `told` (the writer of what a person says).
-    `references` is None while recognition is off. A small `engine` needs `writes` beside it.
-    `rooms` is what `room_authority` made: with it, what people sent in rooms is there too."""
+    `names_person` and `told` (writes what a person says). `references` is None while recognition
+    is off, `rooms` None or `room_authority`'s. A small `engine` needs `writes` beside it."""
     from nora.media.adapters.face_operations import SqlFaceOperations
     from nora.media.adapters.gallery_store import SqlGallery
     from nora.media.adapters.sent_media_store import SqlSentMedia

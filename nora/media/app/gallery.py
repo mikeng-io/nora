@@ -42,7 +42,7 @@ ORDER = "shared_at desc,id"
 SERVED_TYPES = ("image/webp", "image/jpeg", "image/png", "image/gif", "video/mp4")
 
 #: How many media one page of a search looks through, and how many before others get their turn.
-LOOKED_THROUGH = 300
+_LOOKED_THROUGH = 300
 AT_ONCE = 5
 
 
@@ -231,7 +231,7 @@ class GalleryReads:
         # Somebody who is off takes the same path as somebody in no picture, so that neither an
         # outage nor the time it takes tells them apart.
         wanted = tuple(word.casefold() for word in words.split())
-        most = LOOKED_THROUGH if wanted else limit
+        most = _LOOKED_THROUGH if wanted else limit
         named: tuple[str, ...] | None = None
         every = more = True
         passed: PostMedium | None = None  # Looked at last and not found.

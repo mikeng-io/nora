@@ -16,7 +16,6 @@ from nora.domain.media import sniff_media_type
 from nora.media.app.gallery import (
     AT_ONCE,
     BLOBS_SOURCE,
-    LOOKED_THROUGH,
     MEDIA_SOURCE,
     ORDER,
     SERVED_TYPES,
@@ -44,6 +43,9 @@ from nora.media.domain.sent_media import (
     holds_notes,
     one_page,
 )
+
+#: How many of the rooms' pictures one page of a search looks through, beside as many of the posts'.
+_LOOKED_THROUGH = 300
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ class WholeGallery:
 
         async def _of_rooms(scope: FileScope) -> Looked[ShownItem]:
             wanted = tuple(word.casefold() for word in words.split())
-            most = LOOKED_THROUGH if wanted else limit
+            most = _LOOKED_THROUGH if wanted else limit
             page = await self._store.page(
                 scope, after=after.in_rooms if after else None, limit=most, since=since,
                 until=until, texts=bool(wanted))
