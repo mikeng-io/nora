@@ -411,7 +411,9 @@ redirect_url = "https://game.example/enter/back"
 - It needs `[api.public] url`, with the issuer at `portal_origin`: the pages that hand somebody on
   lead nowhere else.
 - Both addresses are `https`, or `http` on this machine to try one.
-- **Each app has a host of its own**, and never the portal's. The issuer makes the number an app is
+- **Each app has a host of its own**, and never the portal's, on another port either: a browser gives a
+  cookie to every port of a host. To try both on one machine, open one at `localhost` and the other at
+  `127.0.0.1`. The issuer makes the number an app is
   told out of the host and port of `redirect_url`, so two apps on one would be told the same, and one
   that moves meets everybody as a stranger.
 - The issuer must hold the same client: public, `pairwise`, the grant `authorization_code`, the

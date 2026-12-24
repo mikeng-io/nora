@@ -54,9 +54,14 @@ def test_two_apps_on_one_host_would_be_told_the_same_number_so_they_are_refused(
         **GAME, "redirect_url": "https://twin.example/back"}})
 
 
-def test_no_app_shares_the_portals_host_where_it_would_act_as_whoever_opens_it() -> None:
+@pytest.mark.parametrize("address", [
+    "https://nora.example/game/back", "https://NORA.example:8443/game/back"])
+@pytest.mark.parametrize("key", ["url", "redirect_url"])
+def test_no_app_shares_the_portals_host_where_it_would_act_as_whoever_opens_it(
+    key: str, address: str,
+) -> None:
     with pytest.raises(ValidationError, match="portal's own host"):
-        _settings({"example-game": {**GAME, "redirect_url": "https://nora.example/game/back"}})
+        _settings({"example-game": {**GAME, key: address}})
 
 
 @pytest.mark.parametrize("public", [

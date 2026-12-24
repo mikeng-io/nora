@@ -111,6 +111,14 @@ async def _enter(world: _World, browser: _Browser, app: App) -> tuple[dict[str, 
     return claims, got
 
 
+async def _accepted_without_nora(world: _World, consent: str) -> str:
+    """Where the issuer sends the browser once a consent is accepted that Nora would refuse."""
+    async with world.http.put(
+            f"{world.hydra.admin_url}/admin/oauth2/auth/requests/consent/accept",
+            params={"consent_challenge": consent}, json={"grant_scope": ["openid"]}) as resp:
+        return str((await resp.json())["redirect_to"])
+
+
 async def _held_consents(world: _World) -> list[Any]:
     async with world.http.get(f"{world.hydra.admin_url}/admin/oauth2/auth/sessions/consent",
                               params={"subject": "person_alpha"}) as resp:
@@ -169,11 +177,18 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
         ):
             landed, said = await _lands(alpha, url)
             assert (landed, said["error"], "code" in said) == (where, why, False)
-        for proof in ({"code_challenge": None, "code_challenge_method": None},
-                      {"code_challenge": VERIFIER, "code_challenge_method": "plain"}):
-            consent = await _consent(alpha, _asks(world, GAME, **proof))
+        unproven = _asks(world, GAME, code_challenge=None, code_challenge_method=None)
+        for url in (unproven,
+                    _asks(world, GAME, code_challenge=VERIFIER, code_challenge_method="plain"),
+                    _asks(world, GAME).replace(CHALLENGE, f"{CHALLENGE};x")):
+            consent = await _consent(alpha, url)
             assert await alpha.post("consent", {"challenge": consent}) == (
                 403, {"error": "refused"})
+        # Nor does the issuer itself give a code without the challenge, whoever consented.
+        consent = await _consent(alpha, unproven)
+        landed, said = await _lands(alpha, await _accepted_without_nora(world, consent))
+        assert (landed, said["error"], "code" in said) == (
+            GAME.redirect_url, "invalid_request", False)
 
         # A code is worth nothing without its proof key, and nothing can be renewed.
         code = await _code(world, alpha, GAME)
@@ -181,8 +196,8 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
                               redirect_uri=GAME.redirect_url, code_verifier="x" * 50)
         renewed = await _token(world, GAME, grant_type="refresh_token",
                                refresh_token=got["access_token"])
-        assert [(status, "access_token" in body) for status, body in (stolen, renewed)] == [
-            (400, False), (400, False)]
+        assert [(status, body["error"]) for status, body in (stolen, renewed)] == [
+            (400, "invalid_grant"), (400, "unauthorized_client")]
 
 
 async def test_only_the_registered_app_and_the_person_who_was_asked_get_through(

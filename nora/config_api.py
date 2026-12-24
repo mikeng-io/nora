@@ -175,9 +175,12 @@ class ApiConfig(BaseModel):
         hosts = [_host_of(app.redirect_url) for app in self.apps.values()]
         if len(hosts) != len(set(hosts)):
             raise ValueError("each of [api.apps] needs a redirect_url on a host of its own")
-        # A page on the portal's own origin acts with the session of whoever opens it.
-        if _host_of(self.public.portal_origin) in hosts:
-            raise ValueError("an [api.apps] redirect_url must not be on the portal's own host")
+        # A page there acts with the session of whoever opens it, and a cookie knows no port.
+        own = {urlsplit(url).hostname for url in (self.public.portal_origin, self.public.url)}
+        if any(urlsplit(url).hostname in own
+               for app in self.apps.values() for url in (app.url, app.redirect_url)):
+            raise ValueError("an [api.apps] address must not be on the portal's own host, "
+                             "whatever its port")
         return self
 
     @model_validator(mode="after")
