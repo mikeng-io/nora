@@ -32,7 +32,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:fe193c06fee426cda4a6fdf637cf9b7942f44af9b9ea46743627e236f847e32e",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:427cd2acb590611ced165e018e5a5e6f42dd363d6397d7787fd7f263ef04eba9",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -86,7 +86,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:e6dcee541472eb40ec042e694646644619a73ac96123c5926e519d078ddff49e",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:b55d61b7141a0042e368c6dc9d0a693a93fe693f635450b4e2bd62df698f8262",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -143,7 +143,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:27a084a0e08e01b6e3183cc2610dde823f470cb85e2b57d0100b1f2127872459",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:5b823650ad818aa76cac16a990fb5a5fc1a9de7975390d1b7c8acf6c1e8f5e78",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -200,7 +200,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:10bea0ebe2abd2bbab50b5ca2cfb0f42aa0e3b0ee2bcdbd510785c902dfefbb7",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:39c55aa9b5458ca31d0d9740b90406b3f5d195230b65203f71f8ceff4f6b9522",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -261,7 +261,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:3586b946cc5829b4ce912b731562e64ac84868755677fbef8aac4d72b4c7aba4",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:c8651794c829537739a2338339a507338e1b2b921853839bc3d7abd131f9e06d",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -295,7 +295,7 @@
           "CMD",
           "curl",
           "-fsS",
-          "http://127.0.0.1:8091/live"
+          "http://127.0.0.1:8091/ready"
         ],
         "interval": "30s",
         "timeout": "5s",
@@ -311,7 +311,7 @@
       }
     },
     "nora": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:bd11951d6aeacac243a36b0d799db9143e6d19965d66416ea1fa49b58fd36183",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -401,7 +401,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:b0d7ec5fb1db16f6fee8b2a319114a8e3c57b1b6a3f77a197981ceb5e3153dee",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:39b93171cac896f8ea031d2c615c3b26d2d7637ad473af99a4561d71e1c7472e",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -419,7 +419,7 @@
       "mem_limit": "256m"
     },
     "app": {
-      "image": "ghcr.io/mikeng-io/nora-app@sha256:ba57282715127ab33aee70e69a74437ac68082a6806c50b3ad9144f34707510d",
+      "image": "ghcr.io/mikeng-io/nora-app@sha256:64a8a827286a9bf30a64fc989ebe01878124bbaa00cf34093e3f82801bb1c59c",
       "container_name": "nora-app",
       "restart": "unless-stopped",
       "networks": [
@@ -454,7 +454,7 @@
       ]
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:bd11951d6aeacac243a36b0d799db9143e6d19965d66416ea1fa49b58fd36183",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
       "container_name": "presence",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -507,7 +507,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:bd11951d6aeacac243a36b0d799db9143e6d19965d66416ea1fa49b58fd36183",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -656,7 +656,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-face-recogniser@sha256:0c423a704838e64cc3a9862f5dcf105f6485b6b16f2e492ee401fa8b9ffabb7f",
+      "image": "ghcr.io/mikeng-io/nora-face-recogniser@sha256:4f4cf401df94e154d398cc38d8ea0ac8abfdbfe355dcbe7acc52b928bc7f117b",
       "container_name": "face-recogniser",
       "restart": "unless-stopped",
       "profiles": [
@@ -858,7 +858,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:db784698087fd0bbe05c012b4f10c7d6521fdbceb5c47287a3a3e066d84e7ab8",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:45e26b6fa1d32d8e7aac21ac114aabfc56a829bc36f831e6479bee0e300da886",
       "container_name": "stt",
       "restart": "unless-stopped",
       "networks": [
@@ -892,7 +892,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:862da110e8a263ca2174bace57a6ccdd29efff875d3e7dfe53ed0a758501ac5f",
+      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:48b5b5f56ad5c058416cddf69d25483660114aff00e903b296e9353af3a04c0f",
       "container_name": "voice-sidecar",
       "restart": "unless-stopped",
       "networks": [
@@ -930,7 +930,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-wake@sha256:8b20664fcc29c4eaa38e1280944ba69cfb246af5e4692ebf5061d266d0a4fcec",
+      "image": "ghcr.io/mikeng-io/nora-voice-wake@sha256:b09e38f24c604db5b9ac63c4fc0faf67a7e74a6fcf5263ce0141e072fea2189c",
       "container_name": "voice-wake",
       "restart": "unless-stopped",
       "networks": [
@@ -992,6 +992,189 @@
     "audio-controller-state": null,
     "app-downloads": null
   },
+  "x-nora-portal": {
+    "services": {
+      "public-door": {
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
+        "container_name": "nora-public-door",
+        "labels": {
+          "io.nora.release.portal": "true"
+        },
+        "restart": "unless-stopped",
+        "networks": [
+          "nora",
+          "face-recogniser",
+          "portal"
+        ],
+        "extra_hosts": [
+          "host.docker.internal:host-gateway"
+        ],
+        "entrypoint": [
+          "/app/.venv/bin/python",
+          "-m",
+          "nora.app.public_door_process"
+        ],
+        "command": [
+          "--config",
+          "config.toml",
+          "--host",
+          "0.0.0.0",
+          "--port",
+          "9111"
+        ],
+        "environment": {
+          "DATABASE_URL": "postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora",
+          "RUSTFS_ROOT_USER": "${RUSTFS_ROOT_USER:-}",
+          "RUSTFS_ROOT_PASSWORD": "${RUSTFS_ROOT_PASSWORD:-}",
+          "MEDIA_ENCRYPTION_KEY": "${MEDIA_ENCRYPTION_KEY:-}",
+          "NORA_OTP_SECRET": "${NORA_OTP_SECRET:-}",
+          "NORA_PRESENCE_DIRECTORY_KEY": "${NORA_PRESENCE_DIRECTORY_KEY:-}",
+          "SENTRY_DSN": "${SENTRY_DSN:-}",
+          "LANGFUSE_OTLP_HEADERS": "${LANGFUSE_OTLP_HEADERS:-}",
+          "TZ": "Asia/Hong_Kong"
+        },
+        "volumes": [
+          "${NORA_RUNTIME_ROOT:?}/config.toml:/app/config.toml:ro",
+          "${NORA_RUNTIME_ROOT:?}/identity.toml:/app/identity.toml:ro",
+          "${NORA_RUNTIME_ROOT:?}/policy.toml:/app/policy.toml:ro"
+        ],
+        "read_only": true,
+        "tmpfs": [
+          "/tmp:size=64m"
+        ],
+        "cap_drop": [
+          "ALL"
+        ],
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "pids_limit": 512,
+        "mem_limit": "2g",
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "curl",
+            "-fsS",
+            "-o",
+            "/dev/null",
+            "http://127.0.0.1:9111/ready"
+          ],
+          "interval": "30s",
+          "timeout": "5s",
+          "start_period": "60s",
+          "start_interval": "2s",
+          "retries": 3
+        },
+        "logging": {
+          "driver": "json-file",
+          "options": {
+            "max-size": "10m",
+            "max-file": "3"
+          }
+        }
+      },
+      "portal": {
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:386c413791ad6218cc19549479bb1317e94e8bc2503cff016b07f680b86ae6dc",
+        "container_name": "nora-portal",
+        "labels": {
+          "io.nora.release.portal": "true"
+        },
+        "restart": "unless-stopped",
+        "networks": [
+          "portal"
+        ],
+        "environment": [
+          "NORA_PUBLIC_DOOR=public-door:9111"
+        ],
+        "user": "65532:65532",
+        "read_only": true,
+        "tmpfs": [
+          "/data:uid=65532,gid=65532,mode=0700,size=1m"
+        ],
+        "cap_drop": [
+          "ALL"
+        ],
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "pids_limit": 512,
+        "mem_limit": "512m",
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "wget",
+            "-q",
+            "--spider",
+            "http://127.0.0.1:8080/"
+          ],
+          "interval": "30s",
+          "timeout": "5s",
+          "start_period": "10s",
+          "start_interval": "1s",
+          "retries": 3
+        },
+        "logging": {
+          "driver": "json-file",
+          "options": {
+            "max-size": "10m",
+            "max-file": "3"
+          }
+        }
+      },
+      "portal-relay": {
+        "image": "alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0",
+        "container_name": "nora-portal-relay",
+        "labels": {
+          "io.nora.release.portal": "true"
+        },
+        "restart": "unless-stopped",
+        "networks": [
+          "portal",
+          "portal-front"
+        ],
+        "ports": [
+          "127.0.0.1:${NORA_PORTAL_PORT:-3401}:8080"
+        ],
+        "command": [
+          "TCP-LISTEN:8080,fork,reuseaddr,backlog=256,max-children=400,rcvbuf=65536,sndbuf=65536",
+          "TCP:portal:8080,rcvbuf=65536,sndbuf=65536"
+        ],
+        "user": "65532:65532",
+        "read_only": true,
+        "cap_drop": [
+          "ALL"
+        ],
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "pids_limit": 512,
+        "mem_limit": "384m",
+        "logging": {
+          "driver": "json-file",
+          "options": {
+            "max-size": "10m",
+            "max-file": "3"
+          }
+        }
+      }
+    },
+    "networks": {
+      "portal": {
+        "internal": true,
+        "labels": {
+          "io.nora.release.portal": "true"
+        },
+        "driver_opts": {
+          "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
+        }
+      },
+      "portal-front": {
+        "labels": {
+          "io.nora.release.portal": "true"
+        }
+      }
+    }
+  },
   "x-nora-ory": {
     "services": {
       "ory-provision": {
@@ -1010,7 +1193,8 @@
           "PGSSLMODE": "disable",
           "PGCONNECT_TIMEOUT": "5",
           "ORY_KRATOS_DB_PASSWORD": "${ORY_KRATOS_DB_PASSWORD:-}",
-          "ORY_KETO_DB_PASSWORD": "${ORY_KETO_DB_PASSWORD:-}"
+          "ORY_KETO_DB_PASSWORD": "${ORY_KETO_DB_PASSWORD:-}",
+          "NORA_ACCESS_READER_DB_PASSWORD": "${NORA_ACCESS_READER_DB_PASSWORD:-}"
         },
         "configs": [
           {
@@ -1122,9 +1306,14 @@
         "labels": {
           "io.nora.release.ory": "true"
         },
-        "networks": [
-          "ory"
-        ],
+        "networks": {
+          "ory": {
+            "aliases": [
+              "keto-write"
+            ]
+          },
+          "keto-read": {}
+        },
         "restart": "unless-stopped",
         "environment": {
           "DSN": "${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}"
@@ -1178,22 +1367,33 @@
         "networks": [
           "ory"
         ]
+      },
+      "bridge-projection": {
+        "networks": [
+          "keto-read"
+        ],
+        "environment": {
+          "NORA_ACCESS_DATABASE_URL": "postgresql+asyncpg://nora_access_reader:${NORA_ACCESS_READER_DB_PASSWORD:-}@db:5432/nora"
+        }
       }
     },
     "networks": {
       "ory": {
         "internal": true
+      },
+      "keto-read": {
+        "internal": true
       }
     },
     "configs": {
       "ory-provision": {
-        "content": "# No shell tracing: psql's password prompts consume the cleartext locally.\nset -eu\npsql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT format('CREATE ROLE %I', role)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(role)\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)\n\\gexec\nALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\nALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n\nSELECT format('CREATE DATABASE %I OWNER %I', db, db)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(db)\n WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)\n\\gexec\nBEGIN;\nALTER DATABASE kratos OWNER TO kratos;\nALTER DATABASE keto OWNER TO keto;\nREVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;\nREVOKE CONNECT ON DATABASE nora FROM kratos, keto;\nREVOKE CONNECT ON DATABASE kratos FROM keto;\nREVOKE CONNECT ON DATABASE keto FROM kratos;\nSELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)\n  FROM pg_roles\n WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')\n\\gexec\nCOMMIT;\nSQL\n\nset_password() {\n  # A successful SCRAM login proves the existing verifier already matches.\n  # \\password encrypts on the client before issuing ALTER ROLE.\n  if PGPASSWORD=\"$$2\" psql -X -w -q \\\n    \"user=$$1 dbname=$$1 require_auth=scram-sha-256\" -c 'SELECT 1' >/dev/null 2>&1; then\n    return\n  fi\n  printf '%s\\n%s\\n' \"$$2\" \"$$2\" | psql -X -w -v ON_ERROR_STOP=1 \\\n    -c \"SET password_encryption = 'scram-sha-256'\" -c \"\\password $$1\"\n}\nset_password kratos \"$$ORY_KRATOS_DB_PASSWORD\"\nset_password keto \"$$ORY_KETO_DB_PASSWORD\"\n"
+        "content": "# No shell tracing: psql's password prompts consume the cleartext locally.\nset -eu\npsql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT format('CREATE ROLE %I', role)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(role)\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)\n\\gexec\nALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\nALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n\nSELECT format('CREATE DATABASE %I OWNER %I', db, db)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(db)\n WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)\n\\gexec\nBEGIN;\nALTER DATABASE kratos OWNER TO kratos;\nALTER DATABASE keto OWNER TO keto;\nREVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;\nREVOKE CONNECT ON DATABASE nora FROM kratos, keto;\nREVOKE CONNECT ON DATABASE kratos FROM keto;\nREVOKE CONNECT ON DATABASE keto FROM kratos;\nSELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)\n  FROM pg_roles\n WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')\n\\gexec\nCOMMIT;\nSQL\n\n# The bridges' access list reads who holds which account, and nothing else, as this role.\nif [ -n \"$$NORA_ACCESS_READER_DB_PASSWORD\" ]; then\n  psql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT 'CREATE ROLE nora_access_reader'\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nora_access_reader')\n\\gexec\nALTER ROLE nora_access_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\nGRANT CONNECT ON DATABASE nora TO nora_access_reader;\nSELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)\n  FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',\n                    'managed_account', 'managed_identifier',\n                    'managed_authority_block']) AS readable(name)\n WHERE to_regclass('public.' || name) IS NOT NULL\n\\gexec\nSQL\nfi\n\nset_password() {\n  # A successful SCRAM login proves the existing verifier already matches.\n  # \\password encrypts on the client before issuing ALTER ROLE.\n  if PGPASSWORD=\"$$2\" psql -X -w -q \\\n    \"user=$$1 dbname=$${3:-$$1} require_auth=scram-sha-256\" -c 'SELECT 1' >/dev/null 2>&1; then\n    return\n  fi\n  printf '%s\\n%s\\n' \"$$2\" \"$$2\" | psql -X -w -v ON_ERROR_STOP=1 \\\n    -c \"SET password_encryption = 'scram-sha-256'\" -c \"\\password $$1\"\n}\nset_password kratos \"$$ORY_KRATOS_DB_PASSWORD\"\nset_password keto \"$$ORY_KETO_DB_PASSWORD\"\nif [ -n \"$$NORA_ACCESS_READER_DB_PASSWORD\" ]; then\n  set_password nora_access_reader \"$$NORA_ACCESS_READER_DB_PASSWORD\" nora\nfi\n"
       },
       "ory-kratos": {
-        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4433\n    base_url: http://kratos:4433\n  admin:\n    host: 0.0.0.0\n    port: 4434\n    base_url: http://kratos:4434\nlog:\n  leak_sensitive_values: false\nidentity:\n  default_schema_id: nora_identity\n  schemas:\n    - id: nora_identity\n      url: file:///etc/kratos/identity.schema.json\nselfservice:\n  default_browser_return_url: http://kratos:4433/\n  allowed_return_urls:\n    - http://kratos:4433/\n"
+        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4433\n    base_url: http://kratos:4433\n  admin:\n    host: 0.0.0.0\n    port: 4434\n    base_url: http://kratos:4434\nlog:\n  leak_sensitive_values: false\nidentity:\n  default_schema_id: nora_identity\n  schemas:\n    - id: nora_identity\n      url: file:///etc/kratos/identity.schema.json\n# How Nora signs people in, as deploy/ory/kratos/kratos.dev.yaml explains. Passkeys belong\n# to one site, so the wrapper turns them on with `[api.public] portal_origin`.\nsession:\n  lifespan: 720h\n  whoami:\n    required_aal: aal1\nfeature_flags:\n  use_continue_with_transitions: true\nselfservice:\n  default_browser_return_url: http://kratos:4433/\n  allowed_return_urls:\n    - http://kratos:4433/\n  methods:\n    password:\n      enabled: false\n    link:\n      enabled: false\n    totp:\n      enabled: true\n      config:\n        issuer: Nora\n    code:\n      enabled: true\n      passwordless_enabled: true\n      config:\n        lifespan: 5m\n  flows:\n    settings:\n      required_aal: aal1\n    registration:\n      enabled: false\n    verification:\n      enabled: false\n    recovery:\n      enabled: true\n      use: code\n      ui_url: http://kratos:4433/recovery\n"
       },
       "ory-keto": {
-        "content": "serve:\n  read:\n    host: 0.0.0.0\n    port: 4466\n  write:\n    host: 0.0.0.0\n    port: 4467\nlog:\n  leak_sensitive_values: false\nlimit:\n  max_read_depth: 16\n  max_batch_check_size: 256\nnamespaces:\n  location: file:///etc/keto/namespaces.ts\n  experimental_strict_mode: true\n"
+        "content": "serve:\n  read:\n    host: 0.0.0.0\n    port: 4466\n  write:\n    host: keto-write\n    port: 4467\nlog:\n  leak_sensitive_values: false\nlimit:\n  max_read_depth: 16\n  max_batch_check_size: 256\nnamespaces:\n  location: file:///etc/keto/namespaces.ts\n  experimental_strict_mode: true\n"
       },
       "ory-identity-schema": {
         "content": "{\n  \"$$id\": \"https://schema.nora.local/managed-identity/identity.schema.json\",\n  \"$$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"title\": \"Nora identity\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"traits\": {\n      \"type\": \"object\",\n      \"description\": \"Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.\",\n      \"properties\": {\n        \"display_name\": {\n          \"type\": \"string\",\n          \"description\": \"The person's display name. Descriptive, never matchable. It also names a passkey or a second factor on the device that holds it.\",\n          \"ory.sh/kratos\": {\n            \"credentials\": {\n              \"passkey\": {\"display_name\": true},\n              \"totp\": {\"account_name\": true}\n            }\n          }\n        },\n        \"social\": {\n          \"type\": \"boolean\",\n          \"description\": \"The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only \u2014 ownership and grants stay in Nora's binding store and Keto \u2014 and an absent or malformed value reads as unavailable, never inferred enabled.\"\n        },\n        \"labels\": {\n          \"type\": \"object\",\n          \"description\": \"Operator-authored descriptive labels. Readable metadata, never matchable and never ownership evidence.\",\n          \"additionalProperties\": {\n            \"type\": \"string\"\n          }\n        }\n      },\n      \"additionalProperties\": false\n    }\n  },\n  \"additionalProperties\": false\n}\n"
