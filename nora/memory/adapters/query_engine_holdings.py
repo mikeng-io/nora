@@ -170,7 +170,7 @@ async def range_rows(
     kept: list[GraphRow] = []
     withheld: str | None = None
     on_page: str | None = None
-    for batch in (limit + 1 + SPARE, *(larger,) * ROUNDS):
+    for batch in (min(limit + 1 + SPARE, larger), *(larger,) * ROUNDS):
         try:
             async with asyncio.timeout_at(session._deadline):
                 found = await next_batch(after, batch)
