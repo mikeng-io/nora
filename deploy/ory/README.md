@@ -79,7 +79,7 @@ The wrapper can start Ory in file mode, before rehearsal, handoff, first-admin
 bootstrap and the managed backend switch. Kratos and Keto each own a dedicated
 database with a scoped login on Nora's Postgres and publish no host ports.
 The internal Ory network admits only the setup containers, both Ory servers,
-`db`, `nora`, `presence` and `analytics`. Its membership controls access to
+`db`, `nora`, `presence`, `analytics` and the public API door while it runs. Its membership controls access to
 Kratos admin and Keto write. See the
 [installed services procedure](../../docs/operations/ory.md#installed-release-services)
 for credentials, backup of all three databases and globals, Postgres move-out

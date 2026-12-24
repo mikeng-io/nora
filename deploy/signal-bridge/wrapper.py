@@ -38,6 +38,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import database_use_from_env, start_database
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
+from nora.platform.bridge.admission import AdmissionList, UnknownAccessDrops
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -277,6 +278,8 @@ class Bridge:
         _valid_account_key(cfg)
         self.cfg = cfg
         self._metrics = metrics
+        self._admission = AdmissionList(cfg.projection_dir / f"{PLATFORM}.json")
+        self._unknown_access = UnknownAccessDrops(PLATFORM, metrics)
         self.redis = None if cfg.intake else redis_client or aioredis.from_url(cfg.redis_url)
         self.producer = (cfg.intake.producer(cfg.journal_path) if cfg.intake
                          else StreamProducer(self.redis, cfg.stream))
@@ -335,16 +338,10 @@ class Bridge:
             return body.get("result")
 
     def load_projection(self) -> dict[str, Any]:
-        try:
-            return json.loads(
-                (self.cfg.projection_dir / f"{PLATFORM}.json").read_text())
-        except (OSError, json.JSONDecodeError):
-            return {"revision": 0, "enabled": False}
+        return self._admission.read()
 
     def _projected_unit(self, room: str) -> str | None:
-        return projected_room_unit(
-            self.cfg.projection_dir / f"{PLATFORM}.json", self.load_projection(), room,
-        )
+        return projected_room_unit(self._admission.path, self.load_projection(), room)
 
     # ---- capture ----------------------------------------------------------
 
@@ -385,6 +382,7 @@ class Bridge:
         if msg is None and not observations:
             return
         proj = self.load_projection()
+        self._unknown_access.judge(proj)
         conversation_id = (msg.conversation_id if msg is not None
                            else parsed.conversation_id)
         sender_id = (msg.sender_id if msg is not None

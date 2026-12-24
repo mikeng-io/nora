@@ -118,6 +118,7 @@ async def bound(scenario, scope: PassScope, *, replaying: bool = False) -> dict[
     tools = await WakeLookups(
         Rig(scenario).source, lambda unit: asyncio.sleep(0, dict(sorted(rooms.items()))),
         documents=object(), replaying=replaying, direct_rooms=_direct,
+        may_read=lambda _scope, _label: asyncio.sleep(0, True),
     ).bind(scope, NOW)
     names = [tool.tool_name for tool in tools]
     assert len(names) == len(set(names))

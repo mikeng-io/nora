@@ -22,7 +22,7 @@ NATIVE_CREDENTIALS = {
     "NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
     "NORA_COMPUTER_REDIS_URL",
     "XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN", "GIPHY_API_KEY",
-    "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD",
+    "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD", "NORA_ACCESS_READER_DB_PASSWORD",
     "ORY_KRATOS_SECRET_DEFAULT", "ORY_KRATOS_SECRET_COOKIE",
     "ORY_KRATOS_SECRET_PAGINATION", "ORY_KRATOS_SECRET_CIPHER",
     "ORY_KRATOS_DSN", "ORY_KETO_DSN",
@@ -102,6 +102,20 @@ def service_references(config: dict) -> dict[str, set[str]]:
         | references({k: v for k, v in presence.items() if k in login_fields}),
         "analytics": references({k: config[k] for k in ("store", "obs") if k in config}),
     }
+
+
+def public_door_credentials(config: dict, values: dict[str, str]) -> dict[str, str]:
+    """The credentials config.toml names for what the public API door reads, and no other."""
+    media = config.get("media", {})
+    read = {
+        **{k: config[k] for k in ("store", "obs") if k in config},
+        "media": {k: media[k] for k in ("rustfs", "encryption_key_env") if k in media},
+        "otp": {"secret_env": config.get("otp", {}).get("secret_env", "")},
+        "presence": {
+            "directory_key_env": config.get("presence", {}).get("directory_key_env", "")},
+        "ory": config.get("identity", {}).get("managed", {}),
+    }
+    return {name: values[name] for name in sorted(references(read)) if name in values}
 
 
 def _portal_environment(config: dict, values: dict[str, str]) -> dict[str, str]:

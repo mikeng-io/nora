@@ -431,11 +431,10 @@ async def test_a_delivered_reply_records_the_sent_outcome(exported_spans):
 
 
 async def test_a_send_cancelled_on_the_wire_stays_unresolved():
-    """`deliver` killed inside `adapter.send` never records an outcome:
-    `send_unresolved` must say so, and `_nothing_answered` must veto the
-    recovery nets — the platform may already have the message, so sending the
-    same words again is how one reply lands twice."""
-    from nora.engagement.pipeline import _nothing_answered
+    """`deliver` killed inside `adapter.send` never records an outcome: `send_unresolved` must say
+    so, and `nothing_answered` must veto the recovery nets. The platform may already have the
+    message, so the same words sent again are how one reply lands twice."""
+    from nora.engagement.stages.deliver import nothing_answered
 
     adapter = _HangingAdapter()
     handle = build(
@@ -452,13 +451,13 @@ async def test_a_send_cancelled_on_the_wire_stays_unresolved():
 
     assert handle.deliverer.send_unresolved == 1
     assert handle.deliverer.delivered is False
-    assert _nothing_answered(handle) is False
+    assert nothing_answered(handle) is False
 
 
 async def test_a_resolved_send_is_not_unresolved():
     """The control: a send that FAILED still records its outcome, so
     `send_unresolved` stays False and recovery may speak for it."""
-    from nora.engagement.pipeline import _nothing_answered
+    from nora.engagement.stages.deliver import nothing_answered
 
     handle = build(
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=False), target=TARGET,
@@ -468,4 +467,4 @@ async def test_a_resolved_send_is_not_unresolved():
     )
     assert await handle.deliverer.deliver("hello") is False
     assert handle.deliverer.send_unresolved == 0
-    assert _nothing_answered(handle) is True
+    assert nothing_answered(handle) is True

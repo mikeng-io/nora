@@ -15,7 +15,7 @@ import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from aiohttp import web
@@ -45,6 +45,7 @@ from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.persons import PersonsError
 from nora.policy import PolicyError
+from nora.web.v1.door import validate_portal_origin
 from nora.web.v1.responses import unavailable_auth
 
 if TYPE_CHECKING:
@@ -88,6 +89,10 @@ def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
         raise PublicDoorStartupError('[identity] backend must be "managed"')
     if not door.portal_origin:
         raise PublicDoorStartupError("[api.public] portal_origin is unset")
+    try:
+        validate_portal_origin(door.portal_origin)
+    except ValueError as exc:
+        raise PublicDoorStartupError(f"[api.public] portal_origin: {exc}") from None
     for name in _MANAGED_URLS:
         if not getattr(cfg.identity.managed, name):
             raise PublicDoorStartupError(f"[identity.managed] {name} is unset")
@@ -240,9 +245,11 @@ class PublicDoorProcess:
 
     def __init__(
         self, cfg: Config, *, readiness_seconds: float = READINESS_SECONDS,
-        reload_seconds: float = POLL_SECONDS,
+        reload_seconds: float = POLL_SECONDS, listen: dict[str, Any] | None = None,
     ) -> None:
         self.settings, self._database_url = door_settings(cfg)
+        if listen:
+            self.settings = self.settings.model_copy(update=listen)
         self.cfg = cfg
         self._readiness_seconds, self._reload_seconds = readiness_seconds, reload_seconds
         self.readiness: Readiness | None = None
@@ -305,11 +312,7 @@ class PublicDoorProcess:
                 boot=lambda: self._boot_reads(parts),
                 timeout=timeout,
             )
-            try:
-                door_app = public_door(parts)
-            except ValueError as exc:
-                raise PublicDoorStartupError(f"[api.public] portal_origin: {exc}") from None
-            app = with_health(door_app, self.readiness)
+            app = with_health(public_door(parts), self.readiness)
             await self.readiness.check()
             try:
                 runner = await serve(app, door.port, host=door.host)
@@ -386,20 +389,22 @@ class PublicDoorProcess:
             log.info("public door stopped")
 
 
-def public_door_process(config_path: Path) -> PublicDoorProcess:
-    """The process for `config_path`, refused before anything opens when the door is off or
-    its settings are incomplete."""
+def public_door_process(
+    config_path: Path, listen: dict[str, Any] | None = None,
+) -> PublicDoorProcess:
+    """The process for `config_path`, refused before anything opens when the door is off or its
+    settings are incomplete. `listen` holds the `host` and `port` to take instead of the file's."""
     try:
         cfg = load(config_path, require_secrets=False)
     except ConfigError as exc:
         raise PublicDoorStartupError(str(exc)) from None
-    return PublicDoorProcess(cfg)
+    return PublicDoorProcess(cfg, listen=listen)
 
 
-async def serve_door(config_path: Path) -> int:
+async def serve_door(config_path: Path, listen: dict[str, Any] | None = None) -> int:
     """Serve the public door until a stop signal; refused, it opens no port and answers 1."""
     try:
-        process = public_door_process(config_path)
+        process = public_door_process(config_path, listen)
         logging_cfg = process.cfg.obs.logging
         setup_logging(level=logging_cfg.level, format=logging_cfg.format,
                       secrets=process.cfg.redaction_values())
@@ -415,4 +420,8 @@ if __name__ == "__main__":
     # `nora public-door` without the rest of Nora, whose own command loads all of her.
     parser = argparse.ArgumentParser(prog="python -m nora.app.public_door_process")
     parser.add_argument("--config", default="config.toml")
-    raise SystemExit(asyncio.run(serve_door(Path(parser.parse_args().config))))
+    # In a container it must listen on the container's network, whatever the file says.
+    parser.add_argument("--host", default=argparse.SUPPRESS)
+    parser.add_argument("--port", type=int, default=argparse.SUPPRESS)
+    given = vars(parser.parse_args())
+    raise SystemExit(asyncio.run(serve_door(Path(given.pop("config")), given)))

@@ -91,7 +91,10 @@ The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
 services can reach those listeners, the trust that rests on, and the
 authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
 [Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
-in private `secret.toml` as shown in the example.
+in private `secret.toml` as shown in the example. Before selecting `managed`, add
+`NORA_ACCESS_READER_DB_PASSWORD`: without it the bridges'
+[access list](ory.md#the-bridges-access-list) could admit nobody, so the wrapper refuses to start
+the deployment.
 
 `[identity.managed] fresh_proof_seconds` (default 300, from 30 to 900) is how
 recent a person's [fresh proof](../design/web/sign-in.md#fresh-proof) must be before
@@ -201,12 +204,19 @@ command refuses to start, and opens no port, unless `[identity] backend =
 "managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
 variable `[store] database_url_env` names resolves and the doctrine loads. The
 refusal names the setting. `python -m nora.app.public_door_process` is the same
-command without loading the rest of Nora, so it listens sooner. The portal's pages reach the door through
+command without loading the rest of Nora, so it listens sooner; it also takes `--host`
+and `--port`, which go before the file's. The portal's pages reach the door through
 [the server of their files](../../deploy/portal/README.md).
+
+An installed release runs the door and that server while `enabled = true`, and
+[verifies and updates them](../../deploy/komodo/README.md#the-web-app-and-its-door) like
+Nora herself. It listens where the release says, so `host` and `port` below are not
+used there. Its container has a read-only disk and none of Nora's folders, so an
+`[obs.tracing]` exporter that writes files writes none for it.
 
 | key | default | meaning |
 |---|---|---|
-| `enabled` | `false` | whether the command serves the door |
+| `enabled` | `false` | whether the command serves the door, and whether an installed release runs it with the web app |
 | `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
 | `url` | none | Nora's own public URL, an origin without a final slash; set, it turns on [client sign-ins](#client-sign-ins) |
@@ -711,7 +721,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
 | GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON | credentials (inline JSON or host `.json` canonicalized by `secret_delivery`) | Nora Vertex AI image generation and Gemini TTS (`[google_cloud]`); projected via `secret_delivery` | signed JWT token mint + Vertex image/TTS smoke test |
-| NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; portal receives only OTP API bearer | OTP round trip / synthetic media round trip |
+| NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; the public API door receives NORA_OTP_SECRET and the media key; the old portal only the OTP API bearer | OTP round trip / synthetic media round trip |
 | SENTRY_DSN, LANGFUSE_OTLP_HEADERS | credentials | configured observability readers | accepted synthetic event / authenticated trace read |
 | KIMI_CODE_API_KEY, OPENCODE_GO_API_KEY | credentials | direct media clients; existing headers retained | synthetic request transport test; authorized media readback |
 | XAI_OAUTH_REFRESH_TOKEN, OPENAI_CODEX_REFRESH_TOKEN | credentials bootstrap only | Nora; existing state/*.json current chain | OAuth contract and keeper tests; state file retained |
@@ -720,7 +730,9 @@ picker; neither setting enables or chooses the agent's reaction.
 
 Existing Compose owns native image mappings; `scripts/secret_delivery.py` adds
 configured aliases to Nora, presence and analytics, plus the app backend, selected
-authentication issuer/signing key and OTP bearer. The installed Komodo
+authentication issuer/signing key and OTP bearer. The public API door is given the
+names the file gives for what it reads: the database, `[obs]`, `[media.rustfs]` and the
+media key, `[otp] secret_env`, `[presence] directory_key_env` and `[identity.managed]`. The installed Komodo
 wrapper writes private `compose.env` and `compose.json` into `.secret-delivery/`
 beside itself (normally `/etc/komodo/nora-deploy/.secret-delivery/`). Its control
 directory must be writable and shared at the same path on the host and in

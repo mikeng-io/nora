@@ -6,6 +6,7 @@ browser, whose results come back to the pass alone.
 
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 import nora.documents as document_area
@@ -59,12 +60,14 @@ class WakeLookups:
             Callable[[PassScope], Awaitable[tuple[Conversation | None, Mapping[str, Conversation]]]]
             | None
         ) = None,
+        may_read: Callable[[PassScope, str | None], Awaitable[bool]] | None = None,
     ) -> None:
         self._source = source
         self._rooms = rooms
         self._documents = documents
         self._replaying = replaying
         self._direct_rooms = direct_rooms
+        self._may_read = may_read
 
     async def bind(self, scope: PassScope, now: datetime) -> list[Any]:
         """Bind reflection tools from tool classes for a unit or direct room pass."""
@@ -94,19 +97,16 @@ class WakeLookups:
 
     async def _bind_direct(self, scope: PassScope, now: datetime) -> list[Any]:
         """Bind looks for a direct room's reflection: no workspace and no subject-reported look."""
-        read_rooms = self._direct_rooms
-        if read_rooms is None:
+        may_read = self._may_read
+        if self._direct_rooms is None or may_read is None:
             return []
-        dm_room, doc_rooms = await read_rooms(scope)
+        dm_room, doc_rooms = await self._direct_rooms(scope)
         if dm_room is None:
             return []
 
         def checked(tools: list[Any], label: str | None = None) -> list[Any]:
             """Each call needs the holder's grant, and for a document its room, as of now."""
-            async def allowed() -> bool:
-                room, readable = await read_rooms(scope)
-                return room is not None and (label is None or label in readable)
-            return [CheckedTool(tool, allowed) for tool in tools]
+            return [CheckedTool(tool, partial(may_read, scope, label)) for tool in tools]
 
         names = _wake_lookup_names(allow_workspace=False, replaying=self._replaying)
         looks = checked(self._build(

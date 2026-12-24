@@ -34,10 +34,12 @@ BUILDS = {
     'whatsapp-bridge': ('deploy/whatsapp-bridge', 'deploy/whatsapp-bridge/Dockerfile'),
     'instagram-bridge': ('deploy/instagram-bridge', 'deploy/instagram-bridge/Dockerfile'),
     'bridge-projection': ('.', 'deploy/bridge-projection/Dockerfile'),
+    'portal': ('.', 'deploy/portal/Dockerfile'),
 }
-# Built and pinned like the rest, but behind a Compose profile: `services` omits it, so the
-# deploy never pulls, starts or requires it. An operator starts it with its profile.
-OPT_IN = frozenset({'face-recogniser'})
+# Built and pinned like the rest, but not every installation runs them, so `services` omits them.
+# An operator starts one by its Compose profile; the wrapper starts those of PORTAL_EXTENSION.
+OPT_IN = frozenset({'face-recogniser', 'portal'})
+PORTAL_EXTENSION = 'x-nora-portal'
 # Reviewed recipes: pinned external images, locked language dependencies, no
 # inputs outside their context. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
@@ -51,7 +53,7 @@ REUSE_RECIPES = {
     'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
     'whatsapp-bridge': '076dd48027782745daec772543832fadee9c42499e14dc6a534e4c9ffeab989f',
     'instagram-bridge': '3e43341bd6150a3764a1e36b67d0c24aafea7331ad87c3af55f1a2b571fcbf11',
-    'bridge-projection': 'dc8e93be51dfd31ae2c21ad60aa1c82dbcb884c4de9689471806242bdaa47301',
+    'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a
@@ -97,8 +99,8 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
     if previous and 'http-egress' not in services:
         builds.remove('http-egress')
     artifacts = manifest.get('artifacts', {})
-    if previous and 'face-recogniser' not in artifacts:
-        builds.remove('face-recogniser')
+    if previous:  # releases before one of them was built
+        builds -= OPT_IN - set(artifacts)
     if previous and 'signal-cli' in services:
         builds = builds - {'signal-bridge', 'discord-bridge', 'bridge-projection'} | {'signal-cli'}
     if previous and 'alert-bridge' in services:
@@ -125,8 +127,14 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
             raise ValueError('Nora artifact stamp must match selected release')
 
 
+def released_services(compose: dict) -> dict:
+    """Every service a release describes, those of the portal's extension included."""
+    return {**compose['services'], **compose.get(PORTAL_EXTENSION, {}).get('services', {})}
+
+
 def validate_builds(compose: dict) -> None:
-    built = {name: svc['build'] for name, svc in compose['services'].items() if 'build' in svc}
+    built = {name: svc['build'] for name, svc in released_services(compose).items()
+             if 'build' in svc}
     if set(built) != set(BUILDS):
         raise ValueError('release images must cover every build service exactly')
     for name, definition in built.items():
@@ -148,8 +156,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
            channel: str = 'release') -> tuple[dict, dict]:
     validate_identity(tag, commit, channel)
     validate_builds(compose)
-    built = {name for name, svc in compose['services'].items() if 'build' in svc}
-    if built != set(BUILDS) or set(images) != built:
+    if set(images) != set(BUILDS):
         raise ValueError('release images must cover every build service exactly')
     for name, image in images.items():
         prefix = f'{REGISTRY}{name}@'
@@ -157,10 +164,10 @@ def render(compose: dict, images: dict, tag: str, commit: str,
             raise ValueError(f'invalid image digest for {name}')
     result = copy.deepcopy(compose)
     services = {**images, 'presence': images['nora'], 'analytics': images['nora']}
-    for name, svc in result['services'].items():
+    for name, svc in released_services(result).items():
         svc.pop('build', None)
-        if name in services:
-            svc['image'] = services[name]
+        if name in services or name == 'public-door':
+            svc['image'] = services.get(name, images['nora'])
         mounts = []
         for mount in svc.get('volumes', []):
             if not isinstance(mount, str):

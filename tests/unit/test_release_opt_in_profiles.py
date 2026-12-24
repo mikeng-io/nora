@@ -36,9 +36,10 @@ def test_the_face_recogniser_is_released_and_opt_in_by_profile():
     assert service['profiles'] == ['face-recogniser']
     assert '@sha256:' in service['image'] and 'build' not in service
     assert 'face-recogniser' not in manifest['services']
+    # The other opt-in image is the portal's, which the wrapper starts and no profile does.
     assert {
         name for name, svc in compose['services'].items()
-        if svc.get('profiles') and name in bundle.BUILDS} == bundle.OPT_IN
+        if svc.get('profiles') and name in bundle.BUILDS} == bundle.OPT_IN - {'portal'}
     bundle.validate_manifest(manifest)
     resources = tomllib.loads((ROOT / 'deploy/komodo/resources.example.toml').read_text())
     assert 'face-recogniser' in resources['stack'][0]['config']['ignore_services']

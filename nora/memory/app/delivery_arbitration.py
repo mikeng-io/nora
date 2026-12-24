@@ -31,9 +31,10 @@ class DeliveryArbitration:
             room = self._policy.conversation(platform, conversation_id)
             if room is None:
                 return DeliveryRecheck("withhold", "room_not_allowed")
-            canonical = room_key(platform, room.primary_id)
+            # The room's id can have changed since the reminder, or an earlier send, was recorded.
+            keys = frozenset(room_key(platform, key) for key in (room.primary_id, *room.ids))
             evidence = await self._history.read(
-                room.unit, intention_id, canonical, occurrence=occurrence,
+                room.unit, intention_id, keys, occurrence=occurrence,
             )
             current_room = self._policy.conversation(platform, conversation_id)
             if (
@@ -49,7 +50,7 @@ class DeliveryArbitration:
         if evidence is None or not evidence.current:
             stopped = evidence is not None and evidence.stopped
             return DeliveryRecheck("withhold", STOPPED if stopped else "not_current")
-        if evidence.origin_room is not None and evidence.origin_room != canonical:
+        if evidence.origin_room is not None and evidence.origin_room not in keys:
             return DeliveryRecheck("withhold", "wrong_destination")
         if evidence.prior is not None:
             return DeliveryRecheck("withhold", evidence.prior)

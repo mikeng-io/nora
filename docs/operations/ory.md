@@ -22,13 +22,40 @@ to the Ory network under the `db` alias. It provisions the stores, applies both
 migrations, requires healthy Kratos and Keto, then reconciles Nora. Postgres
 keeps its normal network and continues serving throughout the network attach.
 
-The internal Ory network contains the provisioning and migration containers,
-Kratos, Keto, `db`, `nora`, `presence` and `analytics`. The Ory containers
+The internal `ory` network contains the provisioning and migration containers,
+Kratos, Keto, `db`, `nora`, `presence`, `analytics` and, while it runs, the
+[public API door](configuration.md#the-public-api-door). The Ory containers
 join only that network, except a Kratos that
-[signs people in with Discord](#signing-in-with-discord), and publish no ports. The portal and other base services
+[signs people in with Discord](#signing-in-with-discord) and Keto, which
+[the bridges' access list](#the-bridges-access-list) reads, and publish no ports.
+Both portals and the other base services
 stay outside it. Access to Kratos admin and Keto write is granted by network
 membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
 for authenticated gateways.
+
+### The bridges' access list
+
+With `backend = "managed"`, `bridge-projection` reads who may speak and write directly from
+Keto's read listener and the account bindings in Postgres. It asks Nora nothing.
+
+- **Keto.** The two share a second internal network, `keto-read`. Keto's write listener binds
+  to the address that the name `keto-write` has on `ory`, so on `keto-read` only the read
+  listener answers. The publisher is not on `ory` and reaches neither it nor Kratos.
+- **Postgres.** It signs in as `nora_access_reader`, which may only `SELECT` from the six tables
+  of people, accounts, former ids and holds. Provisioning makes the role when
+  `NORA_ACCESS_READER_DB_PASSWORD` is set (URL-safe, like the others). It grants only on tables
+  that exist, so on a fresh installation apply the release once more after Nora has first
+  started, before the backend becomes `managed`.
+  With `deploy_ory` on, the wrapper refuses a malformed password before it touches anything, and
+  a missing one once the backend is `managed`.
+- **Only the installed Keto.** The release gives the publisher neither the credential that
+  `keto_key_env` names nor a network to a Keto of your own. With either, or with `managed` while
+  `deploy_ory` is off, the list withholds everybody.
+- **When either cannot be read,** the list withholds everybody at once, the publisher asks again
+  every quarter of a second for five seconds and then with each tick, and the container turns
+  unhealthy; see [the runbook](runbook.md#4e-the-platform-bridges-and-the-admission-projection).
+
+### Databases and activation
 
 The `kratos` and `keto` Postgres login roles each own their namesake database
 and can only connect to their own application database. Provisioning keeps
@@ -83,6 +110,9 @@ if [ -n "$ory_network" ]; then
   docker network rm "$ory_network"
 fi
 ```
+
+Teardown leaves `keto-read` behind, empty and unused; remove it with `docker network rm` after
+the base release has recreated `bridge-projection`.
 
 NOR-143 owns installation of the updated wrapper, a read-only census of
 existing non-superuser login roles before provisioning, and adding Ory services
@@ -153,13 +183,14 @@ for a proof and the account it was added through are kept in the identity's
 `metadata_admin.proofs`, by Nora's id for the proof.
 
 Signing in with a code, and every change of a proof, need Kratos's recovery turned on with
-codes: Nora opens the session through Kratos's admin recovery code. An installation whose
-Kratos has `selfservice.flows.recovery.enabled` or `selfservice.methods.code.enabled` off
+codes: Nora opens the session through Kratos's admin recovery code. A Kratos that has
+`selfservice.flows.recovery.enabled` or `selfservice.methods.code.enabled` off
 opens none, and Nora answers that sign-in is unavailable.
 
-An installation offers passkeys only once its Kratos is given these settings, as
-`deploy/ory/kratos/kratos.dev.yaml` shows. The released `ory-kratos` config has none of
-them, so there `ways` says that no passkey is offered.
+The released Kratos has the sign-in settings of `deploy/ory/kratos/kratos.dev.yaml`, which her
+sign-in is tested against, all but the passkey. That one names the portal, so the installed wrapper
+adds it from `[api.public] portal_origin` while that door is enabled; without it `ways` says that no
+passkey is offered. A Kratos of your own needs them all. What they are for:
 
 | setting | value | because |
 |---|---|---|
@@ -167,6 +198,8 @@ them, so there `ways` says that no passkey is offered.
 | `selfservice.methods.totp` | enabled, `issuer` as the app should name it | the second factor |
 | `selfservice.methods.code.passwordless_enabled` | `true` | Kratos otherwise refuses to remove a last passkey; no identity has an address, so it signs nobody in |
 | `session.whoami.required_aal`, `selfservice.flows.settings.required_aal` | `aal1` | otherwise whoever sets up a second factor can no longer sign in with a code |
+| `session.lifespan` | `720h` | how long somebody stays signed in; Kratos's own is a day |
+| `selfservice.methods.password`, `link`, `selfservice.flows.registration`, `verification` | off | nobody signs in with a password or a mail, and a stranger gets no identity |
 
 `rp.id` is final: passkeys made for one host stop working when it changes.
 

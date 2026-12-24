@@ -17,7 +17,7 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
-from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.bridge_obligations import enqueue_portal_turn, turn_payload
 from nora.app.bridge_queue import WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.config import Config
@@ -25,6 +25,7 @@ from nora.doctrine.loader import DoctrineStore
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
+from nora.domain.ports import EngageDecision
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -187,10 +188,10 @@ class Process:
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
              access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
              graph_tools: Any = None, asked_about: Any = None, custody: Custody | None = None,
-             cards: Any = None) -> Process:
-    """One Nora process over the world's database. It reads the portal room's `lines`, what a
-    message was `asked_about` and files with `custody`; `graph` and `graph_tools` are what its
-    pass and its registry use of the graph, and `cards` what grounds a card."""
+             cards: Any = None, platform: Any = None) -> Process:
+    """One Nora process over the world's database. `graph` and `graph_tools` are what its pass and
+    its registry use of the graph, and `cards` what grounds a card. The group is on `platform`, or
+    on a sink."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -204,8 +205,9 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         **(graph_tools or {}))
     media = SqlMediaObjectStore(world.engine) if custody else None
     _, engagement, background = build_offline_pipeline(
-        world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
-        runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
+        world.cfg, adapter=platform or sink, audit=store, access=access,
+        doctrine_store=world.doctrine, runner=model, metrics=metrics,
+        room_policy=world.policy, tool_registry=registry,
         portal_lines=lines or SqlTranscriptHistory(world.engine), graph=graph,
         asked_about=asked_about, holds=SqlRoomHolds(world.engine),
         media_join=MediaJoin(
@@ -222,7 +224,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     runner = WorkRunner(
         store=bridge, redis=None, ingest=ingest, engagement=engagement,
         slots=engagement._slots,
-        adapters={sink.platform: sink, PORTAL: PortalSurface(
+        adapters={sink.platform: platform or sink, PORTAL: PortalSurface(
             hold_files=portal_custody(world.engine, blobs=custody and custody.blobs),
             record_step=bridge.record_step)},
         metrics=metrics,
@@ -255,6 +257,23 @@ async def owe_on(record: SqlRecordStore, bridge: SqlBridgeStore, text: str, *, p
     await record.append(
         message=line, person_id=person, delivery_status=DeliveryStatus.SENT, tx_hook=turn)
     async with bridge._engine.connect() as conn:
+        return (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
+
+
+async def owe_on_signal(world: World, text: str, *, at_ms: int) -> int:
+    """A tag in the group and its turn, as the bridge's ingest leaves them; the turn row's id."""
+    message = NormalizedMessage("signal", GROUP, "group", PERSON, None, at_ms, text, {},
+                                message_id=uuid.uuid4().hex, admitted_unit=UNIT)
+
+    async def turn(conn: Any, row_id: int) -> None:
+        await world.bridge.enqueue_work(
+            conn, event_id=None, kind="turn", ordinal=1, platform="signal", account_key="generated",
+            conversation_id=GROUP, payload=turn_payload(
+                tag_id=uuid.uuid4().hex[:12], message=message, row_id=row_id, occasion="tag",
+                decision=EngageDecision(engage=True, reason="tag")))
+
+    await world.record_store().append(message=message, person_id=PERSON, tx_hook=turn)
+    async with world.engine.connect() as conn:
         return (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
 
 

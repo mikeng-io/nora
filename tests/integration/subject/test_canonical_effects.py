@@ -8,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 
 from evals.rebuilt.autonomous_journey import _receipts, read_messages
+from nora.access import IdentityAccess
 from nora.app.adoption import backfill
 from nora.domain.models import PersonRef
 from nora.domain.notes import NoteSupersedeReason
@@ -117,8 +118,9 @@ async def test_journey_startup_does_not_adopt_forgotten_messages(
     async def adopt(engine):
         person = PersonRef("fixture-adoption-person", "Generated Stranger")
         persons = Persons({person.person_id: person}, {("signal", account): person.person_id})
-        counts = await backfill(audit=SqlRecordStore(engine), persons=persons, metrics=Metrics(),
-                                start_delay_seconds=0)
+        counts = await backfill(audit=SqlRecordStore(engine),
+                                access=IdentityAccess.for_files(persons, None),
+                                metrics=Metrics(), start_delay_seconds=0)
         assert (counts.scanned, counts.marked) == (1, 1)
         async with engine.connect() as conn:
             rows = await conn.execute(sa.select(MESSAGES.c.graph_id, MESSAGES.c.person_id).where(

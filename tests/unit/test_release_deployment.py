@@ -36,8 +36,8 @@ def images(bundle):
 def test_release_bundle_covers_all_repository_built_services():
     bundle = load('release_bundle')
     compose = source()
-    assert {name for name, svc in compose['services'].items() if 'build' in svc} == set(
-        bundle.BUILDS)
+    assert {name for name, svc in bundle.released_services(compose).items()
+            if 'build' in svc} == set(bundle.BUILDS)
     generated, manifest = bundle.render(compose, images(bundle), 'v6.3.1', 'b' * 40)
     assert not any('build' in svc for svc in generated['services'].values())
     for name, image in manifest['services'].items():
@@ -139,7 +139,7 @@ def test_failed_health_readback_preserves_the_previous_success_receipt(tmp_path,
 
     def execute(command, *, stage, output=False):
         commands.append(command)
-        if stage in ('ory-find-containers', 'ory-network'):
+        if '-find-' in stage or stage == 'ory-network':
             return ''
         if 'config' in command and command[0:2] == ['docker', 'compose']:
             resolved = copy.deepcopy(compose)
@@ -1202,10 +1202,9 @@ def test_python_bridge_inputs_follow_the_import_closure(publisher_source):
                    for n, v in others.items())
         before[name] = changed
 
-    # A __file__-bound data input the reached modules actually read — the
-    # alembic dir migrations_runner resolves beside itself — moves the
-    # closures that can execute it (both bridge stores), not the publisher
-    # which never reaches SQL.
+    # A __file__-bound data input the reached modules actually read, the alembic dir that
+    # migrations_runner resolves beside itself, moves every closure that reaches SQL: both
+    # bridge stores, and the publisher, which reads the managed account bindings.
     mako = 'nora/infra/sql/migrations/script.py.mako'
     Path(mako).write_text(Path(mako).read_text() + '\n# generated migration change\n')
     git('add', '.')
@@ -1213,7 +1212,7 @@ def test_python_bridge_inputs_follow_the_import_closure(publisher_source):
     commit = git('rev-parse', 'HEAD')
     assert bundle.build_inputs('signal-bridge', commit) != before['signal-bridge']
     assert bundle.build_inputs('discord-bridge', commit) != before['discord-bridge']
-    assert bundle.build_inputs('bridge-projection', commit) == before['bridge-projection']
+    assert bundle.build_inputs('bridge-projection', commit) != before['bridge-projection']
 
 
 def test_python_bridge_inputs_refuse_a_missing_local_import(publisher_source):

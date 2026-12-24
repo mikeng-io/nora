@@ -435,6 +435,15 @@ class SqlBridgeStore:
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
 
+    async def set_owed_again(self, work_id: int, *, generation: int, owed: bool) -> None:
+        """Keep on the turn's row whether its next run finds nothing of it in the room."""
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.update(BRIDGE_WORK).where(
+                BRIDGE_WORK.c.id == work_id, BRIDGE_WORK.c.generation == generation,
+                BRIDGE_WORK.c.state == "running").values(
+                result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
+                .concat(sa.cast({"owed_again": owed}, pg.JSONB))))
+
     async def record_step(self, work_id: int, generation: int, step: TurnStep | None) -> bool:
         """Keep the step of the run that holds this turn, and tell its person. False, and nothing
         written, once that run has ended or another has taken over."""

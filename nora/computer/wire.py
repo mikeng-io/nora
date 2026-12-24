@@ -123,7 +123,7 @@ async def scoped(
     cfg: Any, clock: Any, compute_jobs: Any, computer: Any,
     computer_events: Any, computer_metrics: Any, computer_probe: Any,
     computer_token: Any, engine: Any, metrics: Any, op_clock: Any,
-    owner: Any = None, eval_computer: ScopedEndpoint | None = None,
+    access: Any, owner: Any = None, eval_computer: ScopedEndpoint | None = None,
 ) -> ScopedWiring:
     """The scoped computer's wiring — every queue field empty while it is off."""
     browser_manager = computer_queue_runner = None
@@ -157,7 +157,7 @@ async def scoped(
         computer_admission = queues.computer_admission
         computer_queue_runner = queues.computer_queue_runner
         computer_task_backend = queues.computer_task_backend
-        computer_scope_for = _computer_scope_resolver(allowlist, eval_computer)
+        computer_scope_for = _computer_scope_resolver(allowlist, eval_computer, access)
     return ScopedWiring(
         browser_manager=browser_manager,
         browser_tabs=browser_tabs,
@@ -422,7 +422,7 @@ def _computer_event_callbacks(
     return _queue_audit, _browser_event
 
 
-def _computer_scope_resolver(allowlist: Any, eval_computer: ScopedEndpoint | None):
+def _computer_scope_resolver(allowlist: Any, eval_computer: ScopedEndpoint | None, access: Any):
     unit_for = _note_unit_of(allowlist)
 
     def computer_scope_for(
@@ -437,9 +437,10 @@ def _computer_scope_resolver(allowlist: Any, eval_computer: ScopedEndpoint | Non
             unit = supplied_unit or unit_for(platform, conversation_id)
             return computer_unit_scope(unit) if unit else ""
         convo = allowlist.conversation(platform, conversation_id)
-        if convo is None or convo.persons is None or len(convo.persons) != 1:
+        person = access.private_person(platform, conversation_id) if convo is not None else None
+        if person is None:
             return ""
-        scope_id = dm_scope_id(next(iter(convo.persons)), convo.unit)
+        scope_id = dm_scope_id(person, convo.unit)
         return computer_dm_scope(scope_id) if scope_id else ""
 
     return computer_scope_for
