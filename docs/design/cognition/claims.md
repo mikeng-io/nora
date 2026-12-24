@@ -85,8 +85,9 @@ small, and a matter that has parts never becomes one.
 names the event's own day and that day has clearly passed, or it was a single exchange
 that left nothing open and is over a month old. One an open intention hangs on is left
 alone. The operator sees which would end before any is written. Each is a revision by the
-operator with everything else as it was, so it can be taken back. It says nothing new, so
-it wakes no pass and what was drawn from the situation is not weighed again. **An open plan
+operator with everything else as it was, also when it was told, so it can be taken back. It says
+nothing new, so it wakes no pass and what was drawn from the situation is not weighed again; only
+an end that is still ahead wakes one when it comes. **An open plan
 written without its day** is given it the same way, only where its own words name the day. A day
 that is past, or that could be read as two, is left alone.
 

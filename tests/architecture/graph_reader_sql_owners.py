@@ -27,6 +27,8 @@ ENGINE_SQL_OWNERS = (
        ("nora.memory.adapters.matters", "_parts"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
+    # Which of a person's shown claims hang under another shown one.
+    | {("nora.memory.adapters.subject_claims", "_under")}
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
        ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}
