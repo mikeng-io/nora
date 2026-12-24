@@ -49,7 +49,9 @@ async def _presence_preflight(
     access: Any = None,
 ) -> None:
     """Check audience disclosure at startup for rooms with readable rosters."""
+    cure = "identity.toml names them (`nora persons pending`)"
     if access is not None and not access.is_file_backend:
+        cure = "the identity service has registered them"
         try:
             circles = [Circle(circle_id, people)
                        for circle_id, people in (await access.current_circles()).items()]
@@ -92,11 +94,12 @@ async def _presence_preflight(
                 log.warning(
                     "presence pre-flight: %d unmapped account(s) in %s "
                     "conversation %r (%s) — whereis refuses there until "
-                    "identity.toml names them (`nora persons pending`)",
+                    "%s",
                     view.unnamed,
                     conv.platform,
                     conv.label or conv.primary_id,
                     conv.primary_id,
+                    cure,
                 )
             if conv.location:
                 # Skip trusted rooms because their deliberate subset exemption would raise a

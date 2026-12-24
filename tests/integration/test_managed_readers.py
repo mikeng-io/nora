@@ -26,8 +26,8 @@ from nora.config import Config
 from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.documents import DocumentAuthority
-from nora.domain.identity import Identifier
-from nora.domain.lineage import PORTAL
+from nora.domain.identity import Identifier, room_handle
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.models import NormalizedMessage
 from nora.memory import PassScope, ReadingRoom
@@ -37,6 +37,7 @@ from tests.test_composition import cfg, owned_dependencies  # noqa: F401
 from tests.unit.test_document_tools import _doc
 
 HELD, FILED = "generated-held", "generated-filed"  # who the service holds, and who the files name
+STRANGER = "generated-stranger"  # an active identity with no grant here
 UNIT, ROOM = "generated-unit", "generated-room"
 ACCOUNT = "a0000000-0000-4000-8000-000000000001"
 POLICY = (
@@ -89,6 +90,13 @@ class Managed:
     deps: Dependencies
     ory: Ory
     cfg: Config
+
+    async def register(self, person: str) -> None:
+        await self.deps.managed_services.bindings.register(
+            person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name=person),
+            account=ManagedAccount(
+                str(uuid4()), person, "signal",
+                frozenset({Identifier("signal", "uuid", str(uuid4()))}), AccountState.BOUND))
 
     async def filed_document(self) -> str:
         """A document the held person published in the shared room."""
@@ -185,8 +193,20 @@ async def test_a_private_reflection_reads_the_rooms_its_person_may_view_today(
 
     assert await readable(HELD) == [HELD, ROOM]
     assert await readable(FILED) == []
-    managed.ory.grants.discard((HELD, "view", ROOM))
+    # A stranger's check that cannot be answered leaves out the shared room, never the pass.
+    bindings = managed.deps.managed_services.bindings
+    await managed.register(STRANGER)
+    await bindings.hold_identity(person_id=STRANGER, operation_id="generated-hold")
+    scope = PassScope(ReadingRoom(PORTAL, HELD), UNIT)
+    shared = room_handle(room_key("signal", ROOM))
     assert await readable(HELD) == [HELD]
+    assert await rooms.may_read(scope, None)
+    with pytest.raises(LookupError):  # a look says it could not be checked, not that it is refused
+        await rooms.may_read(scope, shared)
+    await bindings.release_identity_hold(person_id=STRANGER, operation_id="generated-hold")
+    assert (await rooms.may_read(scope, shared), await readable(HELD)) == (True, [HELD, ROOM])
+    managed.ory.grants.discard((HELD, "view", ROOM))
+    assert (await rooms.may_read(scope, shared), await readable(HELD)) == (False, [HELD])
 
 
 async def test_her_reflection_hears_what_the_people_a_room_names_are_doing(
@@ -204,17 +224,43 @@ async def test_her_reflection_hears_what_the_people_a_room_names_are_doing(
         platform=platform, conversation_id=id_, access=managed.deps.access,
         roster_source=FakeRosterSource(groups={ROOM: (frozenset({ACCOUNT}),)})))
 
-    async def floor() -> None:
-        await rooms._unit_floor(
-            SimpleNamespace(stimuli=()),
-            PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT),
-            datetime(2026, 12, 1, tzinfo=UTC))
+    now = datetime(2026, 12, 1, tzinfo=UTC)
 
+    async def floor() -> dict[str, str]:
+        """Each block of a reflection woken by a message in the room."""
+        blocks, _ = await rooms.floor(
+            SimpleNamespace(stimuli=(SimpleNamespace(
+                room=room_key("signal", ROOM), graph_id="generated-item", source="messages",
+                kind="new_item", eligible_at=now),)),
+            PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT), now)
+        return {block.name: str(block.body) for block in blocks}
+
+    bindings = managed.deps.managed_services.bindings
+    held, checked = bindings.identity_held, []
+
+    async def counted(person: str) -> bool:
+        checked.append(person)
+        return await held(person)
+
+    monkeypatch.setattr(bindings, "identity_held", counted)
     await floor()
     assert asked == [{HELD: "Generated Held"}]
+    assert checked.count(HELD) == 1  # one question serves the room's activity and its documents
+
+    # A check nobody can answer costs the pass this one part, whether of a stranger or of all.
+    await managed.register(STRANGER)
+    await bindings.hold_identity(person_id=STRANGER, operation_id="generated-hold")
+    assert "Digital activity unavailable." in (await floor())["presence"]
+    await bindings.release_identity_hold(person_id=STRANGER, operation_id="generated-hold")
+    managed.ory.down = True
+    assert "Digital activity unavailable." in (await floor())["presence"]
+    managed.ory.down = False
+    assert len(asked) == 1
+    await floor()
+    assert len(asked) == 2
     managed.ory.grants.discard((HELD, "view", ROOM))
     await floor()
-    assert len(asked) == 1  # still in the chat, but the room is no longer for them
+    assert len(asked) == 2  # still in the chat, but the room is no longer for them
 
 
 async def test_an_earlier_message_is_given_to_the_person_the_service_holds(

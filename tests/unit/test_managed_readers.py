@@ -103,7 +103,9 @@ async def test_what_a_platform_recorded_names_the_person_who_did_it():
     assert (name_of("telegram", PRIVATE), name_of("telegram", "100000199")) == (HELD, None)
 
 
-async def test_the_startup_check_holds_each_room_against_the_circles_shared_now(monkeypatch):
+async def test_the_startup_check_holds_each_room_against_the_circles_shared_now(
+    monkeypatch, caplog,
+):
     access, metrics = (await _world()).access, Metrics()
 
     async def circles():
@@ -118,6 +120,9 @@ async def test_the_startup_check_holds_each_room_against_the_circles_shared_now(
 
     monkeypatch.setattr(access, "current_circles", circles)
     assert await check(ROOM, "+85290000151") == 1.0
+    await check(ROOM, "+85290000199")  # nobody's account: the files are not where to name it
+    assert "until the identity service has registered them" in caplog.text
+    assert "identity.toml" not in caplog.text
 
     async def unread():
         raise CircleUnavailableError("generated")

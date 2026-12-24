@@ -357,11 +357,12 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     floor = _floor(policy, persons)
     current = floor
 
-    async def direct_rooms(scope: PassScope):
-        return await current.direct_rooms(scope)
+    async def may_read(scope: PassScope, label: str | None) -> bool:
+        return await current.may_read(scope, label)
 
     lookups = WakeLookups(
-        source, floor.shared_rooms, documents=world.service, direct_rooms=direct_rooms,
+        source, floor.shared_rooms, documents=world.service, direct_rooms=floor.direct_rooms,
+        may_read=may_read,
     )
     scope = PassScope(ReadingRoom("signal", ALICE_DM), UNIT)
     bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
@@ -421,10 +422,10 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     assert '"status": "refused"' in await _clock()
     assert (await _call_doc(world.own, ALICE_DM))["status"] == "refused"
 
-    async def broken(_scope: PassScope):
+    async def broken(_scope: PassScope, _label: str | None) -> bool:
         raise RuntimeError("access backend down")
 
-    current = SimpleNamespace(direct_rooms=broken)
+    current = SimpleNamespace(may_read=broken)
     assert '"status": "unavailable"' in await _clock()
 
 
@@ -470,7 +471,7 @@ async def test_an_access_check_that_cannot_answer_is_unavailable_and_never_refus
         rosters={"signal": FakeRosterSource(groups={ALICE_DM: (frozenset({ALICE}),)})},
     )
     bound = await WakeLookups(
-        source, floor.shared_rooms, direct_rooms=floor.direct_rooms,
+        source, floor.shared_rooms, direct_rooms=floor.direct_rooms, may_read=floor.may_read,
     ).bind(PassScope(ReadingRoom("signal", ALICE_DM), UNIT), NOW)
     clock = next(tool for tool in bound if tool.tool_name == "clock_read")
 
