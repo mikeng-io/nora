@@ -1039,7 +1039,11 @@ database that still exists, and compare the restored `alembic_version` with the
 dump's. A run that fails or is stopped before the renames leaves `nora` as it was; run it
 again, and it drops the unfinished `nora_restoring` itself. If there is no `nora` while a
 `nora_before_restore_*` exists, the script refuses and names it: rename the one that was live
-back to `nora` first. It never guesses, because the answers below come from there. Resume only after the script prints `RESTORED` with the dump's revision.
+back to `nora` first. **If `RESTORED` was not printed but there is a new `nora_before_restore_*`,
+that one was the live database:** drop the `nora` beside it and rename it back before you run the
+script again, because what was answered during the run may be in it alone. The script never
+guesses, because the answers below come from there. Resume only after the script prints
+`RESTORED` with the dump's revision.
 The renamed database is the evidence of what was replaced; drop it once the
 restore is verified.
 

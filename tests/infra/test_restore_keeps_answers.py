@@ -103,11 +103,19 @@ def _sql(server: PostgresContainer, *statements: str) -> None:
 
 def _restore(
     server: PostgresContainer, dump: Path, tmp_path: Path, *more: str, refused: bool | None = False,
+    renames: str = "",
 ) -> str:
+    """Run the script; `renames` is shell that runs in place of what `docker` says to them."""
     container, docker = server.get_wrapped_container().id, shutil.which("docker")
     shim = tmp_path / "bin" / "docker"
     shim.parent.mkdir(exist_ok=True)
-    shim.write_text(f'#!/bin/sh\n[ "$1" = ps ] && exec echo {container}\nexec {docker} "$@"\n')
+    away = shim.with_name("away")
+    shim.write_text(f"""#!/bin/sh
+[ "$1" = ps ] && exec echo {container}
+[ -e {away} ] && exit 1
+case "$*" in *"RENAME TO nora;"*) {docker} "$@"; {renames.format(away=away) or "exit $?"} ;; esac
+exec {docker} "$@"
+""")
     shim.chmod(0o755)
     done = subprocess.run(  # noqa: S603 — fixed arguments
         [str(SCRIPT), "production", "--confirm-production", container, "--dump", str(dump),
@@ -247,3 +255,17 @@ def test_two_older_dumps_in_a_row_keep_the_answers_that_wait(
                    "SELECT person_id, state FROM person_consent_kept").split() == ["ada|off"]
     _restore(server, dump, tmp_path)
     assert _read(server)["ada"] == ("off", "ada"), "and go into the table once a dump has it"
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_renames_that_were_made_and_reported_as_failed_are_not_said_to_be_undone(
+    server: PostgresContainer, dump: Path, tmp_path: Path, gone: bool,
+) -> None:
+    """The client reports an error after the server did it, and may not reach it again either."""
+    _said(server, ("ada", "off", "2026-12-02T00:00Z"))
+    said = _restore(server, dump, tmp_path, refused=gone,
+                    renames="touch {away}; exit 1" if gone else "exit 1")
+    [aside] = [name for name in _databases(server) if name.startswith("nora_before_restore_")]
+    assert "as they were" not in said and aside in said
+    assert said.startswith("RESTORED") != gone
+    assert _read(server)["ada"] == ("off", "ada")

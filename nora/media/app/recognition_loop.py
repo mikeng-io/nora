@@ -8,6 +8,7 @@ import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from nora.media.app.face_learning_run import LearningRun
 from nora.media.app.face_look import IN_A_ROW
@@ -71,16 +72,24 @@ class RecognitionLoop:
         async with self._lock() as held:
             if not held:
                 return
-            await self._look_again()
-            for unit in await self._items.units():
-                try:
-                    await self._unit(unit)
-                except Exception as exc:  # noqa: BLE001 - one unit's trouble is not another's
-                    log.error("recognition: a unit's turn failed: %s", type(exc).__name__)
-                    self._metrics.inc("nora_errors_total", stage="recognition")
+            units = await self._items.units()
+            # Erasing comes first, so that it waits for nothing that cannot be read elsewhere.
+            erased = [unit for unit in units
+                      if await self._apart(self._learning.forget(unit)) is not False]
+            await self._apart(self._look_again())
+            for unit in erased:
+                await self._apart(self._learn(unit))
 
-    async def _unit(self, unit: str) -> None:
-        await self._learning.forget(unit)
+    async def _apart(self, work: Awaitable[Any]) -> Any:
+        """What `work` gives, or False when it failed, which stops nothing after it."""
+        try:
+            return await work
+        except Exception as exc:  # noqa: BLE001 - never a traceback that could name a picture
+            log.error("recognition: a part of a tick failed: %s", type(exc).__name__)
+            self._metrics.inc("nora_errors_total", stage="recognition")
+            return False
+
+    async def _learn(self, unit: str) -> None:
         if await self._due(unit):
             self._tried[unit] = self._clock()
             if await self._learning.run(unit) == "complete":
@@ -90,7 +99,8 @@ class RecognitionLoop:
         """Look again at items nobody could look at, while their bytes are held."""
         in_a_row, answered = 0, False
         held_up: list[str] = []
-        units = [unit for unit in await self._items.units() if await self._naming.known(unit)]
+        units = [unit for unit in await self._items.units()
+                 if await self._apart(self._naming.known(unit))]
         waiting = await self._items.unlooked(units, limit=SECOND_LOOKS, without={
             occasion for occasion, times in self._failed.items() if times >= GIVE_UP_AFTER})
         for item in sorted(waiting, key=lambda item: self._held_up[item.occasion]):
