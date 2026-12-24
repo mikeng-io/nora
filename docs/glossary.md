@@ -32,7 +32,6 @@
 | API names | the one word every contract uses for the same thing, in paths, filters, fields and operations |  | [design/api/conventions.md](design/api/conventions.md) |
 | API operation | a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back |  | [design/api/conventions.md](design/api/conventions.md) |
 | app | a site of its own that the installation names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's |  | [design/api/callers.md](design/api/callers.md) |
-| app page | the one page of the portal that shows an app the installation names, the same for every app |  | [design/web/apps.md](design/web/apps.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | asked about | the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text |  | [design/web/chat.md](design/web/chat.md) |
 | assembler | the one renderer that walks an occasion's declared blocks |  | [design/agent/assembly.md](design/agent/assembly.md) |

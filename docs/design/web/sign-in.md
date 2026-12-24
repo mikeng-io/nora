@@ -173,17 +173,6 @@ what the issuer gave it, and then leaves for where she says.
 - **What is refused or cannot be asked says so in words.** So does a request the issuer itself could send
   back to nobody. Neither page repeats anything its address says, for anybody can write that.
 
-### Inside an app's frame
-
-An app that is [shown in the portal](apps.md) signs people in inside its frame, so the issuer and
-these two pages come up there for a moment. They are the only pages of the portal that may be framed, and by
-the portal alone: anywhere else, a page that lies hidden under another could be made to answer.
-
-**Nobody signs in inside a frame.** Where the session ended meanwhile, the page in the frame does what any open page
-does that finds it: every open page of the device hears of it, the portal around the app among them. That one asks Nora,
-leads to the sign-in page itself, and from there back to the app. Neither page in a frame leads to another page
-of the portal.
-
 ## The way back
 
 Whoever has to sign in first goes on to the page they came for, with what its address asked of it.

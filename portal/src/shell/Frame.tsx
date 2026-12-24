@@ -14,6 +14,7 @@ import { beside, besideMap, talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
 import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
+import { useApps } from "../apps/apps";
 import { language, t } from "../i18n";
 import { undone } from "../gate/returned";
 import { wanted } from "../gate/way";
@@ -32,7 +33,7 @@ import { attempt } from "./store";
 import { opened } from "./ahead";
 import { calm, useCalm } from "./calm";
 import { Avatar, useLooks } from "./people";
-import { isAt, Places, usePlaces } from "./Places";
+import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
 import { FacesAsked } from "../you/Faces";
@@ -233,7 +234,7 @@ function Rail({ inert }: { inert: boolean }) {
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
   const wide = useMedia(WIDE), rest = calm.use();
-  const mayManage = useManageNamed(), places = usePlaces(mayManage);
+  const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
@@ -247,18 +248,19 @@ function Rail({ inert }: { inert: boolean }) {
         <span className="l">{t("jump.open")}</span>
         <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-      {places.map((p) => {
+      {places.flatMap((p) => {
         const here = isAt(p, path);
         const entry = (
-          <Link key={p.at} {...p.way} className={p.at === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
+          <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
-            <span className="l">{p.name}</span>
-            {p.at === "/status" && <Lamp />}
-            {p.at === "/music" && <SoundMark />}
+            <span className="l">{t(p.label)}</span>
+            {p.to === "/status" && <Lamp />}
+            {p.to === "/music" && <SoundMark />}
           </Link>
         );
         // A key cannot stand inside a link. On the page itself there are keys already.
-        return p.at === "/music" && wide ? <div key={p.at} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
+        const shown = p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
+        return p.to === APPS_AFTER ? [shown, ...apps.map(({ name, url }) => <a key={url} className="nav" href={url} target="_blank" rel="noopener">{appIcon}<span className="l"><AppName name={name} /></span></a>)] : [shown];
       })}
       <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}>
         <img className="nv" src={emblem} alt="" />

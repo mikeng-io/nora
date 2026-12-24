@@ -320,8 +320,8 @@ async def test_an_ending_while_the_proof_is_checked_outdates_the_approval() -> N
     assert await bindings.client_sign_ins_ended("person_alpha") == 1
 
 
-APP = App("example-app", "Example App", "https://app.example/enter",
-          "https://app.example/enter/back")
+APP = App("example-game", "Example Game", "https://game.example/enter",
+          "https://game.example/enter/back")
 ASKED_BY_APP = ConsentRequest(
     request_id="consent-2", subject="person_alpha", client_id=APP.client_id,
     client_name="whatever it says", scopes=("openid",), audience=(),
@@ -337,8 +337,8 @@ ASKED_BY_APP = ConsentRequest(
     {"audience": ("https://nora.example",)},
     {"grant_types": ("authorization_code", "refresh_token")},
     {"response_types": ("code", "id_token")},
-    {"redirect_uris": (APP.redirect_url, "https://app.example/other")},
-    {"redirect_uris": ("https://app.example/other",)},
+    {"redirect_uris": (APP.redirect_url, "https://game.example/other")},
+    {"redirect_uris": ("https://game.example/other",)},
     {"sent_back_to": "http://127.0.0.1:9/enter/back"},  # Hydra takes any port of a loopback one
     {"sent_back_to": None},
     {"public": False},
@@ -355,7 +355,7 @@ def test_only_a_request_that_is_the_entry_exactly_is_the_app(change: dict[str, o
 @pytest.mark.parametrize("query", [
     "redirect_uri={back}&redirect_uri=https%3A%2F%2Fevil.example&{key}",
     "redirect_uri={back}&{key}&request=eyJhbGciOiJub25lIn0.e30.",
-    "redirect_uri={back}&{key}&request_uri=https%3A%2F%2Fapp.example%2Fr",
+    "redirect_uri={back}&{key}&request_uri=https%3A%2F%2Fgame.example%2Fr",
     "redirect_uri={back}&code_challenge={proof}&code_challenge_method=plain",
     "redirect_uri={back}&code_challenge={proof};x&code_challenge_method=S256",  # Hydra drops it
     "redirect_uri={back}&code_challenge={proof}x&code_challenge_method=S256",

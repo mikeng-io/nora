@@ -12,8 +12,8 @@ from nora.config_api import ApiConfig
 
 PUBLIC = {"portal_origin": "https://nora.example", "url": "https://nora.example"}
 APART = {**PUBLIC, "issuer_url": "https://auth.example"}
-APP = {"name": "Example App", "url": "https://app.example/enter",
-        "redirect_url": "https://app.example/enter/back"}
+GAME = {"name": "Example Game", "url": "https://game.example/enter",
+        "redirect_url": "https://game.example/enter/back"}
 
 
 def _settings(apps: dict[str, Any], public: dict[str, str] = PUBLIC) -> ApiConfig:
@@ -22,21 +22,21 @@ def _settings(apps: dict[str, Any], public: dict[str, str] = PUBLIC) -> ApiConfi
 
 def test_an_app_is_one_entry_and_none_is_the_default() -> None:
     assert ApiConfig().named_apps() == ()
-    [app] = _settings({"example-app": APP}).named_apps()
+    [app] = _settings({"example-game": GAME}).named_apps()
     assert (app.client_id, app.name, app.url, app.redirect_url) == (
-        "example-app", *APP.values())
+        "example-game", *GAME.values())
     # On one machine an app may be tried without a certificate.
-    here = {**APP, "url": "http://127.0.0.1:3000/", "redirect_url": "http://127.0.0.1:3000/back"}
-    assert _settings({"example-app": here}).named_apps()
+    here = {**GAME, "url": "http://127.0.0.1:3000/", "redirect_url": "http://127.0.0.1:3000/back"}
+    assert _settings({"example-game": here}).named_apps()
 
 
 @pytest.mark.parametrize("change", [
-    {"redirect_url": "http://app.example/enter/back"},
-    {"redirect_url": "https://who:secret@app.example/back"},
-    {"redirect_url": "https://app.example/back#part"},
-    {"redirect_url": "https://app.example\\@evil.example/"},
+    {"redirect_url": "http://game.example/enter/back"},
+    {"redirect_url": "https://who:secret@game.example/back"},
+    {"redirect_url": "https://game.example/back#part"},
+    {"redirect_url": "https://game.example\\@evil.example/"},
     {"url": "javascript:alert(1)"},
-    {"url": "//app.example/"},
+    {"url": "//game.example/"},
     {"name": "  "},
     {"scope": "openid profile"},
 ])
@@ -44,26 +44,26 @@ def test_an_address_that_is_not_the_apps_own_page_over_https_is_refused(
     change: dict[str, str],
 ) -> None:
     with pytest.raises(ValidationError):
-        _settings({"example-app": {**APP, **change}})
+        _settings({"example-game": {**GAME, **change}})
 
 
 def test_two_apps_on_one_host_would_be_told_the_same_number_so_they_are_refused() -> None:
-    twin = {**APP, "redirect_url": "https://APP.example:443/other/back"}
+    twin = {**GAME, "redirect_url": "https://GAME.example:443/other/back"}
     with pytest.raises(ValidationError, match="host of its own"):
-        _settings({"example-app": APP, "example-twin": twin})
-    assert _settings({"example-app": APP, "example-twin": {
-        **APP, "redirect_url": "https://twin.example/back"}})
+        _settings({"example-game": GAME, "example-twin": twin})
+    assert _settings({"example-game": GAME, "example-twin": {
+        **GAME, "redirect_url": "https://twin.example/back"}})
 
 
 @pytest.mark.parametrize("address", [
-    "https://nora.example/app/back", "https://NORA.example:8443/app/back",
-    "https://auth.example/app/back", "https://AUTH.example:8443/app/back"])
+    "https://nora.example/game/back", "https://NORA.example:8443/game/back",
+    "https://auth.example/game/back", "https://AUTH.example:8443/game/back"])
 @pytest.mark.parametrize("key", ["url", "redirect_url"])
 def test_no_app_shares_the_portals_host_where_it_would_act_as_whoever_opens_it(
     key: str, address: str,
 ) -> None:
     with pytest.raises(ValidationError, match="portal's own host"):
-        _settings({"example-app": {**APP, key: address}}, APART)
+        _settings({"example-game": {**GAME, key: address}}, APART)
 
 
 @pytest.mark.parametrize("public", [
@@ -79,7 +79,7 @@ def test_an_app_needs_the_issuer_with_the_portal_or_on_a_host_of_its_own_over_ht
     public: dict[str, str],
 ) -> None:
     with pytest.raises(ValidationError, match=r"\[api.apps\] needs"):
-        _settings({"example-app": APP}, public)
+        _settings({"example-game": GAME}, public)
 
 
 @pytest.mark.parametrize("public", [
@@ -88,4 +88,4 @@ def test_an_app_needs_the_issuer_with_the_portal_or_on_a_host_of_its_own_over_ht
     {"portal_origin": "http://127.0.0.1:4455", "url": "http://127.0.0.1:4455"},
 ])
 def test_the_issuer_may_be_with_the_portal_or_on_a_host_of_its_own(public: dict[str, str]) -> None:
-    assert _settings({"example-app": APP}, public).named_apps()
+    assert _settings({"example-game": GAME}, public).named_apps()

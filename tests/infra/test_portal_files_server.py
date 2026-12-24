@@ -135,10 +135,9 @@ def portal(tmp_path_factory):
 
 @contextmanager
 def serving(folder: Path, issuer: int | None = None,
-            settings: Issuer | None = None, frames: str = "") -> Iterator[Portal]:
+            settings: Issuer | None = None) -> Iterator[Portal]:
     """The file server beside a stand-in for the door and, with the port of one on this host,
-    beside an issuer too, as a release adds the way there for those `settings` and the apps'
-    `frames`."""
+    beside an issuer too, as a release adds the way there for those `settings`."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -157,8 +156,7 @@ def serving(folder: Path, issuer: int | None = None,
     caddy = image_for_ci(re.findall(r"^FROM (\S+)$", RECIPE.read_text(), re.M)[-1])
     server.update(image=caddy, container_name=name, environment=[
         f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}",
-        *(settings.routes() if settings else []),
-        *([f"NORA_APP_FRAMES={frames}"] if frames else [])],
+        *(settings.routes() if settings else [])],
         volumes=[f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro",
                  *(f"{file}:/etc/caddy/{file.name}:ro" for file in ISSUER_ROUTES)])
     # Only here is the server on `portal-front` too: its door runs on this host, not beside it.
@@ -222,7 +220,7 @@ def test_the_server_can_change_nothing_and_cannot_be_told_to(portal):
 
 @pytest.mark.parametrize("path", ["/", "/threads/no-such-thread", "/worker.js",
                                   "/assets/index-1a2b3c4d.js", "/assets/gone-00000000.js",
-                                  "/sign-in/issuer/login?login_challenge=c", "/v1/breaks"])
+                                  "/v1/breaks"])
 def test_everything_the_portal_sends_carries_the_security_headers(portal, path):
     headers = portal.get(path).headers
     assert headers["Content-Security-Policy"] == POLICY
@@ -281,7 +279,7 @@ def test_an_address_of_the_api_reaches_the_door_and_never_the_page(portal, path)
 
 
 def test_the_door_is_given_what_the_browser_says_and_no_address_a_caller_made_up(portal):
-    sent = {"Cookie": SESSION, "Origin": "https://portal.example",
+    sent = {"Cookie": "ory_kratos_session=made-up; theme=dark", "Origin": "https://portal.example",
             "Host": "portal.example", "Sec_Fetch_Site": "same-origin"}
     forged = dict.fromkeys(("X_Forwarded_For", "X_Forwarded_Host", "X_Forwarded_Proto",
                             "X_Forwarded_Port", "Forwarded", "X_Real_Ip", "True_Client_Ip",
@@ -291,27 +289,6 @@ def test_the_door_is_given_what_the_browser_says_and_no_address_a_caller_made_up
             ("Cookie", "Origin", "Host", "Sec-Fetch-Site")} == sent
     assert "203.0.113.7" not in json.dumps(got)
     assert (got["x-forwarded-host"], got["x-forwarded-proto"]) == ("portal.example", "http")
-
-
-SESSION = "__Host-nora_session=generated"
-
-
-@pytest.mark.parametrize("before", [0, 15, 30])
-def test_thirty_long_cookies_of_another_address_of_the_site_lock_nobody_out(portal, before):
-    others = [f"app{number}={'x' * 4080}" for number in range(30)]
-    cookie = "; ".join([*others[:before], SESSION, *others[before:]])
-    assert portal.get("/", Cookie=cookie).status == 200
-    given = json.loads(portal.get("/v1/system/health", Cookie=cookie).body)["headers"]
-    assert given["cookie"] == SESSION
-
-
-@pytest.mark.parametrize("cookie", [
-    "theme=dark", "x__Host-nora_session=made-up", "a=__Host-nora_session=made-up"])
-def test_the_door_is_given_no_cookie_but_the_sessions(portal, cookie):
-    alone = json.loads(portal.get("/v1/system/health", Cookie=cookie).body)["headers"]
-    beside = json.loads(portal.get("/v1/system/health", Cookie=f"{cookie}; {SESSION}").body)
-    assert not alone.get("cookie")
-    assert beside["headers"]["cookie"] == SESSION
 
 
 def test_a_live_change_arrives_while_the_stream_stays_open(portal):

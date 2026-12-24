@@ -504,7 +504,6 @@ _SERVICE_JOBS = {"ory", "ory-journey", "portal-browser", "graph-reader-pins"}
     ("app/src/page.tsx", {"portal-browser"}),
     ("tests/integration/test_managed_portal_browser.py", _SERVICE_JOBS - {"graph-reader-pins"}),
     ("tests/integration/test_web_browse_journey.py", {"portal-browser"}),
-    ("tests/integration/test_app_in_the_portal_browser.py", {"portal-browser"}),
     ("nora/infra/computer/browser.py", {"portal-browser", "graph-reader-pins"}),
     ("nora/domain/management.py", _SERVICE_JOBS - {"portal-browser"}),
     ("nora/app/computer_dispatch.py", {"portal-browser", "graph-reader-pins"}),

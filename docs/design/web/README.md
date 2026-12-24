@@ -36,7 +36,7 @@ what a person does in it is that person's own recorded act. Its look is
 |---|---|
 | **the portal app** | the pages and their layout, running wholly in the browser; it holds no secret, decides no access and talks only to its own origin |
 | **[Nora's API](../api/README.md)** | Nora's side, shared with every other caller: who is asking, every read and every act, and word that something changed ([below](#how-a-request-reaches-nora)) |
-| **the file server** (`deploy/portal/`) | sending the app's files and passing Nora's API on to her [public door](../api/callers.md#two-doors-one-api), so that both are one origin; it keeps other sites from showing a page inside theirs, and lets the portal show the [named apps](apps.md) alone, decides nothing, and writes down nothing of who asked for what |
+| **the file server** (`deploy/portal/`) | sending the app's files and passing Nora's API on to her [public door](../api/callers.md#two-doors-one-api), so that both are one origin; it keeps other sites from showing a page inside theirs, decides nothing, and writes down nothing of who asked for what |
 | **sign-in** | proving which person this is ([sign-in](sign-in.md)) |
 
 ## Places
@@ -47,7 +47,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her tools and her skills |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
-| **each [app](../api/callers.md#apps) that the installation names**, under the name it gives | that app, running [inside the portal](apps.md) |
+| **each [app](../api/callers.md#apps) that the installation names** | no page here: its name in the menu leads straight to it, in a new tab |
 | **You** | your page in two views. The first is a profile of what Nora believes about you: facts by their [attribute](../cognition/claims.md#the-parts-of-a-claim), likes and habits, what is going on with its time, and guesses apart from them all. Each opens to its summary, her own note, how sure she is, the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay), and what you can do about it. The second is yours to control: where she knows you, which is your accounts, and how one more of yours is [linked](../identity/linking.md#in-the-portal) or one is unlinked; how you get in, which is your signed-in devices, your passkeys, your authenticator app and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
 | **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
@@ -276,8 +276,8 @@ requests belong together; she alone decides which trace that is, so no page can 
 - **Pages from code.** A page that rearranges itself cannot be learned, waits on a
   model and costs a call per visit. Composition belongs where the content is new
   each time: her answer.
-- **An app is shown inside, from its own address.** People stay in one place, and enter as who they already are.
-  Its code on the portal's own origin could act as whoever is signed in, so it never runs there.
+- **An app is led to, never framed.** It has a tab of its own, one press from the menu. Inside the portal's page it would
+  need the headers that keep other sites out to let one in, and its keys, sound and whole screen would be on loan.
 - **No server between the browser and Nora.** Everything but fixed legal text is behind sign-in, so
   there is no page to render for strangers, and a middle server would be a second
   place that decides who is asking. The file server only passes on what it is given.
@@ -295,6 +295,5 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [manage](manage.md) | what was given to whom in a unit, how statements are drawn, changed and asked first, what it never shows |
 | [status](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
-| [apps](apps.md) | an app the installation names, on a page inside the portal: what it may do, what may come up there |
 | [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

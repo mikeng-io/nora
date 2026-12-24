@@ -254,13 +254,6 @@ jobs:
           NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
           export NORA_TEST_CHROME
           uv run python -m scripts.pytest_gate tests/integration/test_web_browse_journey.py
-      - name: App inside the portal
-        env:
-          NORA_TEST_CHROME_REQUIRED: '1'
-        run: |
-          NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
-          export NORA_TEST_CHROME
-          uv run python -m scripts.pytest_gate tests/integration/test_app_in_the_portal_browser.py
       - name: Managed portal browser journey
         run: uv run python -m scripts.pytest_gate tests/integration/test_managed_portal_browser.py
       - name: Upload browser journey evidence

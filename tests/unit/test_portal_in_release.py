@@ -248,37 +248,6 @@ def test_an_issuer_on_a_host_of_its_own_is_the_same_but_for_what_the_file_server
     assert apart == beside
 
 
-def _named(client_id: str, host: str) -> str:
-    return (f'[api.apps.{client_id}]\nname = "Example"\nurl = "{host}/enter?from=portal"\n'
-            f'redirect_url = "{host}/enter/back"\n')
-
-
-@DOCKER_CLI
-def test_the_file_server_alone_is_told_which_apps_the_portal_may_frame(host: Host):
-    host.answers = INSTALLED
-    apart = WITH_ISSUER.replace(
-        "[identity.managed]", 'issuer_url = "https://auth.example"\n[identity.managed]')
-    host.configure(apart)
-    without = host.deploy()["services"]
-    host.configure(apart + _named("example-app", "https://app.example:8443")
-                   + _named("example-wiki", "https://Wiki.example"))
-    services = host.deploy()["services"]
-    # An app's sign-in runs in its frame, through the issuer and two pages of the portal.
-    assert services["portal"]["environment"].pop("NORA_APP_FRAMES") == (
-        "'self' https://auth.example https://app.example:8443 https://wiki.example")
-    assert services == without
-
-
-@pytest.mark.parametrize("url", [
-    "https://app.example;script-src *", "https://app.example$HOME", "https://bücher.example",
-    "https://app.example' 'unsafe-inline'", 'https://app.example\\"'])
-def test_an_apps_address_can_add_nothing_to_what_the_portal_allows(url: str):
-    settings = {"api": {"public": {"url": ORIGIN}, "apps": {"example-app": {
-        "url": f"{url}/enter", "redirect_url": "https://app.example/back"}}}}
-    with pytest.raises(ValueError, match="needs addresses a browser can be told to frame"):
-        komodo_deploy.app_frames(settings)
-
-
 @DOCKER_CLI
 def test_a_release_whose_file_server_has_no_way_to_a_separate_issuer_is_refused_before_a_pull(
     host: Host,

@@ -1,17 +1,17 @@
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, CornerDownRight, FileText, Images, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useApps } from "../apps/apps";
 import { startAdding } from "../circle/moment";
 import { askAbout, toTalk } from "../conversation/state";
 import { add } from "../conversation/unsent";
+import { useApps } from "../apps/apps";
 import { t } from "../i18n";
 import { galleryOpen } from "../pictures/data";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Reaching, Spool } from "./icons";
+import { appIcon, openApp } from "./Places";
 import { composing } from "./keys";
-import { appIcon } from "./Places";
 import { matching, useNamed, type Known } from "./records";
 import { ReadNotice } from "../threads/ReadNotice";
 import { useManageNamed, useMe } from "./session";
@@ -116,7 +116,7 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
       ...(galleryOpen ? [{ id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) }] : []),
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "music", name: t("nav.music"), mark: icon(Music2), go: () => void navigate({ to: "/music", viewTransition }) },
-      ...apps.map(({ id, name }) => ({ id: `app ${id}`, name, mark: appIcon, go: () => void navigate({ to: "/apps/$id", params: { id }, viewTransition }) })),
+      ...apps.map(({ name, url }, n) => ({ id: `app-${n}`, name, note: t("nav.newTab"), mark: appIcon, go: () => openApp(url) })),
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
       { id: "you", name: t("nav.you"), mark: icon(UserRound), go: () => void navigate({ to: "/you", viewTransition }) },
       ...(manages ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),

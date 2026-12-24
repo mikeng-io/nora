@@ -31,9 +31,6 @@ def test_the_portal_browser_job_runs_the_named_module_on_pr_heads():
         "uv run python -m scripts.pytest_gate tests/integration/test_managed_portal_browser.py"
     )
     assert "if" not in journey  # a started job always runs the named module
-    app = next(s for s in steps if s.get("name") == "App inside the portal")
-    assert "scripts.pytest_gate tests/integration/test_app_in_the_portal_browser.py" in app["run"]
-    assert app["env"]["NORA_TEST_CHROME_REQUIRED"] == "1" and "if" not in app
     install = next(s for s in steps if "playwright install" in (s.get("run") or ""))
     baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
     images = next(s for s in steps if "scripts.ci_images pull" in (s.get("run") or ""))
@@ -41,7 +38,6 @@ def test_the_portal_browser_job_runs_the_named_module_on_pr_heads():
     assert names.index(baseline["name"]) < names.index(install["name"])
     assert names.index(install["name"]) < names.index(journey["name"])
     assert names.index(images["name"]) < names.index(journey["name"])
-    assert max(map(names.index, (images["name"], install["name"]))) < names.index(app["name"])
     assert "$(cat deploy/postgres/image)" in images["run"]
     assert "docker compose -f deploy/ory/compose.yaml pull" in images["run"]
     mirror = next(s for s in steps if s.get("uses") == "./.github/actions/setup-ci-images")
