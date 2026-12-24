@@ -22,6 +22,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.memory.domain import graph
+from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.matters import MatterSort
 
 TABLES = {"registry": REGISTRY, "entity": ENTITY, "claim": CLAIM,
@@ -32,6 +33,7 @@ TABLES = {"registry": REGISTRY, "entity": ENTITY, "claim": CLAIM,
 #: value set and are not listed.
 CHECK_LITERALS: dict[str, object] = {
     "ck_claim_sort": MatterSort,
+    "ck_claim_part_of_day": PartOfDay,
     "ck_registry_kind": graph.Kind,
     "ck_registry_state": graph.RegistryState,
     "ck_entity_basis": graph.EntityBasis,
@@ -70,7 +72,7 @@ _LITERAL_SETS = {
         graph.AchieveEnding, graph.MaintainEnding, graph.DeliveryMode,
         graph.RegistryState, graph.EntityState, graph.ClaimState,
         graph.IntentionState, graph.EdgeState, graph.EdgeType,
-        graph.EdgeFamily, SourceKind, MatterSort,
+        graph.EdgeFamily, SourceKind, MatterSort, PartOfDay,
     )
 }
 _IN = re.compile(r"\bIN\s*\(([^)]*)\)")

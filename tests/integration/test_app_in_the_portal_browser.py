@@ -45,7 +45,7 @@ from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
-from nora.testing.sign_in_codes import FakeSignInCodes
+from nora.testing.sign_in_codes import FakeSignInCodes, every_platform_well
 from nora.testing.statement_record import FakeStatementRecord
 from scripts.ci_images import image_for_ci
 from scripts.komodo_deploy import Issuer, app_frames
@@ -204,14 +204,15 @@ async def _site(built: Path) -> AsyncIterator[Site]:
                     statements=statements, fresh_proof_seconds=300),
                 proofs=OwnProofs(
                     bindings=bindings, proofs=FakeProofAuthority(), statements=statements,
-                    sessions=sessions, portal_origin=portal, code_platforms=("signal",),
+                    sessions=sessions, portal_origin=portal,
                     fresh_proof=FreshProof(
                         bindings=bindings, sessions=sessions, statements=statements,
                         window=timedelta(minutes=5), codes=True)),
                 metrics=Metrics(), bindings=bindings, sessions=sessions, portal_origin=portal,
                 sign_in=CodeSignIn(
                     codes=codes, opener=FakeSessionOpener(sessions, lifespan=timedelta(hours=1)),
-                    account_sessions=AccountSessions(bindings, registry), max_in_flight=4),
+                    account_sessions=AccountSessions(bindings, registry), max_in_flight=4,
+                    platforms=("signal",), well=every_platform_well),
                 issuer=asked, apps=apps, issuer_url=issuer, resource_url=portal,
                 fresh_proof_seconds=300, statements=statements)
             runners = [await serve(door, door_port),
