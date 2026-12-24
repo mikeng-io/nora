@@ -16,7 +16,8 @@ addEventListener("fetch", (e) => {
   const { origin, pathname } = new URL(e.request.url);
   if (e.request.method !== "GET" || origin !== location.origin) return;
   // What the API gives to be opened and what the issuer answers are no pages of the app, and the way back from a platform's sign-in holds its answer, so none passes through here.
-  if (e.request.mode === "navigate") /^\/(v1|oauth2|self-service)\//.test(pathname) || e.respondWith(page(e.request));
+  // Nor does the step that hands somebody on to an app: it runs in that app's frame, and only the server says that it may be framed.
+  if (e.request.mode === "navigate") /^\/(v1|oauth2|self-service|sign-in\/issuer)\//.test(pathname) || e.respondWith(page(e.request));
   else if (pathname.startsWith("/assets/")) e.respondWith(kept(e.request));
 });
 

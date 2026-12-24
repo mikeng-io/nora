@@ -57,7 +57,7 @@ from tests.integration.test_web_browse_journey import _chromium
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
-PHONE = Identifier("signal", "phone", "+15550101111")
+PHONE = Identifier("signal", "phone", "+12015550111")
 WAIT = 20
 
 
