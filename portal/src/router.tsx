@@ -1,7 +1,6 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect } from "@tanstack/react-router";
 import { sampled } from "./api/demo";
 import { CirclePage } from "./circle/CirclePage";
-import { GamePage } from "./game/GamePage";
 import { Approve } from "./gate/Approve";
 import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
@@ -154,7 +153,6 @@ const pictures = createRoute({
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, loader: toNora, component: NoraPage });
 const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loaderDeps: ({ search: { unit } }) => ({ unit }), loader: ({ deps }) => { toMusic(deps.unit); return MusicPage.preload?.(); }, component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
-const game = createRoute({ getParentRoute: () => frame, path: "/game", staticData: { called: "nav.game" }, component: GamePage });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
@@ -240,7 +238,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, game, documents, document_, file, sent, you, settings, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({

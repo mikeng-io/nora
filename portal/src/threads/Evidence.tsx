@@ -1,26 +1,28 @@
 // Where something comes from, to be read as it was seen: what somebody said, what they sent, and what Nora made of it.
 import { useQuery } from "@tanstack/react-query";
-import { Image, Link2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
-import { addresses } from "../conversation/lines";
 import { Brand } from "../gate/Brand";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
 import { useRoomName } from "../shell/rooms";
 import { age, calendarDay, clock, hourMinute } from "../time";
 import type { Noted } from "./called";
+import { Linked } from "./Linked";
 import { Note } from "./Note";
+import { Sent, type SentWith } from "./sent";
 
 export type Seen = {
   id: string;
-  /** In somebody's own words, something they sent, or one plain sentence. */
-  as: "said" | "sent" | "told";
+  /** In somebody's own words or something they sent, or one plain sentence. */
+  as: "said" | "told";
   /** Whose it is; `nora` for what she said or made of it herself, and null for somebody she cannot name. */
   by: Schemas["PersonRef"] | "nora" | null;
   text: string | null;
+  /** What came with it. */
+  sent?: readonly SentWith[] | undefined;
   at: string | null;
   room?: Schemas["RoomRef"] | null;
   /** The note behind a sentence of hers that is called by its name. */
@@ -39,8 +41,8 @@ const together = (a: Seen, b: Seen) =>
 /** The newest first, or as it was `talked`, a few of them until all are asked for. What one person said in a row stands together, and in a talk, whose day stands above it, with the hour alone. `open` leads from each to its own place, and then its thread in the picture ends at it. */
 export function Evidence({ seen, talked = false, few = FEW, open, children }: { seen: Seen[]; talked?: boolean; few?: number; open?: (id: string) => void; /** What is said once everything is shown. */ children?: ReactNode }) {
   const [all, setAll] = useState(false);
-  // One without words that is no picture would be an empty row.
-  const rows = seen.filter((s) => s.text || s.as === "sent").sort((a, b) => (talked ? ms(a) - ms(b) : ms(b) - ms(a)) || 0);
+  // One without words that nothing came with would be an empty row.
+  const rows = seen.filter((s) => s.text || s.sent?.length).sort((a, b) => (talked ? ms(a) - ms(b) : ms(b) - ms(a)) || 0);
   const groups: Seen[][] = [];
   for (const s of all ? rows : rows.slice(0, few)) {
     const last = groups.at(-1);
@@ -65,7 +67,7 @@ function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: 
           <p className="from small soft">
             <b>{by === "nora" ? "Nora" : by ? names([by]) : t("graph.somebody")}</b>
             {room && <Where room={room} />}
-            {at && <span>{talked ? hourMinute(Date.parse(at)) : clock(at)}</span>}
+            {at && <time dateTime={at}>{talked ? hourMinute(Date.parse(at)) : clock(at)}</time>}
           </p>
         )}
         {group.map((s) => <Piece key={s.id} seen={s} open={open} />)}
@@ -77,20 +79,19 @@ function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: 
 function Where({ room }: { room: Schemas["RoomRef"] }) {
   const roomName = useRoomName();
   const platform = useQuery(q.rooms).data?.payload?.items.find((r) => r.id === room.id)?.platform;
-  return <span className="in-room">{platform && <Brand of={platform} />}{roomName(room)}</span>;
+  return <span className="in-room" title={roomName(room)}>{platform && <Brand of={platform} />}<span>{roomName(room)}</span></span>;
 }
 
 function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | undefined }) {
-  const words = s.as === "said" ? <Linked text={s.text!} plain={!!open} />
-    : s.as === "sent" ? <span className="sent"><Image className="i" aria-hidden="true" /><span>{s.text ?? t("seen.picture")}</span></span>
-    : <span className={s.gone ? "gone" : undefined}>{s.text}</span>;
+  const words = s.as === "said" ? s.text && <Linked text={s.text} plain={!!open} /> : <span className={s.gone ? "gone" : undefined}>{s.text}</span>;
+  const things = !!s.sent?.length && <Sent things={s.sent} />;
   const below = s.as === "told" && (s.below ?? (s.at && (s.guess ? age(s.at) : clock(s.at))));
   const tags = (s.guess || s.disputed) && <>{s.guess && <span className="tag">{t("tag.guess")}</span>}{s.disputed && <span className="tag">{t("tag.disputed")}</span>}</>;
   return (
     <div className="piece">
       {open && <i className="gpin" data-pin={s.id} />}
-      {open ? <button className="bub" onClick={() => open(s.id)}><span className="cutoff">{words}</span></button>
-        : s.as === "told" ? <p className="bub">{words}</p> : <Long>{words}</Long>}
+      {open ? <button className="bub" data-sent={!words || undefined} onClick={() => open(s.id)}>{words && <span className="cutoff">{words}</span>}{things}</button>
+        : s.as === "told" ? <p className="bub">{words}</p> : <Long things={things}>{words}</Long>}
       {(below || tags) && <p className="small soft">{tags}{below && <span>{below}</span>}</p>}
       {!open && s.note && s.text && <Note note={s.note} name={s.text} folded />}
     </div>
@@ -98,29 +99,23 @@ function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | u
 }
 
 /** Words in full up to a few lines; whether there are more can only be told once they are laid out. */
-function Long({ children }: { children: ReactNode }) {
+function Long({ children, things }: { children: ReactNode; things: ReactNode }) {
   const box = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false), [cut, setCut] = useState(false);
   useLayoutEffect(() => {
     if (open) return;
-    const el = box.current!, look = () => setCut(el.scrollHeight > el.clientHeight + 1), seen = new ResizeObserver(look);
+    const el = box.current;
+    if (!el) return;
+    const look = () => setCut(el.scrollHeight > el.clientHeight + 1), seen = new ResizeObserver(look);
     look();
     seen.observe(el);
     return () => seen.disconnect();
   }, [open, children]);
   return (
-    <div className="bub">
-      <span ref={box} className={open ? undefined : "cutoff"}>{children}</span>
+    <div className="bub" data-sent={!children || undefined}>
+      {children && <span ref={box} className={open ? undefined : "cutoff"}>{children}</span>}
       {(cut || open) && <button className="more-of" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "seen.less" : "seen.more")}</button>}
+      {things}
     </div>
   );
-}
-
-/** What was said, with each web address in it as the site it leads to. `plain` where the words are a button themselves. */
-function Linked({ text, plain }: { text: string; plain: boolean }) {
-  return addresses(text).map((part, i) => {
-    if (!part.address) return part.text;
-    const site = <><Link2 className="i" aria-hidden="true" />{new URL(part.text).hostname.replace(/^www\./, "")}</>;
-    return plain ? <span key={i} className="site">{site}</span> : <a key={i} className="site" href={part.text} title={part.text} target="_blank" rel="noreferrer noopener">{site}</a>;
-  });
 }

@@ -249,9 +249,12 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
     end = read._time.seed_end
     ceiling = read._time.event_ceiling
     joined, held = place_at(table, ceiling) if kind == "presence_derived_places" else (table, {})
+    # A plan is found from when it was told, not only once its day has come.
+    begins = sa.func.least(c.valid_from, event) if kind == "claim" else held.get(
+        "valid_from", c.valid_from)
     statement = sa.select(key).where(
         c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None),
-        sa.func.coalesce(held.get("valid_from", c.valid_from), lower) <= end,
+        sa.func.coalesce(begins, lower) <= end,
         sa.func.coalesce(held.get("valid_to", c.valid_to), upper) >= start,
     )
     if joined is not table:

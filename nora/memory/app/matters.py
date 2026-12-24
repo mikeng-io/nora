@@ -20,7 +20,7 @@ log = logging.getLogger("nora.memory.matters")
 # ponytail: a unit with more open matters is asked about in pieces, in the order they end, so two
 # that are one but far apart in that order are found only by a later run.
 BATCH = 200
-SAID_CHARS = 300
+SAID_CHARS = 500
 
 INSTRUCTION = """\
 Each note is one open matter an assistant holds for the same people, with its day where it has \
@@ -29,8 +29,13 @@ or are only a part of another one: the list of who comes to a dinner, the questi
 it, the draft of a release that is another note.
 
 Name each group of notes that are one matter:
-- main: the note that tells what the matter as a whole is.
+- main: the note that tells what the matter as a whole is. One that has parts already is always \
+the main one.
 - parts: the notes that are the same matter again, or that only make sense as a part of it.
+
+A question about a matter is a part of it, however small: what to eat there, how to get there, who \
+goes along, or whether something that was shared is meant for it. It need not call the matter by \
+its name: the day of it, or the people who meet for it, is enough where only one matter fits.
 
 Two events are two matters, even of the same people in the same week. Notes that only share a \
 place, a subject or a person are not one matter. When you are unsure, leave them apart.
@@ -51,6 +56,8 @@ class MatterToJoin:
     rooms: frozenset[str]
     #: Those of its rooms that are direct ones.
     direct: frozenset[str] = frozenset()
+    #: How many hang under it already.
+    parts: int = 0
 
     @property
     def name(self) -> str:
@@ -94,6 +101,7 @@ def render_matters_to_join(batch: Sequence[MatterToJoin], zone: tzinfo) -> str:
             ("n", str(n)), ("sort", one.sort or ""), ("title", one.title or ""),
             ("until", f"{one.valid_to.astimezone(zone):%Y-%m-%d %a}" if one.valid_to else ""),
             ("people", " ".join(str(n) for n in sorted(numbers[p] for p in one.people))),
+            ("parts", str(one.parts) if one.parts else ""),
         )
 
     return assemble([ContextBlock(
@@ -107,7 +115,8 @@ def render_matters_to_join(batch: Sequence[MatterToJoin], zone: tzinfo) -> str:
 def groups_of(
     unit: str, batch: Sequence[MatterToJoin], said: Sequence[Mapping[str, object]],
 ) -> list[Joined]:
-    """The groups an answer names, one step deep: a matter is a part once and never also a main."""
+    """The groups an answer names, one step deep: a matter is a part once and never also a main,
+    and one that has parts never becomes one."""
     taken: set[int] = set()
     found = []
     for group in said:
@@ -118,9 +127,11 @@ def groups_of(
                  if type(n) is int and 1 <= n <= len(batch) and n not in taken]
         if len(named) < 2 or named[0] != main:
             continue
+        named.sort(key=lambda n: not batch[n - 1].parts)  # stable: else the main one stays first
         whole = batch[named[0] - 1]
         # What was said in a direct room never holds what others can see.
-        under = [n for n in named[1:] if whole.direct <= batch[n - 1].rooms]
+        under = [n for n in named[1:]
+                 if whole.direct <= batch[n - 1].rooms and not batch[n - 1].parts]
         if under:
             taken.update((named[0], *under))
             found.append(Joined(unit, whole, tuple(batch[n - 1] for n in under)))

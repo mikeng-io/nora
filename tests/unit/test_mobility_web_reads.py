@@ -39,6 +39,7 @@ class _Connection:
 class _Engine:
     def __init__(self, results: list[_Result]) -> None:
         self.connection = _Connection(results)
+        self.sync_engine = self
 
     def execution_options(self, **_: object) -> _Engine:
         return self

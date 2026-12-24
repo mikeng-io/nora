@@ -388,3 +388,17 @@ def test_a_sighting_its_person_told_reads_like_any_other() -> None:
         _claim(replace(sighting, reasoning=how), NOW) for how in ("told", "abduced"))
     assert told == recognised
     assert "reported" in _claim(CLAIM, NOW)
+
+
+@pytest.mark.parametrize(("begins", "ends", "part", "said"), [
+    ("2026-11-05T00:00+08:00", "2026-11-05T23:59:59+08:00", "evening",
+     "Valid on Thu 2026-11-05, evening, no hour said."),
+    ("2026-11-05T19:30+08:00", "2026-11-05T23:59:59+08:00", None, "Valid from 2026-11-05T11:30"),
+    ("2026-11-05T00:00+08:00", "2026-11-07T23:59:59+08:00", None, "no hour said, until "),
+    (None, "2026-11-05T23:59:59+08:00", None, "Valid until "),
+])
+def test_a_situation_is_told_with_the_day_it_is_on(begins, ends, part, said):
+    begins = datetime.fromisoformat(begins) if begins else None
+    row = replace(CLAIM, part="situation", valid_from=begins, part_of_day=part,
+                  valid_to=datetime.fromisoformat(ends))
+    assert said in _claim(row, NOW), _claim(row, NOW)

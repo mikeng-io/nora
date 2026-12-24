@@ -23,10 +23,12 @@ from nora.domain.api import (
 from nora.domain.managed_ports import BindingStore
 from nora.memory.adapters.api import (
     ClaimListParams,
+    SentWith,
     _map_page_read,
     _viewer_id,
     person_ref,
     room_ref,
+    sent_with,
 )
 from nora.memory.adapters.offers_api import OfferItem, offer_item
 from nora.memory.app.api_reads import (
@@ -64,7 +66,8 @@ THREADS_DESCRIPTION = (
     "The matters going on in a unit, as the signed-in person may see them, in the order they "
     "are owed. With `since` or `until`, only the open threads whose `event` lies in that span, "
     "in the order the events begin: `since` as now is what is coming. A thread without an "
-    "event, or whose event has no time, is not among them."
+    "event, or whose event has no time, is not among them. A plan's event is its own day, unless a "
+    "step of it holds one."
 )
 
 
@@ -108,6 +111,8 @@ class ThreadRow(BaseModel):
     reasoning: str | None = None
     state: ClaimState | None = None
     items_since: int | None = None
+    attached: list[SentWith] = Field(default=[], description=(
+        "What a message was sent with, or what a `media` row is."))
 
 
 class ThreadNext(BaseModel):
@@ -170,7 +175,8 @@ class ThreadPlace(BaseModel):
 
 class ThreadEvent(BaseModel):
     """When and where it takes place, only as Nora was told: what nobody said is null. It has
-    `since`, or `date` when no hour is known, or neither when only the place is."""
+    `since`, or `date` when no hour is known, or neither when only the place is. `until` beside
+    `date` is the end of the last of several days."""
 
     since: datetime | None = Field(None, description="When it begins.")
     until: datetime | None = Field(None, description="When it ends; null when nobody said.")
@@ -239,7 +245,7 @@ def _row(row: ShownRow) -> ThreadRow:
         id=row.id, text=row.text, title=row.title, summary=row.summary, at=row.at,
         by=person_ref(row.by) if row.by else None, form=row.form, by_nora=row.by_nora,
         room=room_ref(row.room), part=row.part, reasoning=row.reasoning, state=row.state,
-        items_since=row.items_since,
+        items_since=row.items_since, attached=sent_with(row.attached),
     )
 
 

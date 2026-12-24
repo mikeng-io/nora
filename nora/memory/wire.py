@@ -114,6 +114,8 @@ from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.app.matters import find_joins as find_joins
 from nora.memory.app.matters import render_joins as render_joins
+from nora.memory.app.plan_days import find_days as find_days
+from nora.memory.app.plan_days import render_days as render_days
 from nora.memory.app.read_turns import ReadTurns as ReadTurns
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.app.reviser import render_revision as render_revision

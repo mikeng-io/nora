@@ -26,6 +26,7 @@ from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
     message_facts,
+    message_media,
     note_ids,
     open_rows_range,
     window_rows,
@@ -70,6 +71,7 @@ from nora.memory.domain.query_engine import (
     GraphReadTime,
     GraphRow,
     GraphStop,
+    MessageMedia,
     ReadProjection,
     SkillAccount,
 )
@@ -249,7 +251,7 @@ class _MemberSession(SqlGraphRead):
     ) -> GraphReadResult[GraphRow]:
         """The unit's open intentions and open situations the member may see, with content; with
         `room`, a room key, only those from that shared room, and `with_event`, only those that
-        hold an event."""
+        say when they take place."""
         cap = self._budget.candidates
         refs = stored_room_refs(self.scope) if room is None else (
             room_refs(self.scope, room) if room in self.scope.rooms else ())
@@ -449,6 +451,19 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", tuple((key, *fact) for key, fact in facts.items()))
 
+    async def message_media(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[MessageMedia]:
+        """The pictures and films the messages of admitted rows carried, none admitted yet."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                found = await message_media(self._conn, self._unit, native_ids)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", found)
+
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         """Each visible id with the id of the row it is told as: its own, or the one row it only
         holds. One that says nothing is missing."""
@@ -574,6 +589,11 @@ class SqlMemberRead:
         self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[tuple[int, bool, bool, str | None]]:
         return await self._session.holding_messages(native_ids)
+
+    async def message_media(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[MessageMedia]:
+        return await self._session.message_media(native_ids)
 
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         return await self._session.told_as(graph_ids)

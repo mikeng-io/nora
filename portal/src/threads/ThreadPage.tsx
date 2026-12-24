@@ -262,8 +262,8 @@ function PartNote({ part }: { part: Part }) {
 const hers = (row: ThreadRow) => !!row.part || row.form === "intention";
 const rowName = (row: ThreadRow) => (hers(row) ? called(row) : row.text);
 function seenOf(row: ThreadRow): Seen {
-  const { id, at, text, by, room } = row;
-  if (!hers(row)) return { id, at, text, room: room ?? null, by: row.by_nora ? "nora" : by ?? null, as: row.form === "media" ? "sent" : "said" };
+  const { id, at, text, by, room, attached } = row;
+  if (!hers(row)) return { id, at, text: row.form === "media" ? null : text, sent: attached, room: room ?? null, by: row.by_nora ? "nora" : by ?? null, as: "said" };
   const guess = row.part === "guess" || row.reasoning === "abduced", since = row.items_since ? tn("thread.newSince", row.items_since) : null;
   return {
     id, at, text: rowName(row), by: "nora", as: "told", note: row, guess, gone: row.state === "retired", disputed: row.state === "disputed",

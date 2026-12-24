@@ -25,7 +25,7 @@ async function show({ Panel, TimeBar, CityMap, useSignalRead, session, moment, n
   client = newCache();
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
 }
-const words = () => box.querySelector(".panel")!.textContent!;
+const words = () => box.querySelector(".panel")!.textContent!.replace(/\u200c/g, "");
 const says = (what: string) => vi.waitFor(() => act(async () => expect(words()).toContain(what)), 5_000);
 const button = (name: string) => [...box.querySelectorAll<HTMLButtonElement>(":is(.panel, .time, .mtop) button")].find((b) => b.textContent!.includes(name) || b.ariaLabel === name)!;
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });

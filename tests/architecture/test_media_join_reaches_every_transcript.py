@@ -157,6 +157,9 @@ _NOT_A_RAW_READER = {
         "matches a visible message against an exact condition and passes its witness to the "
         "intention lifecycle; renders no transcript"
     ),
+    "nora/memory/adapters/query_engine_told.py": (
+        "asks whether a stored message holds words beside its markers; no word of it leaves"
+    ),
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),

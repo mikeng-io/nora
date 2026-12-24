@@ -11,6 +11,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
+from nora.memory.adapters.query_engine_matches import exact_matches
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from tests.fixtures.graph_query_measurements import _statement_count
@@ -101,6 +102,16 @@ async def test_vector_window_precedes_count_and_global_shortlist(
     assert set(result.ids) <= {"inside", "inside-b", "inside-c", "inside-d"}
     assert result.outside_window
     assert any("ann_vector_candidates" in sql for sql, _ in statements) == approximate
+
+
+async def test_a_plan_is_found_from_when_it_was_told_and_not_only_once_its_day_has_come(scenario):
+    for key, told in (("dinner", RECENT), ("long-told", OLDER)):
+        await scenario.claim(key, part="situation", sort="plan", identities=[PERSON],
+                             asserted_at=told, valid_from=LATER, valid_to=LATER)
+    window = GraphReadTime(AT, seed_window=SeedWindow(RECENT, AT))
+    async with _engine(scenario).open_audience(READ, frozenset(), window, BUDGET) as read:
+        rows, *_ = await exact_matches(read, RetrievalAnchors(person_ids=(PERSON,)), 9)
+    assert {row.graph_id for row in rows} == {"dinner", "long-told"}
 
 
 @pytest.mark.parametrize("unscoped", (False, True), ids=("audience", "unscoped"))

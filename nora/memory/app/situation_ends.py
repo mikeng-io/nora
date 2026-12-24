@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
@@ -23,6 +23,16 @@ from nora.memory.domain.situation_ends import (
 log = logging.getLogger("nora.memory.situation_ends")
 
 BATCH = 10
+
+
+class _Read(Protocol):
+    @property
+    def unit(self) -> str: ...
+    @property
+    def audience(self) -> tuple[object, ...]: ...
+
+
+_Held = TypeVar("_Held", bound=_Read)
 
 INSTRUCTION = """\
 Each note is one situation an assistant recorded about people, a group, a project or a thing, with \
@@ -70,12 +80,45 @@ class EndsFound:
     stopped: bool = False
 
 
-def batches(held: Iterable[OpenSituation]) -> list[tuple[OpenSituation, ...]]:
-    together: dict[tuple[object, ...], list[OpenSituation]] = {}
+def batches(held: Iterable[_Held]) -> list[tuple[_Held, ...]]:
+    together: dict[tuple[object, ...], list[_Held]] = {}
     for one in held:
         together.setdefault((one.unit, *one.audience), []).append(one)
     return [tuple(group[i:i + BATCH]) for group in together.values()
             for i in range(0, len(group), BATCH)]
+
+
+class Asking(Protocol):
+    calls: int
+    failed_calls: int
+    stopped: bool
+
+
+async def readings(
+    held: Iterable[_Held], asked: Asked, instruction: str,
+    render: Callable[[Sequence[_Held]], str], found: Asking, *, key: str, per_minute: float,
+    sleep: Callable[[float], Awaitable[None]],
+) -> AsyncIterator[tuple[_Held, Mapping[str, object] | None]]:
+    """Each note with what the model says of it, None where it says nothing. Only notes with the
+    same readers are asked about together, and too many failed calls in a row end the asking."""
+    in_a_row = 0
+    for batch in batches(held):
+        entries: dict[int, dict] = {}
+        if not found.stopped:
+            if found.calls:
+                await sleep(60.0 / per_minute)
+            found.calls += 1
+            try:
+                answer = await asked.complete(system=instruction, prompt=render(batch))
+                entries = answer_entries(answer, len(batch), key=key) or {}
+                in_a_row = 0
+            except Exception as exc:  # noqa: BLE001 — nothing was written, and a later call may go
+                log.warning("situations: a call failed, error=%s", type(exc).__name__)
+                found.failed_calls += 1
+                in_a_row += 1
+                found.stopped = in_a_row == FAILED_IN_A_ROW
+        for n, one in enumerate(batch, 1):
+            yield one, entries.get(n)
 
 
 def render_situations_to_end(batch: Sequence[OpenSituation], zone: tzinfo) -> str:
@@ -96,31 +139,15 @@ async def find_ends(
     """Read each and say which are over. It writes nothing."""
     held, hung = await situations.without_end(now - CLEARLY_PAST, limit)
     found = EndsFound(len(held), hung)
-    in_a_row = 0
-    for batch in batches(held):
-        if found.stopped:
-            found.kept["not answered"] += len(batch)
-            continue
-        if found.calls:
-            await sleep(60.0 / per_minute)
-        found.calls += 1
-        try:
-            answer = await asked.complete(
-                system=INSTRUCTION, prompt=render_situations_to_end(batch, zone))
-            entries = answer_entries(answer, len(batch), key="notes") or {}
-            in_a_row = 0
-        except Exception as exc:  # noqa: BLE001 — nothing was written, and a later call may go
-            log.warning("situation ends: a call failed, error=%s", type(exc).__name__)
-            found.failed_calls += 1
-            in_a_row += 1
-            entries = {}
-            found.stopped = in_a_row == FAILED_IN_A_ROW
-        for n, one in enumerate(batch, 1):
-            end = end_of(one, entries.get(n), now, zone)
-            if isinstance(end, SituationEnd):
-                found.ends.append(end)
-            else:
-                found.kept[end] += 1
+    async for one, said in readings(
+        held, asked, INSTRUCTION, lambda batch: render_situations_to_end(batch, zone), found,
+        key="notes", per_minute=per_minute, sleep=sleep,
+    ):
+        end = end_of(one, said, now, zone)
+        if isinstance(end, SituationEnd):
+            found.ends.append(end)
+        else:
+            found.kept[end] += 1
     return found, held
 
 

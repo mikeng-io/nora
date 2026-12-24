@@ -94,7 +94,7 @@ export function CityMap() {
     <div className="map" ref={root} data-live={v.live && !down} data-adding={!!pin || undefined}>
       <div className="ground" ref={floor} />
       {/* The words beside it say that it is still to come, or that it cannot be read. */}
-      {isPending && <Waiting like="map" many={7} />}
+      {isPending && <Waiting like="map" />}
       {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
       {!failed && <Marks week={week} together={together} adding={pin} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}

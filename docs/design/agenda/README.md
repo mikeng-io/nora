@@ -137,6 +137,8 @@ the part of it; and where: one place, or several while the choice is open.
 
 - **What she was not told stays unknown.** A day gets no hour, a beginning no end and a
   dinner no place until someone says so. Code never reads any of it out of a sentence.
+- **Before Nora has a part in it**, only the plan is there, and [its own span](../cognition/claims.md#situations)
+  says the day. Once an intention that rests on the plan holds the event, the event is what is told.
 - **Nora writes it with the intention**, when she opens or revises it, and cites who told
   her. A revision that says nothing of the event keeps it. The earlier revision keeps what
   it said.

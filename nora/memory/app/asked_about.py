@@ -124,9 +124,9 @@ class AskedAboutRows:
 
 
 def _said(row: ShownHolding) -> str | None:
-    """A row's own words, never those of a message it is only about."""
+    """A row's own words, as Nora keeps them; never those of a message it is only about."""
     own = row.kind in ("claim", "intention") or row.form in _WORDED_FORMS
-    return row.text if own else None
+    return (row.kept or row.text) if own else None
 
 
 def _askable(row: ShownHolding) -> bool:

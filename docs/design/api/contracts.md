@@ -107,7 +107,8 @@ document](conventions.md#versions) holds each one's shape.
   answers, is left out; a removal stays, so that a reader knows words it holds are gone. The
   words of a row about messages, such as a conversation, a reaction or an edit, are read from
   those messages under the same rule, and a conversation carries the title of the newest live
-  claim about it that the reader may see. What is stored, and what Nora herself reads, is the
+  claim about it that the reader may see. What a message was sent with is told beside its words,
+  by its kind and what it shows, never by the marker Nora reads it by. What is stored, and what Nora herself reads, is the
   same as before.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.

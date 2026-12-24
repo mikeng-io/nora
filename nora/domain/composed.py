@@ -33,6 +33,7 @@ COMPOSERS = frozenset(
         "nora.memory.adapters.review_blocks:review_block",
         "nora.memory.app.reviser:render_claims_to_revise",
         "nora.memory.app.situation_ends:render_situations_to_end",
+        "nora.memory.app.plan_days:render_plans_to_date",
         "nora.memory.app.matters:render_matters_to_join",
         "nora.domain.summons:_social_post",
         "nora.language.web_browse_render:render_retrieval",

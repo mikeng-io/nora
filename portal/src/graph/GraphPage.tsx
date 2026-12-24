@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Film, List, Maximize, X } from "lucide-react";
-import { Button } from "glisse";
+import { Button, Spinner } from "glisse";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { HoldingKind } from "../api/holdings";
 import { inLanguage, t } from "../i18n";
@@ -250,7 +250,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
 /** Until the first of it is there: that it is on its way, and how much of it came. */
 function Coming() {
   const many = coming.use();
-  return <p className="gcoming"><span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;
+  return <p className="gcoming"><Spinner size="sm" aria-hidden="true" /> <span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;
 }
 
 /** What each part of the page wants done whenever the picture was drawn, one for each part. */

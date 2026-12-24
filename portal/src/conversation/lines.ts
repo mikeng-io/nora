@@ -47,3 +47,18 @@ export function addresses(text: string): { text: string; address?: true }[] {
   if (from < text.length) all.push({ text: text.slice(from) });
   return all;
 }
+
+/** An id that only the site can read: letters and digits mixed in one long word, or capitals strewn over it. */
+const coded = (word: string) => /^\S{6,}$/.test(word) && ((/\d/.test(word) && /\p{L}/u.test(word)) || /\p{Ll}\p{Lu}.*\p{Ll}\p{Lu}/u.test(word));
+/** The site an address leads to, and the last of its path that reads as words. */
+export function placeOf(address: string): { site: string; page: string | null } {
+  const { hostname, pathname } = new URL(address);
+  const read = (part: string) => { try { return decodeURIComponent(part); } catch { return ""; } };
+  const pages = pathname.split("/").map((part) => read(part).replace(/\.\w{2,5}$/, "").replace(/[-_+\s]+/g, " ").trim());
+  return { site: hostname.replace(/^www\./, ""), page: pages.findLast((page) => /\p{L}{3}/u.test(page) && !coded(page)) ?? null };
+}
+/** Words with each web address in them told by its site and page, where they stand too small for a link. */
+export const shortly = (text: string): string =>
+  addresses(text).map((part) => { if (!part.address) return part.text; const { site, page } = placeOf(part.text); return page ? `${site} · ${page}` : site; }).join("");
+/** Whether nothing was said but a web address. */
+export const onlyLink = (text: string): boolean => addresses(text).every((part) => part.address || !part.text.trim());

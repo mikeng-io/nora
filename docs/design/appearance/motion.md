@@ -39,7 +39,8 @@ links:
   back, a length of time is pulled between two knots, a tool on her thread swings, a
   figure rolls to its value, a document grows out of its sheet. An answer ends when
   the hand leaves or within a second, and nothing waits for it.
-- No shimmer skeletons: a static fill sized to the content, cross-faded out.
+- **What is still read has its shape at once:** a skeleton as high as what takes its place, or a turning
+  mark where nobody knows the shape, as on a map. Both are ready-made parts, and one component places them.
 
 ## Stage: the world moves, Nora lives
 

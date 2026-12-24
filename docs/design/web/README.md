@@ -47,7 +47,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her tools and her skills |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
-| **Game** | the way to the [apps](../api/callers.md#apps) that this installation names, each by its name, and what they are told of whoever goes. It leads there in the same tab, and is only there where the installation names one |
+| **each [app](../api/callers.md#apps) that the installation names** | no page here: its name in the menu leads straight to it, in a new tab |
 | **You** | your page in two views. The first is a profile of what Nora believes about you: facts by their [attribute](../cognition/claims.md#the-parts-of-a-claim), likes and habits, what is going on with its time, and guesses apart from them all. Each opens to its summary, her own note, how sure she is, the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay), and what you can do about it. The second is yours to control: where she knows you, which is your accounts, and how one more of yours is [linked](../identity/linking.md#in-the-portal) or one is unlinked; how you get in, which is your signed-in devices, your passkeys, your authenticator app and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
 | **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
@@ -96,8 +96,8 @@ the same presentations.
 
 - **The menu** names every place the person may go to, and which of their groups is shown. A group
   chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
-  are here. Manage is left out only once Nora has answered that they look after nothing, and Game is there only
-  once she has named an app.
+  are here. Manage is left out only once Nora has answered that they look after nothing, and an app is there only
+  once she has named it.
 - **Go to** finds a page, a person, a thread, a place, a room or a document by its name, and of people
   only those whom this person sees elsewhere too, each once. It sends nothing: words that match
   nothing can be put into the message to Nora, which its writer sends.
@@ -251,8 +251,7 @@ what to leave out, so a later version of it could send more.
 Of each **page visit** the portal tells Nora afterwards how long the page took and what it asked for. It is told
 and let in like a page fault, in patterns, routes, numbers and ids made up for the visit, and is a part of her
 [traces](../obs/README.md#what-a-trace-carries) only where that is switched on. The page marks which of its
-requests belong together; she alone decides which trace that is, so no page can join another. It loads no
-tracing package, and what is asked for after the page came to rest is not followed.
+requests belong together; she alone decides which trace that is, so no page can join another. It loads no tracing package, and what is asked for after the page came to rest is not followed.
 
 ## Invariants
 
@@ -277,8 +276,8 @@ tracing package, and what is asked for after the page came to rest is not follow
 - **Pages from code.** A page that rearranges itself cannot be learned, waits on a
   model and costs a call per visit. Composition belongs where the content is new
   each time: her answer.
-- **An app is led to, never framed.** Inside the portal's page it would need the headers that keep other
-  sites out to let one in, and its keys, its sound and its whole screen would be on loan.
+- **An app is led to, never framed.** It has a tab of its own, one press from the menu. Inside the portal's page it would
+  need the headers that keep other sites out to let one in, and its keys, sound and whole screen would be on loan.
 - **No server between the browser and Nora.** Everything but fixed legal text is behind sign-in, so
   there is no page to render for strangers, and a middle server would be a second
   place that decides who is asking. The file server only passes on what it is given.

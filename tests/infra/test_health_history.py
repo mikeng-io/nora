@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
 from nora.domain.source_health import STATUS_SCOPE, HealthTrack, PartNow, RecordedPart, Stretch
+from nora.infra.sql import health_history
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import HISTORY_MS, LOOK_BACK_MS, SqlHealthHistory
 from nora.infra.sql.item_retention import prune_sources
@@ -428,3 +429,22 @@ async def test_a_reading_that_cannot_be_written_is_logged_without_its_detail(
             await conn.execute(sa.text("ALTER TABLE source_health DROP CONSTRAINT refuse"))
     said = "\n".join(caplog.handler.format(line) for line in caplog.records)
     assert "source health row not written" in said and "generated words" not in said
+
+
+async def test_leaving_out_what_says_nothing_new_changes_no_stretch(
+    record: Record, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chance, rows = random.Random(7), []
+    for scope in ("c1", "c2"):
+        ago, outcome = 6 * 24 * 60, "ok"
+        while ago > 0:
+            if chance.random() < .02:
+                outcome = chance.choice(["ok", "ok", "unavailable", "degraded", "rate_limited"])
+            rows.append(("presence", scope, outcome, ago))
+            ago -= chance.choice([0, 1, 2, 5] if chance.random() > .004 else [95, 400])
+    await record.write(rows)
+    short = await record.past(POSITIONS, limit=500), await record.now(POSITIONS)
+    monkeypatch.setattr(health_history, "_told_apart", lambda readings, _: (readings,))
+    whole = await record.past(POSITIONS, limit=500), await record.now(POSITIONS)
+    assert len(whole[0].stretches) > 20
+    assert short == whole

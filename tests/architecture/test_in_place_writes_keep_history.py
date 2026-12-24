@@ -65,6 +65,7 @@ _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
     "nora/infra/sql/mobility_writes.py": frozenset({"presence_stays", "presence_trips"}),
     "nora/memory/adapters/stored_item_planes.py": frozenset(BACKFILL_ITEM_SOURCES),
     "nora/memory/adapters/exposure_repair.py": frozenset({"claim", "intention"}),
+    "nora/memory/adapters/note_cleaning.py": frozenset({"claim", "intention"}),
     "nora/infra/sql/item_retention.py": frozenset(
         (ITEM_SOURCES.keys() - PROTECTED_ITEM_SOURCES) | AGGREGATE_FAMILIES.keys()
     ),

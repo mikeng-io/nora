@@ -906,7 +906,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # [api.apps.example-game]
 # name = "Example Game"
-# url = "https://game.example/enter"                 # where the portal's Game page leads
+# url = "https://game.example/enter"                 # where the portal's menu leads, in a new tab
 
 # redirect_url = "https://game.example/enter/back"   # the one address people are sent back to
 

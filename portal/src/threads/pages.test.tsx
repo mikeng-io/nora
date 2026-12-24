@@ -14,7 +14,7 @@ import { useLiveChanges } from "../shell/live";
 import { namesOf } from "../shell/people";
 import { askAgain, present } from "../shell/session";
 import { nowMs } from "../now";
-import { calendarDay, onDay } from "../time";
+import { calendar, calendarDay, dayLabel, onDay } from "../time";
 import { zone } from "../zone";
 import { Ahead } from "./Ahead";
 import { threadName } from "./called";
@@ -182,7 +182,7 @@ test("what Nora believes says how old it is and how much was said since", async 
 });
 
 test("what a thread comes from has the newest first and what happened the oldest", async () => {
-  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null });
+  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [] });
   one({
     ...sample("thread-dinner"), rests_on: [said("second", "2026-12-02T09:00:00Z"), said("undated", null), said("first", "2026-12-01T09:00:00Z")],
     happened: [
@@ -198,7 +198,7 @@ test("what a thread comes from has the newest first and what happened the oldest
 
 test("whose name Nora cannot tell is somebody, in a list, in a sentence and beside what they said", async () => {
   const nameless = { id: "person-x", name: null };
-  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null }] });
+  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [] }] });
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect(box.querySelector(".seer .from b")?.textContent).toBe("Somebody"));
   expect([namesOf([nameless], undefined), namesOf([people.mei, nameless], undefined, true)]).toEqual(["Somebody", "Mei and somebody"]);
@@ -215,7 +215,28 @@ test("a time that has passed is not told in the list as one to come", async () =
   const past = new Date(nowMs() - 5 * 86_400_000).toISOString(), dinner = sample("thread-print");
   answers((path) => (path === LIST ? ok(page([{ ...dinner, event: { ...dinner.event!, since: past, until: past }, next: [] }])) : undefined));
   await show(() => <ThreadsPage />);
-  await sees(() => expect(box.querySelector(".now")?.textContent).toBe("Still open: Who brings the paper"));
+  await sees(() => expect(box.querySelector(".matters")?.textContent).toBe("Still open: Who brings the paper"));
+});
+
+test("a plan says its day in its row, and then nothing says that nothing is planned", async () => {
+  const day = (ahead: number) => calendar.dateAt(nowMs() + ahead * 86_400_000), dinner = sample("thread-print");
+  const plan = (event: object | null) => ({ ...dinner, parts: [], summary: null, next: [], event: event && { since: null, until: null, date: null, part_of_day: null, created_by: null, places: [], ...event } });
+  const row = async (event: object | null) => {
+    answers((path) => (path === LIST ? ok(page([plan(event)])) : undefined));
+    await show(() => <ThreadsPage />);
+    await sees(() => expect(titles()).toHaveLength(1));
+    const told = [box.querySelector(".matters")?.textContent, box.textContent!.includes("Nothing is planned.")];
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    return told;
+  };
+  const name = (date: string) => dayLabel(calendar.instant(date));
+  expect(await row({ date: day(3), part_of_day: "evening" })).toEqual([`${name(day(3))}, in the evening`, false]);
+  expect(await row({ date: day(3) })).toEqual([name(day(3)), false]);
+  expect(await row({ date: day(2), until: new Date(calendar.instant(day(5)) - 1).toISOString() })).toEqual([`${name(day(2))} to ${name(day(4))}`, false]);
+  expect((await row({ date: day(-1) }))[1]).toBe(true);
+  expect((await row(null))[1]).toBe(true);
+  await show(() => null);
 });
 
 test("of many notes of one matter the newest say how it stands, and the others wait behind Earlier", async () => {
@@ -229,13 +250,17 @@ test("of many notes of one matter the newest say how it stands, and the others w
 
 test("what it comes from shows three, then all of them, and what one person said in a row stands together", async () => {
   await show(() => <ThreadPage id="thread-print" />);
-  await sees(() => expect(button("Show all 9")).toBeTruthy());
+  await sees(() => expect(button("Show all 11")).toBeTruthy());
   const seen = () => [...box.querySelectorAll(".seer")].map((g) => g.querySelectorAll(".piece").length);
   expect(seen()).toEqual([1, 2]);
-  await press("Show all 9");
-  expect(seen().reduce((a, b) => a + b)).toBe(9);
-  const link = box.querySelector<HTMLAnchorElement>(".site")!;
-  expect([link.textContent, link.href]).toEqual(["example.com", "https://www.example.com/paper/washi"]);
+  await press("Show all 11");
+  expect(seen().reduce((a, b) => a + b)).toBe(11);
+  // Each link by its site and what its address says of the page, beside words or alone.
+  expect([...box.querySelectorAll<HTMLAnchorElement>(".seen .site")].map((a) => [a.textContent, a.href, a.closest(".bub")!.textContent])).toEqual([
+    ["example.com · washi", "https://www.example.com/paper/washi", "this one sells it by weight example.com · washi"],
+    ["en.wikipedia.org · Relief printing", "https://en.wikipedia.org/wiki/Relief_printing", "en.wikipedia.org · Relief printing"],
+  ]);
+  expect([...box.querySelectorAll(".seen .bub[data-sent]")].map((b) => b.textContent)).toEqual(["A voice message", "A table with three cut lino blocks and an open tin of blue ink"]);
   expect(button("Show fewer")).toBeTruthy();
 });
 

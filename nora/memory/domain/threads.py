@@ -68,7 +68,8 @@ def is_past(
     """Whether a matter is no longer going on, though nobody closed it. `newer` are its parts:
     what was said of one was said of the matter."""
     times = [at for one in (row, *newer) if (at := said_at(one)) is not None]
-    return is_over(_text(row.image, "sort"), row.valid_to, max(times, default=None), now,
+    return is_over(_text(row.image, "sort"), aware_instant((row.image or {}).get("valid_from")),
+                   row.valid_to, max(times, default=None), now,
                    held=any(is_open_intention(source) for source in resting))
 
 
