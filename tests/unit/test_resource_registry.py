@@ -217,9 +217,9 @@ def test_an_unchanged_directory_is_read_into_rooms_once_for_many_look_ups(shape)
     applied = []
 
     class Sightings(DiscoveredRooms):
-        def apply_listing(self, guild_id, listing):
+        def apply_listing(self, guild_id, listing, categories=None):
             applied.append(guild_id)
-            super().apply_listing(guild_id, listing)
+            super().apply_listing(guild_id, listing, categories)
 
     channels[FIRST_GUILD].update({f"chan-{n}": f"Room {n}" for n in range(40)})
     policy = load_policy(path, channels=directory, discovery=Sightings())
@@ -299,19 +299,18 @@ def test_the_current_file_filters_registered_rooms_during_an_outage(shape):
     files.poll()
 
     assert files.policy.registry.lookup(CHANNEL) is None
-    assert files.policy.registry.lookup(sketch) is None
+    gave_way = files.policy.conversation("discord", f"{SECOND_GUILD}/{DISCOVERED}")
+    assert files.policy.registry.lookup(sketch) is not None
+    assert gave_way is not None and gave_way.label == "Sketches (0002)"
     assert files.policy.conversation("discord", CID) is None
     assert files.policy.conversation("signal", "test-signal-a") is not None
 
 
-@pytest.mark.parametrize(("original", "excluded"), [
-    pytest.param('ignore = ["Now playing"]', 'ignore = ["Now playing", "Projects"]', id="ignore"),
-    pytest.param('label = "Workshop"', 'label = "Projects"', id="name-collision"),
-])
-def test_removing_an_exclusion_during_an_outage_registers_nothing(shape, original, excluded):
+def test_removing_an_exclusion_during_an_outage_registers_nothing(shape):
     path, channels, directory = shape
     policy_text = path.read_text()
-    path.write_text(policy_text.replace(original, excluded))
+    path.write_text(policy_text.replace(
+        'ignore = ["Now playing"]', 'ignore = ["Now playing", "Projects"]'))
     files = _reload_files(path, directory)
     assert files.policy.registry.lookup(CHANNEL) is None
 

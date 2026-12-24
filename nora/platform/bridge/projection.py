@@ -251,6 +251,10 @@ class BridgeChannelDirectory:
             return None                      # stale == unavailable, deny
         return self._channels.get(guild_id)  # absent == unread/denied guild
 
+    def guild_categories(self, *, guild_id: str) -> Mapping[str, str] | None:
+        """Not known here: a category only words a room's label, and no label is published."""
+        return None
+
     def listing_age(self, *, guild_id: str) -> float:
         return self._clock() - self._asked_at
 

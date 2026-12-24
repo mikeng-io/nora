@@ -160,7 +160,7 @@ def _channel_mode(policy: Policy, entry: Conversation, ch: DiscordChannel) -> st
     else:
         room = policy.conversation("discord", f"{entry.guild}/{ch.id}")
         if room is None:
-            mode = "not admitted (collision or unknown)"
+            mode = "not admitted (unknown)"
         elif not room.discovered:
             mode = "listed"
         elif room.ambient:
