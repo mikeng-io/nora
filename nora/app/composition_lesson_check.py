@@ -38,6 +38,18 @@ def completion_client(
         reasoning_effort=_reasoning_effort(effort, source=f"{agent_name} reasoning effort"))
 
 
+def reviser_client(
+    cfg: Config, connection: factory.ModelConnection, *, model: str, temperature: float,
+    timeout_seconds: float,
+) -> _SourceCompletionClient | _StructuredCompletionClient:
+    """The reflection's own model, asked for a claim's missing parts. That takes little thought,
+    whatever effort the reflection itself is set to."""
+    return completion_client(
+        connection, model=model, max_tokens=cfg.cognition.reviser.max_tokens,
+        temperature=temperature, timeout_seconds=timeout_seconds, effort="low",
+        agent_name="claim-reviser")
+
+
 def build_graph_lesson_check(
     cfg: Config, doctrine: DoctrineStore, instructions: DreamerInstructions,
     model_client_for: Callable[[str], factory.ModelConnection], metrics: Metrics,

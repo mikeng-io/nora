@@ -20,7 +20,7 @@ import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
 import { threadName } from "./called";
-import { stepsOf, threadsQuery, titleName, type Unit } from "./data";
+import { stepsOf, threadsQuery, titleName } from "./data";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
 import { useOnMap, useThreadPlaces } from "./places";

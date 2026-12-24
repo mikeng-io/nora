@@ -23,7 +23,7 @@ class _Claims:
     def __init__(self, *claims: ClaimToRevise) -> None:
         self.claims, self.stored = claims, {}
 
-    async def due(self, limit: int) -> Sequence[ClaimToRevise]:
+    async def to_revise(self, limit: int) -> Sequence[ClaimToRevise]:
         return [c for c in self.claims if c.id not in self.stored][:limit]
 
     async def fill(self, unit: str, looked_at: Mapping[str, ClaimParts]) -> int:

@@ -188,6 +188,11 @@ disposition = "ride_along"              # fixed: a crossing never starts a wake
 # [cognition.wake.emission.presence_event]
 # trip_began = "ride_along"
 
+[cognition.reviser]
+enabled = false                         # true: gives claims that lack one a title, summary and attribute
+pause_seconds = 60                      # between two of its model calls, each about ten claims at most
+max_tokens = 6000
+
 [dreamer]
 dir = "nora/prompts/reflection"
 reload = "mtime"

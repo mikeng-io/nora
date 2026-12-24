@@ -568,6 +568,24 @@ start:
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
   the conversation runs on Nova.
 
+## Claims without a title
+
+`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-parts-of-a-claim)
+they lack. It is off unless `enabled = true`. On, it asks the reflection's own model
+about at most ten claims at a time, only while no reflection pass runs or waits. It never
+changes what a claim says.
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | whether Nora does this by herself |
+| `pause_seconds` | `60` | the pause between two calls; it doubles with each failed call, to an hour, and is ten minutes when no claim is due |
+| `max_tokens` | `6000` | the longest answer to one call, the model's thinking included |
+
+`nora memory revise-claims` does the same by hand. It prints how many claims, calls and
+tokens it comes to and changes nothing, unless `--apply` is given. The counters
+`nora_claim_reviser_claims_total`, `nora_claim_reviser_calls_total` and
+`nora_claim_reviser_tokens_total` tell what the standing one did.
+
 ## Files in Amazon S3
 
 Files go to a folder beside the record, to an S3 service reached by `endpoint` and a key, or

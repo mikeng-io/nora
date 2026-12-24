@@ -769,32 +769,21 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "caller; the vocabulary is `nora.domain.bounds.BoundSite`.",
         ("site",),
     ),
-    _CounterSpec(
-        "nora_proactive_silence_total",
-        "Proactive act turns that reread the room and declined their earlier intention, "
-        "by platform. Budget-cut turns count as failures.",
-        ("platform",),
-    ),
-    _CounterSpec(
-        "nora_proactive_spoke_total",
-        "Proactive act turns that spoke and delivered, by platform.", ("platform",),
-    ),
-    _CounterSpec(
-        "nora_proactive_stimulus_parked_total",
-        "Due intention occurrences parked after repeated failed passes.",
-        (),
-    ),
+    _CounterSpec("nora_proactive_silence_total",
+                 "Proactive act turns that reread the room and declined their earlier intention, "
+                 "by platform. Budget-cut turns count as failures.", ("platform",)),
+    _CounterSpec("nora_proactive_spoke_total",
+                 "Proactive act turns that spoke and delivered, by platform.", ("platform",)),
+    _CounterSpec("nora_proactive_stimulus_parked_total",
+                 "Due intention occurrences parked after repeated failed passes.", ()),
     _CounterSpec("nora_claim_attribute_unknown_total",
-                 "Facts whose attribute the vocabulary lacks, stored as `other`, by writer "
-                 "(reflection / reviser).", ("writer",)),
+                 "Facts whose attribute the vocabulary lacks, by writer.", ("writer",)),
     _CounterSpec("nora_claim_reviser_claims_total",
-                 "Claims the reviser looked at for a missing title, summary or attribute, by "
-                 "outcome (filled / left).", ("outcome",)),
+                 "Claims the reviser looked at, by outcome (filled / left).", ("outcome",)),
     _CounterSpec("nora_claim_reviser_calls_total",
                  "Model calls of the reviser, by outcome (ok / failed).", ("outcome",)),
     _CounterSpec("nora_claim_reviser_tokens_total",
-                 "Estimated tokens of the reviser's calls, by direction (in / out).",
-                 ("direction",)),
+                 "Estimated tokens of its calls, by direction (in / out).", ("direction",)),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
     _CounterSpec("nora_wake_stimulus_unreadable_total",

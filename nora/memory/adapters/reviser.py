@@ -21,7 +21,7 @@ class SqlClaimsToRevise:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def due(self, limit: int) -> Sequence[ClaimToRevise]:
+    async def to_revise(self, limit: int) -> Sequence[ClaimToRevise]:
         """The newest first, for those are what people look at. One that was looked at is not
         due again: a new version of it is another row."""
         c = CLAIM.c

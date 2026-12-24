@@ -8,14 +8,10 @@ from typing import Any
 
 import nora.memory as memory
 from nora.agent.egress import scan_reply
-from nora.app.composition_lesson_check import completion_client
+from nora.app.composition_lesson_check import reviser_client
 from nora.app.composition_models import lane
 from nora.config import Config
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
-
-#: It takes little thought, whatever the reflection itself is set to.
-_EFFORT = "low"
-_MAX_TOKENS = 6000
 
 
 def add_parser(
@@ -71,11 +67,10 @@ async def revise_claims(
             wiring = lane(cfg)
             connection = wiring.model_client_for("dreamer")
             close = getattr(connection, "close", None)
-            asked = completion_client(
-                connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
-                max_tokens=_MAX_TOKENS, temperature=wiring.tier.temperature,
-                timeout_seconds=wiring.tier.timeout_seconds, effort=_EFFORT,
-                agent_name="claim-reviser")
+            asked = reviser_client(
+                cfg, connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
+                temperature=wiring.tier.temperature,
+                timeout_seconds=wiring.tier.timeout_seconds)
         report = await memory.wire.revise_claims(
             memory.wire.SqlClaimsToRevise(engine), asked, screen,
             per_minute=per_minute, limit=limit)

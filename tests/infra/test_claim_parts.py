@@ -77,7 +77,8 @@ async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
     await scenario.claim("forgotten", **SHOWN)
     intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
-    found = {claim.id: claim for claim in await wire.SqlClaimsToRevise(scenario.engine).due(100)}
+    due = await wire.SqlClaimsToRevise(scenario.engine).to_revise(100)
+    found = {claim.id: claim for claim in due}
     assert set(found) == {"fact", "theirs", "direct", "unlabelled"}
     # The first may be read by others than the next two, so it is asked about beside neither.
     assert len({found[key].audience for key in ("fact", "theirs", "direct")}) == 3
@@ -105,7 +106,7 @@ async def test_the_reviser_fills_only_what_is_missing_once_and_changes_nothing_e
     async with scenario.engine.connect() as conn:
         after = (await conn.execute(search)).one(), (await conn.execute(rest)).one()
     assert after == before
-    assert await store.due(100) == ()
+    assert await store.to_revise(100) == ()
     late = ClaimParts("Too late")
     assert await store.fill(UNIT, {"fact": late, "unsure": late}) == 0
 

@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from nora.domain.blocks import BlockKey, ContextBlock, assemble, render_elements
+from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
 from nora.language.computer_render import estimate_tokens
 from nora.memory.domain.attributes import ATTRIBUTES
@@ -35,8 +35,6 @@ NOTE_CHARS = 1500
 ANSWER_TOKENS, THINKING_TOKENS = 110, 700
 #: So many failed calls in a row end a run: whatever answers is away.
 FAILED_IN_A_ROW = 3
-
-_BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (("claims_to_revise", 10, "turn"),)
 
 INSTRUCTION = f"""\
 Each note is one thing an assistant holds about a subject: a person, a group, a place, a project \
@@ -75,7 +73,7 @@ class ClaimToRevise:
 
 
 class ClaimsToRevise(Protocol):
-    async def due(self, limit: int) -> Sequence[ClaimToRevise]: ...
+    async def to_revise(self, limit: int) -> Sequence[ClaimToRevise]: ...
 
     async def fill(self, unit: str, looked_at: Mapping[str, ClaimParts]) -> int:
         """Store what each claim lacks, and that it was looked at; how many got something."""
@@ -123,8 +121,7 @@ def batches(claims: Iterable[ClaimToRevise]) -> list[tuple[ClaimToRevise, ...]]:
 
 
 def render_claims_to_revise(batch: Sequence[ClaimToRevise]) -> str:
-    name, order, key = _BLOCKS[0]
-    return assemble([ContextBlock(name=name, order=order, key=key, body=compose_body(
+    return assemble([ContextBlock(name="claims_to_revise", order=10, key="turn", body=compose_body(
         render_elements(
             list(batch), tag="note", attrs=lambda c, i: (("n", str(i)), ("part", c.part)),
             body=lambda c: c.text[:NOTE_CHARS],
@@ -191,7 +188,7 @@ async def revise_claims(
     per_minute: float, limit: int, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> RevisionReport:
     """Fill what is missing, one small batch at a time; without `asked`, only count it."""
-    held = await claims.due(limit)
+    held = await claims.to_revise(limit)
     work = batches(held)
     report = RevisionReport(asked is not None, Counter(claim.part for claim in held))
     if asked is None:

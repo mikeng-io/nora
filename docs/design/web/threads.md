@@ -30,7 +30,7 @@ of its own: a person can stop only what they can find.
 
 | part | read from |
 |---|---|
-| **what it is** | the anchor's own sentence. It is called by a situation's [short name](../cognition/claims.md#name-and-value), and by the first clause of the sentence where there is none |
+| **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
 | **when and where it takes place** | the anchor's own [event](../agenda/README.md#an-event), with who asked for it; for a situation without one, the span it is valid for |
 | **who is in it** | the people the anchor concerns or is owed to |
@@ -83,8 +83,8 @@ of its own: a person can stop only what they can find.
 The page opens with what Nora does next, across every thread, on one line: the first step large, with
 its time, its words and whom it concerns, and the others after it. Below it each thread is a row: what
 it is called, its people, its room and when it takes place, or else when its next step is due. The
-sentence itself is on the thread's own page, where it says more than the name. The step's words stand on
-the line alone; a step without a time is not on the line, so its row tells it.
+summary is on the thread's own page. The step's words stand on the line alone; a step without a time
+is not on the line, so its row tells it.
 
 ## Who sees a thread
 

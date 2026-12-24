@@ -39,6 +39,12 @@ from nora.memory.app.condition_matcher import DeliveryAudiences as DeliveryAudie
 from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
 from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
+from nora.memory.app.reviser import Asked as AskedToRevise  # noqa: F401
+from nora.memory.app.reviser import ClaimsToRevise as ClaimsToRevise
+from nora.memory.app.reviser import ClaimToRevise as ClaimToRevise
+from nora.memory.app.reviser import RevisionReport as RevisionReport
+from nora.memory.app.reviser import batches as batches
+from nora.memory.app.reviser import revise_batch as revise_batch
 from nora.memory.domain.acts import Act as Act
 from nora.memory.domain.acts import ActAuthority as ActAuthority
 from nora.memory.domain.acts import Outcome as Outcome
