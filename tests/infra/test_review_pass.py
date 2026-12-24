@@ -1,5 +1,6 @@
 """Run the scheduled judge through its real tools and scoped Postgres reads."""
 
+import asyncio
 import json
 import re
 from dataclasses import replace
@@ -30,6 +31,7 @@ from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ReviewInput, WakeInput, wire
 from nora.memory.adapters.pass_assembly import PassAssembler
+from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
@@ -72,6 +74,16 @@ class _TruncatedReview(WakeModel):
         async for event in super().stream(*args, **kwargs):
             if event.get("messageStop", {}).get("stopReason") == "end_turn":
                 event = {"messageStop": {"stopReason": "stop_sequence"}}
+            yield event
+
+
+class _AllCallsInOneTurn(WakeModel):
+    async def stream(self, *args, **kwargs):
+        calls = max(1, len(self._script) - 1 - self.turn)
+        turns = [[event async for event in super(_AllCallsInOneTurn, self).stream(*args, **kwargs)]
+                 for _ in range(calls)]
+        blocks = [event for turn in turns for event in turn[1:-2]]
+        for event in [turns[0][0], *blocks, *turns[0][-2:]]:
             yield event
 
 
@@ -255,6 +267,32 @@ async def test_the_judge_is_told_when_its_earlier_grade_is_dropped(scenario, sec
         assert earlier == kept
     assert last == kept
     assert [row.grade for row in await grade_rows(scenario)] == ["confirmed"]
+
+
+async def test_two_calls_in_one_turn_are_staged_one_after_the_other(scenario, monkeypatch):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+    check, order = AdmissionService.check_grade, []
+
+    async def slow_when_good(self, grade, *args):
+        order.append(grade.grade)
+        problem = await check(self, grade, *args)
+        if grade.grade == "refuted":
+            await asyncio.sleep(0.2)
+        return problem
+
+    monkeypatch.setattr(AdmissionService, "check_grade", slow_when_good)
+    model = _AllCallsInOneTurn([ScriptedTurn(tool_calls=[
+        _grade("guess", "refuted", "later"), _grade("guess", "expired", "later"),
+    ])])
+    await _review(scenario, model)()
+
+    assert order == ["refuted", "expired"]
+    good, refusal = _proposed(model)
+    assert good["note"] == "Kept for admission when the review ends."
+    assert refusal["status"] == "refused" and refusal["note"].endswith(_NONE_KEPT)
+    assert not await grade_rows(scenario)
 
 
 async def test_the_judge_is_told_of_the_grade_its_call_ends_with(scenario):

@@ -117,8 +117,16 @@ class _GradeBatch:
         self.due = dict(due)
         self.grades: dict[str, CreateClaim] = {}
         self._admission, self._context = admission, context
+        # Tool calls of one turn run together, and each is told what became of the others' grades.
+        self._one_call = asyncio.Lock()
 
     async def stage(
+        self, proposals: list[Proposal | Refusal], shown: set[str],
+    ) -> list[GradeCheck]:
+        async with self._one_call:
+            return await self._stage_call(proposals, shown)
+
+    async def _stage_call(
         self, proposals: list[Proposal | Refusal], shown: set[str],
     ) -> list[GradeCheck]:
         tried = []
