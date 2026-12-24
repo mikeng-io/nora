@@ -21,6 +21,7 @@ from nora.domain.live import LiveMapping
 from nora.infra.sql.social_choice_store import social_store
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.platform.instagram.media import InstagramMediaSource
 
 """Social runtime wiring steps: inbox, summons, poller."""
 
@@ -130,7 +131,7 @@ def _units_of(allowlist: Any, access: Any) -> Callable[[str], Awaitable[tuple[st
 
 def poller(
     allowlist: Any, blobs: Any, cfg: Any, comprehension: Any,
-    engine: Any, media_objects: Any, media_sources: Any, metrics: Any,
+    engine: Any, media_objects: Any, metrics: Any,
     persons: Any, social_subjects: Any, access: Any = None, admission: Any = None,
 ) -> PollerWiring:
 
@@ -164,9 +165,11 @@ def poller(
             units_of=units_of,
             rooms=LiveMapping(lambda: social_unit_rooms(allowlist)),
             timezone=cfg.cognition.timezone,
-            # The same custody every room's media goes through; `None` while
-            # media custody is off, and then items are recorded without bytes.
-            media=media_sources.for_platform("instagram") if media_sources else None,
+            # Its own source in every platform mode, because a post's file is at a public
+            # address and a bridge holds only what a direct message brought.
+            media=InstagramMediaSource(
+                timeout_seconds=cfg.media.timeout_seconds, max_bytes=cfg.media.max_bytes,
+            ) if blobs is not None else None,
             blobs=blobs,
             media_objects=media_objects,
         )

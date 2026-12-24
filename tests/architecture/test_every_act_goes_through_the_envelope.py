@@ -277,8 +277,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # A nudge says where recorded work waits, and nobody outside hears of it.
  'app/loop_nudges.py': {'LoopNudges.send self._queue.send': 1},
  'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
+ 'app/social_custody.py': {'SocialCustody.keep self._blobs.put': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
- 'app/social_poller.py': {'SocialPoller._keep self._blobs.put': 1},
  'app/summons.py': {'SummonsOccasion._answer self._client.post card.shortcode': 1,
                     'SummonsOccasion._flush self._client.post_comment': 1},
  'computer/adapters/tools/export.py': {'_computer_export__stage_file c.blob_store.put': 1},

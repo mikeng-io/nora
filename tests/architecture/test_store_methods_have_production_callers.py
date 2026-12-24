@@ -324,7 +324,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlSocialChoiceStore` asks the posters' live choice, then calls the same read of the
         # store it extends; the composed Nora is given one or the other.
         "items_of", "posted", "record_perception", "social_activity", "still_readable",
-        "unperceived",
+        "unperceived", "without_file",
     }
 )
 
