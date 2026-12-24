@@ -136,7 +136,8 @@ unit, without revealing that a guarded place exists.
 - **A person's place names a place and nothing more.** No stay is matched with it, so it is
   nobody's home and moves none. What Nora works out from positions stays behind the circles:
   that somebody lives there is not told with it, and nothing about it hints that more is known.
-- **A home** is a provider's place where the computed stays say a person lives. It is said to be
+- **A home** is a provider's place where the computed stays say a person lives. One they have not slept at
+  for two weeks is their home no more once they sleep at another. It is said to be
   somebody's only to a viewer they share with, and only while they share. An open map learns
   within seconds that somebody left the circle. That they only paused sharing it learns when it
   reads the places again, at the latest when its change stream is renewed, within the hour. A
