@@ -16,8 +16,8 @@ same for all of them: its name, the app in a frame, and the way to the app's own
 What one is, does and looks like is the app's own, so a new version of it, or another app, changes nothing here.
 
 - **It runs from its own address and reaches nothing of the portal.** It may keep what is its own, use forms, hold the pointer,
-  fill the screen, play sound and open a link in a new tab. It cannot lead the portal anywhere, and is lent no
-  microphone, camera, place or clipboard.
+  fill the screen and keep it on, play sound, copy or share something and open a link in a new tab. It cannot lead
+  the portal anywhere, is lent no microphone, camera or place, and cannot read what was copied.
 - **Only a named app comes up there**, and its [sign-in](sign-in.md#inside-an-apps-frame), which runs inside the frame.
 - **The app fills what the menu leaves of the window**, on a phone too, and has the keyboard as it opens. Leaving the
   page ends it, and the portal keeps nothing of it.

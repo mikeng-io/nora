@@ -196,9 +196,10 @@ def test_the_relay_lets_in_fewer_callers_than_either_container_has_room_for():
     given = dict(option.partition("=")[::2] for option in listen.split(",")[1:])
     callers = int(given["max-children"])
     assert {"rcvbuf=65536", "sndbuf=65536"} <= set(listen.split(",")) & set(onward.split(","))
-    for name, room in (("portal", 1.0), ("portal-relay", 0.7)):  # MB for each caller
+    for name, room in (("portal", 4.5), ("portal-relay", 0.7)):  # MB for each caller
         assert callers + 50 < services[name]["pids_limit"], name
-        assert callers * room < int(services[name]["mem_limit"].removesuffix("m")), name
+        limit, unit = re.fullmatch(r"(\d+)([mg])", services[name]["mem_limit"]).groups()
+        assert callers * room < int(limit) * {"m": 1, "g": 1024}[unit], name
 
 
 def test_the_file_servers_network_leads_to_the_host_by_no_address(portal):
@@ -273,7 +274,7 @@ def test_an_address_of_the_api_reaches_the_door_and_never_the_page(portal, path)
 
 
 def test_the_door_is_given_what_the_browser_says_and_no_address_a_caller_made_up(portal):
-    sent = {"Cookie": "ory_kratos_session=made-up; theme=dark", "Origin": "https://portal.example",
+    sent = {"Cookie": SESSION, "Origin": "https://portal.example",
             "Host": "portal.example", "Sec_Fetch_Site": "same-origin"}
     forged = dict.fromkeys(("X_Forwarded_For", "X_Forwarded_Host", "X_Forwarded_Proto",
                             "X_Forwarded_Port", "Forwarded", "X_Real_Ip", "True_Client_Ip",
@@ -283,6 +284,28 @@ def test_the_door_is_given_what_the_browser_says_and_no_address_a_caller_made_up
             ("Cookie", "Origin", "Host", "Sec-Fetch-Site")} == sent
     assert "203.0.113.7" not in json.dumps(got)
     assert (got["x-forwarded-host"], got["x-forwarded-proto"]) == ("portal.example", "http")
+
+
+SESSION = "__Host-nora_session=generated"
+
+
+@pytest.mark.parametrize("before", [0, 90, 180])
+def test_cookies_of_another_address_of_the_site_lock_nobody_out(portal, before):
+    # As many of the longest as a browser keeps for one site, around the person's own.
+    others = [f"app{number}={'x' * 4080}" for number in range(180)]
+    cookie = "; ".join([*others[:before], SESSION, *others[before:]])
+    assert portal.get("/", Cookie=cookie).status == 200
+    given = json.loads(portal.get("/v1/system/health", Cookie=cookie).body)["headers"]
+    assert given["cookie"] == SESSION
+
+
+@pytest.mark.parametrize("cookie", [
+    "theme=dark", "x__Host-nora_session=made-up", "a=__Host-nora_session=made-up"])
+def test_the_door_is_given_no_cookie_but_the_sessions(portal, cookie):
+    alone = json.loads(portal.get("/v1/system/health", Cookie=cookie).body)["headers"]
+    beside = json.loads(portal.get("/v1/system/health", Cookie=f"{cookie}; {SESSION}").body)
+    assert not alone.get("cookie")
+    assert beside["headers"]["cookie"] == SESSION
 
 
 def test_a_live_change_arrives_while_the_stream_stays_open(portal):

@@ -67,7 +67,7 @@ test("an app may use forms, hold the pointer and fill the screen, and neither le
   await open([FIRST]);
   await sees(() => expect(shown()).toBeTruthy());
   expect(shown()!.getAttribute("sandbox")!.split(" ").sort()).toEqual(["allow-forms", "allow-pointer-lock", "allow-popups", "allow-popups-to-escape-sandbox", "allow-same-origin", "allow-scripts"]);
-  expect(shown()!.getAttribute("allow")).toBe("fullscreen; autoplay");
+  expect(shown()!.getAttribute("allow")).toBe("fullscreen; autoplay; clipboard-write; web-share; screen-wake-lock");
   // A frame does not tell that nothing came up in it, so the way to its own page is there from the start.
   const alone = box.querySelector<HTMLAnchorElement>(".main header a")!;
   expect([alone.textContent, alone.href]).toEqual(["Open on its own page", FIRST.url]);

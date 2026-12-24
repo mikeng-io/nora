@@ -171,7 +171,7 @@ def test_the_issuer_is_never_given_somebodys_session_and_keeps_its_own_cookies(p
     given = _asked(portal, "/oauth2/auth", Cookie=cookie)[1]["cookie"]
     assert "made-up" not in given and "ory_hydra_login_csrf=c" in given
     door = _asked(portal, "/v1/system/health", Host=PORTAL, Cookie=cookie)[1]
-    assert door["cookie"] == cookie
+    assert door["cookie"] == "__Host-nora_session=made-up"
 
 
 @pytest.mark.parametrize("path", ["/oauth2/register", "/oauth2/device/auth", "/oauth2", "/oauth2/",

@@ -59,7 +59,7 @@ _BROWSER_PATHS = (
     "nora/agent/web_browse", "nora/app/computer_", "nora/domain/computer.py",
     "nora/infra/ory/", "nora/infra/sql/documents.py", "nora/infra/sql/otp.py",
     "nora/persons.py", "nora/platform/signal/consent.py", "nora/policy.py",
-    "tests/integration/browser_driver.py",
+    "tests/integration/browser_driver.py", "tests/integration/test_app_in_the_portal_browser.py",
     "tests/integration/managed_ory.py", "tests/integration/test_managed_identity_journey.py",
     "tests/integration/test_managed_portal_browser.py",
     "tests/integration/test_web_browse_journey.py", "tests/unit/test_web_browse_tool.py",

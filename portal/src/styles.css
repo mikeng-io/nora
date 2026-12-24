@@ -1848,9 +1848,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .rail :is(a, button):is(:hover, :focus-visible) .l { opacity: 1; transition: opacity .1s var(--in) .2s; }
 }
 @media (min-width: 1100px) and (max-height: 580px) { .rail { overflow: hidden auto; scrollbar-width: none; } }
-/* How many apps there are is not known here, so with them a wide menu scrolls where it is too long, and a narrow one stands closer. */
+/* How many apps there are is not known here, so with them a wide menu scrolls where it is too long, and a narrow one stands closer, and scrolls once that is not enough. */
 @media (min-width: 1100px) { .rail:has(> [href^="/apps/"]) { overflow: hidden auto; scrollbar-width: none; } }
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 860px) { .rail:has(> [href^="/apps/"]) :is(.nav, .find) { height: 42px; } }
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 700px) { .rail:has(> [href^="/apps/"]) { overflow: hidden auto; scrollbar-width: none; } }
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 1000px) { .rail:has(> [href^="/apps/"] ~ [href^="/apps/"] ~ [href^="/apps/"]) { overflow: hidden auto; scrollbar-width: none; } }
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 680px) { .nav, .find { height: 42px; } }
 @media (min-width: 640px) and (max-width: 1099px) { .nav > .lamp { position: absolute; right: 8px; top: 8px; } .nav > svg.mus-sounds { position: absolute; right: 3px; top: 3px; width: 13px; height: 13px; } }
 /* a phone, held either way: the places are behind one round button */

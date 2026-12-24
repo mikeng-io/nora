@@ -3,6 +3,11 @@
 	admin off
 	auto_https off
 	persist_config off
+	# Another address of the same site, such as an app's, can set cookies that a browser sends here
+	# too. This holds all that a browser keeps for a site, so they cannot lock anybody out.
+	servers {
+		max_header_size 1MB
+	}
 	# Requests are not logged. A fault is, without the request, because its address may name a person.
 	log {
 		format filter {
@@ -43,6 +48,8 @@ http://:8080 {
 	@door path /v1 /v1/* /.well-known/*
 	handle @door {
 		import afresh
+		# The door reads this one cookie and refuses a long header, so it is given no other.
+		request_header Cookie "^(?:.*?(?:^|; )(__Host-nora_session=[^;]*))?.*$" "$1"
 		reverse_proxy {$NORA_PUBLIC_DOOR}
 	}
 

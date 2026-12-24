@@ -254,17 +254,24 @@ class Page:
         return None
 
     async def refused(self) -> list[str]:
-        """The addresses that a frame asked for and may not show. Chromium keeps each apart."""
-        urls = []
+        """The addresses that a frame asked for and may not show. A Chromium may keep each such
+        frame in a process of its own, or beside the page around it."""
+        urls: set[str] = set()
+
+        def look(tree: dict[str, Any]) -> None:
+            urls.update(filter(None, [tree["frame"].get("unreachableUrl")]))
+            for child in tree.get("childFrames", ()):
+                look(child)
+
+        look((await self.call("Page.getFrameTree"))["frameTree"])
         for target in (await self.cdp.call("Target.getTargets"))["targetInfos"]:
             if target["type"] != "iframe":
                 continue
             with contextlib.suppress(BrowserError):  # one that has just gone
                 session = (await self.cdp.call("Target.attachToTarget", {
                     "targetId": target["targetId"], "flatten": True}))["sessionId"]
-                frame = (await self.cdp.call("Page.getFrameTree", session_id=session,
-                                             wait_s=1))["frameTree"]["frame"]
-                urls += [frame["unreachableUrl"]] if "unreachableUrl" in frame else []
+                look((await self.cdp.call(
+                    "Page.getFrameTree", session_id=session, wait_s=1))["frameTree"])
         return sorted(urls)
 
     async def js(self, code: str, at: str | None = None) -> Any:
@@ -287,6 +294,10 @@ class Page:
             await asyncio.sleep(0.1)
         text = await self.js("return `${location.href} ${document.body.innerText}`")
         pytest.fail(f"never came to be: {code}\n{text}")
+
+    async def size(self, width: int, height: int) -> None:
+        await self.call("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                        deviceScaleFactor=1, mobile=False)
 
     async def go(self, url: str) -> None:
         await self.call("Page.navigate", url=url)
@@ -319,8 +330,7 @@ async def _tab(tmp_path: Path) -> AsyncIterator[Page]:
                 "targetId": target["targetId"], "flatten": True})
             page = Page(cdp, attached["sessionId"])
             await page.call("Page.enable")
-            await page.call("Emulation.setDeviceMetricsOverride", width=1280, height=900,
-                            deviceScaleFactor=1, mobile=False)
+            await page.size(1280, 900)
             yield page
         finally:
             await cdp.close()
@@ -351,6 +361,16 @@ async def test_the_app_knows_whoever_is_signed_in_and_whoever_is_not_signs_in_on
                 .filter((name) => name.startsWith('Example'))]""")
         assert shown == [site.page, "Example App · Nora", app.name, "IFRAME", [app.name, wiki.name]]
         assert len(site.begun) == 1
+
+        # In a narrow, short window every place can still be come to.
+        await page.size(820, 600)
+        for place in (".nav.nora", ".nav.settings"):
+            await page.js(f"document.querySelector('.rail {place}').scrollIntoView()")
+            assert await page.js(f"""const at = document.querySelector('.rail {place}');
+                const b = at.getBoundingClientRect(), x = b.x + b.width / 2;
+                return scrollY === 0 && b.top >= 0 && b.bottom <= innerHeight
+                    && at.contains(document.elementFromPoint(x, b.y + b.height / 2));"""), place
+        await page.size(1280, 900)
 
         # The session ends while the page is open, and the app forgets who is there.
         site.sessions.end("generated-session")
@@ -400,8 +420,11 @@ async def test_the_app_holds_the_pointer_and_the_screen_and_nothing_of_the_porta
             assert await inside(tried % code) == "SecurityError", code
         assert await inside("""return ['microphone', 'camera', 'geolocation', 'clipboard-read',
             'display-capture'].filter((one) => document.featurePolicy.allowsFeature(one))""") == []
-        assert await inside("return ['fullscreen', 'autoplay'].every((one) => "
-                            "document.featurePolicy.allowsFeature(one))") is True
+        # Not every Chromium can share, and one that cannot does not know the name.
+        assert await inside("""const known = document.featurePolicy.features();
+            return ['fullscreen', 'autoplay', 'clipboard-write', 'web-share', 'screen-wake-lock']
+                .filter((one) => (one !== 'web-share' || known.includes(one))
+                    && !document.featurePolicy.allowsFeature(one))""") == []
 
         # A link of the app's opens in a tab, which reaches the app and never the portal around it.
         assert await inside("""const tab = open('/enter');
