@@ -78,6 +78,12 @@ EXEMPT = {
         "transcript or chunk run, wrapped by `wrap_outside_text` as a typed "
         "`media_text` block (step 4c), so there is no prompt of its own to declare"
     ),
+    **dict.fromkeys(
+        ("nora/memory/app/matters.py", "nora/memory/app/reviser.py",
+         "nora/memory/app/situation_ends.py"),
+        "a command the operator runs over stored notes: one authored instruction and a batch of "
+        "Nora's own notes, with no occasion, room or conversation to assemble",
+    ),
 }
 
 #: Runs a prompt that other named modules build: rel -> (builders, how).

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PortalLine } from "../api/messages";
-import { addresses, answered, answering, partOf, shown } from "./lines";
+import { addresses, answered, answering, onlyLink, partOf, placeOf, shortly, shown } from "./lines";
 
 const lines = ["l1", "l2", "l3"].map((id): PortalLine => ({ id, from: "person", text: "", at: "2026-12-22T10:00:00Z", files: [], about: null, answers: null, answer: null, step: null, card: null }));
 
@@ -37,4 +37,17 @@ it("tells a web address in what was said apart, without what closes the sentence
     // Not a letter of it is lost or changed.
     expect(addresses(text).map((p) => p.text).join("")).toBe(text);
   }
+});
+
+it("a web address is told by its site and the last of it that reads as words", () => {
+  const all: [string, string, string | null][] = [
+    ["https://store.example.com/app/730/Night_Boat/?snr=1_5", "store.example.com", "Night Boat"],
+    ["https://www.example.org/news/2026/12/the-last-tram.html", "example.org", "the last tram"],
+    ["https://example.org/wiki/%E5%B1%B1%E9%A0%82%E7%BA%9C%E8%BB%8A", "example.org", "山頂纜車"],
+    // An id says nothing, so what stands before it does, or the site alone.
+    ["https://example.org/watch/dQw4w9WgXcQ", "example.org", "watch"], ["https://example.org/p/CxYzAbCdEfG", "example.org", null], ["https://example.org", "example.org", null], ["https://example.org/%E0%A4%A", "example.org", null],
+  ];
+  for (const [address, site, page] of all) expect(placeOf(address)).toEqual({ site, page });
+  expect(shortly("see https://example.org/the-last-tram, then call")).toBe("see example.org · the last tram, then call");
+  expect([onlyLink(" https://example.org/a \n"), onlyLink("see https://example.org/a")]).toEqual([true, false]);
 });

@@ -250,15 +250,15 @@ function Rail({ inert }: { inert: boolean }) {
       {places.map((p) => {
         const here = isAt(p, path);
         const entry = (
-          <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
+          <Link key={p.at} {...p.way} className={p.at === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
-            <span className="l">{t(p.label)}</span>
-            {p.to === "/status" && <Lamp />}
-            {p.to === "/music" && <SoundMark />}
+            <span className="l">{p.name}</span>
+            {p.at === "/status" && <Lamp />}
+            {p.at === "/music" && <SoundMark />}
           </Link>
         );
         // A key cannot stand inside a link. On the page itself there are keys already.
-        return p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
+        return p.at === "/music" && wide ? <div key={p.at} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
       })}
       <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}>
         <img className="nv" src={emblem} alt="" />

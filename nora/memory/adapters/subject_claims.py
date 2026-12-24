@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
+from nora.memory.adapters.query_engine_holdings import media_shown
 from nora.memory.app.subject_claims import _SHOWN_PARTS
 from nora.memory.domain.operations import MemoryOperationKind
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -148,6 +149,8 @@ class SqlSubjectClaims:
             ids = tuple(claim["id"] for claim, _ in chosen)
             citations = (await conn.execute(
                 _citations(unit, ids, viewer_rooms))).mappings().all()
+            shows = await media_shown(conn, unit, {
+                row["message"] for row in citations if row["message"] is not None})
             dispute_times = dict((await conn.execute(sa.select(
                 DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
             ).where(
@@ -160,7 +163,8 @@ class SqlSubjectClaims:
             entry = {"ref": citation["target"], "kind": "unknown"}
             if citation["message"] is not None:
                 entry.update(kind="message", text=citation["body"], said_at=citation["ts"],
-                             person_id=citation["person_id"])
+                             person_id=citation["person_id"],
+                             shows=shows.get(citation["message"], {}))
             by_claim[citation["claim"]].append(entry)
         shown = {claim["id"]: claim["grade"] for claim, _ in visible}
         # A grade the viewer may not see leaves the guess it grades as it stands.
@@ -221,17 +225,21 @@ def _content_text(value: object) -> str:
 
 def _is_dm_origin(unit: str) -> sa.ColumnElement[Any]:
     """What tells a direct origin from a shared one: the kind of each of the unit's rooms."""
-    # It names no claim, so it is read once, not once per claim. The few rooms come first: whether
-    # a message is visible is asked until one is, not of every message.
+    # One step of an index to each room, then its newest visible line: never a scan of messages.
     msg, seen = MESSAGES.c, MESSAGES.alias("any_message").c
-    rooms = sa.select(seen.conversation_type, seen.platform, seen.conversation_id).where(
-        seen.unit == unit).distinct().subquery().c
+    key = (seen.conversation_id, seen.platform, seen.conversation_type)
+    first = sa.select(*key).order_by(*key).limit(1).cte("room", recursive=True)
+    after = sa.select(*key).where(sa.tuple_(*key) > sa.tuple_(*first.c)).order_by(
+        *key).limit(1).lateral()
+    rooms = first.union_all(sa.select(*after.c).select_from(first.join(after, sa.true())))
+    room = rooms.c
+    known = sa.select(msg.id).where(
+        msg.unit == unit, msg.conversation_id == room.conversation_id,
+        msg.platform == room.platform, msg.conversation_type == room.conversation_type,
+        visible_message_parent()).order_by(msg.ts.desc()).limit(1).lateral()
     return sa.select(sa.func.array_agg(
-        rooms.conversation_type + ":" + rooms.platform + ":" + rooms.conversation_id,
-    )).where(sa.exists().where(
-        msg.unit == unit, msg.conversation_id == rooms.conversation_id,
-        msg.platform == rooms.platform, msg.conversation_type == rooms.conversation_type,
-        visible_message_parent())).scalar_subquery()
+        room.conversation_type + ":" + room.platform + ":" + room.conversation_id,
+    )).select_from(rooms.join(known, sa.true())).scalar_subquery()
 
 
 def _room_kinds(rooms: Iterable[str | None] | None) -> dict[str, tuple[str, str]]:

@@ -39,7 +39,7 @@ const heard = (k: Knot): MessageKey => {
 };
 
 /** Whether there is nothing to tell of it: it has no words, or they stay where they were said, in a direct room. */
-const silent = ({ row, read }: Knot) => (read ? !row.text : !speaks(row) || (row.kind === "item" && row.room === null));
+const silent = ({ row, read }: Knot) => (read ? !row.text && !row.attached.length : !speaks(row) || (row.kind === "item" && row.room === null));
 
 /** At most a dozen rows, in the order they came. They are chosen by what they are, before their words are read, so the same story is told each time. */
 export function storyOf(k: Knot): Beat[] {

@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.sent import SentKind
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.member_scope import MemberScope
 from nora.memory.domain.retrieval import ReadingRoom
@@ -240,6 +241,17 @@ class GraphReadSession(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class MessageMedia:
+    """A picture or a film one message carried: its row, still to be admitted by itself, the
+    handle its message names it by, and what kind of thing that says it is."""
+
+    message: int
+    graph_id: str
+    handle: str
+    kind: SentKind | None
+
+
+@dataclass(frozen=True, slots=True)
 class DeedAccount:
     """What a member may be told of a deed: never the deed row, which stays internal."""
 
@@ -316,6 +328,10 @@ class MemberGraphRead(Protocol):
     async def holding_messages(
         self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[tuple[int, bool, bool, str | None]]: ...
+
+    async def message_media(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[MessageMedia]: ...
 
     async def told_as(
         self, graph_ids: tuple[str, ...],

@@ -461,8 +461,8 @@ async def _enter_an_app(public: str, admin: str) -> dict:
             return {"to": where._replace(query="").geturl(),
                     **{name: values[0] for name, values in parse_qs(where.query).items()}}
 
-        asked = {"client_id": "example-game", "response_type": "code", "scope": "openid",
-                 "redirect_uri": "https://game.example/enter/back", "state": "generated-state",
+        asked = {"client_id": "example-app", "response_type": "code", "scope": "openid",
+                 "redirect_uri": "https://app.example/enter/back", "state": "generated-state",
                  "nonce": "generated-n", "code_challenge": CHALLENGE,
                  "code_challenge_method": "S256"}
 
@@ -476,8 +476,8 @@ async def _enter_an_app(public: str, admin: str) -> dict:
         assert (login["to"], consent["to"]) == (
             f"{ISSUER}/sign-in/issuer/login", f"{ISSUER}/sign-in/issuer/consent")
         _, waiting = await issuer.consent_request(challenge=consent["consent_challenge"])
-        assert is_app(waiting, App("example-game", "Example Game", "https://game.example/enter",
-                                   "https://game.example/enter/back"))
+        assert is_app(waiting, App("example-app", "Example App", "https://app.example/enter",
+                                   "https://app.example/enter/back"))
         _, onward = await issuer.accept_app(challenge=consent["consent_challenge"], name="Alpha")
         back = await follow(onward)
         # Without a proof key it gives no code, even where Nora's own check had let that through.
@@ -490,7 +490,7 @@ async def _enter_an_app(public: str, admin: str) -> dict:
         assert lost["to"] == f"{ISSUER}/sign-in/issuer/error"
         async with http.post(f"{public}/oauth2/token", data={
                 "grant_type": "authorization_code", "code": back["code"],
-                "redirect_uri": "https://game.example/enter/back", "client_id": "example-game",
+                "redirect_uri": "https://app.example/enter/back", "client_id": "example-app",
                 "code_verifier": VERIFIER}) as resp:
             got = await resp.json()
         async with http.get(f"{public}/.well-known/openid-configuration") as resp:
@@ -503,7 +503,7 @@ async def _enter_an_app(public: str, admin: str) -> dict:
         ISSUER, f"{ISSUER}/oauth2/token", f"{ISSUER}/oauth2/auth")
     key = keys[jwt.get_unverified_header(got["id_token"])["kid"]]
     claims: dict = jwt.decode(got["id_token"], key, algorithms=["RS256"],
-                              audience="example-game", issuer=ISSUER, leeway=5)
+                              audience="example-app", issuer=ISSUER, leeway=5)
     return claims
 
 
@@ -521,8 +521,8 @@ def test_the_released_issuer_tells_an_app_who_somebody_is_and_keeps_to_itself(in
 
     # What docs/operations/ory.md has the operator run.
     docker(*stack.issuer[1:], "exec", "-T", "hydra", "hydra", "create", "oauth2-client",
-           "--endpoint", "http://127.0.0.1:4445", "--id", "example-game", "--name", "Example Game",
-           "--redirect-uri", "https://game.example/enter/back",
+           "--endpoint", "http://127.0.0.1:4445", "--id", "example-app", "--name", "Example App",
+           "--redirect-uri", "https://app.example/enter/back",
            "--grant-type", "authorization_code", "--response-type", "code", "--scope", "openid",
            "--subject-type", "pairwise", "--token-endpoint-auth-method", "none")
     public, admin = ("http://" + docker(*stack.issuer[1:], "port", "hydra", port).stdout.strip()
@@ -530,7 +530,7 @@ def test_the_released_issuer_tells_an_app_who_somebody_is_and_keeps_to_itself(in
     claims = asyncio.run(_enter_an_app(public, admin))
     # The number rests on the salt that the secret gives, not on one a default would.
     assert claims["name"] == "Alpha" and claims["sub"] == hashlib.sha256(
-        b"game.example" + b"person_alpha" + ISSUER_SECRETS["ORY_HYDRA_PAIRWISE_SALT"].encode()
+        b"app.example" + b"person_alpha" + ISSUER_SECRETS["ORY_HYDRA_PAIRWISE_SALT"].encode()
     ).hexdigest()
 
     # A role and a database of its own, which a second run leaves as they are.

@@ -41,6 +41,7 @@ class Uploads(BaseModel):
 class NamedApp(BaseModel):
     """An app that learns from Nora who somebody is, and nothing more."""
 
+    id: str = Field(description="The id its settings give it, which names its page in the portal.")
     name: str = Field(description="What people call it.")
     url: str = Field(description="Where its own page is.")
 
@@ -59,7 +60,7 @@ class InstallationItem(BaseModel):
         "Nora wrote: base64url without padding. Null while devices are not told.")
     uploads: Uploads | None = Field(description="Null while no files are taken in.")
     apps: list[NamedApp] = Field(
-        description="The apps, such as a game, where people come in as who they are at Nora. "
+        description="The apps where people come in as who they are at Nora. "
         "Empty where the installation names none.")
 
 
@@ -72,7 +73,8 @@ def installation_item(cfg: Config) -> InstallationItem:
         notification_key=notifications.public_key if notifications.enabled else None,
         uploads=Uploads(size=media.max_bytes, count=ATTACHMENTS_MAX, media_types=None,
                         voice_seconds=None) if media.enabled and media.rustfs.enabled else None,
-        apps=[NamedApp(name=app.name, url=app.url) for app in cfg.api.named_apps()])
+        apps=[NamedApp(id=app.client_id, name=app.name, url=app.url)
+              for app in cfg.api.named_apps()])
 
 
 def _now_utc() -> datetime:

@@ -69,7 +69,7 @@ def _chrome() -> str | None:
 
 
 @contextlib.asynccontextmanager
-async def _chromium(tmp_path):
+async def _chromium(tmp_path, names="127.0.0.1"):
     binary = _chrome()
     if binary is None:
         if os.environ.get("NORA_TEST_CHROME_REQUIRED"):
@@ -80,7 +80,8 @@ async def _chromium(tmp_path):
     with stderr_path.open("wb") as stderr:
         process = await asyncio.create_subprocess_exec(
             binary, "--headless", "--no-sandbox", "--disable-background-networking",
-            "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+            "--use-mock-keychain",  # a Mac would ask whoever sits there, and wait
+            "--no-proxy-server", f"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE {names}",
             "--remote-debugging-port=0", f"--user-data-dir={profile}", "about:blank",
             stdout=asyncio.subprocess.DEVNULL, stderr=stderr,
         )

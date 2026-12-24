@@ -484,7 +484,7 @@ async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(wor
     assert header.ended_at is not None
     assert await settled(A, hidden) is None
     assert (await settled(A, private), await settled(B, private)) == (None, "settled")
-    # Only who may view both rooms sees what one of them closed in the other.
+    # Only who may view both rooms is shown what was asked in one and answered in the other.
     assert (await settled(A, elsewhere), await settled(B, elsewhere)) == (None, "settled")
 
 

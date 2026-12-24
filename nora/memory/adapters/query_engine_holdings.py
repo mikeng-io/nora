@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.media import HANDLE_CHARS
+from nora.domain.sent import words_and_sent
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_time_schema import (
@@ -28,7 +30,7 @@ from nora.infra.sql.graph_time_schema import (
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
 from nora.memory.adapters.query_engine_ranges import never_sent
-from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.adapters.query_engine_rows import GraphReadError, media_reading
 from nora.memory.adapters.query_engine_told import note_edge_ids, says_something, told_rows
 from nora.memory.domain.holdings import (
     LINE_TYPES,
@@ -39,7 +41,13 @@ from nora.memory.domain.holdings import (
     sent_as,
 )
 from nora.memory.domain.member_scope import stored_room_refs
-from nora.memory.domain.query_engine import GraphEdge, GraphReadResult, GraphRow, GraphStop
+from nora.memory.domain.query_engine import (
+    GraphEdge,
+    GraphReadResult,
+    GraphRow,
+    GraphStop,
+    MessageMedia,
+)
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_member import _MemberSession
@@ -119,6 +127,45 @@ async def message_facts(
         m.unit == unit, m.id.in_(native_ids))
     return {key: (bool(nora), bool(gone), graph_id)
             for key, nora, gone, graph_id in await conn.execute(statement)}
+
+
+async def message_media(
+    conn: AsyncConnection, unit: str, native_ids: tuple[int, ...],
+) -> tuple[MessageMedia, ...]:
+    """The live pictures and films of the messages `native_ids` names, each with what its
+    message calls it. Of the message's own words nothing leaves here."""
+    m, p = MESSAGES.c, METADATA.tables["media_item"].c
+    found = await conn.execute(sa.select(
+        p.message_id, p.graph_id, sa.func.left(p.sha256, HANDLE_CHARS), m.body,
+    ).join(MESSAGES, m.id == p.message_id).where(
+        p.unit == unit, m.unit == unit, p.message_id.in_(native_ids), p.state == "live"))
+    return tuple(
+        MessageMedia(native, graph_id, handle, next(
+            (thing.kind for thing in words_and_sent(body or "")[1] if thing.handle == handle),
+            None))
+        for native, graph_id, handle, body in found)
+
+
+async def media_shown(
+    conn: AsyncConnection, unit: str, messages: Collection[str],
+) -> dict[str, dict[str, str]]:
+    """What each picture of `messages`, which the reader may see, shows: by the message's graph
+    id and the picture's handle there. One that was revoked, or not described, is missing."""
+    if not messages:
+        return {}
+    m, p = MESSAGES.c, METADATA.tables["media_item"].c
+    found = await conn.execute(sa.select(
+        m.graph_id, sa.func.left(p.sha256, HANDLE_CHARS),
+        media_reading(p.sha256, None)["description"].astext,
+    ).join(MESSAGES, m.id == p.message_id).where(
+        m.unit == unit, p.unit == unit, m.graph_id.in_(sorted(messages)), p.state == "live",
+        graph_visible(METADATA.tables["media_item"], unit=unit),
+        ~sa.func.nora_media_revoked(unit, p.sha256)))
+    shown: dict[str, dict[str, str]] = {}
+    for message, handle, description in found:
+        if description:
+            shown.setdefault(message, {})[handle] = description
+    return shown
 
 
 async def open_holding_ids(

@@ -367,6 +367,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 /* What is said beside a name goes onto a second line before it takes the name's room. */
 .jn + span { flex: 0 1 auto; min-width: 0; max-width: 60%; line-height: 1.35; }
 .nav { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 10px; font-weight: 500; position: relative; transition: background-color .1s var(--in); }
+.nav > .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav:hover { background: var(--p4); }
 .nav[aria-current=page] { background: var(--p4); color: var(--copper-t); }
 .nav.nora { display: none; }
@@ -406,6 +407,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 }
 .main { min-width: 0; view-transition-name: main; }
 .in { max-width: 720px; margin: 0 auto; padding: calc(32px + var(--off)) 32px 64px; }
+/* An app in its frame fills what the menu, its own name and what else lies over a page leave of the window. */
+.appw { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100dvh; padding-top: var(--head, var(--off)); }
+.appw > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 0 16px 0 24px; }
+.appw h1 { min-width: 0; font-size: 20px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appw .b { flex: none; } .appw .b svg { width: 15px; height: 15px; }
+.appw > iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--raised); }
 .top { margin-bottom: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .top > div { flex: 1 1 200px; min-width: 0; }
 .top p { margin-top: 4px; }
@@ -729,9 +736,12 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .seen { display: grid; gap: 18px; margin-top: 12px; }
 .seer { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; animation: swap .24s var(--in); }
 .seer > .nv { width: 28px; height: 28px; padding: 3.5px; }
-.seer .from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; font-size: 12px; }
-.seer .from b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.seer .from { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 28px; font-size: 12px; }
+.seer .from b { flex: none; max-width: 55%; font-size: 13px; font-weight: 600; color: var(--ink); }
+/* Name, room and time are one line. A long room name is cut, never the time, and a person's name only past half of the line. */
+.seer .from time { flex: none; }
 .in-room { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.seer .from b, .in-room > span { overflow: hidden; text-overflow: ellipsis; }
 .in-room .brand, .in-room .i { width: 13px; height: 13px; flex: none; }
 .piece { position: relative; }
 .piece + .piece { margin-top: 4px; }
@@ -741,15 +751,20 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .cutoff { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .more-of { display: block; min-height: 28px; padding: 0; margin-bottom: -4px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .more-of:hover { color: var(--ink); }
-.piece .bub:has(.sent) { border: 1px solid var(--p6); background: var(--raised); color: var(--soft); }
-.seer .sent { display: flex; gap: 8px; }
-.seer .sent .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.piece .bub[data-sent] { border: 1px solid var(--p6); background: var(--raised); color: var(--soft); }
+.came { display: flex; gap: 8px; }
+.cutoff + .came, .came + .came { margin-top: 6px; }
+.gself > .came { margin-bottom: 12px; color: var(--soft); }
+.came .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 .seer[data-as=told] .bub { padding: 3px 0 0; border-radius: 0; background: none; font-weight: 500; }
 .seer[data-as=told] .small { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .seer[data-as=told] .whole { margin-top: 0; }
-.site { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border-radius: 99px; border: 1px solid var(--p7); background: var(--raised); font-size: 13px; font-weight: 500; vertical-align: -1px; }
+.site { display: inline-flex; align-items: center; max-width: 100%; gap: 5px; padding: 1px 9px 1px 7px; border-radius: 99px; border: 1px solid var(--p7); background: var(--raised); font-size: 13px; font-weight: 500; vertical-align: -1px; }
 a.site:hover { border-color: var(--p8); }
-.site .i { width: 13px; height: 13px; }
+.site > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.site .i { flex: none; width: 13px; height: 13px; }
+.gself h2 .site { padding: 6px 16px 6px 12px; font: 500 17px/1.4 var(--body); letter-spacing: 0; vertical-align: .15em; }
+.gself h2 .site .i { width: 17px; height: 17px; }
 .seen-all { margin-top: 14px; }
 
 /* what hangs under a matter */
@@ -798,6 +813,7 @@ a.site:hover { border-color: var(--p8); }
   .frame:is(.solo, .over) .world { --east: 0px; margin-right: 0; }
   .frame:is(.solo, .over) .mtop { right: 124px; }
 }
+@media (min-width: 1100px) { .frame.solo .appw > header { padding-right: 124px; } }
 @media (min-width: 1100px) and (max-width: 1330px) { .frame.solo .main > .in { padding-top: calc(72px + var(--off)); } }
 .chead { display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 16px; border-bottom: 1px solid var(--p6); }
 .chead > div { flex: 1; line-height: 1.3; }
@@ -1840,7 +1856,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* What it comes from is read from the left like any words, and its threads leave at the right. */
 .graph .gread > .gside h3 { text-align: left; padding: 0; }
 .gside .seer { padding-right: 20px; }
-.graph .gread > .gside .seer p { text-align: left; padding: 0; }
+.graph .gread > .gside .seer p, .graph[data-slim] .gread > .gside .seer p { text-align: left; padding: 0; }
 .gread > .gside .piece .gpin { right: -20px; top: 18px; }
 .gside button.bub { transition: background-color .1s var(--in); }
 .gside .seer[data-as=told] button.bub:hover { text-decoration: underline; text-underline-offset: 4px; }
@@ -1976,6 +1992,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .rail :is(a, button):is(:hover, :focus-visible) .l { opacity: 1; transition: opacity .1s var(--in) .2s; }
 }
 @media (min-width: 1100px) and (max-height: 580px) { .rail { overflow: hidden auto; scrollbar-width: none; } }
+/* How many apps there are is not known here, so with them a wide menu scrolls where it is too long, and a narrow one stands closer, and scrolls once that is not enough. */
+@media (min-width: 1100px) { .rail:has(> [href^="/apps/"]) { overflow: hidden auto; scrollbar-width: none; } }
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 860px) { .rail:has(> [href^="/apps/"]) :is(.nav, .find) { height: 42px; } }
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 700px) { .rail:has(> [href^="/apps/"]) { overflow: hidden auto; scrollbar-width: none; } }
+@media (min-width: 640px) and (max-width: 1099px) and (max-height: 1000px) { .rail:has(> [href^="/apps/"] ~ [href^="/apps/"] ~ [href^="/apps/"]) { overflow: hidden auto; scrollbar-width: none; } }
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 680px) { .nav, .find { height: 42px; } }
 @media (min-width: 640px) and (max-width: 1099px) { .nav > .lamp { position: absolute; right: 8px; top: 8px; } .nav > svg.mus-sounds { position: absolute; right: 3px; top: 3px; width: 13px; height: 13px; } }
 /* a phone, held either way: the places are behind one round button */
@@ -2000,6 +2021,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .in { padding: calc(24px + var(--off)) max(24px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
   .renewed { margin-right: 72px; bottom: calc(24px + env(safe-area-inset-bottom)); }
   .world { --west: env(safe-area-inset-left, 0px); --east: env(safe-area-inset-right, 0px); }
+  /* The menu's button is at the thumb, so its row is there too, and nothing of the app lies under it. */
+  .appw { grid-template-rows: minmax(0, 1fr) auto; }
+  .appw > header { grid-row: 2; min-height: 84px; padding: 0 max(88px, 72px + env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); }
+  .appw .b { max-width: 130px; padding: 0 4px; white-space: normal; text-align: end; line-height: 1.25; }
+  @media (max-height: 520px) { .appw > header { min-height: 64px; } }
 }
 @media (min-width: 640px) and (max-width: 1099px) and (max-height: 580px) { .time, .gtime { right: calc(max(16px, var(--east)) + 66px); } }
 @media (max-width: 639px) {

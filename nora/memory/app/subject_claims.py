@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, Protocol, get_args
 
 from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentThing, words_and_sent
 from nora.memory.app.api_reads import DEFAULT_READ_TIMEOUT_SECONDS as DEFAULT_READ_TIMEOUT_SECONDS
 from nora.memory.app.api_reads import (
     ActivePerson,
@@ -26,6 +27,7 @@ from nora.memory.app.api_reads import (
 from nora.memory.app.api_reads import PrimaryRoom as PrimaryRoom
 from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
+from nora.memory.app.sent_things import screened
 from nora.memory.domain.graph import Confidence
 
 _CLAIMS_SOURCE = "graph.claims"
@@ -88,9 +90,10 @@ ViewerAccess = Callable[[str], Awaitable[ViewerScopeSnapshot | CheckResult]]
 class ClaimSourceView:
     """One visible message cited by a claim, with coordinates masked and screen applied."""
 
-    text: str
+    text: str | None
     said_at: datetime
     said_by: ActivePerson | None
+    attached: tuple[SentThing, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -171,13 +174,19 @@ class SubjectClaimReads:
             raw_text = entry.get("text")
             if not isinstance(raw_text, str):
                 continue
-            text = self._safe_text(raw_text)
-            if text is None:
+            words, things = words_and_sent(raw_text)
+            text = self._safe_text(words) if words else None
+            shows = entry.get("shows") or {}
+            attached = screened((
+                replace(thing, description=shows.get(thing.handle) or thing.description)
+                for thing in things), self._safe_text)
+            if text is None and (words or not attached):
                 continue
             said_at = to_utc(entry["said_at"])
             raw_person = entry.get("person_id")
             said_by = authors.get(raw_person) if isinstance(raw_person, str) else None
-            sources.append(ClaimSourceView(text=text, said_at=said_at, said_by=said_by))
+            sources.append(ClaimSourceView(
+                text=text, said_at=said_at, said_by=said_by, attached=attached))
         return tuple(sources)
 
     def _shape_claim(

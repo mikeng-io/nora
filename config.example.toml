@@ -900,15 +900,15 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # public_key = ""                                # what browsers register for
 # private_key_env = "NORA_NOTIFICATIONS_KEY"     # names its private half in secret.toml
 
-# [api.apps.<client id>] — an app on a host of its own, such as a game, that learns who somebody is;
+# [api.apps.<client id>] — an app on a host of its own that learns who somebody is, and has a page in the portal;
 # none by default. Needs [api.public] url, the issuer at portal_origin or on an https host of its own,
 # and the same client there: "Letting an app know who somebody is" in docs/operations/ory.md.
 
-# [api.apps.example-game]
-# name = "Example Game"
-# url = "https://game.example/enter"                 # where the portal's Game page leads
+# [api.apps.example-app]
+# name = "Example App"
+# url = "https://app.example/enter"                 # what its page in the portal shows
 
-# redirect_url = "https://game.example/enter/back"   # the one address people are sent back to
+# redirect_url = "https://app.example/enter/back"   # the one address people are sent back to
 
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the

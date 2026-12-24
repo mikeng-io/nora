@@ -16,6 +16,7 @@ from typing import Literal, TypeVar
 
 from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentThing
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     ActivePerson,
@@ -43,6 +44,7 @@ from nora.memory.app.member_reads import (
     row_identities,
     row_people,
 )
+from nora.memory.app.sent_things import Sent, said_in, screened, sent_with
 from nora.memory.app.thread_events import each_once, event_of, held_event, lies_in, span
 from nora.memory.app.thread_evidence import NORA, author_of, evidence_of, form_of, shows
 from nora.memory.app.thread_shape import chains_of, linked, shape_of
@@ -119,6 +121,7 @@ class ShownRow:
     form: str | None = None
     by_nora: bool = False
     room: NamedRoom | None = None
+    attached: tuple[SentThing, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -241,6 +244,7 @@ class _Draft:
     closers: Mapping[str, GraphRow]
     deeds: tuple[DeedAccount, ...]
     counts: Mapping[str, int | None]
+    sent: Sent
     now: datetime
     key: ThreadKey
     names: tuple[str, ...]
@@ -463,8 +467,9 @@ class ThreadReads:
             changed_at=draft.key.changed_at,
             changed_by=people.get(draft.asker) if draft.asker is not None else None,
             rests_on=tuple(
-                shown for row in draft.rests
-                if (shown := self._row(row, people, draft.counts, draft.rooms)).text is not None),
+                shown for row in draft.rests if (
+                    shown := self._row(row, people, draft.counts, draft.rooms, draft.sent)
+                ).text is not None or shown.attached),
             next=tuple(ShownNext(
                 k.graph_id, self._text(k), row_people(k, people), due_at(k, now),
                 thread_address(draft.unit, k.graph_id) if k.graph_id in draft.alone else None,
@@ -497,12 +502,13 @@ class ThreadReads:
             earlier)
 
     def _text(self, row: GraphRow) -> str | None:
-        raw = raw_text(row)
+        raw = said_in(row) if row.source == "messages" else raw_text(row)
         return self._guard.safe_text(raw) if raw else None
 
     def _row(
         self, row: GraphRow, people: Mapping[str, ActivePerson],
         counts: Mapping[str, int | None], rooms: Collection[RoomKey] = (),
+        sent: Sent | None = None,
     ) -> ShownRow:
         author, claim = author_of(row), row.kind == "claim"
         text = self._text(row)
@@ -516,6 +522,7 @@ class ThreadReads:
             part=row.part if claim else None, reasoning=reasoning(row) if claim else None,
             state=_CLAIM_STATES.get(row.state) if claim else None,  # type: ignore[arg-type]
             items_since=counts.get(row.graph_id),
+            attached=screened((sent or {}).get(row.graph_id, ()), self._guard.safe_text),
         )
 
     def _closer(
@@ -579,9 +586,11 @@ async def _assemble(
                        and shows(read, reached[k])] for a, keys in rests.items()}
     counted = [a for a in anchors if is_situation(a)]
     evidence: dict[str, tuple[GraphRow, ...]] = {}
+    sent: Sent = {}
     if detail:
         evidence = {a: await evidence_of(read, walk, keys, reached) for a, keys in rests.items()}
         counted += [*(row for rows in evidence.values() for row in rows), *closers.values()]
+        sent = await sent_with(read, [row for rows in evidence.values() for row in rows])
     counts = await _counts(read, walk, counted)
     drafts = []
     for anchor in anchors:
@@ -605,7 +614,7 @@ async def _assemble(
             unit=read.scope.unit, anchor=anchor, kids=tuple(kids[key]), parts=parts[key],
             alone=alone.intersection(k.graph_id for k in kids[key]),
             rests=evidence.get(key, ()), closers=own_closers, deeds=own_deeds, counts=counts,
-            now=now, key=ThreadKey(owed_at((anchor, *kids[key]), now),
+            sent=sent, now=now, key=ThreadKey(owed_at((anchor, *kids[key]), now),
                                    waits_on((anchor, *kids[key]), read.scope.viewer_ids),
                                    changed, address),
             names=(*(person for row in named for person in row_identities(row)),

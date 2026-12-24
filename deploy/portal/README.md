@@ -73,6 +73,18 @@ one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in
   relay stands between, on both networks, and forwards the public port alone. It holds at most 100
   connections.
 
+## What a page may frame
+
+Nothing, and nobody may frame a page. Naming an [app](../../docs/operations/configuration.md#apps) changes two
+things, and the wrapper writes both from `config.toml` as `NORA_APP_FRAMES`:
+
+- **Every page may frame the apps that are named**, the issuer and the portal itself. An app's sign-in runs inside
+  its frame, through the issuer and two pages of the portal, and a browser holds each step to this list. It is on every
+  page because a browser keeps the policy of the first one it opened.
+- **Those two pages, `/sign-in/issuer/login` and `/sign-in/issuer/consent`, may be framed, by the portal alone.**
+  They are taken by the address exactly as it was sent. Every other page still answers `'none'` and `DENY`, so of the
+  portal itself nothing else can come up in a frame.
+
 ## What is kept apart
 
 The file server reads what strangers send, so it stands on `portal`, an isolated network with two others
@@ -96,8 +108,9 @@ That network needs Docker Engine 28 or later.
 The relay holds **at most 400 connections; further callers wait** until one is free. An open page keeps one
 for live changes and takes a few more while it loads. Without that bound, or with the kernel's own
 buffers, a few hundred callers use up a container's processes or memory, it restarts, and everybody is cut off.
-The number, the buffers and both containers' limits belong together: raise one and measure all again, with
-callers who start a large download and read nothing. Somebody who holds all 400 still keeps others
+The number, the buffers, the longest header (128 KB) and both containers' limits belong together: raise one and
+measure all again, with callers who start a large download and read nothing, and with callers who send the longest
+header and stay. Somebody who holds all 400 still keeps others
 waiting; it is for the tunnel in front to stop one caller from taking so many.
 
 ## What to know before changing it
@@ -115,6 +128,10 @@ waiting; it is for the tunnel in front to stop one caller from taking so many.
 - **The door's answers keep the door's own headers**, which are stricter for a person's files.
 - **Requests are not logged**, and a fault is logged without the request, because addresses name people
   and rooms by their ids.
+- **Cookies of other addresses under your domain arrive here too,** an app's among them. This takes a header of up
+  to 128 KB, about thirty of the longest cookies, and hands the door only the session's. An app on a sibling host
+  that sets more than that locks the person out until its cookies are cleared; the remedy is to remove the app
+  from the settings. What stands in front has a limit of its own, which may be lower.
 - **The door sees the relay's address, never the caller's.** Anyone can write `X-Forwarded-For`, `Forwarded`,
   `CF-Connecting-IP` and the like, so they are dropped, and Caddy names what it saw itself: the relay, and
   `http`. The door reads none of them today. If it ever must know the caller behind a tunnel, Caddy has

@@ -10,7 +10,7 @@ const { you, theo, mei, ravi } = people;
 
 type Row = Omit<ThreadRow, "id">;
 type Part = Schemas["ThreadPart"];
-const row = (r: Partial<Row> & { text: string }): Row => ({
+const row = (r: Partial<Row> & { text: string | null }): Row => ({
   text: r.text,
   title: r.title ?? null,
   summary: r.summary ?? null,
@@ -22,12 +22,13 @@ const row = (r: Partial<Row> & { text: string }): Row => ({
   items_since: r.items_since ?? null,
   form: r.form ?? r.part ?? "message",
   by_nora: r.by_nora ?? false,
+  attached: r.attached ?? (r.form === "media" ? [{ kind: "image", description: r.text }] : []),
   room: null,
 });
 
 /** A thread as Nora answers it, by an address that is not the id of the row it stands on. */
 function whole(thread: Open, now: Date): ThreadDetail {
-  const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
+  const named = <T extends { text: string | null; at?: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text ?? r.at}` }));
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
   const said = thread.rests_on.map((r) => ({ ...r, room: r.part || !room ? null : roomRef(room) }));
   const next = thread.next.map((n) => ({ thread: null, ...n }));
@@ -150,6 +151,8 @@ function threads(now: Date): Open[] {
         row({ text: "in too. do we bring anything? i still have the lino from last year, two rollers, and a box of those small brushes nobody ever wanted, so if somebody can carry it up the stairs i am happy to leave all of it at the studio for good. also is there a table we can cut on, or should we do the cutting at home first and only print there", by: you, at: ago(22, now) }),
         row({ text: "A table with three cut lino blocks and an open tin of blue ink", form: "media", by: mei, at: ago(20.2, now) }),
         row({ text: "paper is the problem, i have ten sheets", by: mei, at: ago(20.1, now) }),
+        row({ text: null, attached: [{ kind: "voice", description: null }], by: ravi, at: ago(12, now) }),
+        row({ text: "https://en.wikipedia.org/wiki/Relief_printing", by: mei, at: ago(8, now) }),
         row({ text: "this one sells it by weight https://www.example.com/paper/washi", by: theo, at: ago(4.2, now) }),
         row({ text: "might pass there monday, will tell you", by: theo, at: ago(4.1, now) }),
         row({ title: "Two people have said yes so far", summary: "Two people have said yes so far.", text: "Two people have said yes so far.", at: ago(4, now), part: "fact", reasoning: "deduced" }),

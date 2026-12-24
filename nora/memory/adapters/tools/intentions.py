@@ -52,6 +52,8 @@ _ENTRY_NOTES = {
 }
 
 _REFUSALS = {
+    "same_matter": "An open matter that looks like this one is held already. Revise it, or say "
+        "with apart what sets yours apart.",
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
     "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
         "have it changed. Nothing changed. Tell them so.",

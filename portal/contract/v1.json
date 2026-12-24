@@ -691,6 +691,15 @@
    "ClaimSource": {
     "description": "One visible message supporting a claim; never carries a room key or graph id.",
     "properties": {
+     "attached": {
+      "default": [],
+      "description": "What it was sent with.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
+     },
      "sent_at": {
       "format": "date-time",
       "title": "Sent At",
@@ -708,8 +717,16 @@
       "default": null
      },
      "text": {
-      "title": "Text",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null for one that was sent without words.",
+      "title": "Text"
      }
     },
     "required": [
@@ -1907,6 +1924,15 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is; for any other row that of the message its `text` is from. Given only with words.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
+     },
      "attribute": {
       "anyOf": [
        {
@@ -2235,6 +2261,15 @@
       "default": null,
       "description": "When it happened: what the list orders by.",
       "title": "At"
+     },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is; for any other row that of the message its `text` is from. Given only with words.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
      },
      "attribute": {
       "anyOf": [
@@ -2690,7 +2725,7 @@
     "description": "What a person's client needs to know of the Nora it speaks with. What is switched off is\nnull. No setting's name, host of Nora's, version or credential's presence belongs in it.",
     "properties": {
      "apps": {
-      "description": "The apps, such as a game, where people come in as who they are at Nora. Empty where the installation names none.",
+      "description": "The apps where people come in as who they are at Nora. Empty where the installation names none.",
       "items": {
        "$ref": "#/components/schemas/NamedApp"
       },
@@ -4597,6 +4632,11 @@
    "NamedApp": {
     "description": "An app that learns from Nora who somebody is, and nothing more.",
     "properties": {
+     "id": {
+      "description": "The id its settings give it, which names its page in the portal.",
+      "title": "Id",
+      "type": "string"
+     },
      "name": {
       "description": "What people call it.",
       "title": "Name",
@@ -4609,6 +4649,7 @@
      }
     },
     "required": [
+     "id",
      "name",
      "url"
     ],
@@ -8151,6 +8192,44 @@
     "title": "ScopePayload",
     "type": "object"
    },
+   "SentWith": {
+    "description": "A picture, a voice message or a file that came with a message.",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it shows, in Nora's words; null while that is not known.",
+      "title": "Description"
+     },
+     "kind": {
+      "enum": [
+       "image",
+       "gif",
+       "video",
+       "audio",
+       "voice",
+       "document",
+       "file",
+       "sticker",
+       "poll"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "SentWith",
+    "type": "object"
+   },
    "SessionItem": {
     "description": "One active session belonging to the asking person: no device detail, address or token.",
     "properties": {
@@ -9786,6 +9865,15 @@
       ],
       "default": null,
       "title": "At"
+     },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
      },
      "by": {
       "anyOf": [

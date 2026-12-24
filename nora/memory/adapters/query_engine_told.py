@@ -1,8 +1,8 @@
 """What a member is told of a row the holdings read could send: whether it says anything by
 itself, and the one it is told as, when it only holds that one.
 
-A conversation of a single message is that message, and a message without words that carries a
-picture is that picture. What was taken back says nothing any more, nor does a count of no
+A conversation of a single message is that message, and a message that is only one picture is
+that picture. What was taken back says nothing any more, nor does a count of no
 answers. Nothing here decides who sees a row: every row it leads to is admitted like any other.
 """
 
@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.sent import SENT_MARKER
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_EXCHANGE
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_time_schema import HOLDING_ITEM_TABLES, row_key
@@ -45,20 +46,35 @@ def _stands(message_id: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
                                             graph_visible(MESSAGE_DELETE)))
 
 
-def _worded() -> sa.ColumnElement[bool]:
-    """Whether a message has words as it stands now: those of its latest edit, or its own."""
+def _body() -> sa.ColumnElement[str]:
+    """What a message is stored as now: its latest edit, or its own body."""
     e = MESSAGE_EDIT.c
     latest = sa.select(e.body).where(
         e.message_id == MESSAGES.c.id, graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
     ).order_by(e.id.desc()).limit(1).correlate(MESSAGES).scalar_subquery()
-    return sa.func.coalesce(latest, MESSAGES.c.body, "").regexp_match(_WORD)
+    return sa.func.coalesce(latest, MESSAGES.c.body, "")
+
+
+def _worded() -> sa.ColumnElement[bool]:
+    """Whether a message has words of its own beside what it was sent with."""
+    return sa.func.regexp_replace(_body(), SENT_MARKER, "", "g").regexp_match(_WORD)
+
+
+def _picture() -> sa.ScalarSelect[str]:
+    """The one thing a message without words was sent with, where that is a row of its own."""
+    p = METADATA.tables["media_item"].c
+    return sa.select(sa.func.min(p.graph_id)).where(
+        p.message_id == MESSAGES.c.id, p.unit == MESSAGES.c.unit, p.state == "live",
+        ~_worded(), sa.func.regexp_count(_body(), SENT_MARKER) <= 1,
+    ).correlate(MESSAGES).scalar_subquery()
 
 
 def says_something(table: sa.Table) -> sa.ColumnElement[bool]:
     """Whether a row of `table` says something to whoever reads it alone."""
     c = table.c
     if table is MESSAGES:
-        return sa.and_(_worded(), _stands(c.id))
+        # One that only holds a picture is told as that; anything else it was sent with says so.
+        return sa.and_(_body().regexp_match(_WORD), _picture().is_(None), _stands(c.id))
     if table is GRAPH_EXCHANGE:
         return sa.func.cardinality(c.members) > 1
     if table is MESSAGE_EDIT:
@@ -87,16 +103,12 @@ def says_something(table: sa.Table) -> sa.ColumnElement[bool]:
 async def _held_alone(
     conn: AsyncConnection, unit: str, ids: tuple[str, ...],
 ) -> dict[str, str]:
-    e, m, p = GRAPH_EXCHANGE.c, MESSAGES.c, METADATA.tables["media_item"].c
+    e, m = GRAPH_EXCHANGE.c, MESSAGES.c
     alone = sa.select(e.graph_id, e.members[1]).where(
         e.unit == unit, e.graph_id == _asked("exchanges", ids), e.state == "live",
         sa.func.cardinality(e.members) == 1)
-    # ponytail: a message of several pictures leads to its first; the others are rows too.
-    picture = sa.select(sa.func.min(p.graph_id)).where(
-        p.message_id == m.id, p.unit == m.unit, p.state == "live",
-    ).correlate(MESSAGES).scalar_subquery()
-    pictured = sa.select(m.graph_id, picture).where(
-        m.unit == unit, m.graph_id == _asked("messages", ids), ~_worded(), _stands(m.id))
+    pictured = sa.select(m.graph_id, _picture()).where(
+        m.unit == unit, m.graph_id == _asked("messages", ids), _stands(m.id))
     found = await conn.execute(sa.union_all(alone, pictured))
     return {key: held for key, held in found if held is not None}
 

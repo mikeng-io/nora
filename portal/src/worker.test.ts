@@ -38,7 +38,7 @@ test("the page of a newer version is shown as soon as all of it is on the device
 test("what the API gives to be opened is never answered with the app", async () => {
   expect(await answers({ path: "/v1/files/blobs/a" })).toBeUndefined();
   // Nor does it stand between the browser and the issuer, whose answers lead on to an app.
-  expect(await answers({ path: "/oauth2/auth?client_id=example-game" })).toBeUndefined();
+  expect(await answers({ path: "/oauth2/auth?client_id=example-app" })).toBeUndefined();
   // Nor is the way back from a platform's sign-in, whose address holds what it answered.
   expect(await answers({ path: "/self-service/methods/oidc/callback?code=c&state=s" })).toBeUndefined();
 });

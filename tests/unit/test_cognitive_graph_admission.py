@@ -742,7 +742,7 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
     assert observed == set(get_args(FormRefusal))
     # The remaining outcomes depend on the write path, exercised in infra.
     assert set(get_args(RefusalReason)) == observed | {
-        "stale_base",
+        "same_matter", "stale_base",
         "credential",
         "doctrine",
         "content",

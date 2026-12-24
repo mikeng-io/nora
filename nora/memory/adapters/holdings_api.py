@@ -20,10 +20,12 @@ from nora.domain.api import (
 from nora.domain.managed_ports import BindingStore
 from nora.memory.adapters.api import (
     ClaimListParams,
+    SentWith,
     _map_page_read,
     _viewer_id,
     person_ref,
     room_ref,
+    sent_with,
 )
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -144,6 +146,9 @@ class Holding(BaseModel):
         "The message, or its picture, a reaction, an edit, a pin or a count is of, where the "
         "reader may see it."))
     emoji: str | None = Field(None, description="What a reaction was.")
+    attached: list[SentWith] = Field(default=[], description=(
+        "What a message was sent with, or what a `media` row is; for any other row that of the "
+        "message its `text` is from. Given only with words."))
     replies: int | None = Field(None, description="How many replies a count found.")
     reactions: int | None = Field(None, description="How many reactions a count found.")
 
@@ -166,7 +171,8 @@ def _fields(shown: ShownHolding) -> dict[str, Any]:
         "words": shown.words, "text": shown.text, "title": shown.names.title,
         "summary": shown.names.summary, "attribute": shown.names.attribute,
         "value": shown.names.value,
-        "what": shown.what, "of": shown.of, "emoji": shown.emoji, "replies": shown.replies,
+        "what": shown.what, "of": shown.of, "emoji": shown.emoji,
+        "attached": sent_with(shown.attached), "replies": shown.replies,
         "reactions": shown.reactions,
     }
 

@@ -57,7 +57,7 @@ def test_the_halves_are_existing_files_that_never_overlap():
 
 
 def test_every_module_that_starts_real_ory_runs_in_an_ory_job():
-    """The portal browser journey is the one exception: it has a job of its own."""
+    """The two that need a browser are the exception: they have a job of their own."""
     uses = {
         path.relative_to(ROOT).as_posix()
         for path in (ROOT / "tests").rglob("test_*.py")
@@ -65,7 +65,8 @@ def test_every_module_that_starts_real_ory_runs_in_an_ory_job():
     }
     assert uses, "no test imports managed_ory; this check reads the wrong name"
     run = {*ci_ory.modules("gate"), *ci_ory.modules("journey")}
-    assert uses - run == {"tests/integration/test_managed_portal_browser.py"}
+    assert uses - run == {"tests/integration/test_managed_portal_browser.py",
+                          "tests/integration/test_app_in_the_portal_browser.py"}
 
 
 def test_a_new_ory_test_joins_the_journey_job_by_its_name(tmp_path):
