@@ -47,10 +47,10 @@ def test_a_full_page_ends_on_its_last_row_whichever_source_it_is_of() -> None:
 def test_a_place_in_one_source_is_a_place_in_the_other() -> None:
     # A post's clock is finer than a message's: what was sent in the same millisecond, before the
     # post, comes after it, and what was sent at that very moment too.
-    after = _post(-0.0005).in_rooms
+    after = _post(-0.0005).among_files
     assert (after.sent_ms, after.key.position) == (NOON_MS, 0)
-    assert _post(0.0005).in_rooms.sent_ms == NOON_MS - 1
-    before = _sent(0).in_posts
+    assert _post(0.0005).among_files.sent_ms == NOON_MS - 1
+    before = _sent(0).among_posts
     assert before.shared_at == NOON and before.medium.post == UUID(int=2**128 - 1)
 
 
@@ -58,7 +58,7 @@ def test_a_place_in_one_source_is_a_place_in_the_other() -> None:
 def test_a_clock_that_names_no_moment_ends_no_walk(ms: int) -> None:
     place = WallPlace(FilePlace("u", ms, FileKey("a" * 64, 1)))
     assert WallPlace.parse(place.last.encode(), "u") == place
-    assert place.in_posts.shared_at.utcoffset() == timedelta(0)
+    assert place.among_posts.shared_at.utcoffset() == timedelta(0)
     assert (place.order < _post(0).order) is (ms > 0)
 
 

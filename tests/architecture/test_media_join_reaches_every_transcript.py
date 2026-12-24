@@ -180,6 +180,13 @@ _NOT_A_RAW_READER = {
         "projects a message into its index node and joins its readings itself, "
         "renders no transcript"
     ),
+    # Both read a body only to tell a sticker, which its line names, from a sent picture.
+    "nora/infra/sql/attachment_notices.py": (
+        "says which rooms' lists of files and pictures changed, passes no text on"
+    ),
+    "nora/infra/sql/sent_media.py": (
+        "compares the body with a sticker's line inside the query and never selects it"
+    ),
     # `idx_messages_body_trgm` names `MESSAGES.c.body` in an index; it reads
     # nothing.
     "nora/infra/sql/schema.py": "declares an index over the column, reads nothing",

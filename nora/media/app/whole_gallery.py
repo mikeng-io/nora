@@ -49,7 +49,7 @@ from nora.media.domain.sent_media import (
     one_page,
 )
 
-log = logging.getLogger("nora.media.gallery")
+log = logging.getLogger(__name__)
 
 #: How many of the rooms' pictures one page of a search looks through, beside as many of the posts'.
 _LOOKED_THROUGH = 300
@@ -117,7 +117,7 @@ class WholeGallery:
 
         async def _of_posts() -> Looked[ShownItem]:
             found = await self._posts.looked(
-                viewer, unit=unit, limit=limit, after=after.in_posts if after else None,
+                viewer, unit=unit, limit=limit, after=after.among_posts if after else None,
                 person=person, since=since, until=until, words=words)
             return Looked(
                 tuple((WallPlace(shown.medium.place), shown) for shown in found.items),
@@ -127,7 +127,7 @@ class WholeGallery:
             wanted = tuple(word.casefold() for word in words.split())
             most = _LOOKED_THROUGH if wanted else limit
             page = await self._store.page(
-                scope, after=after.in_rooms if after else None, limit=most, since=since,
+                scope, after=after.among_files if after else None, limit=most, since=since,
                 until=until, texts=bool(wanted))
             shown = await self._shown(viewer, page.media)
             rows = []
@@ -192,14 +192,24 @@ class WholeGallery:
             shown = await self._with_people(await self._one(viewer, scope, key))
             if shown.room is None or shown.full is None or self._blobs is None:
                 return shown, True
-            blob = await self._blobs.open(key=shown.medium.file.sha256)
-            tells = blob is not None and await _tells(blob, sniff_media_type(blob.head))
+            tells = await self._tells_where(self._blobs, shown.medium.file.sha256)
             # It, or a name in it, may have gone while that was read.
             shown = await self._with_people(await self._one(viewer, scope, key))
-            return replace(shown, full=None, may_tell_where=True) if tells else shown, True
+            return (replace(shown, full=None, may_tell_where=True) if tells else shown,
+                    tells is not None)
 
         return await answered(
             MEDIA_SOURCE, self._clock(), lambda: self._authority.twice(viewer, _load))
+
+    @staticmethod
+    async def _tells_where(blobs: CheckedBlobs, sha256: str) -> bool | None:
+        """Whether its bytes may say where it was taken; None when they cannot be read now."""
+        try:
+            blob = await blobs.open(key=sha256)
+            return blob is not None and await _tells(blob, sniff_media_type(blob.head))
+        except Exception as exc:  # noqa: BLE001 — what is known of the picture is still shown
+            log.warning("a picture's notes were not looked for: error=%s", type(exc).__name__)
+            return None
 
     async def _with_people(self, shown: ShownRoomMedium) -> ShownRoomMedium:
         if self._faces is None or shown.room is None or shown.medium.is_video:
