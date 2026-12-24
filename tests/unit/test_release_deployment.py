@@ -1202,10 +1202,9 @@ def test_python_bridge_inputs_follow_the_import_closure(publisher_source):
                    for n, v in others.items())
         before[name] = changed
 
-    # A __file__-bound data input the reached modules actually read — the
-    # alembic dir migrations_runner resolves beside itself — moves the
-    # closures that can execute it (both bridge stores), not the publisher
-    # which never reaches SQL.
+    # A __file__-bound data input the reached modules actually read, the alembic dir that
+    # migrations_runner resolves beside itself, moves every closure that reaches SQL: both
+    # bridge stores, and the publisher, which reads the managed account bindings.
     mako = 'nora/infra/sql/migrations/script.py.mako'
     Path(mako).write_text(Path(mako).read_text() + '\n# generated migration change\n')
     git('add', '.')
@@ -1213,7 +1212,7 @@ def test_python_bridge_inputs_follow_the_import_closure(publisher_source):
     commit = git('rev-parse', 'HEAD')
     assert bundle.build_inputs('signal-bridge', commit) != before['signal-bridge']
     assert bundle.build_inputs('discord-bridge', commit) != before['discord-bridge']
-    assert bundle.build_inputs('bridge-projection', commit) == before['bridge-projection']
+    assert bundle.build_inputs('bridge-projection', commit) != before['bridge-projection']
 
 
 def test_python_bridge_inputs_refuse_a_missing_local_import(publisher_source):

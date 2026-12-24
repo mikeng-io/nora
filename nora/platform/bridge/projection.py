@@ -1,7 +1,8 @@
 """Publish bridge grants using the app's validated policy and live directory. Use wildcard receipt
-grants only for explicit wildcard rooms. Deny invalid boot state and report stale on failed reloads
-instead of guessing room membership. A denied room is absent, so the bridge drops its content
-before journaling. A failed self lookup empties fetched aliases; self-reply receipts fail closed."""
+grants only for explicit wildcard rooms. Settings that cannot be loaded leave the last good list in
+place for a bounded time; then it is withheld, and says so. A denied room is absent, so the bridge
+drops its content before journaling. A failed self lookup empties fetched aliases; self-reply
+receipts fail closed."""
 
 from __future__ import annotations
 
@@ -14,15 +15,18 @@ import os
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 
-from nora.config_reload import POLL_SECONDS, ReloadFiles
+from nora.config_reload import ReloadFiles
+from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
+from nora.platform.bridge.grants import ManagedGrants, ReadSenders
 
 __all__ = [
     "DEFAULT_PROJECTION_DIR",
@@ -36,6 +40,7 @@ __all__ = [
     "ENV_READS_URL",
     "ENV_SELF_URL",
     "ENV_TOKEN_FALLBACK",
+    "KEEP_LAST_GOOD_SECONDS",
     "PLATFORMS",
     "BridgeChannelDirectory",
     "BridgePlacementError",
@@ -55,6 +60,10 @@ DEFAULT_PROJECTION_DIR = "/bridge-projection"
 _BRIDGE_FETCH_TIMEOUT = 2.0
 # Expire old snapshots so stale directory data cannot appear current.
 _DIRECTORY_TTL_SECONDS = 30.0
+#: How long the last good list stands, from when it was last confirmed, once its settings no longer
+#: load: time for a person to repair them, and an end to grants that nobody can check.
+KEEP_LAST_GOOD_SECONDS = 24 * 3600.0
+_CONFIRM_SECONDS = 60.0
 
 ENV_PLATFORM = "NORA_BRIDGE_PLATFORM"
 ENV_ACCOUNT_KEY = "NORA_BRIDGE_ACCOUNT_KEY"
@@ -130,8 +139,32 @@ def projected_room_unit(target: Path, projection: dict[str, Any], room: str) -> 
     return units.get(room)
 
 
+def _file_senders(policy: Any, persons: Persons, platform: str) -> AdmittedSenders:
+    """Whom the files admit, by the predicate that room admission also uses."""
+    rooms: dict[str, tuple[str, ...]] = {}
+    for convo in policy.rooms():
+        if convo.platform != platform:
+            continue
+        if convo.persons is None:
+            rooms[convo.primary_id] = (EVERY_SENDER,)
+        else:
+            rooms[convo.primary_id] = tuple(sorted({
+                sid for pid in convo.persons
+                if policy.is_allowed(
+                    platform=platform, conversation_id=convo.primary_id,
+                    person_id=pid,
+                )
+                for sid in persons.platform_ids(platform, pid)
+            }))
+    return AdmittedSenders(rooms=rooms, direct=tuple(sorted({
+        i for pid in persons.by_person
+        if policy.may_direct(pid, suspended=persons.is_suspended(pid))
+        for i in persons.platform_ids(platform, pid)
+    })))
+
+
 def _semantic(
-    *, cfg: Any, policy: Any, persons: Persons, platform: str,
+    *, cfg: Any, policy: Any, senders: AdmittedSenders, platform: str,
     account_key: str, self_aliases: frozenset[str], ack_emoji: str,
 ) -> dict[str, Any]:
     """Exclude revision and write time from authorization content."""
@@ -139,29 +172,10 @@ def _semantic(
     rooms = sorted(
         {cid for convo in policy.rooms() if convo.platform == platform for cid in convo.ids}
     )
-    dm_senders = sorted({
-        i for pid in persons.by_person
-        if policy.may_direct(pid, suspended=persons.is_suspended(pid))
-        for i in persons.platform_ids(platform, pid)
-    })
-    # Use the shared grant predicate so receipt and engagement checks agree with room admission.
-    room_receipt_senders: dict[str, Any] = {}
-    for convo in policy.rooms():
-        if convo.platform != platform:
-            continue
-        if convo.persons is None:
-            grant: list[str] = ["*"]
-        else:
-            grant = sorted({
-                sid for pid in convo.persons
-                if policy.is_allowed(
-                    platform=platform, conversation_id=convo.primary_id,
-                    person_id=pid,
-                )
-                for sid in persons.platform_ids(platform, pid)
-            })
-        for cid in convo.ids:
-            room_receipt_senders[cid] = grant
+    room_receipt_senders = {
+        cid: list(senders.rooms.get(convo.primary_id, ()))
+        for convo in policy.rooms() if convo.platform == platform for cid in convo.ids
+    }
     aliases = set(self_aliases)
     if account := getattr(platform_cfg, "account", None):
         aliases.add(account)
@@ -180,7 +194,7 @@ def _semantic(
         "enabled": bool(platform_cfg.enabled),
         "account_key": account_key,
         "rooms": rooms,
-        "dm_allowed_senders": dm_senders,
+        "dm_allowed_senders": list(senders.direct),
         "self_aliases": sorted(aliases),
         "deterministic_triggers": (
             [cfg.engagement.trigger.text] if cfg.engagement.trigger.enabled else []
@@ -191,9 +205,10 @@ def _semantic(
     }
 
 
-def _deny(account_key: str) -> dict[str, Any]:
-    """Publish an explicit disabled projection when startup cannot establish grants."""
+def _withheld(account_key: str, reason: UnknownReason) -> dict[str, Any]:
+    """Grants nothing and says why, so a bridge does not take it for a policy that denies."""
     return {
+        ACCESS_UNKNOWN: reason,
         "enabled": False,
         "account_key": account_key,
         "rooms": [],
@@ -224,6 +239,40 @@ def _write_atomic(path: Path, data: bytes) -> None:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+class _LastGood:
+    """When the list was last confirmed against readable files. It is kept beside the list, so a
+    publisher that starts with settings it cannot load still knows."""
+
+    def __init__(self, target: Path) -> None:
+        self._target, self._path = target, target.with_suffix(".last-good.json")
+
+    def _confirmed(self) -> tuple[Any, float]:
+        try:
+            proof = json.loads(self._path.read_bytes())
+            return proof["revision"], time.time() - proof["confirmed_ms"] / 1000
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, float("inf")
+
+    def confirm(self, revision: int) -> None:
+        known, age = self._confirmed()
+        if known != revision or abs(age) >= _CONFIRM_SECONDS:
+            _write_atomic(self._path, _canonical(
+                {"revision": revision, "confirmed_ms": int(time.time() * 1000)}) + b"\n")
+
+    def forget(self) -> None:
+        self._path.unlink(missing_ok=True)
+
+    def stands(self, account_key: str) -> bool:
+        try:
+            held = json.loads(self._target.read_bytes())
+        except (OSError, ValueError):
+            return False
+        revision, age = self._confirmed()
+        return (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
+                and held["account_key"] == account_key and held["revision"] == revision
+                and abs(age) < KEEP_LAST_GOOD_SECONDS)
 
 
 class BridgeChannelDirectory:
@@ -333,7 +382,7 @@ class ProjectionPublisher:
         account_key: str, config_loader: Callable[[Path], Any], ack_emoji: str,
         metrics: Metrics | None = None,
         self_url: str | None = None, self_token: str | None = None,
-        reads_url: str | None = None,
+        reads_url: str | None = None, read_senders: ReadSenders | None = None,
     ) -> None:
         if platform not in PLATFORMS:
             raise ValueError(f"unknown bridge platform {platform!r}")
@@ -351,6 +400,7 @@ class ProjectionPublisher:
         self.metrics = metrics if metrics is not None else Metrics()
         self.self_url = self_url
         self._reads_url = reads_url
+        self._grants = ManagedGrants(platform, read_senders)
         self._self_token = self_token
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
@@ -363,12 +413,21 @@ class ProjectionPublisher:
         self._disabled = False
         self._key_mismatch = False
         self._write_stale = False
+        self._last_good = _LastGood(self.target)
+        self._settings: Literal["unread", "loaded", "kept", "withheld"] = "unread"
         self._session: aiohttp.ClientSession | None = None
         self.last_write_ms: int | None = None
 
     @property
     def target(self) -> Path:
         return self.out_dir / f"{self.platform}.json"
+
+    @property
+    def ready(self) -> bool:
+        """Its settings are loaded and the managed grants have answered. An unreachable bridge makes
+        it stale, never unready."""
+        asks_nobody = not self._managed or self._disabled or self._key_mismatch
+        return self._reloads is not None and (asks_nobody or self._grants.answered)
 
     # ---- sources -----------------------------------------------------------
 
@@ -403,6 +462,15 @@ class ProjectionPublisher:
                 )
                 return False
         return True
+
+    async def _senders(self) -> AdmittedSenders | None:
+        """Whom the selected backend admits, or None when the managed grants cannot be read now."""
+        policy = self._reloads.policy
+        if not self._managed:
+            return _file_senders(policy, self._reloads.persons, self.platform)
+        if self._disabled:
+            return AdmittedSenders(rooms={}, direct=())  # it grants nothing, so nothing is asked
+        return await self._grants.senders(self._cfg, policy)
 
     async def _refresh_self(self) -> None:
         """Clear fetched aliases on lookup failure because retained self IDs may have rotated."""
@@ -460,11 +528,12 @@ class ProjectionPublisher:
             existing = json.loads(self.target.read_bytes())
         except (OSError, ValueError):
             return True
-        if not isinstance(existing, dict) or set(existing) != _CONTRACT_KEYS:
+        if (not isinstance(existing, dict)
+                or set(existing) != {*semantic, "revision", "generated_ms"}):
             return True
         return existing["revision"] != rev or any(existing[k] != v for k, v in semantic.items())
 
-    def _publish(self, semantic: dict[str, Any]) -> None:
+    def _publish(self, semantic: dict[str, Any]) -> int:
         """Publish both artifacts and mark stale whenever current truth fails to land."""
         rooms = set(semantic["rooms"]) if semantic["enabled"] else set()
         units = {
@@ -476,7 +545,7 @@ class ProjectionPublisher:
         try:
             if not self._needs_write(semantic, units, revision):
                 self._write_stale = False    # file already holds current truth
-                return
+                return revision
             generated_ms = int(time.time() * 1000)
             payload = {
                 "revision": revision,
@@ -492,11 +561,47 @@ class ProjectionPublisher:
         self._write_stale = False
         self.last_write_ms = generated_ms
         log.info("published %s revision %s", self.target.name, payload["revision"])
+        return revision
+
+    @property
+    def _managed(self) -> bool:
+        """Grants held in the managed stores are never served from an earlier copy."""
+        return self._cfg is not None and self._cfg.identity.backend == "managed"
+
+    def _settings_are(self, state: Literal["loaded", "kept", "withheld"]) -> None:
+        if state != self._settings and state != "loaded":
+            log.error(
+                "%s: settings cannot be loaded; %s", self.platform,
+                "the last good access list stays, for a day after it was last confirmed"
+                if state == "kept" else "no access list can be vouched for, so none is published")
+        self._settings = state
+
+    def _confirm(self, revision: int) -> None:
+        if self._managed:
+            self._last_good.forget()
+        elif not (self._directory.stale
+                  or any(f["stale"] for f in self._reloads.status().values())):
+            self._last_good.confirm(revision)
+
+    async def _admitted(self) -> dict[str, Any]:
+        if self._disabled:
+            self._self_stale = False  # it grants nothing, so it needs no fresh evidence
+        else:
+            await self._refresh_directory()
+            await self._refresh_self()
+        senders = await self._senders()
+        if senders is None:
+            return _withheld(self.account_key, "grants_unreadable")
+        return _semantic(
+            cfg=self._cfg, policy=self._reloads.policy, senders=senders, platform=self.platform,
+            account_key=self.account_key, self_aliases=self._self_aliases,
+            ack_emoji=self._ack_emoji)
 
     async def tick(self) -> None:
         """One poll-and-publish cycle; every failure keeps the loop alive and
-        fails closed through the deny artifact or the last-good file."""
-        if self._ensure_sources():
+        fails closed through the withheld artifact or the last-good file."""
+        if loaded := self._ensure_sources():
+            self._settings_are("loaded")
             self._reloads.poll()  # swaps only validated candidates; last-good survives refusal
             platform_cfg = getattr(self._cfg.platforms, self.platform)
             self._self_floor = bool(getattr(platform_cfg, "account", None))
@@ -509,32 +614,19 @@ class ProjectionPublisher:
                 and expected != self.account_key
             )
             self._disabled = not platform_cfg.enabled
-            if self._key_mismatch:
-                semantic = _deny(self.account_key)
-            elif self._disabled:
-                # Disabled platforms need no freshness evidence because their projection grants
-                # nothing.
-                self._self_stale = False
-                semantic = _semantic(
-                    cfg=self._cfg, policy=self._reloads.policy,
-                    persons=self._reloads.persons, platform=self.platform,
-                    account_key=self.account_key, self_aliases=self._self_aliases,
-                    ack_emoji=self._ack_emoji,
-                )
-            else:
-                await self._refresh_directory()
-                await self._refresh_self()
-                semantic = _semantic(
-                    cfg=self._cfg, policy=self._reloads.policy,
-                    persons=self._reloads.persons, platform=self.platform,
-                    account_key=self.account_key, self_aliases=self._self_aliases,
-                    ack_emoji=self._ack_emoji,
-                )
+            semantic = (_withheld(self.account_key, "account_mismatch") if self._key_mismatch
+                        else await self._admitted())
         else:
             self._key_mismatch = False
-            semantic = _deny(self.account_key)
+            if not self._managed and self._last_good.stands(self.account_key):
+                self._settings_are("kept")
+                return
+            self._settings_are("withheld")
+            semantic = _withheld(self.account_key, "settings_unloaded")
         try:
-            self._publish(semantic)
+            revision = self._publish(semantic)
+            if loaded:
+                self._confirm(revision)
         except OSError:
             log.exception("projection write failed; keeping previous file")
 
@@ -546,11 +638,13 @@ class ProjectionPublisher:
         dir_stale = self._directory.stale and not self._disabled
         any_stale = (
             file_stale or self._reloads is None or self._self_stale
-            or self._write_stale or self._key_mismatch or dir_stale
+            or self._write_stale or self._key_mismatch or dir_stale or self._grants.failing
         )
         return {
             "ok": not any_stale and self.last_write_ms is not None,
             "loaded": self._reloads is not None,
+            "grants_unreadable": self._grants.failing,
+            "settings": self._settings,
             "stale": any_stale,
             "files": files,
             "self_stale": self._self_stale,
@@ -583,7 +677,7 @@ class ProjectionPublisher:
                     raise
                 except Exception:
                     log.exception("projection tick failed")
-                await asyncio.sleep(POLL_SECONDS)
+                await asyncio.sleep(self._grants.pause())
         finally:
             if health is not None:
                 health.cancel()
@@ -599,6 +693,7 @@ class ProjectionPublisher:
         app = web.Application()
         app.router.add_get("/health", self._health)
         app.router.add_get("/live", _live)
+        app.router.add_get("/ready", _ready_route([self]))
         app.router.add_get("/metrics", self._metrics)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
@@ -629,6 +724,17 @@ async def _live(_request: Any) -> Any:
     from aiohttp import web
 
     return web.json_response({"live": True})
+
+
+def _ready_route(pubs: list[ProjectionPublisher]) -> Callable[[Any], Awaitable[Any]]:
+    """What the container's healthcheck asks: a deployment whose settings do not load is refused."""
+    from aiohttp import web
+
+    async def ready(_request: Any) -> Any:
+        ok = all(p.ready for p in pubs)
+        return web.json_response({"ready": ok}, status=200 if ok else 503)
+
+    return ready
 
 
 async def run_fleet(
@@ -665,6 +771,7 @@ async def _serve_fleet_health(
     app = web.Application()
     app.router.add_get("/health", health)
     app.router.add_get("/live", _live)
+    app.router.add_get("/ready", _ready_route(pubs))
     if metrics is not None:
         async def rendered(_request: Any) -> Any:
             return web.Response(text=metrics.render())

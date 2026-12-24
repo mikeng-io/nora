@@ -138,6 +138,11 @@ class CheckResult:
     def allowed(self) -> bool:
         return self.verdict is Verdict.ALLOWED
 
+    @property
+    def must_wait(self) -> bool:
+        """Whether an answer will come. A blocked person is refused, so no room waits on one."""
+        return self.verdict is Verdict.UNAVAILABLE and self.detail != AUTHORITY_BLOCKED
+
 
 def allowed() -> CheckResult:
     return CheckResult(Verdict.ALLOWED)

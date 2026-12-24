@@ -55,6 +55,7 @@ async def run(
         handle = deliver.build(
             store=audit, adapter=adapter or adapter_for(msg.platform),
             target=msg.target(),
+            # `speak` is not asked: a command rests on its sender's management action.
             doctrine=doctrine_store.get(applies_to="tag"),
             canary=canary, tag_id=request.tag_id,
             nora_sender_id=identity.primary,

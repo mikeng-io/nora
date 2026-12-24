@@ -33,6 +33,7 @@ from nora.infra.voice.http_controller import VoiceControllerError
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
+from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -236,12 +237,6 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
     return None
 
 
-def disabled_projection() -> dict[str, Any]:
-    """The absent `/bridge-projection/{platform}.json`: revision 0, disabled —
-    capture admits nothing until the app publishes one."""
-    return {"revision": 0, "enabled": False}
-
-
 # The projection contract's exactness bound: `revision` must stay inside
 # [0, 2^53-1] so JS/Go/Python all read the same integer out of JSON.
 _MAX_ADMISSION_REV = 9_007_199_254_740_991
@@ -312,7 +307,7 @@ class DiscordBridge:
         correlation_key: bytes = b"",
         key_version: int = 1,
         custody_dir: Path | None = None,
-        projection: Callable[[], Mapping[str, Any]] = disabled_projection,
+        projection: Callable[[], Mapping[str, Any]] = unread_list,
         manager: MusicPlayerManager | None = None,
         hub: VoiceControllerHub | None = None,
         voice_guild_ids: frozenset[str] = frozenset(),
@@ -339,6 +334,7 @@ class DiscordBridge:
         self._key_version = key_version
         self._custody_dir = custody_dir
         self._projection = projection
+        self._unknown_access = UnknownAccessDrops(PLATFORM, metrics)
         self._manager = manager
         self._hub = hub
         self._voice_guild_ids = frozenset(voice_guild_ids)
@@ -805,6 +801,7 @@ class DiscordBridge:
     ) -> None:
         """Check room admission before custody so denied events leave no bytes."""
         proj = self._projection()
+        self._unknown_access.judge(proj)
         if not proj.get("enabled"):
             return
         if msg.conversation_id not in set(proj.get("rooms") or ()):
@@ -885,6 +882,7 @@ class DiscordBridge:
         """Use message admission and journaling for observations, preserving guild scope."""
         if proj is None:
             proj = self._projection()
+            self._unknown_access.judge(proj)
         if not proj.get("enabled") or self._capture_sink is None:
             return False
         conv = str(obs.scope.conversation_id)
@@ -1188,6 +1186,7 @@ class DiscordBridge:
         if not events:
             return
         proj = self._projection()
+        self._unknown_access.judge(proj)
         if not proj.get("enabled") or self._capture_sink is None:
             return
         async with self._capture_lock:

@@ -7,9 +7,12 @@ from typing import cast
 from nora.agent.egress import scan_outside
 from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED
 from nora.agent.toolkit.results import (
+    ACCESS_NOT_TOLD,
     HELD,
     MAY_HAVE_ARRIVED,
+    NO_LONGER_ALLOWED,
     _record,
     _send_status,
     send_message_text,
@@ -404,6 +407,7 @@ _NOT_TAKEN = (
 _NOT_SENT = {
     "send_failed": _NOT_TAKEN,
     "audit_write_failed": _NOT_TAKEN,
+    ACCESS_UNAVAILABLE: ACCESS_NOT_TOLD,
     "hold_unconfirmed": "This turn no longer holds the room, so nothing was sent. "
                         "Do not send it again.",
 }
@@ -412,6 +416,8 @@ _NOT_SENT = {
 def _text_result(status: str, outcome: str) -> dict:
     if status == "sent":
         return {"status": "ok"}
+    if status == "refused" and outcome == NOT_ALLOWED:
+        return {"status": "refused", "note": NO_LONGER_ALLOWED}
     if status == "refused" and (note := _NOT_SENT.get(outcome)):
         return {"status": "unavailable", "note": note}
     return {

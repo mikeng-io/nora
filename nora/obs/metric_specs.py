@@ -1109,12 +1109,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("network", "verb", "status", "occasion"),
     ),
     *(_CounterSpec(*counter) for counter in PERCEPTION_COUNTERS),
-    _CounterSpec(
-        "nora_config_reloads_total",
-        "Identity/policy reloads by outcome: " + ", ".join(RELOAD_OUTCOMES),
-        ("file", "outcome"),
-    ),
+    _CounterSpec("nora_config_reloads_total", "Identity/policy reloads by outcome: "
+                 + ", ".join(RELOAD_OUTCOMES), ("file", "outcome")),
     # Keep bridge labels within the platform's closed vocabularies.
+    _CounterSpec("nora_bridge_access_unknown_drops_total",
+                 "Events a bridge dropped while nobody could say which rooms are allowed, by "
+                 "admission.UnknownReason; no room, sender or content.", ("platform", "reason")),
     _CounterSpec(
         "nora_bridge_queue_events_total",
         "Bridge queue lifecycle transitions, one per allowlisted JSON line. "
