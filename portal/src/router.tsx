@@ -126,6 +126,7 @@ const pictures = createRoute({
   path: "/pictures",
   staticData: { called: "pictures.title" },
   beforeLoad: () => { if (!galleryOpen) throw notFound(); },
+  notFoundComponent: NoPage,
   loader: () => PicturesPage.preload?.(),
   validateSearch: choosingOf,
   component: function Pictures() {

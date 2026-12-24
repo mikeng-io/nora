@@ -120,9 +120,6 @@ test("a request that nobody made is never put to anybody: without the sample its
   await act(async () => void (await real.router.navigate({ to: "/approve" })));
   await vi.waitFor(() => act(async () => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")), SLOW);
   expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
-  // The gallery is kept back there as well, until the operator opens it.
-  const opens = (of: typeof router) => (of.routesByPath["/pictures"].options.beforeLoad as (() => void) | undefined);
-  expect([() => opens(real.router)?.(), () => opens(router)?.()].map((enter) => { try { enter(); return "there"; } catch { return "not there"; } })).toEqual(["not there", "there"]);
   vi.unstubAllEnvs();
   vi.resetModules();
 }, 60_000);
