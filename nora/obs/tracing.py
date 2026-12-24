@@ -29,6 +29,7 @@ from opentelemetry.util.types import Attributes
 from nora.secret import resolve
 
 from .span_content import request_as_told
+from .trace_context import CHOSEN, ChoosesTraces
 
 log = logging.getLogger("nora.tracing")
 
@@ -223,10 +224,10 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
-def instrument_aiohttp_app(app: object) -> None:
+def instrument_aiohttp_app(app: object, *, traces: ChoosesTraces | None = None) -> None:
     """Give each request of `app` one server span, around its other middlewares, so a refused
-    request has one as well. A stream's ends when the stream does. Missing tracing must not
-    prevent startup."""
+    request has one as well; `traces` chooses which go together where strangers call. A stream's
+    ends when the stream does. Missing tracing must not prevent startup."""
     # Filtered per app because contrib exclusions are global.
     excluded_paths = frozenset({"/health", "/metrics"})
     try:
@@ -257,12 +258,17 @@ def instrument_aiohttp_app(app: object) -> None:
                 return await handler(request)
             try:
                 told = request_as_told(request)
+                if traces is not None:
+                    told[CHOSEN] = traces.trace_for(request)
             except Exception:
                 log.debug("request not traced", exc_info=True)
                 return await handler(request)
 
             async def _traced(_told: web.Request) -> web.StreamResponse:
-                return await handler(request)
+                response = await handler(request)
+                if traces is not None:
+                    traces.answered(request, response.status)
+                return response
 
             return await otel_middleware(told, _traced)
 

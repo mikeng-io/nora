@@ -133,6 +133,13 @@ starts it before the first page is drawn, and `send` is the only way out; over t
 field is a new disclosure: `reports.test.ts` compares the whole of what is sent, `main.test.tsx` opens the real
 app. Only files of the built app that the page asked for count as places, so the dev server reports next to nothing.
 
+## How long a page takes
+
+`src/visits.ts` [tells Nora](../docs/design/web/README.md#how-long-a-page-takes) at `POST /v1/system/page-visits`. It follows
+what goes through the client in `src/api/client.ts`, from a change of pages until nothing more is asked for, and marks each
+of those requests with a `traceparent`. The sample tells nothing. As with a page fault, a new field
+is a new disclosure, and `visits.test.ts` compares the whole of what is sent.
+
 ## Language
 
 Every word the portal shows is in `src/i18n/en.ts`, read through `t()`, and again in `zh-Hant.ts` and

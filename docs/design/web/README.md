@@ -5,6 +5,7 @@ owns:
   - portal: "the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves"
   - portal pages are laid out by code: "Nora composes only inside her messages and documents; no model runs to draw a page"
   - page fault: "that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own"
+  - page visit: "one opening of a page until it can be used, with the requests it made for that, told to Nora in patterns and numbers"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -241,6 +242,14 @@ otherwise lets it go; it is off by default. The browser never meets that service
 
 A vendor's package in the browser (`portal/src/reports.ts` stands in its place) collects widely and is then told
 what to leave out, so a later version of it could send more.
+
+## How long a page takes
+
+Of each **page visit** the portal tells Nora afterwards how long the page took and what it asked for. It is told
+and let in like a page fault, in patterns, routes, numbers and ids made up for the visit, and is a part of her
+[traces](../obs/README.md#what-a-trace-carries) only where that is switched on. The page marks which of its
+requests belong together; she alone decides which trace that is, so no page can join another. It loads no
+tracing package, and what is asked for after the page came to rest is not followed.
 
 ## Invariants
 

@@ -237,6 +237,7 @@
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | page fault | that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own |  | [design/web/README.md](design/web/README.md) |
+| page visit | one opening of a page until it can be used, with the requests it made for that, told to Nora in patterns and numbers |  | [design/web/README.md](design/web/README.md) |
 | paper and thread | the visual system's North Star: ivory paper, indigo ink and a copper thread running through both, the colours of her clothes |  | [design/appearance/README.md](design/appearance/README.md) |
 | pass | one run of a loop's stages, started by one trigger that supplies its input |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | pass@k | the statistic for whether at least one of k trials passes |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |

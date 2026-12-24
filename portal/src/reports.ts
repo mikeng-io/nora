@@ -78,20 +78,23 @@ function report(how: Fault["caught_by"], thrown: unknown) {
 const unmoved = (why: unknown) => why instanceof DOMException && (why.name === "AbortError" || why.name === "InvalidStateError") && /transition/i.test(why.message);
 
 /** The only way out. Whatever is answered, or nothing, is no matter. By hand and not through the client, which may be what broke. */
-function send(fault: Fault) {
+export function tell(what: "page-faults" | "page-visits", said: object, traceparent?: string) {
   if (sampled) return;
-  void fetch("/v1/system/page-faults", {
+  void fetch(`/v1/system/${what}`, {
     method: "POST", credentials: "same-origin", keepalive: true,
     // The page's own address, which names a record, stays out of the header too.
     referrerPolicy: "origin",
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify(fault),
+    headers: { "Content-Type": "application/json", ...(traceparent && { traceparent }) }, body: JSON.stringify(said),
   }).catch(() => {});
 }
+const send = (fault: Fault) => tell("page-faults", fault);
+
+/** An address as the pattern of its page, which names no record. One that is no page of the app has the pattern "/$", which says nothing. */
+export const patternOf = (router: Pick<AnyRouter, "getMatchedRoutes">, path: string): string => (router.getMatchedRoutes(path)[2]?.fullPath ?? "").replace(/^\/\$$/, "");
 
 /** Watches from before the first page is drawn. What it gives is for React's root, whose boundaries keep what they caught to themselves. */
 export function watched(router: Pick<AnyRouter, "getMatchedRoutes">) {
-  // Every address that is no page of the app has the pattern "/$", which says nothing.
-  page = () => (router.getMatchedRoutes(location.pathname)[2]?.fullPath ?? "").replace(/^\/\$$/, "");
+  page = () => patternOf(router, location.pathname);
   // Without an error there is only a text: a script that is not ours, or a notice of the browser's.
   addEventListener("error", (e) => { if (e.error) report("error", e.error); });
   addEventListener("unhandledrejection", (e) => { if (!unmoved(e.reason)) report("promise", e.reason); });

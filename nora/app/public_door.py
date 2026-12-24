@@ -45,6 +45,7 @@ from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
+from nora.app.page_visits_api import page_visits_route
 from nora.app.plugins import plugin_rail_lines
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
@@ -60,6 +61,7 @@ from nora.conversation import (
     SqlPortalLines,
     holds_direct,
 )
+from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.authentication import App
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
@@ -103,6 +105,7 @@ from nora.people import (
     ory_session,
     viewer_scopes,
 )
+from nora.web.v1 import PageTraces
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -201,6 +204,8 @@ class DoorParts:
     places: Any = None
     #: Passes the web app's crash reports on to Sentry; None lets each one go.
     page_faults: PageFaultSender | None = None
+    #: Whether the visits its pages tell of become spans.
+    page_visits: bool = False
     #: Client sign-ins, with Nora's own public URL and her issuer's; None while they are off.
     issuer: Issuer | None = None
     url: str | None = None
@@ -477,7 +482,7 @@ def _parts(
                 named_viewable_rooms, topology=shared.managed.topology,
                 authority=shared.managed.authority),
             location_unit=functools.partial(location_unit_for, policy)),
-        page_faults=page_faults, uploads=uploads,
+        page_faults=page_faults, page_visits=cfg.obs.tracing.page_visits, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
         gallery=door_gallery(cfg, engine, shared, policy, registration, screen, _thread_graph,
@@ -582,7 +587,10 @@ def public_door(parts: DoorParts) -> web.Application:
         proofs=parts.proofs,
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
-        reports=(page_faults_route(parts.page_faults),),
+        reports=(page_faults_route(parts.page_faults),
+                 page_visits_route(enabled=parts.page_visits)),
+        traces=PageTraces(portal_origin=parts.portal_origin, session_cookie=SESSION_COOKIE_NAME)
+        if parts.page_visits else None,
         issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,

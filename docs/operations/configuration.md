@@ -304,6 +304,14 @@ put that address in the event. At most 30 wait to be sent: more are dropped, and
 what is left one second into a stop. This switches on no error reporting for the door
 itself.
 
+**How long the web app's pages take** is traced only when `[obs.tracing]` has both
+`enabled = true` and `page_visits = true`; it is off by default, and the door reads it when it starts.
+Then the door puts the requests of one page visit into one trace, and turns the report the page sends
+once it has settled into spans of the service `portal`. They hold the page's pattern, the routes it
+asked, times and statuses, and never who it was, an address or a record's id. The web app sends
+the report either way and gets the same answer; while this is off, the door lets it go.
+[Reading one](observability.md#a-page-visit-of-the-web-app) is in observability.
+
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.
 
