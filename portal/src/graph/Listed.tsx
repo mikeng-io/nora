@@ -4,29 +4,38 @@ import type { HoldingKind } from "../api/holdings";
 import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
 import { matching } from "../shell/records";
+import { Avatar, Avatars, nameOf } from "../shell/people";
+import { useMe } from "../shell/session";
+import { beyond } from "../threads/called";
+import { calendarDay, dayHeading, hourMinute } from "../time";
 import { FARTHEST, type Held } from "./holdings";
 import { Mark } from "./Mark";
-import type { Knot } from "./model";
-import { quoted, useRowWords, Words, wordsOf } from "./words";
+import { DAY, NORA, type Knot } from "./model";
+import { mute, noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
 const PAGE = 60;
 export const KINDS = ["intention", "claim", "aggregate", "item"] as const satisfies readonly HoldingKind[];
 
-/** Everything in the picture as a list, newest first, for whoever would rather read, search or listen. */
-export function Listed({ held, kinds, open, close }: { held: Held; kinds: readonly HoldingKind[]; open: (k: Knot) => void; /** Missing when there is no picture to go back to. */ close?: () => void }) {
+/** Everything in the picture as a list, newest first and day by day, for whoever would rather read, search or listen. */
+export function Listed({ held, kinds, open, who, pick, close }: { held: Held; kinds: readonly HoldingKind[]; open: (k: Knot) => void; /** Whose rows alone are looked at, if anybody's. */ who: string | undefined; pick: (who: string | null) => void; /** Missing when there is no picture to go back to. */ close?: () => void }) {
   const graph = held.graph.use(), came = useDeferredValue(held.came.use()), back = held.back.use();
   const [kind, setKind] = useState<HoldingKind | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [text, setText] = useState("");
   const [most, setMost] = useState(PAGE);
-  const words = useRowWords();
-  const rows = useMemo(() => graph.knots.filter((k) => !kind || k.row.kind === kind).reverse(), [graph, kind]);
+  const words = useRowWords(), me = useMe()?.person;
+  const there = useMemo(() => graph.knots.filter((k) => !k.faint && !mute(k)).reverse(), [graph, came]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => there.filter((k) => !kind || k.row.kind === kind), [there, kind]);
   const found = useMemo(() => {
     if (!text.trim()) return rows;
     // A note is found by all it says, not only by its name, and a row whose words are not here yet by whom it is about.
     return matching(rows.map((k) => ({ k, name: k.read ? wordsOf(k) : "", note: [k.row.summary, k.row.text, ...k.row.people.map((p) => p.name)].filter(Boolean).join(" ") })), text).map((r) => r.k);
   }, [rows, text, text && came]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = found.slice(0, most);
+  const days = useMemo(() => {
+    const by = new Map<number, Knot[]>();
+    for (const k of found.slice(0, most)) { const day = calendarDay(graph.zero + k.t * DAY); by.set(day, [...(by.get(day) ?? []), k]); }
+    return [...by];
+  }, [found, most, graph.zero]);
   // Whoever has the list is about to search in it.
   useEffect(() => held.hers(), [held]);
   // The next ones, too, so they are there when one gets to them.
@@ -34,6 +43,7 @@ export function Listed({ held, kinds, open, close }: { held: Held; kinds: readon
   // Where the search box does not take the keyboard by itself, the list does: what had it is hidden behind the list.
   const [writes] = useState(() => !!close && matchMedia("(hover: hover)").matches);
   useEffect(() => { if (close && !writes) heading.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const faces = graph.lanes.flatMap(({ by }) => { const p = by === me?.id ? me : by && by !== NORA ? graph.people.get(by) : undefined; return p ? [p] : []; });
   return (
     <Glaze className="glist" role="region" aria-label={t("graph.list")} onKeyDown={(e: React.KeyboardEvent) => { if (e.key === "Escape" && close) (e.stopPropagation(), close()); }}>
       <div className="glisth">
@@ -45,23 +55,36 @@ export function Listed({ held, kinds, open, close }: { held: Held; kinds: readon
         <Search className="i" aria-hidden="true" />
         <input className="input" autoFocus={writes} aria-label={t("graph.search")} aria-describedby="glistpart" placeholder={t("graph.search")} value={text} onChange={(e) => (setText(e.target.value), setMost(PAGE))} />
       </div>
-      <p className="small soft" id="glistpart">{t("graph.listPart")}</p>
       <div className="gkinds" role="group" aria-label={t("graph.kinds")}>
         {kinds.map((k) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => (setKind(kind === k ? null : k), setMost(PAGE))}><Mark kind={k} />{t(`graph.kind.${k}`)}</button>)}
       </div>
-      <ul className="list">
-        {shown.map((k) => (
-          <li key={k.row.id}>
-            <button className="li" onClick={() => open(k)}>
-              <Mark kind={k.row.kind} row={k.row} />
-              <div>
-                <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
-                <div className="small soft">{[words.what(k.row), words.ended(k.row) ?? words.when(k.row)].join(" · ")}</div>
-              </div>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {faces.length > 1 && <div className="gfaces" role="group" aria-label={t("graph.people")}>
+        {faces.map((p) => <button key={p.id} aria-pressed={who === p.id} aria-label={t("graph.only", { name: nameOf(p) })} title={nameOf(p)} onClick={() => pick(who === p.id ? null : p.id)}><Avatar person={p} /></button>)}
+      </div>}
+      <p className="small soft" id="glistpart">{t("graph.listPart")}</p>
+      {days.map(([day, those]) => (
+        <section key={day}>
+          <h3>{dayHeading(graph.zero + those[0]!.t * DAY)}</h3>
+          <ul className="list">
+            {those.map((k) => {
+              const { row: r } = k, says = k.read && noted(r) && r.text ? beyond(r, wordsOf(k))[0] : null;
+              return (
+                <li key={r.id}>
+                  <button className="li" onClick={() => open(k)}>
+                    <Mark kind={r.kind} row={r} />
+                    <div>
+                      <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
+                      {says && <p className="gsays soft">{says}</p>}
+                      <div className="small soft">{[words.what(r), words.ended(r) ?? (r.at && hourMinute(Date.parse(r.at))), r.room?.name].filter(Boolean).join(" · ")}</div>
+                    </div>
+                    {noted(r) && r.people.length > 0 && <Avatars people={r.people} />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
       {found.length === 0 && text.trim() && <p className="small soft">{t("graph.nothingFound")}</p>}
       {found.length > most ? <button className="b sm" onClick={() => setMost(most + PAGE)}>{tn("graph.more", found.length - most)}</button>
         : graph.since > -FARTHEST && <button className="b sm" aria-disabled={back} onClick={() => held.earlier(graph.since)}>{t(back ? "graph.readingOlder" : "graph.older")}</button>}

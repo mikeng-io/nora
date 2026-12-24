@@ -31,12 +31,13 @@ export function useTies(k: Knot, came: number): string[] {
   ].filter((w) => w !== null);
 }
 
-export function Card({ knot: k, came, scene: s, onScene }: { knot: Knot; came: number; scene: Scene; onScene: (place: ((s: Scene) => void) | null) => void }) {
+export function Card({ knot: k, came, aside, scene: s, onScene }: { knot: Knot; came: number; /** Whether it was pointed at by its name, which the card must not lie on. */ aside: boolean; scene: Scene; onScene: (place: ((s: Scene) => void) | null) => void }) {
   const words = useRowWords(), box = useRef<HTMLDivElement>(null), ties = useTies(k, came), r = k.row;
   useLayoutEffect(() => {
     const place = (s: Scene) => {
       const el = box.current!, [x, y] = s.see(k.t, k.y, k.z), [width, height] = s.size, { left, right, top, bottom } = s.room;
       const high = el.offsetHeight, flips = x + OFF + WIDE > width - right && x - OFF - WIDE > left;
+      if (aside) return void (el.style.transform = `translate(${(width - right - el.offsetWidth - 16).toFixed(1)}px, ${top}px)`);
       const from = Math.min(Math.max(x + (flips ? -OFF - el.offsetWidth : OFF), left + 8), width - right - el.offsetWidth - 8);
       el.style.transform = `translate(${from.toFixed(1)}px, ${Math.min(Math.max(top - 6, y - 30), height - bottom - high + 20).toFixed(1)}px)`;
       // Beside a row that left the free part of the page there is nothing to say.
@@ -45,12 +46,14 @@ export function Card({ knot: k, came, scene: s, onScene }: { knot: Knot; came: n
     place(s);
     onScene(place);
     return () => onScene(null);
-  }, [k, s, onScene, came]);
+  }, [k, s, onScene, came, aside]);
   const says = noted(r) && k.read && r.text ? beyond(r, wordsOf(k))[0] : null;
+  // A conversation is of those who spoke in it, as far as that was read.
+  const people = r.people.length ? r.people : [...new Map(k.before.flatMap((l) => l.from.row.people.filter((p) => p.id === l.from.row.by)).map((p) => [p.id, p])).values()];
   const how = noted(r) ? words.sure(r) : null, when = [words.when(r), words.ended(r)].filter(Boolean).join(" · ");
   return (
     <div className="ghover" ref={box} aria-hidden="true">
-      <p className="ghwhat"><Mark kind={r.kind} row={r} /><span>{words.what(r)}</span>{r.people.length > 0 && <Avatars people={r.people} />}</p>
+      <p className="ghwhat"><Mark kind={r.kind} row={r} /><span>{words.what(r)}</span>{people.length > 0 && <Avatars people={people} />}</p>
       <p className={quoted(k) ? "ghwords quoted" : "ghwords"}><Words k={k} /></p>
       {says && <p className="ghsays soft">{says}</p>}
       <p className="small soft">{when}</p>

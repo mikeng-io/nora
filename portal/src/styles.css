@@ -1784,6 +1784,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 
 .ghead { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 128px; pointer-events: none; opacity: 0; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in); }
 .graph:is(:not([data-near]), [data-bare])[data-state=whole] .ghead, .graph[data-far][data-state=whole] .legend { opacity: 1; visibility: visible; translate: 0; transition: opacity .6s var(--in), translate .6s var(--in); }
+.ghead::before { content: ""; position: absolute; z-index: -1; inset: -56px auto -30px calc(var(--west) * -1 - 30px); width: calc(var(--west) + 470px); background: radial-gradient(closest-side, color-mix(in oklab, var(--canvas) 94%, transparent) 62%, transparent); }
 .ghead h1 { width: fit-content; font-size: clamp(32px, 3.1cqw, 48px); line-height: 1; letter-spacing: calc(-.035em * var(--tight)); }
 .ghead h1:lang(zh) { line-height: 1.15; word-break: keep-all; }
 .ghead > p { margin-top: 10px; max-width: 40ch; color: var(--soft); font-size: 14px; line-height: 1.5; }
@@ -1806,10 +1807,10 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gkinds > button:hover, .gkinds > button[aria-pressed=true] { background: var(--p4); }
 
 .gtop { position: absolute; z-index: 4; left: calc(var(--west) + 26px); right: calc(var(--east) + 16px); top: calc(16px + var(--off)); display: flex; gap: 8px; pointer-events: none; transition: opacity .16s var(--in); }
-.gtop > * { pointer-events: auto; }
+.gtop > * { pointer-events: auto; white-space: nowrap; }
 .gtop .sp { flex: 1; pointer-events: none; }
 .gzoom { display: flex; gap: 4px; }
-.gonly { display: flex; align-items: center; gap: 6px; min-width: 0; height: 40px; padding: 0 2px 0 8px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font-weight: 500; }
+.gonly { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 40px; pointer-events: auto; padding: 0 2px 0 8px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font-weight: 500; }
 .gonly > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gonly :is(.av, .nv) { flex: none; width: 24px; height: 24px; } .gonly .nv { padding: 3px; }
 .gonly .ib { flex: none; width: 36px; height: 36px; }
@@ -1819,6 +1820,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gtime:not(:has(> button)) { padding-left: 20px; }
 .gtime > div { position: relative; flex: 1; min-width: 0; }
 .gtime svg:not(.i) { position: absolute; left: 10px; bottom: calc(50% + 1px); width: calc(100% - 20px); height: 17px; fill: var(--p8); }
+.gtime input { position: relative; z-index: 1; }
 .gmonths { position: absolute; left: 10px; right: 10px; top: calc(50% + 6px); height: 14px; pointer-events: none; }
 .gmonths span { position: absolute; padding-left: 4px; border-left: 1px solid var(--p7); font: 450 10.5px/12px var(--mono); color: var(--soft); white-space: nowrap; }
 .gtime .mono { min-width: 64px; text-align: right; }
@@ -1850,7 +1852,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .ghsays { font-size: 13px; line-height: 1.5; }
 .ghties { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--p6); font-size: 13px; line-height: 1.5; }
 /* A message may be pages long: only where it is read is all of it. */
-:is(.gto > span:not(.small), .glist .li div > span, .ghwords, .ghsays) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+:is(.gto > span:not(.small), .glist .li div > span, .gsays, .ghwords, .ghsays) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 @keyframes near { from { opacity: 0; } }
 
 /* one row, with its threads led to the words of what it rests on and what came of it; all of them run in one gutter, so none crosses a word */
@@ -1878,6 +1880,8 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 /* What it comes from is read from the left like any words, and its threads leave at the right. */
 .graph .gread > .gside h3 { text-align: left; padding: 0; }
 .gside .seer { padding-right: 20px; }
+/* The row in the middle says the room, and here there is no width for it. */
+.gside .in-room > span { display: none; }
 .graph .gread > .gside .seer p, .graph[data-slim] .gread > .gside .seer p { text-align: left; padding: 0; }
 .gread > .gside .piece .gpin { right: -20px; top: 18px; }
 .gside button.bub { transition: background-color .1s var(--in); }
@@ -1907,7 +1911,8 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .graph[data-slim] .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
 .graph[data-slim] .gself { padding-left: 46px; order: 1; }
 .graph[data-slim] .gself > .gpin { left: 14px; }
-.graph[data-slim] .gself .piece .gpin { left: -70px; }
+.graph[data-slim] .gread > .gside :is(.seen, .seen-all, .seen-all ~ p) { margin-left: 46px; padding: 0; }
+.graph[data-slim] :is(.gself, .gread > .gside) .piece .gpin { left: -70px; }
 .graph[data-slim] .gmore { margin-left: 46px; }
 .graph[data-slim] .gtop .word { display: none; }
 
@@ -1918,10 +1923,20 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .glist .chip { min-height: 32px; padding: 2px 12px 2px 8px; font-size: 13px; }
 .glist .search { margin-top: 12px; }
 .glist .li { text-align: left; align-items: flex-start; padding-block: 10px; }
+.glist .li div > span { font-weight: 500; line-height: 1.45; }
+.graph :is(.glist .li div, .gto) > .gsays { -webkit-line-clamp: 2; margin-top: 2px; font-size: 13px; line-height: 1.5; }
+.glist h3 { margin: 18px 0 2px; font: 600 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
+.glist .li .av { width: 22px; height: 22px; font-size: 10px; }
+.gfaces { display: flex; gap: 2px; margin: 8px -6px 4px; overflow-x: auto; scrollbar-width: none; }
+.gfaces button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 99px; }
+.gfaces button:hover { background: var(--p4); }
+.gfaces button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+.gfaces:has([aria-pressed=true]) button:not([aria-pressed=true]) .av { opacity: .45; }
+.gfaces .av { width: 28px; height: 28px; }
 .glist .gm { margin-top: 2px; }
 .graph:not([data-state=whole]) .glist { visibility: hidden; }
 .graph[data-listed] :is(.gtop, .gtime, .legend) { left: calc(var(--west) + 366px); }
-.graph[data-listed] :is(.ghead, .gtop .word) { display: none; }
+.graph[data-listed] :is(.ghead, .gtop .word, .gtop .long, .gzoom) { display: none; }
 .graph[data-gone] .legend, .graph[data-gone]:not([data-bare]) .ghead { display: none; }
 .graph[data-gone] .glist { width: auto; right: calc(var(--east) + 10px); padding-inline: clamp(16px, 4cqw, 48px); }
 /* Beside the list and the conversation there may be no room for the buttons: they wait until the list is closed, and a note stands on the list. */

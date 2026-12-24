@@ -272,7 +272,7 @@ test("the list finds the words that were read, and says that they are not all of
   await open([...matter(), ...Array.from({ length: 200 }, (_, i) => row(`far-${i}`, "item", "message", 24 * (i / 4 + 2), { by: "ann" }))]);
   await click(find(".glistb"));
   const search = find<HTMLInputElement>(".glist input"), type = (to: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, to); search.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(find(".glist .search + p").textContent).toMatch(/not all of it/);
+  expect(find("#glistpart").textContent).toMatch(/not all of it/);
   await type("words of far-199");
   expect(box.querySelectorAll(".glist .li")).toHaveLength(0);
   await type("words of belief");

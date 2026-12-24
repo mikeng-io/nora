@@ -64,6 +64,8 @@ export function wordsOf({ row: r, read, matter }: Knot): string {
   if (r.form === "count" && answers(r)) return thing ? t("graph.countThing", { answers: answers(r), thing }) : r.text ? t("graph.countTo", { answers: answers(r), words }) : t("graph.count", { answers: answers(r) });
   return (noted(r) ? r.text && called(r) : r.title ?? (thing || words)) ?? t(NONE[r.form ?? ""] ?? "threads.untitled");
 }
+/** Whether something that happened turned out to say nothing, such as a card without words: then a list has no line for it. */
+export const mute = ({ row: r, read }: Knot) => read && r.kind === "item" && r.words !== "direct_room" && !r.emoji && !r.attached.length && (!r.text || r.text.trim() === "[embed]");
 /** Whether the words are somebody's own, to be shown as they were said. */
 export const quoted = ({ row: r, read }: Knot) => read && !!r.text && !r.title && !depicted(r) && !onlyLink(r.text) && !onlyShared(r.text) && (QUOTED.has(r.form ?? "") || r.what === "pinned" || r.what === "unpinned");
 export const saidOf = (k: Knot) => (quoted(k) ? t("graph.quote", { words: textOf(k.row)! }) : wordsOf(k));

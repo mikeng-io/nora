@@ -4,14 +4,14 @@ import { useNow } from "../now";
 import { Avatar, nameOf } from "../shell/people";
 import { useMe } from "../shell/session";
 import { threadTime } from "../threads/when";
-import { clock, minuteOf, writer } from "../time";
+import { BRITISH, clock, minuteOf, writer } from "../time";
 import emblem from "../../../assets/nora-emblem.svg";
 import { dayAt } from "./eye";
 import type { Held } from "./holdings";
 import { DAY, dueOf, mattersOf, NORA, STRIP, type Graph, type Knot } from "./model";
 import type { Scene } from "./scene";
 import { firstOf, ticksOf } from "./ticks";
-import { labelOf } from "./words";
+import { labelOf, mute } from "./words";
 
 const TICKS = 14, TAGS = 22;
 /** How many matters are named over the picture at most: more of them are a list, not a view. And how many relatives of a row under a hand. */
@@ -20,8 +20,11 @@ const FLAGS = 7, KIN = 9;
 const CHOOSES = 160, ASKS = 50;
 /** The height of one flag with the air over it. */
 const FLAG = 44;
-const month = writer({ month: "long" }), date = writer({ day: "numeric", month: "short" });
-const weekday = writer({ weekday: "short", day: "numeric" }), hour = writer({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const month = writer({ month: "long" }), date = writer({ day: "numeric", month: "short" }, BRITISH);
+const weekday = writer({ weekday: "short", day: "numeric" }, BRITISH), hour = writer({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** How wide some words are about, at 13px: a Chinese character takes the room of two others. */
+const wideOf = (text: string) => [...text].reduce((sum, c) => sum + (c > "\u2e7f" ? 13.2 : 7), 14);
 
 const put = (el: HTMLElement, x: number, y: number) => { el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
 const shown = (el: HTMLElement, on: boolean) => { if ((el.dataset.on === "") !== on) (on ? el.setAttribute("data-on", "") : el.removeAttribute("data-on")); };
@@ -81,6 +84,11 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
     const kin = s.struck && s.lit, quiet = s.wound > 0.12 || (s.veil < 0.6 && !kin);
     if (s.struck !== struck) [struck, last] = [s.struck, 0];
 
+    const taken: { x: number; y: number; w: number; h: number }[] = [];
+    const free = (x: number, y: number, w: number, h: number) => !taken.some((o) => x < o.x + o.w + 10 && o.x < x + w + 10 && y < o.y + o.h + 4 && o.y < y + h);
+    // The words the page begins with lie over the far end of the cloth.
+    const head = near < 1.25 ? root.current?.parentElement?.querySelector<HTMLElement>(".ghead") : null;
+    if (head) { const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h } = head; taken.push({ x, y, w: Math.min(w, 400), h }); }
     let over = Infinity;
     all(".glane").forEach((el) => {
       const z = Number(el.dataset.lane) + STRIP / 2;
@@ -90,7 +98,7 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       const fits = width > 759 && x + widthOf(el) + 12 < right;
       el.toggleAttribute("data-bare", !fits);
       const on = !quiet && x > left && x < right - 24 && y < height - room.bottom && over - y > 24 && (fits || g.lanes[Number(el.dataset.lane)]!.by !== null);
-      if (on) over = y;
+      if (on) (over = y, taken.push({ x, y: y - 12, w: fits ? widthOf(el) + 12 : 40, h: 26 }));
       shown(el, on);
     });
 
@@ -126,15 +134,14 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       if (Math.max(...trial) < most) (up.push(f), up.sort((a, b) => a.x - b.x), up.forEach((o, i) => { o.level = trial[i]!; }));
     }
     for (const el of all(".gflag")) shown(el, up.some((f) => f.el === el));
-    const taken: { x: number; y: number; w: number; h: number }[] = [];
     for (const f of up) {
       const y = sky - (f.level + 1) * FLAG + 8;
+      if (!free(f.x - widthOf(f.el), y, widthOf(f.el), FLAG - 8)) { shown(f.el, false); continue; }
       put(f.el, f.x - widthOf(f.el), y);
       f.el.style.setProperty("--down", `${Math.max(0, f.y - y - 8).toFixed(1)}px`);
-      taken.push({ x: f.x - widthOf(f.el), y, w: widthOf(f.el), h: FLAG });
+      taken.push({ x: f.x - widthOf(f.el), y, w: widthOf(f.el), h: FLAG - 6 });
     }
-    const free = (x: number, y: number, w: number, h: number) => !taken.some((o) => x < o.x + o.w + 10 && o.x < x + w + 10 && y < o.y + o.h + 4 && o.y < y + h);
-    ticks.forEach((el, i) => { const d = days[i]; shown(el, !!d && !quiet && free(d.x, d.y, 60, 20)); });
+    ticks.forEach((el, i) => { const d = days[i], on = !!d && !quiet && free(d.x, d.y, 60, 20); shown(el, on); if (on) taken.push({ x: d.x, y: d.y, w: 62, h: 22 }); });
 
     // Close by, rows speak for themselves, as many as have room.
     const tags = all(".gtag");
@@ -146,10 +153,10 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       const found: { k: Knot; x: number; y: number; rank: number }[] = [], beside = (right - left) / 2, flagged = new Set(up.map((f) => f.k));
       for (const k of kin?.keys() ?? s.seen(left - beside, right + beside)) {
         const { kind, form } = k.row;
-        if (k === struck || k.faint) continue;
+        if (k === struck || k.faint || mute(k)) continue;
         if (kin ? flagged.has(k) || kind === "aggregate" || (k.read && !k.row.text) : flagged.has(k) || kind === "aggregate" || (kind === "item" && (form !== "message" || eye.day <= 300)) || (k.read && !k.row.text)) continue;
         const [x, y] = s.see(k.t, k.y, k.z);
-        if (y < room.top || y > height - room.bottom || x < left - beside || x > right + beside) continue;
+        if (y < room.top || y > height - room.bottom - 12 || x < left - beside || x > right + beside) continue;
         found.push({ k, x, y, rank: (said.includes(k) ? -0.5 : 0) + (kind === "intention" ? (k.row.lines.some((l) => l.type === "serves") ? 2 : 0) : kind === "claim" ? 1 : 3) });
       }
       const chosen: Knot[] = [], many = kin ? KIN : tags.length;
@@ -158,8 +165,8 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       for (const { k, x, y } of found.sort((a, b) => a.rank - b.rank)) {
         if (chosen.length >= many) break;
         if (!k.read || x <= left || x >= right - 90) continue;
-        const w = Math.min(206, labelOf(k).length * 7 + 14);
-        if (!free(x + 12, y - 18, w, 38)) continue;
+        const w = Math.min(212, wideOf(labelOf(k)));
+        if (x + 12 + w > right || !free(x + 12, y - 18, w, 38)) continue;
         taken.push({ x: x + 12, y: y - 18, w, h: 38 });
         chosen.push(k);
       }

@@ -54,8 +54,8 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   /** What is or was lit: how much it shows, and where on the page it is on its way to or from. */
   const held = new Map<Knot, { x: number; y: number; led: number; shown: number; grow: number }>();
   const lines = new Map<Link, { shown: number; at: number }>();
-  /** While a row is read, a line to one that stays in the picture is only hinted at. */
-  const wants = (l: Link, on: Set<Link>, pins: Pins | undefined) => (!on.has(l) ? 0 : pins && !(pins.has(l.from) && pins.has(l.to)) ? 0.16 : 1);
+  /** While a row is read, what is not among the words beside it stays out of the way of those that are. */
+  const wants = (l: Link, on: Set<Link>, pins: Pins | undefined) => (!on.has(l) || (pins && !(pins.has(l.from) && pins.has(l.to))) ? 0 : 1);
 
   const fit = () => {
     const box = root.getBoundingClientRect();
@@ -147,7 +147,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     let busy = false;
     for (const k of show?.knots.keys() ?? []) if (!held.has(k)) held.set(k, { x: 0, y: 0, led: 0, shown: 0, grow: 1 });
     for (const [k, h] of held) {
-      const to = pins?.get(k), grow = show?.knots.get(k);
+      const to = pins?.get(k), grow = pins && !to ? undefined : show?.knots.get(k);
       const [px, py] = see(eye, k.t, k.y, k.z);
       if (!h.shown) (h.x = px, h.y = py);
       const way = still() ? 1 : 1 - Math.exp(-dt * 7.5);
