@@ -18,6 +18,11 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.source_coverage import admitted_to
 
+#: How far one source may hold the others back. Beyond it the source is down, switched off or only
+#: quiet, and everyone's stays and trips would wait for it. Whether somebody was silent is not read
+#: from here: an absence is proved by its own coverage.
+MAX_HOLD_MS = 15 * 60_000
+
 
 @dataclass(frozen=True)
 class ProjectionInputs:
@@ -71,6 +76,7 @@ def _platform_frontier(unit: str, platform: str, rooms: tuple[str, ...]) -> sa.S
 
 
 async def projection_time(conn: AsyncConnection, inputs: Sequence[ProjectionInputs]) -> int | None:
+    """The earliest frontier among the sources that are at most `MAX_HOLD_MS` behind the newest."""
     frontiers: list[sa.Select[Any]] = []
     for scope in inputs:
         frontiers.extend(_presence_frontier(scope.unit, circle, people)
@@ -80,5 +86,7 @@ async def projection_time(conn: AsyncConnection, inputs: Sequence[ProjectionInpu
             frontiers.append(_platform_frontier(scope.unit, platform, rooms))
     if not frontiers:
         return None
-    sources = sa.union_all(*frontiers).subquery()
-    return cast(int | None, await conn.scalar(sa.select(sa.func.min(sources.c.frontier))))
+    frontier = sa.union_all(*frontiers).cte("sources").c.frontier
+    newest = sa.select(sa.func.max(frontier)).scalar_subquery()
+    return cast(int | None, await conn.scalar(
+        sa.select(sa.func.min(frontier)).where(frontier >= newest - MAX_HOLD_MS)))
