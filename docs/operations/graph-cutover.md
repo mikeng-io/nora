@@ -104,30 +104,66 @@ it as soon as the backfill is done, because nothing in the window changes it.
 The backfill also ran on a simulated clock, which its time defaults and its history trigger still use.
 That stays behind: the catch-up takes rows from this copy, never its schema.
 
-Use a separate work server with no network. Only clients that share its loopback can reach it:
+Use a separate work server with no network. Only clients that share its loopback can reach it.
+
+Work in one private folder, in `bash`. Save this there as `cutover.sh`. At its top, set `IMAGE`, `CANDIDATE`,
+`POSTGRES_IMAGE`, `FINISHED_DUMP` and `BUCKET`, and `PRODUCTION_DUMP` in the window. Run `source cutover.sh` in
+every shell of the conversion and the window. It changes no database, so it can be sourced again at any time:
 
 ```bash
-set -euo pipefail
 umask 077
+export LC_ALL=C
 WORK=nora-cutover-work
-docker run -d --name "$WORK" --network none --shm-size 1g -e POSTGRES_USER=nora \
-  -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" "$POSTGRES_IMAGE" \
-  -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c autovacuum=off \
-  -c maintenance_work_mem=1GB -c max_wal_size=16GB -c checkpoint_timeout=30min
-until docker exec "$WORK" pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
 work() { docker exec -i -e PGUSER=nora -e PGOPTIONS='-c max_parallel_maintenance_workers=0' "$WORK" "$@"; }
+analyze() { work psql -d "$1" -X -v ON_ERROR_STOP=1 -c ANALYZE; }
 to_head() { docker run --rm --network "container:$WORK" \
   -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/$1" \
   --entrypoint /app/.venv/bin/python "$IMAGE" -c '
 import os
 from nora.infra.sql.migrations_runner import run_migrations
 run_migrations(os.environ["DATABASE_URL"])'; }
+at_head() { test -n "$REVISION" &&
+  test "$(work psql -d "$1" -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"; }
+release() { docker run --rm --network "container:$WORK" --user "$(id -u):$(id -g)" \
+  -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/result" \
+  -e CUTOVER_FINISHED_URL="postgresql+asyncpg://nora@127.0.0.1:5432/finished" \
+  -v "$CANDIDATE:/candidate:ro" --entrypoint /app/.venv/bin/python "$IMAGE" "$@"; }
+catch_up() { release -m "nora.memory.adapters.$1" "${@:2}" --config /candidate/config.toml \
+  --channel-directory /candidate/channels.json; }
+statistics() { release -m nora.analytics rebuild --config /candidate/config.toml; }
+statistics_current() { local code
+  code=$(release -c 'from nora.analytics.runner import CODE_VERSION; print(CODE_VERSION)') &&
+  test "$(work psql -d result -XAtc "SELECT code_version FROM rollup_build WHERE status = 'current'
+    AND NOT nora_aggregate_unavailable('', 'rollup_build', id::text)")" = "$code"; }
 REVISION=$(docker run --rm --network none --entrypoint /app/.venv/bin/python "$IMAGE" -c '
 from nora.infra.sql.migrations_runner import head_revision
 print(head_revision())')
-work createdb finished
-work pg_restore -d finished --exit-on-error --no-owner < "$FINISHED_DUMP"
-work psql -d finished -X -v ON_ERROR_STOP=1 -c ANALYZE
+echo "release at ${REVISION:-UNKNOWN: the image did not answer}"
+```
+
+Every block below that is in brackets stops at its first failure and then prints its exit code.
+**Only `exit 0` means that it passed.** Your shell and its definitions stay either way. Don't write `&&` or
+`||` after the closing bracket: `bash` would then go on past a failure inside it.
+
+Create the server once, then load the finished copy. The second block can be run again:
+
+```bash
+( set -euo pipefail
+  docker run -d --name "$WORK" --network none --shm-size 1g -e POSTGRES_USER=nora \
+    -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" "$POSTGRES_IMAGE" \
+    -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c autovacuum=off \
+    -c maintenance_work_mem=1GB -c max_wal_size=16GB -c checkpoint_timeout=30min
+  until docker exec "$WORK" pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
+); echo "exit $?"
+```
+
+```bash
+( set -euo pipefail
+  work dropdb --if-exists finished
+  work createdb finished
+  work pg_restore -d finished --exit-on-error --no-owner < "$FINISHED_DUMP"
+  analyze finished
+); echo "exit $?"
 ```
 
 These settings give up safety after a crash for speed, which is safe here: the server is thrown away,
@@ -136,7 +172,8 @@ means starting the step again. With `autovacuum=off` nothing refreshes the plann
 large load is followed by an `ANALYZE`.
 
 `$POSTGRES_IMAGE` is the `db` image in `docker-compose.yml`, by digest. `$FINISHED_DUMP` is a
-`pg_dump -Fc` of the copy taken after its last backfill command. `$REVISION` is the release's head.
+`pg_dump -Fc` of the copy taken after its last backfill command. `$REVISION` is the release's head, and
+`$BUCKET` is `[media.rustfs] bucket`.
 
 Save this as `digest.sql`. It prints a row count and an order-independent content digest per table.
 With `across=head` it leaves out only what the migrations after `0168_document_search` change on
@@ -223,16 +260,20 @@ with nothing changed when they differ or when a graph row still names a registra
 the cause in code. Never delete the named rows by hand.
 
 ```bash
-work psql -d finished -X -v across=head < digest.sql > before.txt
-to_head finished
-work psql -d finished -X -v across=head < digest.sql > after.txt
-diff before.txt after.txt
-test "$(work psql -d finished -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"
-test "$(work psql -d finished -XAtc "SELECT
-  (SELECT count(*) FROM presence_event WHERE coverage IS NOT NULL)
-  + (SELECT count(*) FROM intention_verdict WHERE coverage IS NOT NULL)
-  + (SELECT count(*) FROM graph_stimulus WHERE coverage IS NOT NULL)")" = 0
+( set -euo pipefail
+  work psql -d finished -X -v across=head < digest.sql > before.txt
+  to_head finished
+  at_head finished
+  work psql -d finished -X -v across=head < digest.sql > after.txt
+  test "$(work psql -d finished -XAtc "SELECT
+    (SELECT count(*) FROM presence_event WHERE coverage IS NOT NULL)
+    + (SELECT count(*) FROM intention_verdict WHERE coverage IS NOT NULL)
+    + (SELECT count(*) FROM graph_stimulus WHERE coverage IS NOT NULL)")" = 0
+  diff before.txt after.txt
+); echo "exit $?"
 ```
+
+A second run would compare the converted copy with itself, so load the copy again before it.
 
 Then compare the number of readings kept with the number of different readings:
 
@@ -279,7 +320,8 @@ graph names. None may lose one. This shows that the rows are there, not that the
 migrations' own tests prove those.
 
 Save this as `files.sql`. It prints the key of each file that a message, a document, a page, a sticker,
-an export or a held object names, without the stories whose bytes were deleted on purpose:
+an export, a held object, or a reminder or compute job still to run names, without the stories whose
+bytes were deleted on purpose. The tables that the migrations add hold no file yet:
 
 ```sql
 \set ON_ERROR_STOP on
@@ -294,6 +336,10 @@ SELECT DISTINCT key[1] FROM (
   UNION ALL SELECT regexp_matches(output_ref::text, '[0-9a-f]{64}', 'g') FROM public.computer_events
   UNION ALL SELECT regexp_matches(media_ref, '[0-9a-f]{64}', 'g') FROM public.social_item
   UNION ALL SELECT ARRAY[sha256] FROM public.media_objects WHERE source <> 'social'
+  UNION ALL SELECT regexp_matches(payload::text, '[0-9a-f]{64}', 'g') FROM public.reminders
+   WHERE state IN ('pending', 'firing')
+  UNION ALL SELECT regexp_matches(payload::text, '[0-9a-f]{64}', 'g') FROM public.compute_jobs
+   WHERE state IN ('pending', 'firing')
 ) named(key)
  WHERE key[1] ~ '^[0-9a-f]{64}$'
    AND NOT EXISTS (SELECT FROM public.blob_tombstone b WHERE b.sha256 = key[1]);
@@ -319,8 +365,9 @@ rehearse again. Nothing of it can be done before the stop, because the rows aren
 
 Hold `/tmp/nora-deploy.lock` for steps 1 to 7, as
 [the deploy procedure](../../.agents/skills/nora-deploy/SKILL.md) describes, and release it before
-step 8, which takes it again. Record the time and the exit code of each step. Run `umask 077` first, in
-every shell of the window: the dumps and the operator's JSON hold private data.
+step 8, which takes it again. Record the time and the exit code of each step. Run `source cutover.sh`
+first, in every shell of the window: it also keeps the dumps and the operator's JSON, which hold private
+data, closed to others. A block in brackets [passed only if it prints `exit 0`](#convert-the-finished-copy).
 
 1. **Confirm the ground.** The releases workflow and the poller are off, no attempt is outstanding,
    and the running version and database revision are the ones rehearsed. Record the open work, and let
@@ -341,13 +388,18 @@ every shell of the window: the dumps and the operator's JSON hold private data.
    credentials are in `secret.toml`, and does not know the Ory containers:
 
    ```bash
-   docker ps --no-trunc --filter label=com.docker.compose.project=nora \
-     --format '{{.ID}} {{.Names}}' > running.txt
-   systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
-     awk '{print $1}' > units.txt
-   xargs -r systemctl --user stop < units.txt
-   awk '{print $1}' running.txt | xargs -r docker stop
+   ( set -euo pipefail
+     docker ps --no-trunc --filter label=com.docker.compose.project=nora \
+       --format '{{.ID}} {{.Names}}' > running.txt
+     systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
+       awk '{print $1}' > units.txt
+     xargs -r systemctl --user stop < units.txt
+     awk '{print $1}' running.txt | xargs -r docker stop
+   ); echo "exit $?"
    ```
+
+   If it fails, stop what is left by hand from the two files. A second run would write them again without
+   what is already stopped, and turning back needs the whole lists.
 
 3. **Back up, with only storage running**: `docker start nora-db-1 nora-redis rustfs`. Confirm that
    `SELECT count(*) FROM pg_stat_activity WHERE datname = 'nora'`, asked from the `postgres` database,
@@ -360,107 +412,137 @@ every shell of the window: the dumps and the operator's JSON hold private data.
    is only read, and once as `result`, which is migrated to head:
 
    ```bash
-   work createdb production
-   work pg_restore -d production --exit-on-error --no-owner < "$PRODUCTION_DUMP"
-   work psql -d production -X -v ON_ERROR_STOP=1 -c ANALYZE
-   work createdb -T production result
-   to_head result
-   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
-   test "$(work psql -d result -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"
+   ( set -euo pipefail
+     work dropdb --if-exists production
+     work createdb production
+     work pg_restore -d production --exit-on-error --no-owner < "$PRODUCTION_DUMP"
+     analyze production
+   ); echo "exit $?"
    ```
 
+   ```bash
+   ( set -euo pipefail
+     work dropdb --if-exists result
+     work createdb -T production result
+     to_head result
+     at_head result
+     analyze result
+   ); echo "exit $?"
+   ```
+
+   Whenever step 5 or 6 fails for a cause that is then repaired, start again from this second block.
    When Ory is deployed, restore the dumps of `kratos` and `keto` too, for a private Kratos and Keto
    that registration can ask.
-5. **Catch up.** Register, import and settle in `result`, as [the catch-up](graph-cutover-catch-up.md)
-   says. `$CANDIDATE/cutover.json` is [the operator's JSON](graph-cutover-catch-up.md#the-command), and
-   `channels.json` the offline Discord channel directory. Rule on every list `plan` gives, and run it
-   again until it exits 0:
+5. **Catch up.** Register, import, build the statistics and settle in `result`, as
+   [the catch-up](graph-cutover-catch-up.md) says. `$CANDIDATE/cutover.json` is
+   [the operator's JSON](graph-cutover-catch-up.md#the-command), and `channels.json` the offline Discord
+   channel directory:
 
    ```bash
-   catch_up() { docker run --rm --network "container:$WORK" --user "$(id -u):$(id -g)" \
-     -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/result" \
-     -e CUTOVER_FINISHED_URL="postgresql+asyncpg://nora@127.0.0.1:5432/finished" \
-     -v "$CANDIDATE:/candidate:ro" --entrypoint /app/.venv/bin/python "$IMAGE" \
-     -m "nora.memory.adapters.$1" "${@:2}" --config /candidate/config.toml \
-     --channel-directory /candidate/channels.json; }
-   catch_up register_stored --no-search-rebuild
-   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
-   work psql -d result -X -v across=none < digest.sql > registered.txt
-   catch_up cutover import --cutover /candidate/cutover.json
-   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
-   catch_up cutover plan --cutover /candidate/cutover.json
-   catch_up cutover settle --cutover /candidate/cutover.json
+   ( set -euo pipefail
+     catch_up register_stored --no-search-rebuild
+     analyze result
+     work psql -d result -X -v across=none < digest.sql > registered.txt
+     catch_up cutover import --cutover /candidate/cutover.json
+     analyze result
+     statistics
+     statistics
+     statistics_current
+     analyze result
+   ); echo "exit $?"
+   ```
+
+   The release computes stays, trips and the units' statistics in another way, so its first start would
+   build them all again while nobody can write a message. Built here, a failure costs nothing. They come
+   before the settle because beliefs cite stays: the new version withdraws some stays, brings back others
+   that the import had marked as missing, and only the settle counts evidence. They are built twice
+   because the old version's build can end later than the last reading. The first build then keeps that end,
+   the next one ends at the last reading, and the stays between the two go. It needs no Redis and no other
+   service in file identity. With `[analytics] enabled` false, leave out the three `statistics` lines here and
+   in step 6.
+
+   Then rule on every list `plan` gives, and run it again until it prints `exit 0`. A list that waits is no
+   failure. The settle runs once: it refuses a database in which it has started before.
+
+   ```bash
+   catch_up cutover plan --cutover /candidate/cutover.json; echo "exit $?"
+   ```
+
+   ```bash
+   catch_up cutover settle --cutover /candidate/cutover.json; echo "exit $?"
    ```
 
    With managed identity, `config.toml` in a copy of `$CANDIDATE` must name the private Kratos and Keto
    of step 4 at addresses the work server's network reaches, because that network has no other host.
-   Export their credentials and pass each by name, `-e NAME`, so that no value is in a command line. The
-   copy is only for this step, never installed.
+   Export their credentials and pass each by name, `-e NAME`, in `release`, so that no value is in a command
+   line. The copy is only for this step, never installed.
 
-6. **Check, finish, then dump.** Each part must pass before the next.
+6. **Finish, check, then dump.** Each part must pass before the next.
 
-   *The catch-up.* `catch_up cutover check --cutover /candidate/cutover.json` exits 0, so every
-   [check](graph-cutover-catch-up.md#the-checks) is zero. Production's tables in `settled.txt` equal
-   `registered.txt`, apart from the audit rows the import adds.
-
-   *The rows and the files*, with [the two scripts](#compare-the-result-with-production). `$BUCKET` is
-   `[media.rustfs] bucket`. The lines that must print nothing name a table that lost rows, and a file
-   that only the result names and storage lacks:
+   *The rows and the files*, with [the two scripts](#compare-the-result-with-production):
 
    ```bash
-   export LC_ALL=C
-   work psql -d result -X -v across=none < digest.sql > settled.txt
-   docker exec rustfs ls "/data/$BUCKET" | sort > held.txt
-   for db in production result; do
-     work psql -d "$db" -X -q < rows.sql | sort > "rows-$db.txt"
-     work psql -d "$db" -X -q < files.sql | sort > "files-$db.txt"
-   done
-   join -t '|' -a 1 -e 0 -o 0,1.2,2.2 rows-production.txt rows-result.txt | awk -F '|' '$3 < $2'  # nothing
-   comm -23 files-result.txt held.txt > missing.txt
-   wc -l missing.txt files-production.txt held.txt
-   comm -23 missing.txt files-production.txt  # nothing
+   ( set -euo pipefail
+     work psql -d result -X -v across=none < digest.sql > settled.txt
+     docker exec rustfs ls "/data/$BUCKET" | sort > held.txt
+     for db in production result; do
+       work psql -d "$db" -X -q < rows.sql | sort -t '|' -k1,1 > "rows-$db.txt"
+       work psql -d "$db" -X -q < files.sql | sort > "files-$db.txt"
+     done
+     join -t '|' -a 1 -e 0 -o 0,1.2,2.2 rows-production.txt rows-result.txt |
+       awk -F '|' '$3 < $2' > lost-rows.txt
+     comm -23 files-result.txt held.txt > missing.txt
+     comm -23 missing.txt files-production.txt > lost-files.txt
+     wc -l missing.txt files-production.txt held.txt
+     cat lost-rows.txt lost-files.txt
+     test ! -s lost-rows.txt
+     test ! -s lost-files.txt
+   ); echo "exit $?"
    ```
+
+   After the numbers it prints each table that lost rows, with both counts, and each file that only the
+   result names and storage lacks. One such line stops the cutover. Production's tables in `settled.txt`
+   equal `registered.txt`, apart from the audit rows the import adds and the tables of the statistics:
+   `rollup_*`, `presence_stays`, `presence_trips`, `presence_derived_places`, `presence_corridors`,
+   `presence_occupancy` and `presence_place_rhythm`.
 
    *The old work.* Cancel what the new version has no worker for:
 
    ```bash
    work psql -d result -X -v ON_ERROR_STOP=1 -c "UPDATE bridge_work SET state = 'cancelled'
      WHERE kind IN ('memory_feed', 'participation', 'participation_fire', 'trace_debrief')
-       AND state IN ('pending', 'running', 'retryable_failure')"
+       AND state IN ('pending', 'running', 'retryable_failure')"; echo "exit $?"
    ```
 
-   *The statistics.* The release computes stays, trips and the units' statistics in another way, so its
-   first start would build them all again while nobody can write a message. Build them here, where a
-   failure costs nothing. It needs no Redis and no other service in file identity. Run it twice: the
-   old version's build can end later than the last reading, the first run then keeps that end, and the
-   next start would build once more:
+   *The statistics, once more*, so that the first start has nothing to build even if the settle marked the
+   build as out of date. Then *the catch-up's own [checks](graph-cutover-catch-up.md#the-checks)*, which come
+   last so that they see what this build changed:
 
    ```bash
-   statistics() { docker run --rm --network "container:$WORK" --user "$(id -u):$(id -g)" \
-     -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/result" -v "$CANDIDATE:/candidate:ro" \
-     --entrypoint /app/.venv/bin/python "$IMAGE" "$@"; }
-   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
-   statistics -m nora.analytics rebuild --config /candidate/config.toml
-   statistics -m nora.analytics rebuild --config /candidate/config.toml
-   test "$(work psql -d result -XAtc "SELECT code_version FROM rollup_build WHERE status = 'current'
-     AND NOT nora_aggregate_unavailable('', 'rollup_build', id::text)")" = \
-     "$(statistics -c 'from nora.analytics.runner import CODE_VERSION; print(CODE_VERSION)')"
-   work psql -d result -XAtc 'SELECT max(id) FROM rollup_build' > build.txt
+   ( set -euo pipefail
+     statistics
+     statistics_current
+     work psql -d result -XAtc 'SELECT max(id) FROM rollup_build' > build.txt
+     catch_up cutover check --cutover /candidate/cutover.json
+   ); echo "exit $?"
    ```
 
-   Skip this part when `[analytics] enabled` is false: the command then builds nothing.
+   The check names each count that isn't zero under `waiting`. `stale_support` there means that this last build
+   changed what a belief cites. Nothing later counts that again, so stop and find the cause.
 
    *The dump* that is installed, with the baselines for the next steps:
 
    ```bash
-   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
-   work psql -d result -X -v across=none < digest.sql > result.txt
-   for table in claim intention edge; do
-     work psql -d result -XAt -v ON_ERROR_STOP=1 \
-       -c "SELECT '$table', unit, count(*) FROM $table GROUP BY unit ORDER BY unit"
-   done > per-unit.txt
-   work pg_dump -d result -Fc > cutover.dump
-   sha256sum cutover.dump
+   ( set -euo pipefail
+     analyze result
+     work psql -d result -X -v across=none < digest.sql > result.txt
+     for table in claim intention edge; do
+       work psql -d result -XAt -v ON_ERROR_STOP=1 \
+         -c "SELECT '$table', unit, count(*) FROM $table GROUP BY unit ORDER BY unit"
+     done > per-unit.txt
+     work pg_dump -d result -Fc > cutover.dump
+     sha256sum cutover.dump
+   ); echo "exit $?"
    ```
 
 7. **Install.** Record the databases present, so that the one kept aside can be told from an older one:

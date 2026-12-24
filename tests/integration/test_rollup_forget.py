@@ -5,21 +5,11 @@ import json
 import pytest
 import sqlalchemy as sa
 
-from nora.analytics.__main__ import _run_built, _tick
-from nora.analytics.composition import AnalyticsDependencies
-from nora.analytics.runner import CODE_VERSION
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import (
-    MESSAGE_REACTION,
-    MESSAGES,
-    ROLLUP_BUILD,
-    ROLLUP_OUTING,
-    SOURCE_HEALTH,
-)
+from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES, ROLLUP_OUTING
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.obs.metrics import Metrics
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
 from tests.infra.test_item_registration import _registration
@@ -161,41 +151,3 @@ async def test_forgotten_stay_leaves_its_held_outing_unavailable(engine, tmp_pat
     # its note joins in a later step, so the note is asserted here.
     assert "evidence that is no longer available" in after.get("note", ""), after
     assert _FORGOTTEN_ROLLUP not in json.dumps(after), after
-
-
-async def test_after_two_rebuild_commands_the_first_start_builds_nothing(engine):
-    """The graph cutover's order: an old build that ends after the last reading, and that a
-    withdrawal reached, needs the second command, or the first start builds once more."""
-    async with engine.begin() as conn:
-        await _rollup_message(conn, "said", "a", _t(0, 9))
-        await conn.execute(SOURCE_HEALTH.insert().values(
-            source="presence", scope="c1", event="poll", outcome="ok", at_ms=_t(0, 9),
-            recorded_at=_ts(_t(0, 9)),
-        ))
-    runner = _runner(engine)
-    end = await runner.projection_time() + 86_400_000
-    old = await runner.rebuild(through_ms=end)
-    async with engine.begin() as conn:
-        await conn.execute(ROLLUP_BUILD.update().values(code_version="old"))
-    await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine)).forget(
-        unit="friends", author="a", targets=("said",), at=NOW)
-    deps = AnalyticsDependencies(
-        runner=runner, persons=None, subjects=(), metrics=Metrics(), metrics_port=0,
-        tick_seconds=0.0,
-    )
-
-    await _run_built(deps, rebuild=True)
-    async with engine.connect() as conn:
-        current = (await conn.execute(ROLLUP_BUILD.select().where(
-            ROLLUP_BUILD.c.status == "current"))).mappings().one()
-    assert (current["code_version"], current["through_ms"]) == (CODE_VERSION, end)
-    assert current["id"] > old
-    await _run_built(deps, rebuild=True)
-    built = await _builds(engine)
-    await _tick(deps, {}, {})
-    assert await _builds(engine) == built
-
-
-async def _builds(engine) -> list[int]:
-    async with engine.connect() as conn:
-        return list(await conn.scalars(sa.select(ROLLUP_BUILD.c.id).order_by(ROLLUP_BUILD.c.id)))

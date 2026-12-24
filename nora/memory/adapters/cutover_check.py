@@ -2,7 +2,7 @@
 
 Each check is a count that must be zero, or equal to the settle's plan. Production's own tables are
 checked by the runbook's digest of the dump against the result, so this reads only what the
-catch-up wrote or derived. It writes nothing: the trial gap run is rolled back.
+catch-up wrote or derived. It writes nothing: the trial gap run and recount are rolled back.
 """
 
 from __future__ import annotations
@@ -22,7 +22,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.cutover_settle import WRITER, SettleInputs, settle_finished
+from nora.memory.adapters.cutover_settle import (
+    WRITER,
+    SettleInputs,
+    recount_claims,
+    settle_finished,
+)
 from nora.subject.window_mark import mark_gap
 
 
@@ -49,6 +54,7 @@ async def check_settled(engine: AsyncEngine, inputs: SettleInputs, *, owed: int)
                 GRAPH_STIMULUS_CLAIM.c.state == "claimed")),
         }
     counts["broken_constraints"] = await _broken_constraints(engine)
+    counts["stale_support"] = await _stale_support(engine)
     counts["gap_unmarked"] = await _gap_unmarked(engine, inputs, inputs.backfill_began)
     return CheckReport(counts, tuple(sorted(name for name, n in counts.items() if n)))
 
@@ -110,6 +116,17 @@ async def _claimable_before(conn: AsyncConnection, stop: datetime) -> int:
         s.kind == "intention_due", s.eligible_at <= stop, i.state == "open", i.writer != WRITER,
         visible_to_reads(INTENTION), sa.or_(c.state.is_(None), c.state == "released"),
     ))
+
+
+async def _stale_support(engine: AsyncEngine) -> int:
+    """Claims whose evidence changed after the settle counted it. Rolled back."""
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        try:
+            _, changed = await recount_claims(conn, engine)
+        finally:
+            await transaction.rollback()
+    return changed
 
 
 async def _gap_unmarked(

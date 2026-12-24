@@ -53,9 +53,10 @@ def _sql(name: str) -> str:
     return found[1]
 
 
-def _line(start: str) -> str:
-    [line] = [line for line in _PAGE.splitlines() if line.strip().startswith(start)]
-    return line.split("#")[0].strip()
+def _block(holds: str) -> str:
+    """The one shell block of the page that holds these words, with its brackets and exit code."""
+    [block] = [b for b in re.findall(r"```bash\n(.*?)```", _PAGE, re.DOTALL) if holds in b]
+    return block
 
 
 def _psql(pg_admin, url: str, sql: str, *options: str) -> str:
@@ -70,11 +71,15 @@ def _psql(pg_admin, url: str, sql: str, *options: str) -> str:
     return run.stdout
 
 
-def _shell(line: str, cwd: Path) -> str:
-    return subprocess.run(  # noqa: S603 — a line of the page over generated files
-        [shutil.which("bash") or "bash", "-euo", "pipefail", "-c", line], cwd=cwd,
+def _run_block(block: str, cwd: Path, before: str = "") -> str:
+    """What the operator's own shell prints for a block. The shell must outlive it."""
+    run = subprocess.run(  # noqa: S603 — a block of the page over generated data
+        [shutil.which("bash") or "bash", "-c", f"{before}\n{block}\necho still here"], cwd=cwd,
         capture_output=True, text=True, check=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
-    ).stdout
+    )
+    said, _, end = run.stdout.rpartition("still here")
+    assert end == "\n", run.stderr
+    return said
 
 
 def _execute(url: str, sql: str) -> list:
@@ -150,6 +155,16 @@ INSERT INTO documents (id, platform, conversation_id, created_by)
 INSERT INTO document_revision (document_id, revision, title, spec, text, sha256, media, written_by)
     VALUES ('00000000-0000-0000-0000-000000000001', 1, 't', '{}', 't', repeat('0', 64),
             ARRAY[repeat('b', 64), repeat('c', 64)], 'p');
+INSERT INTO reminders (id, requester_person_id, platform, conversation_id, conversation_type, text,
+                       created_at, due_at, due_tick, state, payload)
+    SELECT gen_random_uuid(), 'p', 'signal', 'r1', 'group', 't', to_timestamp(0), to_timestamp(60),
+           1, state, jsonb_build_object('media', repeat(key, 64))
+      FROM (VALUES ('pending', '1'), ('done', '2')) r(state, key);
+INSERT INTO compute_jobs (id, backend_job_id, task, platform, conversation_id, conversation_type,
+                          requester_person_id, kind, state, payload)
+    SELECT gen_random_uuid(), 'j', 't', 'signal', 'r1', 'group', 'p', 'generate', state,
+           jsonb_build_object('image', repeat(key, 64))
+      FROM (VALUES ('firing', '3'), ('failed', '4')) j(state, key);
 INSERT INTO media_objects (sha256, source, created_at_ms)
     VALUES (repeat('d', 64), 'generated', 1), (repeat('e', 64), 'social', 1),
            (repeat('f', 64), 'sent', 1);
@@ -159,34 +174,62 @@ INSERT INTO blob_tombstone (sha256, kind, reason, deleted_at)
 
 
 def test_the_page_finds_a_lost_row_and_a_missing_file(database, pg_admin, tmp_path) -> None:
-    url, upgrade = database
+    production, _ = database
+    for script in ("rows", "files", "digest"):
+        (tmp_path / f"{script}.sql").write_text(_sql(f"{script}.sql"))
+    block = _block("files-production.txt")
 
-    def save(name: str) -> None:
-        for script in ("rows", "files"):
-            lines = _psql(pg_admin, url, _sql(f"{script}.sql"), "-q").splitlines(keepends=True)
-            (tmp_path / f"{script}-{name}.txt").write_text("".join(sorted(lines)))
+    with _pg_database(pg_admin, None) as result:
+        for url in (production, result):
+            command.upgrade(alembic_config(url), "0164_resource_registry")
+            _execute(url, _PRODUCTION_0164)
+        command.upgrade(alembic_config(result), "head")
+        # `work` reaches the test's server, and storage is the list in `stored.txt`.
+        stand_ins = f"""
+            work() {{ local name; case $3 in production) name={production.rsplit("/", 1)[1]};;
+                result) name={result.rsplit("/", 1)[1]};; esac
+              '{shutil.which("docker")}' exec -i -e PGUSER='{pg_admin.user}' \
+                -e PGPASSWORD='{pg_admin.password}' '{pg_admin.container_id}' \
+                psql -d "$name" "${{@:4}}"; }}
+            docker() {{ cat stored.txt; }}
+            BUCKET=generated"""
 
-    upgrade("0164_resource_registry")
-    _execute(url, _PRODUCTION_0164)
-    save("production")
-    upgrade("head")
-    save("result")
-    rows = _line("join -t '|'")
-    counted = dict(
-        line.split("|") for line in (tmp_path / "rows-result.txt").read_text().splitlines())
-    assert counted["legacy_entity"] == counted["history of legacy_entity"] == "2"
-    assert _shell(rows, tmp_path) == ""
-    _execute(url, "DELETE FROM legacy_entity WHERE id = 'e2'; DELETE FROM source_health;"
-                  " DELETE FROM row_history WHERE table_name = 'legacy_graph_arrival'")
+        # Production already lacked `d`'s file.
+        (tmp_path / "stored.txt").write_text("".join(f"{key * 64}\n" for key in "cba31"))
+        said = _run_block(block, tmp_path, stand_ins)
+        assert said.endswith("exit 0\n"), said
+        assert (tmp_path / "missing.txt").read_text().split() == ["d" * 64]
+        named = (tmp_path / "files-production.txt").read_text().split()
+        assert named == [key * 64 for key in "13abcd"]
+        counted = dict(
+            line.split("|") for line in (tmp_path / "rows-result.txt").read_text().splitlines())
+        assert counted["legacy_entity"] == counted["history of legacy_entity"] == "2"
 
-    # Production lacked `d`'s file; `9` came with the graph, and its file did not.
-    (tmp_path / "held.txt").write_text("".join(f"{key * 64}\n" for key in "abc"))
-    _execute(url, "INSERT INTO media_objects (sha256, source, created_at_ms)"
-                  " VALUES (repeat('9', 64), 'generated', 1)")
-    save("result")
-    assert _shell(rows, tmp_path) == (
-        "history of legacy_graph_arrival|1|0\nlegacy_entity|2|1\nsource_health|2|0\n")
-    _shell(_line("comm -23 files-result.txt"), tmp_path)
-    missing = (tmp_path / "missing.txt").read_text().split()
-    assert missing == ["9" * 64, "d" * 64]
-    assert _shell(_line("comm -23 missing.txt"), tmp_path).split() == ["9" * 64]
+        # `9` came with the graph, and its file did not.
+        _execute(result, "DELETE FROM legacy_entity WHERE id = 'e2'; DELETE FROM source_health;"
+                         " DELETE FROM row_history WHERE table_name = 'legacy_graph_arrival'")
+        _execute(result, "INSERT INTO media_objects (sha256, source, created_at_ms)"
+                         " VALUES (repeat('9', 64), 'generated', 1)")
+        said = _run_block(block, tmp_path, stand_ins)
+        assert said.endswith(
+            "history of legacy_graph_arrival|1|0\nlegacy_entity|2|1\nsource_health|2|0\n"
+            f"{'9' * 64}\nexit 1\n"), said
+
+
+def test_a_failed_block_says_so_and_leaves_the_operators_shell(tmp_path) -> None:
+    """Every block of the two stages that load or change a database is guarded in the same way."""
+    stages = _PAGE.split("## Convert the finished copy")[1].split("7. **Install.**")[0]
+    blocks = [b for b in re.findall(r"```bash\n(.*?)```", stages, re.DOTALL)
+              if re.search(r"\b(work|to_head|catch_up|statistics|docker run) ", b)]
+    definitions = [b for b in blocks if "\nwork() {" in b]
+    assert len(definitions) == 1 and "set -e" not in definitions[0]
+    assert "docker run -d" not in definitions[0], "sourcing it again must not make the server again"
+    # Only the first command fails, so a block that went on past it would end well.
+    fails = ("rm -f failed; once() { [ -e failed ] || { touch failed; false; }; }; "
+             + "".join(f"{name}() {{ once; }}; " for name in (
+                 "docker", *re.findall(r"^(\w+)\(\) \{", definitions[0], re.MULTILINE))))
+    for block in blocks:
+        if block in definitions or "finished -XAt -c 'SELECT count(*), count(DISTINCT" in block:
+            continue
+        said = _run_block(block, tmp_path, fails)
+        assert re.search(r"^exit [1-9]\d*$", said, re.MULTILINE), (block, said)

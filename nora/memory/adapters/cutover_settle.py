@@ -228,24 +228,28 @@ async def _set_mark(conn: AsyncConnection, mark: str) -> None:
 
 async def _recount(engine: AsyncEngine) -> tuple[int, int]:
     """Count every live or awaiting claim's support once, with the release's own tally."""
+    async with engine.begin() as conn:
+        return await recount_claims(conn, engine)
+
+
+async def recount_claims(conn: AsyncConnection, engine: AsyncEngine) -> tuple[int, int]:
+    """How many claims were counted, and how many of those counts changed."""
     support = SqlClaimSupport(engine, SqlCognitiveGraph(engine))
     recounted = changed = 0
-    async with engine.begin() as conn:
-        at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
-        units = await _units(conn)
-        for unit in units:
-            await lock_claim_unit(conn, unit)
-            c, s = CLAIM.c, CLAIM_SUPPORT.c
-            before = dict((await conn.execute(sa.select(s.claim_id, s.support_count).where(
-                s.unit == unit,
-            ))).tuples().all())
-            claims = await conn.scalars(sa.select(c.id).where(
-                c.unit == unit, c.state.in_(("live", "awaiting_weighing")),
-            ).order_by(c.id))
-            for claim_id in claims.all():
-                count = await support.rebuild(unit=unit, claim_id=claim_id, at=at, conn=conn)
-                recounted += count is not None
-                changed += count is not None and count != before.get(claim_id, 0)
+    at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+    for unit in await _units(conn):
+        await lock_claim_unit(conn, unit)
+        c, s = CLAIM.c, CLAIM_SUPPORT.c
+        before = dict((await conn.execute(sa.select(s.claim_id, s.support_count).where(
+            s.unit == unit,
+        ))).tuples().all())
+        claims = await conn.scalars(sa.select(c.id).where(
+            c.unit == unit, c.state.in_(("live", "awaiting_weighing")),
+        ).order_by(c.id))
+        for claim_id in claims.all():
+            count = await support.rebuild(unit=unit, claim_id=claim_id, at=at, conn=conn)
+            recounted += count is not None
+            changed += count is not None and count != before.get(claim_id, 0)
     return recounted, changed
 
 

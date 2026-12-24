@@ -44,7 +44,7 @@ class RollupFixture:
 
     def __init__(
         self, engine, *, people=("generated-person",), config=None, home=False, location=False,
-        emission=DEFAULT_EMISSION_POLICY,
+        emission=DEFAULT_EMISSION_POLICY, stay_radius_m=120,
     ):
         self.engine = engine
         self.people = people
@@ -75,7 +75,7 @@ class RollupFixture:
             tick_seconds=120,
             batch_limit=50,
             grace_seconds=60,
-            stay_radius_m=120,
+            stay_radius_m=stay_radius_m,
             stay_min_dwell_seconds=600,
             cluster_eps_m=100,
             cluster_min_samples=3,

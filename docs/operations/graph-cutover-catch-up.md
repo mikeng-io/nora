@@ -22,11 +22,13 @@ registered the ordinary way, and then receives the graph:
 2. Register every stored row with the release's registration code, media items and exchanges included.
    Only its search rebuild is left out.
 3. Import the graph from the finished copy, which is converted to head beforehand.
-4. Settle what production changed under the graph, once, with the release's own code
+4. Build the statistics (stays, trips and the units' own) again with the release's code.
+5. Settle what production changed under the graph, once, with the release's own code
    (`nora/memory/adapters/cutover_settle.py`): [the settle](#the-settle).
-5. Check the result (`nora/memory/adapters/cutover_check.py`): [the checks](#the-checks).
+6. Build the statistics once more, then check the result (`nora/memory/adapters/cutover_check.py`):
+   [the checks](#the-checks).
 
-[One command](#the-command) runs steps 3 to 5.
+[One command](#the-command) runs the import, the settle and the check.
 
 The finished copy is only read. The result is the database that the cutover installs.
 
@@ -70,7 +72,7 @@ table on no list stops the import before it writes.
 The history of an imported row takes new numbers from production's sequence, in its old order. The
 setting that stops history being recorded is on during the import, because the trigger would stamp
 every version with the time of the import. The same setting silences the revocation triggers, which is
-why step 4 rebuilds the overlays before anything reads them.
+why the settle rebuilds the overlays before any reader needs them.
 
 A finished copy with a wake in flight, or with a partial wake nobody ruled on, is refused. So is one
 with input that no wake worked, counted per unit and month, unless the operator rules on that exact
@@ -92,7 +94,8 @@ Two cases differ, and both are settled before the import:
   its id, and a pair that isn't unique is listed for the operator.
 - **Evidence that is no longer there.** The reference is kept and its registry entry arrives as a
   tombstone, as it would in the running Nora. [The settle](#the-settle) says
-  what happens to the claim.
+  what happens to the claim. A stay that only the release's way of computing finds arrives so too, and
+  building the statistics makes it live again under the same id.
 
 References sit in more places than edges: in arrays, in structured content, in receipts and in the
 targets of a forget request. One catalogue lists every such column, as
@@ -116,7 +119,9 @@ intentions. The order is fixed:
    is left to the next step.
 3. **Support.** Every live or awaiting claim's support is counted once by the release's tally
    (`SqlClaimSupport.rebuild`), after the writers above, and only here. It counts what a claim cites
-   that is still live and visible, so a hidden message, a retired exchange and an expired item stop counting. The running Nora counts a claim again
+   that is still live and visible, so a hidden message, a retired exchange and an expired item stop counting.
+   The statistics are built before it, or it would count stays that the release withdraws and miss those
+   that it brings back. The running Nora counts a claim again
    only when a hide or a forget reaches it; the catch-up can't find that set without comparing two
    databases, so it counts every claim. The report gives the number whose count changed.
 4. **Reminders.** Every open intention of the finished copy that chooses its moment is revised to come
@@ -217,6 +222,8 @@ The checks read the result alone and write nothing; each is a count that must be
 - **Speech.** No open intention that chooses its moment comes from anywhere but the settle, the settle's
   ones number what its plan owed, and no due stimulus from before the stop belongs to another open head.
 - **Owners.** No wake is claimed, and a trial gap run, rolled back, raises nothing.
+- **Evidence.** A trial count of every claim's support, rolled back, changes none. So the check runs
+  after the last build of the statistics: a stay it withdrew or brought back would show here.
 
 Production's own tables are checked by the runbook: its digest across the steps after registration,
 and its count of rows and files against the production dump. A
