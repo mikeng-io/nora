@@ -23,6 +23,7 @@ from nora.domain.documents import RevisionIn, RevisionOutcome, RoomKey
 from nora.domain.media import MediaObject
 from nora.policy import Conversation, Policy
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore
+from tests.fakes import answering
 
 ROOM = ("signal", "room-1")
 OTHER = ("signal", "room-2")
@@ -128,7 +129,7 @@ def _service(
         return rooms_named(_policy(), person_id)
     svc = DocumentService(
         rooms_of=rooms_of if rooms_of is not None else named_by_policy,
-        store=store, shared_room=shared_room,
+        store=store, shared_room=None if shared_room is None else answering(shared_room),
         records=_Transcript(rooms or {}, fail=fail_rows, history=history, filler=filler),  # type: ignore[arg-type]
         media=FakeMediaObjectStore(objs, fail=fail_media), media_window=50,
         room_ids=lambda platform, cid: (
@@ -136,9 +137,8 @@ def _service(
             if cid in {"room-1", "room-1-alias"}
             else frozenset({cid})
         ),
-        is_person=lambda person_id: person_id in {"ken", "mei"},
-        now_ms=lambda: NOW,
-        public_url=public_url,
+        is_person=answering(lambda person_id: person_id in {"ken", "mei"}),
+        now_ms=lambda: NOW, public_url=public_url,
         new_id=new_id,
         place_locator=places,
     )

@@ -50,7 +50,7 @@ export class Metrics {
  * must only contain the values the module docstring allows.
  */
 export function jlog(event, fields = {}) {
-  const failed = event === 'capture.halt' || event === 'capture.drain_error';
+  const failed = ['capture.halt', 'capture.drain_error', 'capture.access_unknown'].includes(event);
   console.log(JSON.stringify({
     ts: new Date().toISOString(), event, ...fields,
     level: failed ? 'WARNING' : 'INFO', severity_number: failed ? 13 : 9,

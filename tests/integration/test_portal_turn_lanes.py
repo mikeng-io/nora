@@ -5,27 +5,22 @@ held by an event, never by a time. Generated placeholders."""
 from __future__ import annotations
 
 import asyncio
-import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
-from nora.app.bridge_obligations import turn_payload
 from nora.domain.lineage import PORTAL
-from nora.domain.models import NormalizedMessage
-from nora.domain.ports import EngageDecision
 from nora.infra.sql.schema import BRIDGE_WORK
 from tests.integration.portal_world import (
-    GROUP,
     OTHER,
     PERSON,
-    UNIT,
     Echo,
     World,
     build_world,
     owe,
+    owe_on_signal,
     process,
 )
 
@@ -58,21 +53,6 @@ class _PortalHeld(Echo):
         return await super().invoke(ctx=ctx, **kwargs)
 
 
-async def _owe_on_signal(world: World, text: str) -> None:
-    """A tag in the group and its turn, as the bridge's ingest leaves them."""
-    message = NormalizedMessage("signal", GROUP, "group", PERSON, None, MS, text, {},
-                                message_id=uuid.uuid4().hex, admitted_unit=UNIT)
-
-    async def turn(conn: Any, row_id: int) -> None:
-        await world.bridge.enqueue_work(
-            conn, event_id=None, kind="turn", ordinal=1, platform="signal", account_key="generated",
-            conversation_id=GROUP, payload=turn_payload(
-                tag_id=uuid.uuid4().hex[:12], message=message, row_id=row_id, occasion="tag",
-                decision=EngageDecision(engage=True, reason="tag")))
-
-    await world.record_store().append(message=message, person_id=PERSON, tx_hook=turn)
-
-
 async def _states(world: World, platform: str) -> list[str]:
     async with world.engine.connect() as conn:
         return list((await conn.execute(sa.select(BRIDGE_WORK.c.state).where(
@@ -94,7 +74,7 @@ async def test_portal_turns_waiting_or_held_never_hold_up_a_turn_of_another_plat
     for n in range(10):  # two people's messages, every one older than the tag
         for person in (PERSON, OTHER):
             await owe(world, f"Fixture {person} {n}", person=person, at_ms=MS + n)
-    await _owe_on_signal(world, "nora Fixture tag")
+    await owe_on_signal(world, "nora Fixture tag", at_ms=MS)
     running = asyncio.ensure_future(nora.runner.run())
     try:
         async with asyncio.timeout(60):

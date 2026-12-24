@@ -27,6 +27,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+// The reasons of nora/platform/bridge/admission.py, `UnknownReason`.
+const UNKNOWN_REASONS = ['settings_unloaded', 'grants_unreadable', 'account_mismatch', 'list_unreadable'];
+
 export class Projection {
   constructor(dir, platform, { log = () => {}, pollMs = 2000 } = {}) {
     this.file = path.join(dir || '/bridge-projection', `${platform}.json`);
@@ -93,6 +96,13 @@ export class Projection {
   }
 
   get valid() { return this.current !== null; }
+
+  /** Why nobody can say which rooms are allowed; null when this list decides. */
+  get accessUnknown() {
+    const given = this.current ? this.current.access_unknown : 'list_unreadable';
+    if (!given) return null;
+    return UNKNOWN_REASONS.includes(given) ? given : 'list_unreadable';
+  }
 
   /**
    * Whether this event may be captured at all (journal, attachments, bodies).

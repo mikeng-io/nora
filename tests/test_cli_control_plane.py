@@ -212,6 +212,30 @@ async def test_groups_degrades_to_one_sentence_when_the_daemon_is_down(env, caps
     assert "Traceback" not in captured.err
 
 
+def _managed(env) -> None:
+    cfg = tomllib.loads(env["path"].read_text())
+    listeners = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
+    cfg["identity"] = {
+        "backend": "managed", "managed": dict.fromkeys(listeners, "http://127.0.0.1:1")}
+    env["path"].write_text(tomli_w.dumps(cfg))
+
+
+async def test_under_managed_identity_groups_never_prints_the_files_people(env, capsys):
+    env["groups"] = [group_row(), group_row(id=OTHER_GROUP_ID, name="Family")]
+    _managed(env)
+    assert await invoke(env, "groups") == 0
+    out = capsys.readouterr().out
+    assert "1 allowed, 1 denied" in out and "[[conversations]]" in out
+    assert "held by the identity service" in out and "persons" not in out
+
+
+async def test_under_managed_identity_pending_refuses_to_read_the_file(env, capsys):
+    _managed(env)
+    assert await invoke(env, "persons", "pending") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "held by the identity service" in captured.err
+
+
 async def test_groups_only_asks_the_daemon_to_read(env):
     env["groups"] = [group_row()]
     await invoke(env, "groups")

@@ -53,7 +53,7 @@ REUSE_RECIPES = {
     'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
     'whatsapp-bridge': '076dd48027782745daec772543832fadee9c42499e14dc6a534e4c9ffeab989f',
     'instagram-bridge': '3e43341bd6150a3764a1e36b67d0c24aafea7331ad87c3af55f1a2b571fcbf11',
-    'bridge-projection': 'dc8e93be51dfd31ae2c21ad60aa1c82dbcb884c4de9689471806242bdaa47301',
+    'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a

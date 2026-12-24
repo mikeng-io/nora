@@ -15,6 +15,7 @@ from nora.agent.links import UNSAVED_DOCUMENT_NOTE, LinkCarry, own_document_link
 from nora.engagement.stages import deliver
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
+from tests.fakes import answering
 from tests.unit.test_engagement_deliver import (
     BUDGETS,
     TARGET,
@@ -191,7 +192,7 @@ def _service(public_url: str = PUBLIC) -> Any:
     return DocumentService(
         store=FakeDocumentStore(), records=_Rows(), media=FakeMediaObjectStore((), fail=False),
         media_window=50, room_ids=lambda platform, cid: frozenset({cid}),
-        is_person=lambda person_id: person_id == "miles", public_url=public_url,
+        is_person=answering(lambda person_id: person_id == "miles"), public_url=public_url,
     )
 
 
