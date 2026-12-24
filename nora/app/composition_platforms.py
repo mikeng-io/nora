@@ -49,6 +49,13 @@ async def _presence_preflight(
     access: Any = None,
 ) -> None:
     """Check audience disclosure at startup for rooms with readable rosters."""
+    if access is not None and not access.is_file_backend:
+        try:
+            circles = [Circle(circle_id, people)
+                       for circle_id, people in (await access.current_circles()).items()]
+        except Exception as exc:  # noqa: BLE001 — the per-call guard refuses what is unread
+            log.warning("presence pre-flight: circles unread (%s); none is checked against a room",
+                        type(exc).__name__)
     for conv in allowlist.rooms():
         # Every platform that HAS a roster, not just Signal. Skipping a platform here does not
         # make it safe — the authoritative check is per-call in `Whereis.locate` — but the gauge

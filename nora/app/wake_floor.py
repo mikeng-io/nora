@@ -1,7 +1,7 @@
 """Read the wake floor through the room that owns the claimed set."""
 
 import asyncio
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from html import escape
@@ -108,6 +108,11 @@ class WakeRoomFloor:
                 rooms[room_handle(key)] = room
         return rooms
 
+    async def _named(self, rooms: Mapping[str, Conversation]) -> dict[str, frozenset[str]]:
+        """The people each room is for by name today; a room open to anyone names nobody."""
+        people = await self._access.audiences([(r.platform, r.primary_id) for r in rooms.values()])
+        return {key: named or frozenset() for key, named in zip(rooms, people, strict=True)}
+
     async def direct_rooms(
         self, scope: PassScope,
     ) -> tuple[Conversation | None, dict[str, Conversation]]:
@@ -135,9 +140,10 @@ class WakeRoomFloor:
         readable: dict[str, Conversation] = {
             room_handle(room_key(room.platform, room.primary_id)): room,
         }
-        for label, shared in (await self.shared_rooms(scope.unit)).items():
-            if shared.persons is not None and holder in shared.persons:
-                readable[label] = shared
+        shared = await self.shared_rooms(scope.unit)
+        for label, people in (await self._named(shared)).items():
+            if holder in people:
+                readable[label] = shared[label]
         return room, dict(sorted(readable.items()))
 
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
@@ -153,7 +159,8 @@ class WakeRoomFloor:
         view = await self._room_for(platform, id_).scope()
         live = LiveRoom(frozenset(person.person_id for person in view.people),
                         view.unnamed, view.available, view.degraded)
-        if not view.available and (room.persons is None or not self._access.is_file_backend):
+        if not view.available and (not self._access.is_file_backend or (
+                await self._access.audiences([(platform, id_)]))[0] is None):
             raise LookupError("Wake reading-room membership unavailable")
         direct = bool(room.ids & await self._access.direct_addresses(platform))
         return PassScope(
@@ -327,6 +334,7 @@ class WakeRoomFloor:
             unit = tasks.create_task(self._unit_reads(
                 allowed, claim, now, {key: room.roster for key, room in readers.items()}))
         presence, directory = unit.result()
+        named = await self._named(rooms)
         documents = []
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
@@ -361,7 +369,7 @@ class WakeRoomFloor:
                          attrs=(("legend", DOCUMENT_LEGEND),), when_empty="self_close"),
             await self._digital(presence, scope.unit, [
                 replace(task.result(), people=tuple(
-                    p for p in task.result().people if p.person_id in (rooms[key].persons or ())
+                    p for p in task.result().people if p.person_id in named[key]
                 )) for key, task in seen.items()
             ], now),
             transcript,

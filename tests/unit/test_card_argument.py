@@ -30,6 +30,7 @@ from nora.memory.domain.threads import parse_address
 from nora.obs.metrics import Metrics
 from nora.platform.portal import PortalSurface
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore
+from tests.fakes import answering
 from tests.unit.test_card_checker import block, card
 from tests.unit.test_documents_service import _Transcript
 from tests.unit.test_tool_registry import _doctrine, _FakePersons, _FakeStore
@@ -68,7 +69,8 @@ class Turn:
         self.ground = DocumentService(
             store=self.documents, records=_Transcript({ADA: [[PHOTO]]}, fail=down),  # type: ignore[arg-type]
             media=FakeMediaObjectStore(), media_window=60,
-            room_ids=lambda _platform, cid: frozenset({cid}), is_person=lambda _person: True)
+            room_ids=lambda _platform, cid: frozenset({cid}),
+            is_person=answering(lambda _person: True))
         links = LinkCarry()
         links.claim_documents(ORIGIN)
         deliverer = self.deliverer = Deliverer(

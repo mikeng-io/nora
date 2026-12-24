@@ -20,6 +20,7 @@ from nora.domain.managed import (
     MembershipState,
     OutcomeStatus,
     PersonLifecycle,
+    Verdict,
     room_scope_id,
     social_choice_id,
     split_room_scope_id,
@@ -36,6 +37,7 @@ from nora.domain.models import (
     PersonRef,
     TranscriptRow,
 )
+from nora.domain.presence_circles import CircleUnavailableError
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.persons import (
     Life360Membership,
@@ -160,6 +162,7 @@ class IdentityAccess:
         # reads live `Persons`, and empty is an honest absence.
         self._alias_map: dict[str, tuple[str, ...]] = {}
         self._alias_canonical: dict[str, str] = {}
+        self._account_holders: dict[tuple[str, str], str] = {}
         self._alias_ts = 0.0
         self._known: tuple[PersonRef, ...] = ()
 
@@ -244,9 +247,7 @@ class IdentityAccess:
     ) -> ConversationTarget | None:
         """The 1:1 conversation with this person on `platform` — the same
         id-ranking the file backend applies, over bound accounts."""
-        return _target_from_ids(
-            platform, await self.platform_ids(platform, person_id)
-        )
+        return _target_from_ids(platform, await self.platform_ids(platform, person_id))
 
     async def direct_holder(self, platform: str, address: str) -> str | None:
         """Resolve the person who holds a direct conversation's address."""
@@ -436,8 +437,27 @@ class IdentityAccess:
             forward[p.person_id] = tuple(formers)
             for f in formers:
                 reverse[f] = p.person_id
+        accounts = await self._bindings.identifiers_of(tuple(forward))
+        self._account_holders = {held: p for p, those in accounts.items() for held in those}
         self._alias_map, self._alias_canonical, self._alias_ts = forward, reverse, now
         self._known = tuple(_ref(p) for p in people)
+
+    def account_person(self, platform: str, value: str) -> str | None:
+        """Whose account this is, for a sync caller: under managed, as of the last alias refresh."""
+        if self._persons is None:
+            return self._account_holders.get((platform, value))
+        ref = self._persons.resolve(platform, value)
+        return None if ref is None else ref.person_id
+
+    def private_person(self, platform: str, conversation_id: str) -> str | None:
+        """Whose private room this is, for a sync caller: the one person the file lists for it,
+        or under managed the holder of its address as of the last alias refresh."""
+        if self._persons is None:
+            identifier = direct_identifier(platform, conversation_id)
+            return None if identifier is None else self.account_person(platform, identifier)
+        room = self._policy and self._policy.conversation(platform, conversation_id)
+        listed = tuple(room.persons or ()) if room else ()
+        return listed[0] if len(listed) == 1 else None
 
     def subject_id_for(self, person_id: str) -> str:
         """The canonical person id — `Persons.subject_id_for`'s selected-
@@ -680,8 +700,6 @@ class IdentityAccess:
         """Current selected provider memberships; absence of a managed source is unavailable."""
         if self._persons is not None:
             return self._persons.life360
-        from nora.domain.presence_circles import CircleUnavailableError
-
         if self._presence_accounts is None:
             raise CircleUnavailableError("current provider circle source is unavailable")
         return await self._presence_accounts.current_memberships()
@@ -689,8 +707,6 @@ class IdentityAccess:
     async def current_circles(self) -> dict[str, frozenset[str]]:
         """Who shares each selected circle now, recorded first where this access records; without
         a managed source it is unavailable."""
-        from nora.domain.presence_circles import CircleUnavailableError
-
         if self._presence_accounts is None:
             raise CircleUnavailableError("current provider circle source is unavailable")
         circles: dict[str, frozenset[str]] = await self._presence_accounts.current_circles()
@@ -702,8 +718,6 @@ class IdentityAccess:
         if self._persons is not None:
             return await self._life360_refs(self._persons.life360, scope)
         if self._presence_accounts is None:
-            from nora.domain.presence_circles import CircleUnavailableError
-
             raise CircleUnavailableError("current provider circle source is unavailable")
         async with self._presence_accounts.reading() as memberships:
             return await self._life360_refs(memberships, scope)
@@ -711,8 +725,6 @@ class IdentityAccess:
     async def _life360_refs(
         self, memberships: tuple[Life360Membership, ...], scope: Scope | None,
     ) -> tuple[tuple[Life360Membership, PersonRef], ...]:
-        from nora.domain.presence_circles import CircleUnavailableError
-
         rows = []
         for row in memberships:
             person = await self.person(row.person_id)
@@ -722,22 +734,44 @@ class IdentityAccess:
             rows.append((row, ref))
         return tuple(rows)
 
+    async def _views(
+        self, scopes: Sequence[Scope], identities: Sequence[ManagedPerson],
+    ) -> list[tuple[CheckResult, ...]]:
+        """For each room, who may view it: an unresolved sender's verdict, then each identity's."""
+        askers = (None, *(identity.person_id for identity in identities))
+        verdicts = iter(await self._authority.check_many(tuple(
+            AccessQuestion(scope, asker, Action.VIEW) for scope in scopes for asker in askers)))
+        return [tuple(next(verdicts) for _ in askers) for _ in scopes]
+
+    async def audiences(
+        self, rooms: Sequence[tuple[str, str]],
+    ) -> tuple[frozenset[str] | None, ...]:
+        """The people each `(platform, conversation id)` room is for by name; None where anyone
+        may look. Raises when that cannot be told."""
+        if self._persons is not None:
+            held = (cast(Policy, self._policy).conversation(*room) for room in rooms)
+            return tuple(frozenset() if c is None else c.persons for c in held)
+        identities = await self._bindings.persons()
+        views = await self._views(
+            [Scope(ScopeKind.ROOM, room_scope_id(*room)) for room in rooms], identities)
+        if any(v.verdict is Verdict.UNAVAILABLE for view in views for v in view):
+            raise LookupError("room access could not be checked")
+        return tuple(None if anyone.allowed else frozenset(
+            i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
+            for anyone, *known in views)
+
     async def lineage_snapshot(self, scopes: tuple[Scope, ...]) -> LineageSnapshot:
         """A read waits for no writer: no managed mutation lock is held. The grant store keeps
         an answer only if no grant write overlapped it, else every verdict is unavailable and
         each room's members are `None` (deny)."""
-        from nora.domain.managed import Verdict
-
         try:
             circles = await self._presence_accounts.current_circles()
         except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
             circles = {}
         identities = await self._bindings.persons()
-        askers = (None, *(identity.person_id for identity in identities))
         # A portal room is asked nothing: its people are its holder alone.
         asked = tuple(s for s in scopes if split_room_scope_id(s.id)[0] != PORTAL)
-        verdicts = iter(await self._authority.check_many(tuple(
-            AccessQuestion(scope, asker, Action.VIEW) for scope in asked for asker in askers)))
+        views = iter(await self._views(asked, identities))
         aliases = {}
         for identity in identities:
             for former in await self._bindings.former_persons(identity.person_id):
@@ -752,7 +786,7 @@ class IdentityAccess:
                 holder = aliases.get(person, person)
                 members[scope.id] = present[scope.id] = frozenset({holder} & active)
                 continue
-            unresolved, *known = (next(verdicts) for _ in askers)
+            unresolved, *known = next(views)
             members[scope.id] = None if unresolved.allowed or any(
                 v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)
             ) else frozenset(
