@@ -203,12 +203,8 @@ class SqlFaceReferences:
                 return person.standing
             return "unreadable" if person.ids in may_have else "off"
 
-        now = {person_id: replace(person, refused=refused[person.ids], standing=_standing(person))
-               for person_id, person in found.items()}
-        standing = {person.standing for person in now.values() if person.ids in unknown}
-        if "unreadable" in standing and all(p.standing != "nameable" for p in now.values()):
-            raise ReferencesUnavailableError("nobody who may be included can be read")
-        return now
+        return {person_id: replace(person, refused=refused[person.ids], standing=_standing(person))
+                for person_id, person in found.items()}
 
     async def _included_or_unknown(
         self, unit: str, people: Collection[tuple[str, ...]],

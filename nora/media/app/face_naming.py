@@ -152,6 +152,9 @@ class FaceNaming:
             unit, {*posters, *(stored.person_id for stored in held)})
         against = [(stored, person) for stored in held
                    if (person := people[stored.person_id]).standing == "nameable"]
+        if not against and any(people[stored.person_id].standing == "unreadable"
+                               for stored in held):
+            raise RuntimeError("nobody whose face is held can be read")
         return against, people, _standing_for(against, ended)
 
     async def _in_unit(self, unit: str, graph_id: str, item: HeldItem, seen: Seen) -> bool:

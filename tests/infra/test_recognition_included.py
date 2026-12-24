@@ -218,6 +218,22 @@ async def test_one_who_cannot_be_read_is_not_erased_and_leaves_the_others_their_
     assert bea.standing == "off", "a no needs nothing else to be read"
 
 
+async def test_what_is_known_to_be_off_is_erased_whoever_else_cannot_be_read(
+    engine: AsyncEngine,
+) -> None:
+    world = _world(engine)
+    await world.learned("ada", "bea")
+
+    async def _ada_is_out_and_bea_unread(people: People, unit: str | None) -> People:
+        if ("bea",) in people:
+            raise RuntimeError("generated")
+        return ()
+
+    world.included = _ada_is_out_and_bea_unread
+    await world.learning().forget(FRIENDS)
+    assert await world.held() == {"bea": 14}
+
+
 def _caller(*, session: bool = True) -> Caller:
     return Caller(kind=CallerKind.PERSON, person_id="ada", **(
         {"session_id": "session"} if session else {"client_sign_in_id": "client"}))

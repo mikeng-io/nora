@@ -42,7 +42,7 @@ An operator may decide for a unit's members instead of asking them. The price is
   was chosen. It erases and hides as [every no does](recognition.md#boundaries), and only the person
   takes it back. Neither a restart, another id of theirs, a link nor a restore includes them again. A restore
   gives a no to every id its person had by then, and does not run past the no of somebody the dump
-  does not know, unless the operator goes back to asking.
+  does not know, unless the operator goes back to asking. One that fails leaves the live answers as they were.
   Somebody who comes back under an account that nothing links to them is somebody new to her.
 - **Only whoever could sign in here**, since nobody is included who has no place to turn it off: they are known
   by an account that [first opens the web app](../web/sign-in.md), by a way that is on. Whoever is known by

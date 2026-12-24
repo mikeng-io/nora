@@ -52,6 +52,10 @@ def _read(server: PostgresContainer) -> dict[str, tuple[str, str]]:
 @pytest.fixture
 def dump(server: PostgresContainer, tmp_path: Path) -> Path:
     """The database as it was: ada and cy said yes, dee said no, and bea had not answered."""
+    for name in _databases(server) - {"nora", "postgres", "template0", "template1"}:
+        _docker(server, "dropdb", "-U", "nora", "--force", name)
+    if "nora" not in _databases(server):
+        _docker(server, "createdb", "-U", "nora", "nora")
     engine = sa.create_engine(server.get_connection_url())
     with engine.begin() as conn:
         for table in (PERSON_CONSENT, MANAGED_ALIAS, MANAGED_PERSON):
@@ -67,6 +71,18 @@ def dump(server: PostgresContainer, tmp_path: Path) -> Path:
     _said(server, ("ada", "on", "2026-12-01T00:00Z"), ("cy", "on", "2026-12-01T00:00Z"),
           ("dee", "off", "2026-12-01T00:00Z"))
     return _dumped(server, tmp_path / "nora.dump")
+
+
+def _docker(server: PostgresContainer, *command: str) -> str:
+    done = subprocess.run(  # noqa: S603 — fixed arguments
+        ["docker", "exec", server.get_wrapped_container().id, *command],
+        check=True, capture_output=True, text=True)
+    return done.stdout
+
+
+def _databases(server: PostgresContainer) -> set[str]:
+    return set(_docker(server, "psql", "-U", "nora", "-d", "postgres", "-XAtc",
+                       "SELECT datname FROM pg_database").split())
 
 
 def _dumped(server: PostgresContainer, path: Path) -> Path:
@@ -86,7 +102,7 @@ def _sql(server: PostgresContainer, *statements: str) -> None:
 
 
 def _restore(
-    server: PostgresContainer, dump: Path, tmp_path: Path, *more: str, refused: bool = False,
+    server: PostgresContainer, dump: Path, tmp_path: Path, *more: str, refused: bool | None = False,
 ) -> str:
     container, docker = server.get_wrapped_container().id, shutil.which("docker")
     shim = tmp_path / "bin" / "docker"
@@ -98,8 +114,8 @@ def _restore(
          *more],
         env={**os.environ, "PATH": f"{shim.parent}:{os.environ['PATH']}"},
         capture_output=True, text=True, check=False)
-    assert (done.returncode != 0) == refused, done.stderr
-    return done.stderr if refused else done.stdout
+    assert refused is None or (done.returncode != 0) == refused, done.stderr
+    return done.stdout if done.returncode == 0 else done.stderr
 
 
 def test_a_no_said_after_the_dump_stands_and_so_does_a_later_yes(
@@ -115,9 +131,7 @@ def test_a_no_said_after_the_dump_stands_and_so_does_a_later_yes(
 def test_where_the_replaced_database_is_gone_nobody_is_taken_for_a_yes(
     server: PostgresContainer, dump: Path, tmp_path: Path,
 ) -> None:
-    subprocess.run(  # noqa: S603 — fixed arguments
-        ["docker", "exec", server.get_wrapped_container().id, "dropdb", "-U", "nora", "--force",
-         "nora"], check=True)
+    _docker(server, "dropdb", "-U", "nora", "--force", "nora")
     assert "nobody is recognised until they turn it on" in _restore(server, dump, tmp_path)
     assert _read(server) == {"ada": ("off", "operator"), "bea": ("off", "operator"),
                              "cy": ("off", "operator"), "dee": ("off", "dee")}
@@ -174,3 +188,62 @@ def test_answers_wait_for_their_table_where_the_dump_is_older_than_it(
     assert sa.inspect(engine).get_table_names().count("person_consent_kept") == 0
     engine.dispose()
     assert _read(server) == {"ada": ("off", "ada"), "bea": ("on", "bea")}
+
+
+def test_a_restore_that_fails_changes_nothing_and_the_next_one_keeps_the_no(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    """A cut dump fails only when its rows are read, after its list of contents was."""
+    _said(server, ("ada", "off", "2026-12-02T00:00Z"))
+    before = _databases(server)
+    cut = tmp_path / "cut.dump"
+    whole = dump.read_bytes()
+    for size in range(len(whole) - 1, 0, -40):  # The least cut that a restore notices.
+        cut.write_bytes(whole[:size])
+        if "REFUSED" not in (said := _restore(server, cut, tmp_path, refused=None)):
+            break
+    assert _databases(server) == before and _read(server)["ada"] == ("off", "ada")
+    assert "NOT RESTORED: the databases are as they were" in said
+
+    _restore(server, dump, tmp_path)
+    assert _read(server)["ada"] == ("off", "ada")
+    assert len(_databases(server) - before) == 1, "the replaced one alone is kept beside it"
+
+
+def test_a_run_that_was_killed_leaves_the_live_database_and_the_next_one_clears_up(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    _said(server, ("ada", "off", "2026-12-02T00:00Z"))
+    _docker(server, "createdb", "-U", "nora", "nora_restoring")  # As far as a killed one came.
+    _restore(server, dump, tmp_path)
+    assert _read(server)["ada"] == ("off", "ada")
+    assert "nora_restoring" not in _databases(server)
+
+
+def test_where_the_live_database_was_left_under_another_name_it_is_not_taken_for_gone(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    _said(server, ("ada", "off", "2026-12-02T00:00Z"))
+    aside = "nora_before_restore_20261202000000"
+    _docker(server, "psql", "-U", "nora", "-d", "postgres", "-c",
+            f"ALTER DATABASE nora RENAME TO {aside}")
+    before = _databases(server)
+    assert aside in _restore(server, dump, tmp_path, refused=True)
+    assert _databases(server) == before
+
+
+def test_two_older_dumps_in_a_row_keep_the_answers_that_wait(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    _sql(server, "DROP TABLE person_consent")
+    older = _dumped(server, tmp_path / "older.dump")
+    engine = sa.create_engine(server.get_connection_url())
+    PERSON_CONSENT.create(engine)
+    engine.dispose()
+    _said(server, ("ada", "off", "2026-12-02T00:00Z"))
+    _restore(server, older, tmp_path)
+    _restore(server, older, tmp_path)
+    assert _docker(server, "psql", "-U", "nora", "-d", "nora", "-XAtc",
+                   "SELECT person_id, state FROM person_consent_kept").split() == ["ada|off"]
+    _restore(server, dump, tmp_path)
+    assert _read(server)["ada"] == ("off", "ada"), "and go into the table once a dump has it"

@@ -64,11 +64,18 @@ class RecognitionLoop:
                 return
             await self._look_again()
             for unit in await self._items.units():
-                await self._learning.forget(unit)
-                if await self._due(unit):
-                    self._tried[unit] = self._clock()
-                    if await self._learning.run(unit) == "complete":
-                        self._completed[unit] = self._clock()
+                try:
+                    await self._unit(unit)
+                except Exception as exc:  # noqa: BLE001 - one unit's trouble is not another's
+                    log.error("recognition: a unit's turn failed: %s", type(exc).__name__)
+                    self._metrics.inc("nora_errors_total", stage="recognition")
+
+    async def _unit(self, unit: str) -> None:
+        await self._learning.forget(unit)
+        if await self._due(unit):
+            self._tried[unit] = self._clock()
+            if await self._learning.run(unit) == "complete":
+                self._completed[unit] = self._clock()
 
     async def _look_again(self) -> None:
         """Look again at items nobody could look at, while their bytes are held."""

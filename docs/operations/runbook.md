@@ -1000,8 +1000,9 @@ A restore rehearsal on isolated storage is the verification that the set works.
 **Restore:** stop the stack and use the matching image/configuration revision.
 Keep the current data until the restore is verified. Restore the archive in the
 installation directory, then copy the RustFS contents into its stopped service.
-Restore the database with `scripts/restore_database.sh`. It restores into a fresh
-`nora` and renames any current one aside. It never uses `pg_restore --clean`: when
+Restore the database with `scripts/restore_database.sh`. It makes the restored
+database ready as `nora_restoring` and only then, in one step, renames the current
+`nora` aside and the new one to `nora`. It never uses `pg_restore --clean`: when
 the database has been migrated past the dump, `--clean` fails on objects that
 migrations renamed and leaves the newer tables beside an `alembic_version` that
 names the old revision. The script has two modes, named on the command line:
@@ -1021,7 +1022,7 @@ any state, carries them, and that one is running. It resolves production and the
 target again right before its first write and refuses if either changed. Any read
 that exits non-zero refuses the run, whatever it printed.
 
-Every writer must be stopped first: a lingering connection makes the rename fail.
+Every writer must be stopped first: a lingering connection to `nora` refuses the run.
 The containers and volumes must already exist:
 
 ```bash
@@ -1035,7 +1036,10 @@ docker compose start db
 
 Both modes stop at the first failure and exit non-zero, never restore into a
 database that still exists, and compare the restored `alembic_version` with the
-dump's. Resume only after the script prints `RESTORED` with the dump's revision.
+dump's. A run that fails or is stopped before the renames leaves `nora` as it was; run it
+again, and it drops the unfinished `nora_restoring` itself. If there is no `nora` while a
+`nora_before_restore_*` exists, the script refuses and names it: rename the one that was live
+back to `nora` first. It never guesses, because the answers below come from there. Resume only after the script prints `RESTORED` with the dump's revision.
 The renamed database is the evidence of what was replaced; drop it once the
 restore is verified.
 

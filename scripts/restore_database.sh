@@ -91,10 +91,30 @@ want=$("${DB[@]}" pg_restore --data-only --table=alembic_version --file=- < "$du
 [ -n "$want" ] || refuse "no alembic revision in the dump"
 count_nora present
 
-# Whether somebody may be recognised never goes back to an older answer. In the database `$1`:
-answers_in() {
+# An earlier restore that ended between its two renames left the live database under another name.
+capture left_aside "the databases an earlier restore put aside" "${DB[@]}" psql -U nora -d postgres \
+  -XAtc "SELECT datname FROM pg_database WHERE datname LIKE 'nora\_before\_restore\_%' ORDER BY 1 DESC LIMIT 1"
+[ "$present" = 1 ] || [ -z "$left_aside" ] || refuse "there is no database named nora, but $left_aside" \
+  "was put aside by a restore that did not finish. Rename it back to nora, or drop it if it is not wanted"
+if [ "$present" = 1 ]; then
+  capture sessions "who is connected to nora" "${DB[@]}" psql -U nora -d postgres -XAtc \
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = 'nora'"
+  [ "$sessions" = 0 ] || refuse "$sessions connection(s) hold nora: stop every writer first"
+fi
+
+# Whether somebody may be recognised never goes back to an older answer. The answers in the database
+# `$1`: in their table, in the one where a restore left them for a migration, or nowhere (empty).
+answers_of() {
   local held
   capture held "whether $1 holds answers" "${DB[@]}" psql -U nora -d "$1" -XAtc \
+    "SELECT string_agg('SELECT person_id, consent, state, set_by, set_at FROM ' || t, ' UNION ALL ')
+     FROM unnest(ARRAY['person_consent', 'person_consent_kept']) t WHERE to_regclass(t) IS NOT NULL"
+  [ -z "$held" ] ||
+    echo "SELECT DISTINCT ON (person_id, consent) * FROM ($held) a ORDER BY person_id, consent, set_at DESC"
+}
+has_answers_table() {
+  local held
+  capture held "whether $1 has the table of answers" "${DB[@]}" psql -U nora -d "$1" -XAtc \
     "SELECT to_regclass('public.person_consent') IS NOT NULL"
   [ "$held" = t ]
 }
@@ -110,10 +130,49 @@ people_in() {
     echo "SELECT NULL::text AS id, NULL::text AS who WHERE false"
   fi
 }
+# Bring the answers of the database `$1` into `$2`. The same twice changes nothing.
+carry_answers() {
+  local given people said table=said into take
+  given=$(answers_of "$1")
+  people=$(people_in "$1")
+  # A no counts for a person under every id. Linked after the dump, those ids are separate people
+  # in it, so each of them gets the no.
+  said=$("${DB[@]}" psql -U nora -d "$1" -X -v ON_ERROR_STOP=1 -c \
+    "COPY (WITH people AS ($people),
+      said AS (SELECT c.*, coalesce(who, c.person_id) AS who
+        FROM ($given) c LEFT JOIN people ON id = c.person_id),
+      refused AS (SELECT DISTINCT ON (who, consent) who, consent, set_by, set_at
+        FROM said WHERE state = 'off' ORDER BY who, consent, set_at DESC)
+      SELECT coalesce(id, who), consent, 'off', set_by, set_at
+        FROM refused LEFT JOIN people USING (who)
+      UNION SELECT person_id, consent, state, set_by, set_at FROM said
+        WHERE NOT EXISTS (SELECT FROM refused r WHERE r.who = said.who AND r.consent = said.consent)
+    ) TO STDOUT") || { echo "FAILED: the answers in $1 cannot be read" >&2; exit 1; }
+  into="CREATE TEMP TABLE said (person_id text, consent text, state text, set_by text,
+    set_at timestamptz) ON COMMIT DROP"
+  take="INSERT INTO person_consent (person_id, consent, state, set_by, set_at) SELECT * FROM said
+    ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,
+      set_by = excluded.set_by, set_at = excluded.set_at
+    WHERE excluded.state = 'off' OR person_consent.set_at < excluded.set_at;"
+  if ! has_answers_table "$2"; then
+    # The dump is older than the answers. They wait until a migration has made their table.
+    into="$into; CREATE TABLE IF NOT EXISTS person_consent_kept (person_id text NOT NULL,
+      consent text NOT NULL, state text NOT NULL, set_by text NOT NULL, set_at timestamptz NOT NULL)"
+    take="DELETE FROM person_consent_kept k USING said
+        WHERE k.person_id = said.person_id AND k.consent = said.consent;
+      INSERT INTO person_consent_kept SELECT * FROM said;"
+  fi
+  { echo "BEGIN; $into; COPY $table FROM STDIN;"
+    [ -z "$said" ] || printf '%s\n' "$said"
+    printf '%s\n' '\.' "$take COMMIT;"
+  } | "${DB[@]}" psql -U nora -d "$2" -X -q -v ON_ERROR_STOP=1 -f - ||
+    { echo "FAILED: the answers of $1 were not brought into $2" >&2; exit 1; }
+}
 
 # Whoever said no and has an id the dump does not know would be registered anew without it.
-strangers=0
-if [ "$present" = 1 ] && answers_in nora; then
+strangers=0 given=""
+[ "$present" = 0 ] || given=$(answers_of nora)
+if [ -n "$given" ]; then
   known=$("${DB[@]}" pg_restore --data-only --table=managed_person --table=managed_alias --file=- \
     < "$dump" | awk -F'\t' '
       /^COPY /{on=1; at=0; list=$0; sub(/^[^(]*\(/, "", list); sub(/\).*/, "", list)
@@ -124,7 +183,7 @@ if [ "$present" = 1 ] && answers_in nora; then
   people=$(people_in nora)
   capture said_no "who said no to being recognised" "${DB[@]}" psql -U nora -d nora -XAtc \
     "WITH people AS ($people), refused AS (SELECT DISTINCT who FROM people
-       JOIN person_consent ON person_id = id AND state = 'off')
+       JOIN ($given) said ON person_id = id AND state = 'off')
      SELECT id FROM people JOIN refused USING (who)"
   strangers=$(grep -Fxv -c -f <(printf '%s\n' "$known") <<< "$said_no" || true)
   [ -n "$said_no" ] || strangers=0
@@ -138,62 +197,33 @@ fi
 # The first write follows: production and the target must still be the ones checked above.
 resolve
 [ "$production $target" = "$resolved" ] || refuse "production or the target changed during the run"
-kept="no database was replaced" aside=""
-if [ "$present" = 1 ]; then
-  aside="nora_before_restore_$(date +%Y%m%d%H%M%S)"
-  # Fails while any session holds `nora`: every writer must be stopped first.
-  "${DB[@]}" psql -U nora -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER DATABASE nora RENAME TO $aside"
-  kept="the replaced database is kept as $aside"
-fi
-count_nora left
-[ "$left" = 0 ] || refuse "a database named nora still exists"
-"${DB[@]}" createdb -U nora nora
+# Everything is made ready under another name, and `nora` is the live database until the last step.
+# So a run that fails or is stopped leaves it as it was, and what it left is dropped by the next.
+fresh=nora_restoring finished=""
+unfinished() {
+  [ -n "$finished" ] || { "${DB[@]}" dropdb -U nora --if-exists --force "$fresh" >&2 || true
+    echo "NOT RESTORED: the databases are as they were before this run" >&2; }
+}
+trap unfinished EXIT
+"${DB[@]}" dropdb -U nora --if-exists --force "$fresh"
+"${DB[@]}" createdb -U nora "$fresh"
 # Serial index builds: a parallel build can exhaust the container's 64 MB /dev/shm.
 "${DB[@]}" env PGOPTIONS="-c max_parallel_maintenance_workers=0" \
-  pg_restore -U nora -d nora --exit-on-error --no-owner < "$dump"
-capture got "the restored revision" "${DB[@]}" psql -U nora -d nora -XAtc \
+  pg_restore -U nora -d "$fresh" --exit-on-error --no-owner < "$dump"
+capture got "the restored revision" "${DB[@]}" psql -U nora -d "$fresh" -XAtc \
   "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM alembic_version"
 [ "$got" = "$want" ] || { echo "FAILED: restored revision $got, dump has $want" >&2; exit 1; }
 
 # Where the answers since the dump are gone, every one of them is a no.
 answers="no answers to being recognised to carry over"
-if [ -n "$aside" ] && answers_in "$aside"; then
-  # A no counts for a person under every id. Linked after the dump, those ids are separate people
-  # in it, so each of them gets the no.
-  people=$(people_in "$aside")
-  said=$("${DB[@]}" psql -U nora -d "$aside" -X -v ON_ERROR_STOP=1 -c \
-    "COPY (WITH people AS ($people),
-      said AS (SELECT c.*, coalesce(who, c.person_id) AS who
-        FROM person_consent c LEFT JOIN people ON id = c.person_id),
-      refused AS (SELECT DISTINCT ON (who, consent) who, consent, set_by, set_at
-        FROM said WHERE state = 'off' ORDER BY who, consent, set_at DESC)
-      SELECT coalesce(id, who), consent, 'off', set_by, set_at
-        FROM refused LEFT JOIN people USING (who)
-      UNION SELECT person_id, consent, state, set_by, set_at FROM said
-        WHERE NOT EXISTS (SELECT FROM refused r WHERE r.who = said.who AND r.consent = said.consent)
-    ) TO STDOUT") || { echo "FAILED: the answers in $aside cannot be read" >&2; exit 1; }
-  answers="the answers to being recognised are those of $aside"
-  table=said into="CREATE TEMP TABLE said (LIKE person_consent) ON COMMIT DROP"
-  take="INSERT INTO person_consent (person_id, consent, state, set_by, set_at)
-      SELECT person_id, consent, state, set_by, set_at FROM said
-      ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,
-        set_by = excluded.set_by, set_at = excluded.set_at
-      WHERE excluded.state = 'off' OR person_consent.set_at < excluded.set_at;"
-  if ! answers_in nora; then
-    # The dump is older than the answers. They wait until a migration has made their table.
-    table=person_consent_kept into="CREATE TABLE person_consent_kept (person_id text NOT NULL, consent text NOT NULL,
-      state text NOT NULL, set_by text NOT NULL, set_at timestamptz NOT NULL)"
-    take=""
-    answers="$answers, and are taken in when Nora has migrated this database"
-  fi
-  { echo "BEGIN; $into; COPY $table FROM STDIN;"
-    [ -z "$said" ] || printf '%s\n' "$said"
-    printf '%s\n' '\.' "$take COMMIT;"
-  } | "${DB[@]}" psql -U nora -d nora -X -q -v ON_ERROR_STOP=1 -f -
-elif ! answers_in nora; then
+if [ -n "$given" ]; then
+  carry_answers nora "$fresh"
+  answers="the answers to being recognised are those of the replaced database"
+  has_answers_table "$fresh" || answers="$answers, and are taken in when Nora has migrated this one"
+elif ! has_answers_table "$fresh"; then
   answers="the dump is older than the answers to being recognised: keep [media.recognition] off"
-elif [ "$mode" = production ]; then
-  "${DB[@]}" psql -U nora -d nora -X -q -v ON_ERROR_STOP=1 -c "
+elif [ "$mode" = production ] && [ "$present" = 0 ]; then
+  "${DB[@]}" psql -U nora -d "$fresh" -X -q -v ON_ERROR_STOP=1 -c "
     INSERT INTO person_consent (person_id, consent, state, set_by)
       SELECT person_id, 'recognition', 'off', 'operator' FROM managed_person
       ON CONFLICT DO NOTHING;
@@ -201,5 +231,19 @@ elif [ "$mode" = production ]; then
       WHERE state = 'on'"
   answers="answers given after the dump are lost, so nobody is recognised until they turn it on"
 fi
+
+resolve
+[ "$production $target" = "$resolved" ] || refuse "production or the target changed during the run"
+kept="no database was replaced" swap="ALTER DATABASE $fresh RENAME TO nora"
+if [ "$present" = 1 ]; then
+  aside="nora_before_restore_$(date +%Y%m%d%H%M%S)"
+  swap="ALTER DATABASE nora RENAME TO $aside; $swap"
+  kept="the replaced database is kept as $aside"
+fi
+# Both names change or neither does. It fails while any session holds `nora`.
+"${DB[@]}" psql -U nora -d postgres -X -q -v ON_ERROR_STOP=1 -c "BEGIN; $swap; COMMIT"
+finished=1
+# Nobody can write there any more, so this takes in whatever was answered while the dump was read.
+[ -z "$given" ] || carry_answers "$aside" nora
 [ "$strangers" = 0 ] || answers="$answers; keep [media.recognition] members = \"asked\", because $strangers id(s) of people who said no are not in it"
 echo "RESTORED $want into $mode; $kept; $answers"
