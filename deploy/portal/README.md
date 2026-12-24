@@ -1,52 +1,63 @@
 # The server of the portal's files
 
-For whoever runs Nora and will one day open the [portal](../../portal/README.md). A stock
+For whoever runs Nora with her [web app](../../portal/README.md). A stock
 [Caddy](https://caddyserver.com) with one [config file](Caddyfile) and no code of ours:
 
 - it sends the built portal, with the headers that keep other sites from showing or adding to its pages;
 - it passes `/v1/` and `/.well-known/` on to Nora's
   [public door](../../docs/operations/configuration.md#the-public-api-door), so the browser has one origin.
 
-**It is off, and running it is not yet enough to open the portal.** Only the
-[Compose file](compose.yaml) here names the service, which no release carries. The public door has no
-Compose service yet, and [signing clients in](../../docs/design/api/callers.md#client-sign-in) needs
-Hydra's own addresses, which are not passed on. Opening the portal to anybody is the operator's decision.
+Every release builds it as an image with the app and the [map](../../portal/README.md#the-map) inside
+([recipe](Dockerfile)), so a host needs neither Node nor a checkout.
 
-## Run it on this machine
+## Switch it on
 
-It needs Docker Engine 28 or later, for the isolated network [below](#what-is-kept-apart).
+**It is off until `config.toml` says `[api.public] enabled = true`.** The
+[installed release](../komodo/README.md#the-web-app-and-its-door) then runs three services with every
+version of Nora, and removes them when the setting is off again:
 
-Build the app against Nora. Without `VITE_NORA_DATA=api` the build shows invented people:
+| service | is |
+|---|---|
+| `public-door` | Nora's own image, serving [her API to people](../../docs/operations/configuration.md#the-public-api-door) |
+| `portal` | the file server |
+| `portal-relay` | publishes the port on `127.0.0.1` and only forwards bytes ([socat](http://www.dest-unreach.org/socat/)) |
+
+1. Install Ory and move identity to it ([how](../../docs/operations/ory.md#installed-release-services)).
+   The door does not start on identity files.
+2. In `config.toml`, set `[api.public] enabled = true` and `portal_origin`, the exact address people will
+   open. Passkeys are bound to its host, so choose it for good.
+3. For sign-in by code, `[otp]` is on with its secret; for files, `[media.rustfs]` is on with its keys.
+4. Apply the release. Nora must load the same file, so ask for a
+   [reload](../komodo/README.md#loaded-once-host-file-reload) of `config.toml`.
+5. Send the address to `127.0.0.1:3401` with your tunnel. `NORA_PORTAL_PORT` in `.env` changes the port.
+
+[Signing clients in](../../docs/design/api/callers.md#client-sign-in) needs Hydra's own addresses, which are
+not passed on. The old portal is another service and stays as it is.
+
+To look at the pages alone on this machine, without the separation below:
 
 ```bash
-cd portal && npm ci && VITE_NORA_DATA=api npm run build && cd ..
-NORA_PUBLIC_DOOR=<host:port> docker compose -f deploy/portal/compose.yaml up -d
+docker build --network=host -f deploy/portal/Dockerfile -t nora-portal .
+docker run --rm -p 127.0.0.1:3401:8080 -e NORA_PUBLIC_DOOR=host.docker.internal:9111 nora-portal
 ```
 
-It listens on `127.0.0.1:3401` and nowhere else. The door runs in a container that joins the network
-`nora-portal_inside`: a door on the host itself is not reached. Without one the pages open and `/v1/`
-answers 502. Fetch the
-[map](../../portal/README.md#the-map) before building, or the pages say it could not be drawn.
-
-| variable | default | is |
-|---|---|---|
-| `NORA_PUBLIC_DOOR` | none; the start is refused | the name and port of `nora public-door` on that network |
-| `PORTAL_FILES` | `portal/dist` | the built app; the start is refused when the folder is missing |
+Without a door there, the pages open and `/v1/` answers 502.
 
 ## What is kept apart
 
-The file server reads what strangers send, so it stands on `inside`, an isolated network with two others
-on it: the door, and a relay ([socat](http://www.dest-unreach.org/socat/)) that publishes the port and
-only forwards bytes.
+The file server reads what strangers send, so it stands on `portal`, an isolated network with two others
+on it: the door and the relay. That network needs Docker Engine 28 or later.
 
-- **From `inside` it reaches the door and the relay.** It reaches no other container, no port of the host
+- **From `portal` it reaches the door and the relay.** It reaches no other container, no port of the host
   and not the internet, on Linux and in Docker Desktop alike.
 - **An ordinary network would not do.** In Docker Desktop it leads to every port published on the host,
   those on `127.0.0.1` too, such as Nora's app API and database. On Linux it leads to what the host opens
   on all addresses. On both it leads to the internet.
-- **The relay is on an ordinary network as well,** because nothing on `inside` can publish a port. So all
+- **The relay is on an ordinary network as well,** because nothing on `portal` can publish a port. So all
   of that is open to the relay.
-- **What joins `inside` is within the file server's reach.** Put nothing there but the door.
+- **The door is on Nora's own networks as well,** since it reads her database, her files, Kratos and Keto.
+  It is given only the credentials it reads.
+- **What joins `portal` is within the file server's reach.** Put nothing there but the door.
 
 ## How many it lets in
 
@@ -77,4 +88,4 @@ waiting; it is for the tunnel in front to stop one caller from taking so many.
   tunnel may reach the port.
 
 `tests/infra/test_portal_files_server.py` starts the containers and holds all of this but the policy's
-fit to the pages.
+fit to the pages. `tests/unit/test_portal_in_release.py` holds what a release adds and removes.
