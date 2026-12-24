@@ -118,15 +118,11 @@ async def member_scope(
         raise RetrievalUnavailableError("member_access_unavailable")
     try:
         snapshot = await viewer_access(viewer)
-        family = await access.identity_ids(viewer)
-        if isinstance(snapshot, CheckResult) or family is None:
+        presented = await access.presented_by(viewer)
+        if isinstance(snapshot, CheckResult) or presented is None:
             raise RetrievalUnavailableError("member_access_unavailable")
+        family, mine = presented
         rooms, refs, direct_refs = await index.unit_room_index(unit)
-        mine: set[tuple[str, str]] = set()
-        for platform in sorted({room.platform for room in rooms}):
-            for person in dict.fromkeys((viewer, *family)):
-                values = await access.platform_ids(platform, person)
-                mine.update((platform, value) for value in values)
     except RetrievalUnavailableError:
         raise
     except Exception as exc:

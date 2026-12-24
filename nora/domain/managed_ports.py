@@ -58,8 +58,8 @@ class PersonDirectory(Protocol):
         unknown person, and aliases resolve before the read."""
         ...
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
-        """Every bound account on one platform whose person is active."""
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
+        """Every bound account on these platforms whose person is active, by one read."""
         ...
 
     async def identifiers_of(

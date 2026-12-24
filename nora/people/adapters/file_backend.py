@@ -98,8 +98,8 @@ class FileBindingStore(BindingStore):
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         return self._persons.accounts_for(person_id)
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
-        return tuple(account for person in await self.persons()
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
+        return tuple(account for person in await self.persons() for platform in platforms
                      for account in self._persons.accounts_for(person.person_id, platform))
 
     async def identifiers_of(
