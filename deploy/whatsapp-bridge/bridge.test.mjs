@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { createCipheriv } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -26,7 +26,9 @@ import {
   createRecentMessageCache,
   createReconnectScheduler,
   extractMessageEvent,
+  getMessageContent,
   invertLidMap,
+  isBesideConversation,
   isGroupJid,
   isLidJid,
   isValidTargetJid,
@@ -39,8 +41,13 @@ import {
   decryptSecretEdit,
   SECRET_ENC_MESSAGE_EDIT,
   renderQr,
+  withoutMessageSecrets,
 } from './bridge_helpers.js';
-import { DEFAULT_CONNECTION_CONFIG, proto } from '@whiskeysockets/baileys';
+import { stanzaObservations } from './observations.js';
+import {
+  DEFAULT_CONNECTION_CONFIG, buildPairingQRData, fetchLatestWaWebVersion, proto,
+  useMultiFileAuthState,
+} from '@whiskeysockets/baileys';
 import { sendJson } from './http_util.js';
 
 test('legacy HTTP errors never expose SDK or request exception details', async () => {
@@ -232,6 +239,7 @@ function socketHarness({
   fetchVersion = async () => ({ version: [2, 3000, 1], isLatest: true }),
   failStarts = 0,
   sessionDir = '/fake-session',
+  state = {},
 } = {}) {
   const source = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
   const socketCode = source.slice(
@@ -240,6 +248,7 @@ function socketHarness({
   const timers = new Map();
   const deadlines = new Map();
   const logs = [];
+  const events = [];
   const sockets = [];
   const setTimer = (queue) => (fn, ms) => {
     const id = Symbol();
@@ -263,9 +272,14 @@ function socketHarness({
     DisconnectReason: { loggedOut: 401 },
     useMultiFileAuthState: async (dir) => {
       assert.equal(dir, sessionDir);
-      return { state: {}, saveCreds: () => {} };
+      return { state, saveCreds: () => {} };
     },
-    fetchLatestBaileysVersion: fetchVersion,
+    fetchLatestWaWebVersion: fetchVersion,
+    fetchLatestBaileysVersion: async () => ({ version: DEFAULT_CONNECTION_CONFIG.version, isLatest: true }),
+    withoutMessageSecrets,
+    isBesideConversation, getMessageContent, extractMessageEvent, stanzaObservations, redactJid,
+    recentMessages: createRecentMessageCache(10), obsCtx: {}, selfForms: () => ({}),
+    pipeline: null, sseClients: new Set(), emitEvent: (event) => events.push(event),
     setTimeout: setTimer(deadlines),
     clearTimeout: (id) => deadlines.delete(id),
     makeWASocket: (options) => {
@@ -288,7 +302,7 @@ function socketHarness({
     jidUserDigits,
   });
   return {
-    ...bridge, logs, sockets,
+    ...bridge, events, logs, sockets,
     delays: () => Array.from(timers.values(), ({ ms }) => ms),
     deadlineCount: () => deadlines.size,
     fire: async (delay) => {
@@ -412,6 +426,58 @@ test('WhatsApp connection version diagnostics distinguish fallback', async (t) =
       assert.equal(bridge.deadlineCount(), 0, 'the version deadline is cleared');
     });
   }
+});
+
+test('the connection speaks the version WhatsApp Web serves, or the library\'s when that is unread', async (t) => {
+  const revision = 1999999999;
+  let serving = true;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(String(url), 'https://web.whatsapp.com/sw.js');
+    return serving ? new Response(`{\\"client_revision\\":${revision}}`) : new Response('', { status: 503 });
+  });
+  const served = socketHarness({ fetchVersion: fetchLatestWaWebVersion });
+  await served.startSocket();
+  assert.deepEqual(served.sockets[0].options.version, [2, 3000, revision]);
+
+  serving = false;
+  const unread = socketHarness({ fetchVersion: fetchLatestWaWebVersion });
+  await unread.startSocket();
+  assert.deepEqual(unread.sockets[0].options.version, DEFAULT_CONNECTION_CONFIG.version);
+  assert.match(unread.logs[0], /source=sdk-fallback/);
+});
+
+test('a session directory keeps its keys and gets no file per message', async (t) => {
+  const sessionDir = mkdtempSync(path.join(tmpdir(), 'nora-whatsapp-session-'));
+  t.after(() => rmSync(sessionDir, { recursive: true, force: true }));
+  const { state } = await useMultiFileAuthState(sessionDir);
+  const bridge = socketHarness({ sessionDir, state });
+  await bridge.startSocket();
+  const { keys } = bridge.sockets[0].options.auth;
+  await keys.set({
+    'message-secret': { room_sender_3EB0: { secret: Buffer.alloc(32, 1) } },
+    'lid-mapping': { 15550100001: '99000000000001' },
+  });
+  assert.deepEqual(readdirSync(sessionDir), ['lid-mapping-15550100001.json']);
+  assert.deepEqual(await keys.get('lid-mapping', ['15550100001']), { 15550100001: '99000000000001' });
+  assert.deepEqual(await keys.get('message-secret', ['room_sender_3EB0']), {});
+});
+
+test('statuses, comments and Meta AI replies stay out of the room; its own talk arrives', async () => {
+  const bridge = socketHarness();
+  await bridge.startSocket();
+  const upsert = (id, over = {}, key = {}) => bridge.sockets[0].ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: { id, remoteJid: '12036123456789@g.us', participant: '15550100022@s.whatsapp.net', fromMe: false, ...key },
+      messageTimestamp: 1790000000, message: { conversation: 'hello' }, ...over,
+    }],
+  });
+  upsert('GROUPSTATUS', { statusKind: 'group', isGroupStatus: true });
+  upsert('STATUS', { statusKind: 'personal' }, { remoteJid: 'status@broadcast' });
+  upsert('COMMENT', { commentMetadata: { commentParentKey: { id: 'POST' } } });
+  upsert('BOT', {}, { participant: '15550100000@bot' });
+  upsert('TALK', { statusKind: undefined, commentMetadata: null });
+  assert.deepEqual(bridge.events.map((event) => event.id), ['TALK']);
 });
 
 test('reconnect scheduler backs off exponentially with jitter, capped', async () => {
@@ -1118,4 +1184,11 @@ test('the pairing QR renders as a terminal block that tracks its input', () => {
   assert.match(a, /[\u2580\u2584\u2588]/);
   assert.ok(a.split('\n').length >= 20);
   assert.notEqual(a, renderQr(qr(121)));
+});
+
+test('the QR Baileys builds fits a terminal of 80 columns', () => {
+  const key = Buffer.alloc(32, 0xa5).toString('base64');
+  const qr = buildPairingQRData(`2@${'Ab3+'.repeat(60)}`, key, key, key, ['Nora', 'Chrome', '120.0']);
+  const widths = renderQr(qr).split('\n').map((line) => line.length);
+  assert.ok(Math.max(...widths) > 40 && Math.max(...widths) <= 80, `widest line ${Math.max(...widths)}`);
 });

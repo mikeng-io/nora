@@ -1,5 +1,37 @@
 # Changelog
 
+## [8.0.2](https://github.com/mikeng-io/nora/compare/v8.0.1...v8.0.2) (2026-12-24)
+
+
+### Features
+
+* **api:** let an app such as a game learn who somebody is, and nothing more ([9c501b8](https://github.com/mikeng-io/nora/commit/9c501b8cc9453f93462781af0ca94ae3c8c6a575))
+* **bridge:** decide who is admitted from the managed grants ([08bf66c](https://github.com/mikeng-io/nora/commit/08bf66c3e391db616992b28878fab3c6964e97b2))
+* **deploy:** run the web app and its API door with each release ([81be00e](https://github.com/mikeng-io/nora/commit/81be00ec15e259135baf16b6838244b472482f2c))
+* **portal:** add the page Game and the pages that lead into an app ([337beaa](https://github.com/mikeng-io/nora/commit/337beaa27e2895cedc3148f1713f5cce7891899d))
+* **portal:** keep the gallery back until the operator opens it ([61f0047](https://github.com/mikeng-io/nora/commit/61f0047f364af2ba3e404b2e1304f2b1de9a03a4))
+
+
+### Bug Fixes
+
+* **access:** ask again who may speak before a reply leaves ([03d88b2](https://github.com/mikeng-io/nora/commit/03d88b265c46601491dcca0993a8c60b122d16ab))
+* **access:** run a waiting turn again only when that repeats nothing ([0f4e425](https://github.com/mikeng-io/nora/commit/0f4e4253c1758cef5afe810731c8d458abbfef6c))
+* **api:** hold an app to its proof key, its own host and a live request ([c4040dd](https://github.com/mikeng-io/nora/commit/c4040dd51eaee8e626be9b8313ac98f0c0a72e99))
+* **bridge:** allow the publisher's new healthcheck forward from an older base ([4e6be25](https://github.com/mikeng-io/nora/commit/4e6be254fc609f48ddb1b32f6843c67ace76848d))
+* **bridge:** be ready only once the managed grants have answered ([86c6151](https://github.com/mikeng-io/nora/commit/86c6151c66155afe5251ed09adb9d9e1854e73e1))
+* **bridge:** tell a denied room from a list nobody can vouch for ([d1b5045](https://github.com/mikeng-io/nora/commit/d1b50457433f66709314c311d8d71b86aaa03ce9))
+* **deploy:** let people sign in by code on an installed release ([7ae4fdc](https://github.com/mikeng-io/nora/commit/7ae4fdc9e9492700459250a7217d3ca833e6129e))
+* **identity:** ask the identity service in every consumer, not the files ([2b0e1a3](https://github.com/mikeng-io/nora/commit/2b0e1a3190ba5d12b1d25d370617cad754edf24c))
+* **memory:** keep a reflection whole when a permission check goes unanswered ([b9355cf](https://github.com/mikeng-io/nora/commit/b9355cfcbf9a5e55c8d0fbcfe546b3bd1916e6da))
+* **proactive:** deliver a reminder stored under a room's former id ([424eb19](https://github.com/mikeng-io/nora/commit/424eb19282a9a1e8a9dae72f25c271b122be62a6))
+* **social:** never settle, learn or delete on a choice nobody could read ([26d46d8](https://github.com/mikeng-io/nora/commit/26d46d8164cc3785ebdec78029791ed3e6b25096))
+* **social:** read posts of the people the identity service holds ([623ecef](https://github.com/mikeng-io/nora/commit/623ecef4e05eee44bcddaab5338243bf81840048))
+
+
+### Performance
+
+* **memory:** a reflection asks who its rooms are for before it reads them ([3b7581f](https://github.com/mikeng-io/nora/commit/3b7581fa95eea3504ac4167f5462edff7cac4140))
+
 ## [8.0.1](https://github.com/mikeng-io/nora/compare/v8.0.0...v8.0.1) (2026-12-24)
 
 

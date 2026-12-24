@@ -1048,12 +1048,9 @@ export function joinRequestObservations(evt, ctx = {}) {
 }
 
 /**
- * `messages.update` — the WebMessageInfo surfaces a stored message's update
- * can carry: decrypted `eventResponses` bound to the event-creation key
- * (process-message.js's live `decryptEventResponse` path), `pollUpdates`
- * the sync merge attaches to a creation (its live vote emit is commented
- * out upstream — the stanza path covers live votes), the `pinInChat`
- * field-54 pin annotation, and `pollAdditionalMetadata.pollInvalidated`.
+ * `messages.update`: decrypted `eventResponses` and `pollUpdates`, an event's edit, `pinInChat` and
+ * `pollAdditionalMetadata.pollInvalidated`. A live vote also arrives as its own stanza; both carry
+ * the upstream key `v:<poll>:<vote>`, so it is one event.
  */
 export function messagesUpdateObservations({ key, update } = {}, ctx = {}) {
   const chatJid = normalizeJid(key?.remoteJid) || key?.remoteJid || '';
