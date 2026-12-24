@@ -4,10 +4,13 @@ erases, and the naming and learning that run beside social perception."""
 from __future__ import annotations
 
 import importlib
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 from nora.domain.live import LiveSet
+
+log = logging.getLogger("nora.app.composition")
 
 
 def recognition_erasers() -> tuple[Any, ...]:
@@ -19,6 +22,15 @@ def recognition_erasers() -> tuple[Any, ...]:
     )
 
 
+def included_members(cfg: Any, access: Any) -> Any:
+    """Who counts as yes until they say no; None where everybody is asked first. Nobody is
+    included where they could not sign in to the web app to turn it off."""
+    can_say_no = cfg.identity.backend == "managed" and cfg.api.public.enabled
+    if cfg.media.recognition.members != "included" or not can_say_no:
+        return None
+    return access.let_in
+
+
 def face_references(cfg: Any, engine: Any, access: Any) -> Any:
     """The one store of references, which also says who a sighting may name. None while off."""
     if not cfg.media.recognition.enabled:
@@ -28,6 +40,7 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
         engine, choices=people.SqlRecognitionChoice(engine),
         identity_ids=access.identity_ids, member_units=access.member_units,
         sightings=importlib.import_module("nora.memory").wire.SightingErasure(),
+        included=included_members(cfg, access),
     )
 
 
@@ -52,7 +65,14 @@ def recognition(
 ) -> RecognitionWiring:
     """Naming and learning, or neither while recognition is off or no bytes are kept."""
     references = face_references(cfg, engine, access)
-    if references is None or blobs is None:
+    if references is None:
+        return RecognitionWiring()
+    if (cfg.media.recognition.members == "included"
+            and included_members(cfg, access) is None):
+        log.warning(
+            '[media.recognition] members = "included" waits for [api.public] enabled and '
+            '[identity] backend = "managed": nobody could turn it off yet, so everybody is asked')
+    if blobs is None:
         return RecognitionWiring()
     media = importlib.import_module("nora.media.wire")
     memory = importlib.import_module("nora.memory")

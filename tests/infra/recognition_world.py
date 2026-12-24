@@ -126,6 +126,8 @@ class World:
     now: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
     limits: RunLimits = field(default_factory=RunLimits)
     find_seconds: float = 30.0
+    #: Who counts as yes until they say no; None asks everybody first.
+    included: Any = None
 
     def __post_init__(self) -> None:
         self.policy = policy_of(MEMBERS)
@@ -153,7 +155,7 @@ class World:
         return SqlFaceReferences(
             self.engine, choices=self.choices,
             identity_ids=self.access.identity_ids, member_units=self.access.member_units,
-            sightings=wire.SightingErasure(),
+            sightings=wire.SightingErasure(), included=self.included,
         )
 
     @property

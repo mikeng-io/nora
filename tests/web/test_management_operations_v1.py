@@ -169,9 +169,9 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
     client, _, _ = await _door(aiohttp_client)
     contract = await (await client.get("/v1/contract", headers=_bearer(TOKEN_A1))).json()
     assert contract["paths"][OPERATIONS]["post"]["x-nora-operation-kinds"] == [
-        "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
-        "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
-        "unlink", "add_proof", "remove_proof", "grant", "retract"]
+        "end_session", "turn_off_recognition", "turn_on_recognition", "acknowledge_recognition",
+        "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
+        "approve_link", "refuse_link", "unlink", "add_proof", "remove_proof", "grant", "retract"]
 
     op_id = str(uuid4())
     resp = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))

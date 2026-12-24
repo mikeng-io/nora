@@ -82,6 +82,7 @@
 | computer cutover | the paused, backed-up, verified move of room workspaces into unit workspaces |  | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) |
 | computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
+| consent to recognition | a person's own yes or no to being recognised, or, where the operator includes members, that they have not said no |  | [design/media/consent.md](design/media/consent.md) |
 | context header | the authored framing that opens a pass's context, stating why the pass is awake and what context is already present |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | continuity | what carries a pass over a previous one is persisted context, never a retained agent |  | [design/agent/README.md](design/agent/README.md) |
 | contract | one namespace of Nora's API, named for what it holds, with one set of implementers and a stated set of callers |  | [design/api/README.md](design/api/README.md) |

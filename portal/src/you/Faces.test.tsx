@@ -18,7 +18,7 @@ vi.mock("glisse", () => ({
 
 /** What waits for an answer on a page, or says there what happened. */
 const BESIDE = ["undone", "drafts", "renewed", "leave", "forgets"];
-let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
+let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>;
 /** The pages under the question: a full one, and what a first day shows. */
 async function open(at = "/") {
   const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
@@ -48,7 +48,7 @@ beforeEach(() => {
     sent.push(body.kind);
     if (fails) return { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) };
     if (refuses) return { error: { error: "fresh_proof_required", step: "sign_in" }, response: new Response(null, { status: 403 }) };
-    recognition = { state: body.kind === "turn_on_recognition" ? "on" : "off", since: null };
+    recognition = body.kind === "acknowledge_recognition" ? { ...recognition!, told: true } : { state: body.kind === "turn_on_recognition" ? "on" : "off", since: null };
     return { data: { outcome: "complete" }, response: new Response() };
   }) as never);
   document.body.append((box = document.createElement("div")));
@@ -200,4 +200,42 @@ test("whoever was led to the question under You does not meet it again on the ne
   await act(async () => facesLed(people.you.id));
   await go("/");
   expect(card()).toBeNull();
+});
+
+test("whoever is included is told so and asked nothing, with a way to turn it off beside it", async () => {
+  recognition = { state: "included", since: null, told: false };
+  await open();
+  const words = card()!.textContent!;
+  expect([t("faces.included"), t("faces.includedHow"), t("faces.includedOff")].every((w) => words.includes(w))).toBe(true);
+  expect([words.includes(t("faces.title")), sent]).toEqual([false, []]);
+  await press(t("you.recognition.offConfirm"));
+  expect([sent, box.querySelector("[role=dialog]"), card()!.textContent!.includes(t("faces.afterNo"))]).toEqual([["turn_off_recognition"], null, true]);
+});
+
+test.each([["faces.understood"], ["faces.done"]] as const)("closed by %s it is told once: not on another device, nor after signing in anew", async (by) => {
+  recognition = { state: "included", since: null, told: false };
+  await open();
+  await press(t(by));
+  expect([card(), sent]).toEqual([null, ["acknowledge_recognition"]]);
+  await leave();
+  signedOut();
+  localStorage.clear(); // Another device knows nothing of this one.
+  present({ person: people.you, operator: false });
+  await open();
+  expect([card(), sent]).toEqual([null, ["acknowledge_recognition"]]);
+});
+
+test("where Nora could not note that they were told, they are told again when they next sign in", async () => {
+  recognition = { state: "included", since: null, told: false };
+  fails = true;
+  await open();
+  await press(t("faces.understood"));
+  await leave();
+  await open();
+  expect(card()).toBeNull();
+  await leave();
+  signedOut();
+  present({ person: people.you, operator: false });
+  await open();
+  expect(card()).not.toBeNull();
 });

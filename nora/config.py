@@ -40,6 +40,7 @@ from nora.config_plugins import (
     check_geocoder,
     lift_plugin_aliases,
 )
+from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
@@ -358,25 +359,6 @@ class RustfsBlobConfig(BaseModel):
             raise ValueError("[media.rustfs] region and endpoint name two stores: set one")
         if self.region and ":" in self.bucket:  # an ARN brings a host and a region of its own
             raise ValueError("[media.rustfs] bucket must be a bucket's name, not an ARN")
-        return self
-
-
-class RecognitionConfig(BaseModel):
-    """The face recogniser service. While it is off nobody is learned or named."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    url: str = "http://face-recogniser:8000"
-    # The service's own limit is 10 s per picture, waiting for a slot included.
-    timeout_seconds: float = Field(default=15.0, gt=0)
-
-    @model_validator(mode="after")
-    def _matches_on_this_machine(self) -> RecognitionConfig:
-        """Faces are matched on this machine: only the compose service or loopback may do it."""
-        if self.enabled and urlsplit(self.url).hostname not in (
-                "face-recogniser", "localhost", "127.0.0.1", "::1"):
-            raise ValueError("[media.recognition] url must be on this machine")
         return self
 
 

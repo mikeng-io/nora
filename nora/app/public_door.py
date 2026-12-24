@@ -39,7 +39,7 @@ from nora.app.composition_notifications import (
     forget_devices,
     open_portals,
 )
-from nora.app.composition_recognition import recognition_erasers
+from nora.app.composition_recognition import included_members, recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
@@ -435,7 +435,7 @@ def _parts(
         identities=SqlRoomHolds(engine, work=True),
         recognition=recognition(
             engine=engine, bindings=shared.managed.bindings,
-            running=cfg.media.recognition.enabled),
+            running=cfg.media.recognition.enabled, included=included_members(cfg, access)),
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
             admin_key=admin_key),

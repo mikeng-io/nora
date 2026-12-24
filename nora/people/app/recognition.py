@@ -1,9 +1,7 @@
-"""The `management` operations «turn recognition off» and «turn it on», and the holder's own
-recognition state.
-
-The subject is always the caller. Off and the erasure are one transaction; the journal is apart, so
-an off sent again after a crash applies again, erases nothing more and completes. An on left
-pending is never applied again: it answers uncertain."""
+"""The `management` operations «turn recognition off», «turn it on» and «I was told», and the
+holder's own recognition state. The subject is always the caller. Off and the erasure are one
+transaction; the journal is apart, so an off sent again after a crash applies again, erases nothing
+more and completes. An on left pending is never applied again: it answers uncertain."""
 
 from __future__ import annotations
 
@@ -30,6 +28,7 @@ from nora.people.app.session_operations import (
     journal_id,
 )
 from nora.people.domain.recognition import (
+    Included,
     LearnedErasure,
     RecognitionChoices,
     ShownState,
@@ -41,7 +40,9 @@ log = logging.getLogger("nora.people.recognition")
 
 TURN_OFF_RECOGNITION = "turn_off_recognition"
 TURN_ON_RECOGNITION = "turn_on_recognition"
-RECOGNITION_KINDS = frozenset({TURN_OFF_RECOGNITION, TURN_ON_RECOGNITION})
+ACKNOWLEDGE_RECOGNITION = "acknowledge_recognition"
+RECOGNITION_KINDS = frozenset({
+    TURN_OFF_RECOGNITION, TURN_ON_RECOGNITION, ACKNOWLEDGE_RECOGNITION})
 _STEP = "choice"
 #: How many links in a row may add an id to a person while they are being turned off.
 _LINKS_FOLLOWED = 3
@@ -51,14 +52,24 @@ IdentityIds = Callable[[str], Awaitable[tuple[str, ...] | None]]
 
 @dataclass(frozen=True)
 class OwnRecognition:
-    """What the holder is shown of their own recognition."""
+    """What the holder is shown of their own recognition. `told`: they closed the notice that they
+    are included, or never needed one."""
 
     state: ShownState
     since: datetime | None
+    told: bool = True
 
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def _told(person_id: str) -> OperationRecord:
+    """The one record that a person was told they are included, whichever device they read it on."""
+    return OperationRecord(
+        f"recognition-told:{person_id}", ACKNOWLEDGE_RECOGNITION, OperationJournalState.COMPLETE,
+        MappingProxyType({}), snapshot=MappingProxyType({"actor": person_id}),
+        outcome=OperationOutcome.COMPLETE.value)
 
 
 async def _turn_off(
@@ -102,7 +113,8 @@ class RecognitionOff:
 
 
 class RecognitionOperations:
-    """Turn the caller's recognition off or on, and read their own state."""
+    """Turn the caller's recognition off or on, record that they were told of it, and read their
+    own state. Without `included` nobody is recognised before they said yes."""
 
     def __init__(
         self,
@@ -111,8 +123,10 @@ class RecognitionOperations:
         choices: RecognitionChoices,
         erasers: Sequence[LearnedErasure],
         running: bool,
+        included: Included | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
+        self._included = included
         self._bindings = bindings
         self._choices = choices
         self._erasers = tuple(erasers)
@@ -126,11 +140,16 @@ class RecognitionOperations:
             if ids is None:
                 return None
             choices = await self._choices.choices(ids)
+            included = (self._running and self._included is not None
+                        and answered(choices, ids) is None
+                        and bool(await self._included((ids,), None)))
+            told = not included or any(
+                [await self._bindings.operation(_told(i).operation_id) for i in ids])
         except Exception as exc:  # noqa: BLE001 — unknown, never a guess
             log.error("recognition state unavailable: error=%s", type(exc).__name__)
             return None
-        state, since = shown_state(choices, ids, running=self._running)
-        return OwnRecognition(state, since)
+        state, since = shown_state(choices, ids, running=self._running, included=included)
+        return OwnRecognition(state, since, told)
 
     async def submit(
         self, caller: Caller, *, kind: str, operation_id: UUID,
@@ -138,7 +157,9 @@ class RecognitionOperations:
         """Apply `kind` to the caller; `complete` only once the choice reads back as set."""
         observed_at = self._clock()
         if (caller.kind is not CallerKind.PERSON or caller.person_id is None
-                or kind not in RECOGNITION_KINDS):
+                or kind not in RECOGNITION_KINDS
+                # Only the person can say that they were told, never a client acting for them.
+                or (kind == ACKNOWLEDGE_RECOGNITION and caller.session_id is None)):
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         actor = caller.person_id
         pending = OperationRecord(
@@ -178,9 +199,12 @@ class RecognitionOperations:
     async def _apply(
         self, pending: OperationRecord, ids: tuple[str, ...], actor: str, observed_at: datetime,
     ) -> OperationAnswer[ManagementOperation]:
-        off = pending.kind == TURN_OFF_RECOGNITION
+        off, told = (pending.kind == kind for kind in (
+            TURN_OFF_RECOGNITION, ACKNOWLEDGE_RECOGNITION))
         try:
-            if off:
+            if told:
+                await self._bindings.record_operation(_told(ids[0]))
+            elif off:
                 ids = await _turn_off(actor, identity_ids=self._bindings.identity_ids,
                                       choices=self._choices, erasers=self._erasers)
             else:
@@ -190,7 +214,7 @@ class RecognitionOperations:
             log.error("recognition choice not applied: error=%s", type(exc).__name__)
             outcome = OperationOutcome.UNAVAILABLE if off else OperationOutcome.UNCERTAIN
             return answer(outcome, None, observed_at)
-        if answered(stored, ids) != ("off" if off else "on"):
+        if not told and answered(stored, ids) != ("off" if off else "on"):
             return answer(OperationOutcome.UNCERTAIN, None, observed_at)
         final = final_record(pending, OperationOutcome.COMPLETE, "", step=_STEP)
         try:

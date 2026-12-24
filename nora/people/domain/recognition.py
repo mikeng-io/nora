@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
 ChoiceState = Literal["off", "on"]
-ShownState = Literal["off", "on", "unanswered", "not_started"]
+ShownState = Literal["off", "on", "included", "unanswered", "not_started"]
+#: Which of some people, each given by all their ids, count as yes in a unit, or anywhere when
+#: None, for as long as they have not said no. It raises when that cannot be read.
+Included = Callable[
+    [Collection[tuple[str, ...]], str | None], Awaitable[Collection[tuple[str, ...]]]]
 #: Who set a choice that was made at the host for the person who asked.
 OPERATOR = "operator"
 
@@ -45,22 +49,25 @@ def answered(
     choices: Collection[RecognitionChoice], person_ids: Collection[str],
 ) -> ChoiceState | None:
     """What a person said to being recognised, whose ids are all of `person_ids`. None: they have
-    not answered, which lets Nora do no more than a no."""
+    not answered, which lets Nora do no more than a no unless they are included."""
     return next((c.state for c in _answers(choices, person_ids)), None)
 
 
 def shown_state(
     choices: Collection[RecognitionChoice], person_ids: Collection[str], *, running: bool,
+    included: bool = False,
 ) -> tuple[ShownState, datetime | None]:
     """What the holder is shown: their no, since the first; else whether this deployment recognises
-    anyone at all; else that they have not answered, or their yes, since the last."""
+    anyone at all; else their yes, since the last, or how it stands while they have not answered."""
     said, since = answered(choices, person_ids), [
         c.set_at for c in _answers(choices, person_ids)]
     if said == "off":
         return said, min(since)
     if not running:
         return "not_started", None
-    return (said, max(since)) if said else ("unanswered", None)
+    if said:
+        return said, max(since)
+    return "included" if included else "unanswered", None
 
 
 class RecognitionChoices(Protocol):

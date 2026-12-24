@@ -1,8 +1,8 @@
 """The `management` operations on Nora's API: ending a session or a client sign-in, turning
 recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
 own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
-Every kind a person makes needs fresh proof, except ending their own session or client sign-in and
-turning recognition or social reading off, which only take away, and a look, which gives nothing."""
+Every kind needs fresh proof, except ending one's own session or client sign-in and turning a
+choice off, which only take away, and a look and having been told, which give nothing."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ from nora.people.app.portal_links import (
 )
 from nora.people.app.proofs import ADD_PROOF, REMOVE_PROOF, OwnProofs
 from nora.people.app.recognition import (
+    ACKNOWLEDGE_RECOGNITION,
     TURN_OFF_RECOGNITION,
     TURN_ON_RECOGNITION,
     RecognitionOperations,
@@ -105,6 +106,14 @@ class TurnOnRecognitionOperation(_OwnChoice):
     """Typed request body for `turn_on_recognition`."""
 
     kind: Literal["turn_on_recognition"]
+
+
+class AcknowledgeRecognitionOperation(_OwnChoice):
+    """Typed request body for `acknowledge_recognition`: the asking person closed the notice that
+    they are `included`, which is not shown again on any device. It changes nothing else, and is
+    taken only from their own session."""
+
+    kind: Literal["acknowledge_recognition"]
 
 
 class ProfileOperation(BaseModel):
@@ -214,9 +223,9 @@ class RemoveProofOperation(_OwnChoice):
 
 
 ManagementKind = Literal[
-    "end_session", "turn_off_recognition", "turn_on_recognition", "turn_off_social_reading",
-    "turn_on_social_reading", "profile", "link_code", "link", "approve_link", "refuse_link",
-    "unlink", "add_proof", "remove_proof", "grant", "retract",
+    "end_session", "turn_off_recognition", "turn_on_recognition", "acknowledge_recognition",
+    "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
+    "approve_link", "refuse_link", "unlink", "add_proof", "remove_proof", "grant", "retract",
 ]
 
 
@@ -287,11 +296,12 @@ def _now_utc() -> datetime:
 
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
 _NO_FRESH_PROOF = frozenset({
-    END_SESSION, TURN_OFF_RECOGNITION, TURN_OFF_SOCIAL_READING, PROFILE})
+    END_SESSION, TURN_OFF_RECOGNITION, ACKNOWLEDGE_RECOGNITION, TURN_OFF_SOCIAL_READING, PROFILE})
 _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (END_SESSION, EndSessionOperation),
     (TURN_OFF_RECOGNITION, TurnOffRecognitionOperation),
     (TURN_ON_RECOGNITION, TurnOnRecognitionOperation),
+    (ACKNOWLEDGE_RECOGNITION, AcknowledgeRecognitionOperation),
     (TURN_OFF_SOCIAL_READING, TurnOffSocialReadingOperation),
     (TURN_ON_SOCIAL_READING, TurnOnSocialReadingOperation),
     (PROFILE, ProfileOperation),
@@ -354,7 +364,8 @@ def management_operations_route(
             answer = replace(answer, ended_own_session=(
                 answer.outcome is OperationOutcome.COMPLETE
                 and body.subject == request.caller.session_id))
-        elif isinstance(body, (TurnOffRecognitionOperation, TurnOnRecognitionOperation)):
+        elif isinstance(body, (TurnOffRecognitionOperation, TurnOnRecognitionOperation,
+                               AcknowledgeRecognitionOperation)):
             if recognition is None:
                 answer = unwired(OperationOutcome.UNAVAILABLE, None, clock())
             else:

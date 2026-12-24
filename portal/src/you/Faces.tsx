@@ -19,7 +19,7 @@ export function useRecognition() {
       return to === "on" ? withProof(say) : say();
     });
     // Nora said it is done, so that stands even when she cannot be read right after.
-    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString() } });
+    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString(), told: true } });
     // With a no her names of them go everywhere, so nothing that was read with them stays.
     if (done) for (const key of ["pictures", "references"]) void client[to === "off" ? "resetQueries" : "invalidateQueries"]({ queryKey: [key] });
     await client.invalidateQueries({ queryKey: q.recognition.queryKey });
@@ -72,9 +72,25 @@ export function facesLed(person: string) {
   put.set({ stay, closed: true });
 }
 
-/** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent. */
+/** What is said once to whoever is recognised without having been asked, and the way out beside it. */
+function FaceTold({ busy, onOff, onClose }: { busy: boolean; onOff: () => void; onClose: () => void }) {
+  return (
+    <>
+      <p>{t("faces.includedHow")}</p>
+      <p>{t("faces.includedOff")}</p>
+      <p className="small soft"><Link to="/privacy">{t("faces.more")}</Link></p>
+      <div className="yesno">
+        <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onOff}>{t("you.recognition.offConfirm")}</button>
+        <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onClose}>{t("faces.understood")}</button>
+      </div>
+    </>
+  );
+}
+
+/** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent.
+ * Where members are recognised without being asked it tells them so instead, until they closed it once on any device. */
 export function FacesAsked() {
-  const { person } = session.use(), { data, isError } = useQuery(q.recognition);
+  const { person } = session.use(), { data, isError } = useQuery(q.recognition), client = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { turn, busy, failure } = useRecognition(), here = put.use();
   /** What they said, told on the page where they said it. */
@@ -87,6 +103,11 @@ export function FacesAsked() {
     setSaid(null);
     requestAnimationFrame(() => settle(document.querySelector<HTMLElement>("main :is(a, button)")));
   };
+  /** Unless Nora took note that they were told, they are told again when they next sign in. */
+  const understood = () => {
+    close();
+    void submit("/v1/management/operations", person, { kind: "acknowledge_recognition" }).catch(() => undefined).then(() => client.invalidateQueries({ queryKey: q.recognition.queryKey }));
+  };
   const answer = async (to: "on" | "off") => {
     if (!(await turn(to))) return;
     setSaid(to);
@@ -94,11 +115,12 @@ export function FacesAsked() {
   };
   if (said) return <Card title={t(said === "on" ? "faces.saidYes" : "faces.saidNo")} close={close} label={t("faces.done")}><p role="status">{t(said === "on" ? "faces.afterYes" : "faces.afterNo")}</p></Card>;
   const open = here?.stay === stay ? !here.closed : !facesAsked.of(stay);
+  const own = data?.payload, told = own?.state === "included";
   // A failed answer is told here, also when she cannot be read right after.
-  return data?.payload?.state === "unanswered" && (!isError || failure) && open ? (
+  return (own?.state === "unanswered" || (told && !own.told)) && (!isError || failure) && open ? (
     <Put stay={stay}>
-      <Card title={t("faces.title")} close={close} label={t("faces.close")}>
-        <FaceAnswers by="faces-title" busy={busy} onAnswer={(to) => void answer(to)} />
+      <Card title={t(told ? "faces.included" : "faces.title")} close={told ? understood : close} label={t(told ? "faces.done" : "faces.close")}>
+        {told ? <FaceTold busy={busy} onOff={() => void answer("off")} onClose={understood} /> : <FaceAnswers by="faces-title" busy={busy} onAnswer={(to) => void answer(to)} />}
         {failure}
       </Card>
     </Put>

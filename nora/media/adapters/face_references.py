@@ -26,6 +26,7 @@ from nora.media.domain.face_references import (
     ChoiceOnConnection,
     FaceReference,
     IdentityIds,
+    Included,
     LearnedFace,
     MemberUnits,
     ReferencesUnavailableError,
@@ -90,12 +91,14 @@ class Removed:
 
 class SqlFaceReferences:
     """Media's store of references. A person is matched or learned in a unit only while they
-    are its member, said yes, and both can be read."""
+    are its member, said yes or are `included` and never said no, and all of it can be read."""
 
     def __init__(
         self, engine: AsyncEngine, *, choices: ChoiceOnConnection, identity_ids: IdentityIds,
         member_units: MemberUnits, sightings: SightingsOnConnection,
+        included: Included | None = None,
     ) -> None:
+        self._included = included
         self._engine = engine
         self._choices = choices
         self._identity_ids = identity_ids
@@ -129,7 +132,13 @@ class SqlFaceReferences:
         # A leave, an off and a link take this lock too, so what they changed is seen here.
         return (await self._identity_ids(ids[0]) == ids
                 and unit in await self._member_units(ids[0])
-                and ids in await self._choices.agreed(conn, (ids,)))
+                and ids in await self._choices.agreed(
+                    conn, (ids,), included=await self._included_in(unit, (ids,))))
+
+    async def _included_in(
+        self, unit: str, people: Collection[tuple[str, ...]],
+    ) -> Collection[tuple[str, ...]]:
+        return () if self._included is None else await self._included(people, unit)
 
     async def replace_on(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
@@ -177,9 +186,12 @@ class SqlFaceReferences:
                 continue
             found[person_id] = PersonStanding(ids, "nameable")
         try:
+            # Asked before a connection is held, because access opens its own.
+            included = await self._included_in(
+                unit, {p.ids for p in found.values() if p.standing == "nameable"})
             async with self._engine.connect() as conn:
                 agreed = await self._choices.agreed(
-                    conn, {person.ids for person in found.values()})
+                    conn, {person.ids for person in found.values()}, included=included)
                 refused = await self._refused_by(conn, {person.ids for person in found.values()})
         except Exception as exc:
             raise ReferencesUnavailableError("the choice or refusals cannot be read") from exc

@@ -9,6 +9,7 @@ owns:
   - kept thing: "a pet, vehicle, bag or other object that keeps appearing in a member's pictures, an entity of its unit"
 area: media
 links:
+  - {to: docs/design/media/consent.md, rel: uses}
   - {to: docs/design/media/comprehension.md, rel: uses}
   - {to: docs/design/media/custody.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -62,9 +63,10 @@ references a unit holds, so it belongs to that unit.
 
 ## Where references come from
 
-**Nora asks before she learns a face, and learns it by herself.** She learns, compares and names a
-person only after [their own yes](#whose-yes-it-takes). Beyond that nobody sends a picture or tags
-anyone for her to begin. Of those who said yes she already holds the evidence:
+**Nora learns a face by herself, and only of somebody who may be recognised.** That is whoever gave
+[their own yes](consent.md#whose-yes-it-takes) or, where the operator [includes members](consent.md#members-included-until-they-say-no),
+every member until they say no; *who said yes* means both below. Nobody sends a picture or tags
+anyone for her to begin. She already holds the evidence:
 
 | evidence | says |
 |---|---|
@@ -145,35 +147,6 @@ anyone for her to begin. Of those who said yes she already holds the evidence:
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
 
-## Whose yes it takes
-
-The operator turning recognition on lets Nora ask. It teaches her nobody's face.
-
-- **Only a person's own yes counts, and no answer is a no.** Ignoring the question is enough.
-- **The question is asked in the web app and nowhere else**: once after signing in, while
-  recognition is on here and the person has not answered, and always under [You](../web/gallery.md).
-  It blocks nothing. No conversation carries it, nobody is reminded, and nobody, the operator
-  included, is told who has not answered.
-- **A yes needs fresh proof** of who they are, and a no needs none. A person may also say no to Nora
-  in chat. There it covers only whoever sent the message, never someone they name, and a yes said
-  there does not count.
-- Where nobody can [sign in](../identity/identity.md#social-consent) yet, the operator turns it on at
-  the host for the person who asks. A yes set by anybody else is none.
-- **The answer is the person's, across every unit and every id they have had.** A yes under one of
-  their ids is theirs under all, and any no among them wins. Learning and matching always ask about
-  the unit a picture belongs to.
-
-**What is measured of everybody else.** To find those who said yes in the pictures and videos she
-holds, Nora measures every face in them and compares it with *their* references. Of every other face
-nothing is kept, with two exceptions: somebody who said yes marks it as their own, or learning takes
-it for theirs, as when their posts keep showing it and seldom them. It is then a reference under
-their name, and a no from the person whose face it is does not remove it: Nora cannot tell whose it
-is without weighing the face of somebody who has not said yes.
-
-Where no unit that holds a post knows anybody's face, she does not look at it by herself; the faces
-of a picture that somebody opens are found for them, and forgotten. Whatever anybody answered, the
-whole picture still goes to the model that [reads](comprehension.md) it, wherever that model runs.
-
 ## In the graph
 
 - A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item
@@ -205,11 +178,11 @@ exposure.
 - **A face is named or kept only as that of a member who said yes.** Learning compares the
   faces in their held posts with each other, in memory, for one run. Every face it does not give to
   one of them is discarded with the run: anybody else's numbers are never stored, numbered or followed
-  from one run to the next, with [two exceptions](#whose-yes-it-takes). So she cannot remember that a stranger was once refused, and one who looks
+  from one run to the next, with [two exceptions](consent.md#what-is-measured-of-everybody-else). So she cannot remember that a stranger was once refused, and one who looks
   like a member may be misnamed again in another picture.
 - **Off means off.** Turning recognition off deletes every reference under that person's name at once
   and hides every sighting of them, and they stay off until it is [turned on
-  again](#whose-yes-it-takes), which brings back nothing that was erased. The choice is held
+  again](consent.md#whose-yes-it-takes), which brings back nothing that was erased. The choice is held
   [with their identity](../identity/identity.md#social-consent) and read on every use, and it is
   complete only once the references are gone. A person who removes all of
   their references under [You](../web/gallery.md) turns it off, recorded with their identity in the same transaction;
@@ -219,7 +192,7 @@ exposure.
   sightings that came nearest to it and their name on its own picture, as *not me* does. That
   picture is not learned from again.
 - References keep no history. A restore applies again every removal and every choice to be off
-  made since, and both follow a person across [linked](../identity/linking.md) and retired
+  made since, or, where those are lost, takes everybody to be off; both follow a person across [linked](../identity/linking.md) and retired
   identities: linking an identity to one that said no erases every reference under either.
 - Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
@@ -273,9 +246,9 @@ by how rarely it gives a wrong name, then by how many it finds.
   why a face in others' posts counts against and everyone who said yes is learned together.
 - **Not a vision model asked "who is this?"** It would need everyone's face sent with every
   picture and could not say how sure it was.
-- **Asked, not enrolled.** Whether she may know a face is the person's to say. Beyond that one
-  answer Nora serves the people she knows; feeding her pictures or answering more questions would turn
-  that round. What she needs is in what she already reads.
+- **Asked, unless the operator answers for it.** Whether she may know a face is the person's to say, so
+  asking is what an installation begins with. Beyond that one answer nobody feeds her pictures or
+  answers more: what she needs is in what she already reads.
 - **Not weighed even to protect others.** Measuring the face of somebody who said no, so that it is
   not taken for a friend's, would still use it. The price is a wrong name that this would have
   prevented, so how sure she must be is set with only some of the people learned.

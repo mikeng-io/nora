@@ -78,9 +78,11 @@ one browser, the older sign-in's notices can go on until you remove its device o
   once.
 - **She is held to evidence.** Being in a photo, at a gathering or part of a group
   decision is never taken as proof of what you personally like.
-- **She recognises you in pictures only if you say yes.** Where the operator turns
+- **You decide whether she recognises you in pictures.** Where the operator turns
   this on, the web app asks you once, and not answering means no. Where nobody can
-  sign in yet, you ask the operator. After your yes she learns your face from your
+  sign in yet, you ask the operator. An operator may instead include every member
+  until they say no: then she may have learned your face before you first sign in,
+  where the web app tells you so once, with a way to turn it off. After your yes she learns your face from your
   own posts, and where she is sure it is you, she can name you to people who may see
   the picture. To find those who said yes she has to measure every face in the
   pictures she holds, yours too, and compare it with theirs, and while learning she

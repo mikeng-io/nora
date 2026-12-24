@@ -18,6 +18,8 @@ FACE_VECTOR_LENGTH = 128
 IdentityIds = Callable[[str], Awaitable[tuple[str, ...] | None]]
 #: The units a person is a member of now.
 MemberUnits = Callable[[str], Awaitable[tuple[str, ...]]]
+#: Which of some people, each given by all their ids, count as yes in a unit until they say no.
+Included = Callable[[Collection[tuple[str, ...]], str], Awaitable[Collection[tuple[str, ...]]]]
 
 
 @dataclass(frozen=True)
@@ -64,9 +66,11 @@ class ChoiceOnConnection(Protocol):
     """People's choice, read and written on the reference store's own connection."""
 
     async def agreed(
-        self, conn: Any, people: Collection[tuple[str, ...]],
+        self, conn: Any, people: Collection[tuple[str, ...]], *,
+        included: Collection[tuple[str, ...]] = (),
     ) -> frozenset[tuple[str, ...]]:
-        """Which of `people`, each given by all their ids, said yes to being recognised."""
+        """Which of `people`, each given by all their ids, said yes to being recognised, or are
+        among the `included` and never said no."""
         ...
 
     async def record_off(self, conn: Any, person_id: str, *, set_by: str) -> None: ...

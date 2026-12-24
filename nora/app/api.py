@@ -319,13 +319,13 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 
 def recognition(
-    *, engine: Any, bindings: BindingStore, running: bool,
+    *, engine: Any, bindings: BindingStore, running: bool, included: Any = None,
 ) -> RecognitionOperations:
     """People's recognition choice, erasing what the other areas learned. `running`: whether
-    this deployment recognises anyone."""
+    this deployment recognises anyone; `included`: who counts as yes until they say no."""
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine),
-        erasers=recognition_erasers(), running=running,
+        erasers=recognition_erasers(), running=running, included=included,
     )
 
 

@@ -854,3 +854,13 @@ test("without the sample there is no word of what no route serves yet", async ()
   vi.unstubAllEnvs();
   vi.resetModules();
 });
+
+test("whoever is included sees the switch on, and turns it off like a yes", async () => {
+  const { sent, held } = await open({ state: "included", since: null }, [done]);
+  expect([lever()?.getAttribute("aria-checked"), box.textContent!.includes("on for every member here")]).toEqual(["true", true]);
+  await press(lever());
+  held.recognition = { state: "off", since: "2026-12-01T00:00:00Z" };
+  await press(button("Turn it off"));
+  await sees(() => expect(lever()?.getAttribute("aria-checked")).toBe("false"));
+  expect(sent.map((s) => s.kind)).toEqual(["turn_off_recognition"]);
+});

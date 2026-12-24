@@ -59,12 +59,15 @@ class SqlRecognitionChoice:
         return tuple(RecognitionChoice(r.person_id, r.state, r.set_by, r.set_at) for r in rows)
 
     async def agreed(
-        self, conn: AsyncConnection, people: Collection[tuple[str, ...]],
+        self, conn: AsyncConnection, people: Collection[tuple[str, ...]], *,
+        included: Collection[tuple[str, ...]] = (),
     ) -> frozenset[tuple[str, ...]]:
-        """Which of `people`, each given by all their ids, said yes to being recognised, in one
-        read on the caller's connection."""
+        """Which of `people`, each given by all their ids, said yes to being recognised, or are
+        among the `included` and never said no, in one read on the caller's connection."""
         choices = await self._choices(conn, {i for ids in people for i in ids})
-        return frozenset(ids for ids in people if answered(choices, ids) == "on")
+        said = {ids: answered(choices, ids) for ids in people}
+        return frozenset(ids for ids, answer in said.items()
+                         if answer == "on" or (answer is None and ids in included))
 
     async def record_off(self, conn: AsyncConnection, person_id: str, *, set_by: str) -> None:
         """Record `person_id` off inside the caller's transaction, which already holds the lock."""

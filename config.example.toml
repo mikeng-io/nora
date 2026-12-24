@@ -282,6 +282,9 @@ secret_key_env = "RUSTFS_ROOT_PASSWORD"
 [media.recognition]
 enabled = false            # lets members say yes, in the web app, to being recognised; whoever
                            # did is learned and named in social posts, and nobody else is
+members = "asked"          # "included": every member counts as yes until they say no, once people can
+                           # sign in ([api.public] enabled, [identity] backend = "managed"). They are
+                           # learned before they answer; a no given at any time stands
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

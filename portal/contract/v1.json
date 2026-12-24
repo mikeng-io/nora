@@ -679,6 +679,7 @@
           "intake.rename_place",
           "intake.save_place",
           "intake.stop",
+          "management.acknowledge_recognition",
           "management.add_notified_device",
           "management.add_proof",
           "management.approve_link",
@@ -2642,6 +2643,7 @@
        "end_session",
        "turn_off_recognition",
        "turn_on_recognition",
+       "acknowledge_recognition",
        "turn_off_social_reading",
        "turn_on_social_reading",
        "profile",
@@ -6619,7 +6621,7 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own answer to being recognised in pictures: on (yes), off (no), or\nunanswered, which counts as no and is when to ask them. `not_started`: this deployment\nrecognises nobody, so there is nothing to ask. `since` is when they said yes or no.",
+    "description": "The holder's own answer to being recognised in pictures, and `since` when they gave it.",
     "properties": {
      "since": {
       "anyOf": [
@@ -6634,14 +6636,22 @@
       "title": "Since"
      },
      "state": {
+      "description": "`on` is their yes, `off` their no. `unanswered` counts as no and is when to ask them. `included`: they have not answered, and members are recognised here until they say no. `not_started`: nobody is recognised here, so there is nothing to ask.",
       "enum": [
        "off",
        "on",
+       "included",
        "unanswered",
        "not_started"
       ],
       "title": "State",
       "type": "string"
+     },
+     "told": {
+      "default": true,
+      "description": "False while they are `included` and have not closed the notice that says so: show it, then `acknowledge_recognition`.",
+      "title": "Told",
+      "type": "boolean"
      }
     },
     "required": [
@@ -10878,6 +10888,28 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[LinkItem]]",
+    "type": "object"
+   },
+   "management_operations.acknowledge_recognition": {
+    "additionalProperties": false,
+    "description": "Typed request body for `acknowledge_recognition`: the asking person closed the notice that\nthey are `included`, which is not shown again on any device. It changes nothing else, and is\ntaken only from their own session.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "acknowledge_recognition",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "AcknowledgeRecognitionOperation",
     "type": "object"
    },
    "management_operations.add_proof": {
@@ -20808,6 +20840,7 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "acknowledge_recognition": "#/components/schemas/management_operations.acknowledge_recognition",
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "add_proof": "#/components/schemas/management_operations.add_proof",
           "approve_link": "#/components/schemas/management_operations.approve_link",
@@ -20838,6 +20871,9 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.acknowledge_recognition"
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_off_social_reading"
@@ -21054,6 +21090,7 @@
      "end_session",
      "turn_off_recognition",
      "turn_on_recognition",
+     "acknowledge_recognition",
      "turn_off_social_reading",
      "turn_on_social_reading",
      "profile",

@@ -163,7 +163,10 @@ function SocialReading() {
 /** A yes shows its first names only after Nora's next look, which may be a day away. */
 const DAY = 24 * 60 * 60_000;
 
-/** Whether Nora names you in pictures: not on here, not answered, yes or no. Turning it off deletes the face she keeps under your name, so it is asked once more. */
+/** Whether Nora may name them, by their yes or because members are included here. */
+const named = (state: Schemas["RecognitionItem"]["state"]) => state === "on" || state === "included";
+
+/** Whether Nora names you in pictures: not on here, not answered, included without having been asked, yes or no. Turning it off deletes the face she keeps under your name, so it is asked once more. */
 function Recognition() {
   const recognition = useQuery(q.recognition);
   const [asked, setAsked] = useState(false);
@@ -184,13 +187,13 @@ function Recognition() {
           <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")}
             line={<>{t(`you.recognition.${state}`)}{state === "on" && since && Date.now() - Date.parse(since) < DAY && <> {t("faces.afterYes")}</>}</>}
           >
-            {(state === "on" || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={state === "on"} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
+            {(named(state) || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={named(state)} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
           {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
           {last && state === "off" && <p className="small" role="status">{t("faces.wasLast")}</p>}
           {asked && <Ask note={t("you.recognition.offNote")} yes={t("you.recognition.offConfirm")} no={t("you.recognition.leave")} busy={busy} onYes={() => void turn("off")} onNo={() => setAsked(false)} />}
           {failure}
-          {state === "on" && <References off={() => setLast(true)} />}
+          {named(state) && <References off={() => setLast(true)} />}
         </>
       )}
     </Held>

@@ -4,7 +4,7 @@ unavailable without falling back to files. Social opt-outs span all aliases."""
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -20,6 +20,7 @@ from nora.domain.managed import (
     MembershipState,
     OutcomeStatus,
     PersonLifecycle,
+    Verdict,
     room_scope_id,
     social_choice_id,
     split_room_scope_id,
@@ -478,7 +479,11 @@ class IdentityAccess:
         canonical = await self.canonical_person(person_id)
         if canonical is None:
             return ()
-        units = set()
+        return tuple(sorted({unit for _, unit in await self._member_lists(canonical)}))
+
+    async def _member_lists(self, canonical: str) -> frozenset[tuple[Scope, str]]:
+        """Each list a managed person is a member on, with the unit it belongs to."""
+        lists = set()
         for membership in await self._bindings.memberships_for(canonical):
             if membership.state is not MembershipState.MEMBER:
                 continue
@@ -487,8 +492,30 @@ class IdentityAccess:
                      if member_scope.kind is ScopeKind.ROOM else member_scope)
             if (scope is not None and scope.kind is ScopeKind.UNIT
                     and await self._topology.scope_exists(scope)):
-                units.add(scope.id)
-        return tuple(sorted(units))
+                lists.add((member_scope, scope.id))
+        return frozenset(lists)
+
+    async def let_in(
+        self, people: Collection[tuple[str, ...]], unit: str | None,
+    ) -> frozenset[tuple[str, ...]]:
+        """Which of `people`, each given by all their ids, are active members of `unit`, or of any
+        when None, on a list of a place that not just anyone may see or speak in. Files say
+        nobody; it raises when access cannot tell."""
+        if self._persons is not None:
+            return frozenset()
+        lists = {ids: {scope for scope, of in await self._member_lists(ids[0])
+                       if unit is None or of == unit}
+                 for ids in people
+                 if await self.person_lifecycle(ids[0]) is PersonLifecycle.ACTIVE}
+        asked = [(scope, action) for scope in frozenset().union(*lists.values())
+                 for action in (Action.VIEW, Action.SPEAK)]
+        verdicts = await self._authority.check_many(tuple(
+            AccessQuestion(scope, None, action) for scope, action in asked))
+        if any(v.verdict not in (Verdict.ALLOWED, Verdict.DENIED) for v in verdicts):
+            raise RuntimeError("who may see a room cannot be read")
+        open_to_anyone = {scope for (scope, _), v in zip(asked, verdicts, strict=True)
+                          if v.allowed}
+        return frozenset(ids for ids, held in lists.items() if held - open_to_anyone)
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         if self._persons is not None:
@@ -710,8 +737,6 @@ class IdentityAccess:
         """A read waits for no writer: no managed mutation lock is held. The grant store keeps
         an answer only if no grant write overlapped it, else every verdict is unavailable and
         each room's members are `None` (deny)."""
-        from nora.domain.managed import Verdict
-
         try:
             circles = await self._presence_accounts.current_circles()
         except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
