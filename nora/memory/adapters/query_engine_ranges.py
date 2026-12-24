@@ -253,10 +253,9 @@ async def open_anchor_ids(
     conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
     roomless: bool = True, with_event: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """A unit's open intentions and its matters not closed at `at` that a member could be
-    shown: from `rooms`, or `roomless`, never internal. By id, each kind capped on its own.
-    `with_event` leaves only those that say when they take place, before the cap. A matter may be
-    kept by what the member may not see, so who reads them asks again of what they may."""
+    """Ids of a unit's open intentions and matters not closed at `at`, from `rooms` or `roomless`,
+    never internal; `with_event`: only those with a time. What keeps a matter may be hidden from
+    the member, so who reads them asks again."""
     i, c, tied = INTENTION.c, CLAIM.c, ties(unit, at)
     no_room = sa.true() if roomless else sa.false()
     shown = ("external", "location")
