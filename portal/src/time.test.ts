@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { setLanguage } from "./i18n";
-import { age, calendar, calendarDay, clock, dayHeading, dayLabel, dayOfDate, hourMinute, onDay, weekdayOf, writtenDay } from "./time";
+import { age, calendar, calendarDay, clock, dayHeading, dayLabel, dayOfDate, duration, hourMinute, onDay, weekdayOf, writtenDay } from "./time";
 import { zone } from "./zone";
 
 test("a list is parted by days that are named as near as they are, the day before the month and with the year when it is another", () => {
@@ -57,4 +57,8 @@ test("a day begins where the calendar says, though the one before had 23 hours o
     const wrong = Array.from({ length: 400 }, (_, i) => dayOfDate("2026-01-01") + i).filter((day) => calendarDay(onDay(day)) !== day || calendarDay(onDay(day) - 1) !== day - 1);
     expect([place, wrong]).toEqual([place, []]);
   }
+});
+
+test.each([[20_000, "1 min"], [59 * 60_000, "59 min"], [60 * 60_000, "1 h"], [80 * 60_000 + 59_000, "1 h 20 min"], [24 * 3_600_000, "1 d"], [53.5 * 3_600_000, "2 d 5 h"]])("how long something has gone on is told short: %i ms", (ms, said) => {
+  expect(duration(ms)).toBe(said);
 });

@@ -5,18 +5,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date as calendar_date
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.domain.api import (
-    MAX_PAGE_LIMIT,
     CallerKind,
     ContractName,
-    InvalidQueryError,
     Page,
     Read,
     ReadRequest,
@@ -31,6 +28,8 @@ from nora.location.adapters.api import (
     place_ref,
     positions_route,
 )
+from nora.location.adapters.day_window import WINDOW, DayParams, person_ref
+from nora.location.adapters.statistics_api import statistics_route
 from nora.location.app.days import DaySources, PastDayReads
 from nora.location.app.positions import (
     CurrentCircles,
@@ -40,55 +39,14 @@ from nora.location.app.positions import (
     PositionReads,
 )
 from nora.location.domain.days import (
-    MAX_WINDOW,
-    PastPerson,
     ShownStay,
     ShownTogether,
     ShownTrip,
-    day_bounds,
 )
 from nora.location.domain.rides import Guess
-from nora.location.domain.statistics import Spent
 from nora.web.v1 import CollectionRoute, PersonRef
 
 MAX_DAYS_PAGE = 200
-#: Years in which a day, its margins and any timezone can be counted.
-_COUNTED = range(1971, 9999)
-_WINDOW = (
-    " Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and "
-    "`until`; with none of them it is today. A day is one in the installation's timezone, whose "
-    "offset every time in the answer carries. `person` keeps one person. Only somebody the "
-    "signed-in person may see now and could see then, by the audience recorded for that time, is "
-    "in it; somebody else, somebody who does not share now and nobody at all answer the same. A "
-    "window that cannot be read is `unavailable`, never an empty list: one before the audience "
-    "was recorded, from which positions are no longer kept, or that is not computed yet. A list "
-    "with something in it whose `complete` is false lacks a part that could not be read; ask "
-    "with `person` to learn whose."
-)
-
-
-class DayParams(BaseModel):
-    """`date`, one day in the installation's timezone, or `since` and `until`, at most 31 days
-    apart; today with neither. `person` keeps one person by id."""
-
-    date: calendar_date | None = None
-    since: AwareDatetime | None = None
-    until: AwareDatetime | None = None
-    person: str | None = Field(None, min_length=1, max_length=128)
-
-    def window(self, now: datetime, timezone: str) -> tuple[datetime, datetime]:
-        if any(at is not None and at.year not in _COUNTED
-               for at in (self.date, self.since, self.until)):
-            raise InvalidQueryError("a time that no record can reach")
-        if self.since is None and self.until is None:
-            return day_bounds(self.date or now.astimezone(ZoneInfo(timezone)).date(), timezone)
-        if self.date is not None or self.since is None or self.until is None or not (
-            self.since < self.until and self.until - self.since <= MAX_WINDOW
-        ):
-            raise InvalidQueryError("a date, or a window that ends after it starts in 31 days")
-        return self.since, self.until
-
-
 _PREVIOUSLY_SEEN_AT = (
     "When the stay or trip before {what} ended, where half an hour or more lies between them. "
     "It follows from the two alone, whatever the reason was, and nothing says which. Null after a "
@@ -200,80 +158,6 @@ class TimeTogether(BaseModel):
     until: datetime
 
 
-Hour = Annotated[str, Field(pattern=r"^[0-2][0-9]:[0-5][0-9]$")]
-
-
-class TimeAtPlace(BaseModel):
-    """How long somebody was at a place."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    place: PlaceRef
-    seconds: int
-    arrival: Hour | None = Field(None, description=(
-        "When they usually come there, by the installation's clock: back for the day at a home, "
-        "for the first time that day anywhere else. Null until it was seen on three days."))
-    departure: Hour | None = Field(None, description="As `arrival`, when they usually leave.")
-
-
-class DaySeconds(BaseModel):
-    """What was observed of one day. The rest of it was not."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    date: calendar_date
-    home_seconds: int | None
-    away_seconds: int
-    travel_seconds: int
-
-
-class LongestStay(BaseModel):
-    """The longest time at one place without a break, cut to the window."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    place: PlaceRef | None
-    since: datetime
-    until: datetime
-
-
-class TimeWith(BaseModel):
-    """How long somebody was at one place with another."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    person: PersonRef
-    seconds: int
-
-
-class Statistics(BaseModel):
-    """How one person spent the window, over what was observed of it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    person: PersonRef
-    since: datetime
-    until: datetime
-    places: list[TimeAtPlace] = Field(description="At most five, the longest first.")
-    home_seconds: int | None = Field(description="Null where no home of theirs is known.")
-    away_seconds: int = Field(description=(
-        "At places that are not their home; at every place where no home is known."))
-    trips: int
-    travel_seconds: int
-    days: list[DaySeconds]
-    longest: LongestStay | None
-    company: list[TimeWith] = Field(description=(
-        "At most three people the signed-in person may see, the longest first."))
-
-
-def _hour(minute: int | None) -> str | None:
-    return None if minute is None else f"{minute // 60:02d}:{minute % 60:02d}"
-
-
-def _person(person: PastPerson) -> PersonRef:
-    return PersonRef(id=person.person_id, name=person.name)
-
-
 def map_routes(
     *,
     past_days: DaySources | None,
@@ -306,7 +190,7 @@ def map_routes(
         return None if shown.unseen_from is None else at(shown.unseen_from)
 
     def stay(shown: ShownStay) -> Stay:
-        return Stay(id=shown.id, person=_person(shown.person), place=place_ref(shown.place),
+        return Stay(id=shown.id, person=person_ref(shown.person), place=place_ref(shown.place),
                     point=Coordinate(latitude=shown.row.lat, longitude=shown.row.lng,
                                      accuracy_m=shown.row.radius_m),
                     since=at(shown.from_ms), until=at(shown.to_ms),
@@ -324,7 +208,7 @@ def map_routes(
 
     def trip(shown: ShownTrip) -> Trip:
         return Trip(
-            id=shown.id, person=_person(shown.person), from_place=place_ref(shown.from_place),
+            id=shown.id, person=person_ref(shown.person), from_place=place_ref(shown.from_place),
             to_place=place_ref(shown.to_place), since=at(shown.from_ms), until=at(shown.to_ms),
             kind="unknown", previously_seen_at=previously_seen_at(shown),
             line=None if shown.line is None else [
@@ -335,40 +219,8 @@ def map_routes(
 
     def met(shown: ShownTogether) -> TimeTogether:
         return TimeTogether(
-            id=shown.id, people=[_person(p) for p in shown.people], place=place_ref(shown.place),
+            id=shown.id, people=[person_ref(p) for p in shown.people], place=place_ref(shown.place),
             since=at(shown.from_ms), until=at(shown.to_ms))
-
-    def spending(shown: Spent) -> Statistics:
-        longest = shown.longest
-        return Statistics(
-            person=_person(shown.person), since=at(shown.from_ms), until=at(shown.to_ms),
-            places=[TimeAtPlace(
-                place=PlaceRef(id=one.place.id, name=one.place.name, kind=one.place.kind),
-                seconds=one.ms // 1000, arrival=_hour(one.arrival), departure=_hour(one.departure),
-            ) for one in shown.places],
-            home_seconds=None if shown.home is None else shown.home // 1000,
-            away_seconds=shown.away // 1000, trips=shown.trips,
-            travel_seconds=shown.travel // 1000,
-            days=[DaySeconds(
-                date=day.date, home_seconds=None if day.home is None else day.home // 1000,
-                away_seconds=day.away // 1000, travel_seconds=day.travel // 1000,
-            ) for day in shown.days],
-            longest=None if longest is None else LongestStay(
-                place=place_ref(longest.place), since=at(longest.from_ms),
-                until=at(longest.to_ms)),
-            company=[TimeWith(person=_person(one), seconds=ms // 1000)
-                     for one, ms in shown.company])
-
-    async def _statistics(request: ReadRequest) -> Read[Page[Statistics]]:
-        params = request.params
-        if not isinstance(params, DayParams):
-            raise TypeError("statistics are read with DayParams")
-        since, until = params.window(clock(), sources.timezone)
-        result = await reads.statistics(
-            _viewer_id(request), since=since, until=until, person=params.person)
-        page = result.payload and replace(
-            cast("Any", result.payload), items=tuple(map(spending, result.payload.items)))
-        return cast("Read[Page[Statistics]]", replace(cast("Any", result), payload=page))
 
     def listed(read: Callable[..., Any], shape: Callable[[Any], BaseModel]) -> Any:
         async def _list(request: ReadRequest) -> Read[Page[Any]]:
@@ -404,20 +256,15 @@ def map_routes(
             collection="stays", stable_name="stays", item_type=Stay,
             list_handler=listed(reads.stays, stay),
             description="Where people stayed, newest first. Time between two stays that no trip "
-                        "covers was not observed." + _WINDOW, **common),
+                        "covers was not observed." + WINDOW, **common),
         CollectionRoute(
             collection="trips", stable_name="trips", item_type=Trip,
             list_handler=listed(reads.trips, trip), item_handler=_trip,
-            description="How people moved between stays, newest first." + _WINDOW, **common),
+            description="How people moved between stays, newest first." + WINDOW, **common),
         CollectionRoute(
             collection="times-together", stable_name="times-together", item_type=TimeTogether,
             list_handler=listed(reads.times_together, met),
             description="When two or more of the people one may see were at one place, newest "
-                        "first. `person` keeps the times they were part of." + _WINDOW, **common),
-        CollectionRoute(
-            collection="statistics", stable_name="statistics", item_type=Statistics,
-            list_handler=_statistics,
-            description="How each person spent the window, summed over their stays and trips. "
-                        "Somebody of whom nothing was observed is not in it." + _WINDOW,
-            **(common | {"paged": False, "max_limit": MAX_PAGE_LIMIT})),
+                        "first. `person` keeps the times they were part of." + WINDOW, **common),
+        statistics_route(reads, clock=clock, timezone=sources.timezone),
     )

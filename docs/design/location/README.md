@@ -70,6 +70,13 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   positions for, and a trip only if that circle saw its beginning and its end.
 - **A place is named by the viewer's own circles.** One that only another circle saved has no
   name for them, which is not told apart from a place without one.
+- **Which place somebody is at has one rule.** It is the nearest saved place, of the circles and
+  the units the viewer sees, whose radius holds the position, as it is for Nora's own answer to
+  where somebody is; or else the place of the stay the position is in. Whoever drives is at none.
+  The portal draws what this says and measures nothing itself.
+- **Since when is a time or at least a time.** Where the time right before it cannot be told, for
+  whatever reason, the answer says that they may have been there already. It is read off what may
+  be told alone, so a stay that began while somebody did not share is not given away.
 - **A point and a line follow their stay and their trip.** Whoever may see the stay or the
   trip could have seen the position then, so nothing else is asked. The place of a current
   position and since when it is there follow the rule of a stay too: without an audience
@@ -90,6 +97,11 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   for the unit, so that somebody hidden neither appears nor joins two others. It names only
   people who were all there for the whole of it and all near one another: whoever leaves ends
   it for themselves, not for the rest.
+- **Statistics are sums of what the viewer sees.** How long somebody was at each place, at home,
+  out and on the way, their trips, their longest stay, when they usually come and go, and whom they
+  were with are worked out for each answer from the same stays, trips and times together, each
+  counted once however many copies are kept. Nothing of it is stored. An hour is called usual from
+  three days on, and what is not known is left out, never told as nought.
 - **Unread is said.** A time whose audience or sharing is not known, that is not computed yet,
   whose inputs changed, in which the circle was not read for longer than a healthy source is
   quiet, or from which positions are no longer kept is unread. That somebody paused is known. A window with nothing in it but such time is unavailable, and one with something is

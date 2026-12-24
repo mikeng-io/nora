@@ -6,7 +6,7 @@ import { portalLines } from "./messages";
 import { knownUnits } from "./units";
 import { t } from "../i18n";
 import { now, nowMs, pace } from "../now";
-import { dayOfDate, onDay } from "../time";
+import { calendarDay, dayOfDate, onDay } from "../time";
 import type { MapPlace, Me, Read, Whole } from "./proposed";
 
 /** A place in a list that is read to its end: the largest page Nora gives, for each waits for the one before it. */
@@ -145,6 +145,11 @@ export const q = {
   /** Each with its line, for a day is asked for by its date; the page draws the line of one person alone. */
   trips: (date: string) => dayList(date, "trips", (query, signal) => read(api.GET("/v1/presence/trips", { params: { query }, signal }))),
   together: (date: string) => dayList(date, "together", (query, signal) => read(api.GET("/v1/presence/times-together", { params: { query }, signal }))),
+  /** How somebody spent so many days, today among them. */
+  statistics: (person: string, days: number) => queryOptions({
+    queryKey: ["statistics", person, days], staleTime: 5 * 60_000, ...WATCHED,
+    queryFn: ({ signal }) => read(api.GET("/v1/presence/statistics", { params: { query: { person, since: new Date(onDay(calendarDay(nowMs()) - days + 1)).toISOString(), until: now().toISOString() } }, signal })),
+  }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
   /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen; only a notice begins with the newest page (./newest.ts). */

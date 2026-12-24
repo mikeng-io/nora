@@ -1,11 +1,14 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
+import type { MapPlace } from "../api/proposed";
 import type { City } from "../map/city";
 import type { Route } from "../map/routes";
 import { weekOf } from "./data";
+import { nowMs } from "../now";
 import { drawing } from "./drawing";
+import { here } from "./here";
 import { atTime, change, dateOf, MINUTE, seek, startView, view } from "./moment";
-import { SILENCE } from "./movement";
+import { SILENCE, type Heard } from "./movement";
 import { signal } from "./signal";
 
 vi.stubGlobal("matchMedia", () => ({ matches: true }));
@@ -24,7 +27,7 @@ const week = weekOf({ places: [], events: [], days: [{ date: dateOf(-1), part: "
 function drawnAt(minute: number, who: string | null) {
   let routes: Route[] = [];
   const city = new Proxy({ setRoutes: (all: Route[]) => { routes = all; }, free: { left: 0, top: 0, right: 0, bottom: 0 }, project: () => [0, 0], toward: () => null }, { get: (own, name) => own[name as keyof typeof own] ?? (() => undefined) });
-  signal.set({ down: null, complete: true, sharing: null, heard: new Map(people.map((p) => [p.id, { at: Date.now(), place: [0, 0], stale: false, driving: false, stay: null }])) });
+  signal.set({ down: null, complete: true, sharing: null, heard: new Map(people.map((p) => [p.id, { at: Date.now(), place: [0, 0], stale: false, driving: false, where: null, stay: null }])) });
   seek(start + minute * MINUTE);
   change({ who });
   drawing(document.createElement("div"), city as unknown as City, () => week).frame(16);
@@ -41,4 +44,24 @@ test("a route goes up to the moment shown, and over a silence nothing is drawn",
   expect(drawnAt(1.5, "a")).toEqual([[22.2, 4, 50]]);
   expect(drawnAt(6, "a")).toEqual([[22.2, 4, 100]]);
   expect(drawnAt(5 + (2 * SILENCE) / MINUTE, "a")).toEqual([[22.2, 4, 100], [22.2, 2, 100]]);
+});
+
+test("those who are at a place stand on its mark as one group, and whoever is on the way or was lost does not", () => {
+  const all = ["a", "b", "c", "d"].map((id) => ({ id, name: id })), home = { id: "home", name: "Home", kind: "home", people: [], unit: null, room: null, radius_m: 80, at: [0, 0] } as unknown as MapPlace;
+  const root = document.createElement("div");
+  root.innerHTML = `<button data-place="home"><span>Home</span></button>` + all.map(({ id }) => `<button data-person="${id}"><i class="hd"></i><b>${id}</b></button>`).join("");
+  const heard = new Map(all.map(({ id }, i): [string, Heard] => [id, { at: nowMs() - (id === "d" ? 3_600_000 : 0), place: [i / 10_000, 0], stale: id === "d", driving: id === "c", where: { id: "home", name: "Home" }, stay: null }]));
+  signal.set({ down: null, complete: true, sharing: null, heard });
+  const now = weekOf({ places: [home], events: [], days: [] }, all.map((person) => ({ person, newest: heard.get(person.id)! })));
+  const rings: { lit: boolean }[][] = [];
+  const city = new Proxy({ setRings: (lit: { lit: boolean }[]) => rings.push(lit), free: { left: -500, top: -500, right: 500, bottom: 500 }, project: ([x, y]: number[]) => [x! * 1e6, y! * 1e6], toward: () => null }, { get: (own, name) => own[name as keyof typeof own] ?? (() => undefined) });
+  const draw = drawing(root, city as unknown as City, () => now);
+  draw.frame(16);
+  expect([...here.get()]).toEqual([["home", ["a", "b"]]]);
+  expect([...root.querySelectorAll(".housed")].map((el) => (el as HTMLElement).dataset.person)).toEqual(["a", "b"]);
+  expect(rings.at(-1)!.map(({ lit }) => lit)).toEqual([true]);
+  // They leave, and the place is quiet again.
+  signal.set({ ...signal.get(), heard: new Map([...heard].map(([id, h]) => [id, { ...h, where: null }])) });
+  draw.frame(16);
+  expect([here.get().size, root.querySelectorAll(".housed").length, rings.at(-1)]).toEqual([0, 0, []]);
 });

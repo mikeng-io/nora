@@ -36,8 +36,8 @@ type Positions = { from: { failed?: string[] }; payload: { complete: boolean; it
 const positions = (to: (read: Positions["payload"], all: Positions) => void) => act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload, now); return now; }));
 /** Takes somebody out of what was read of a day. */
 const nothingOf = (id: string, date: string) => act(async () => { for (const what of ["stays", "trips"]) client.setQueryData(["map", "days", date, what], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== id) } })); });
-/** Somebody is at a point, in no stay that Nora has made out yet. */
-const standsAt = (id: string, [longitude, latitude]: readonly [number, number]) => positions((read) => { const them = read.items.find((p) => p.person.id === id)!; Object.assign(them, { place: null, since: null, position: { ...them.position!, coordinate: { latitude, longitude }, driving: false } }); });
+/** Somebody is at a point, or at a place as Nora says, in no stay that she has made out yet. */
+const standsAt = (id: string, [longitude, latitude]: readonly [number, number], place: { id: string; name: string } | null = null) => positions((read) => { const them = read.items.find((p) => p.person.id === id)!; Object.assign(them, { place: place && { id: place.id, name: place.name, kind: null }, since: null, position: { ...them.position!, coordinate: { latitude, longitude }, driving: false } }); });
 /** Answers one of the routes in a way of its own, until that is taken back. */
 function answering({ routes }: Page, path: RegExp, answer: (url: URL, request: Request) => Promise<Response> | Response) {
   const mine: Page["routes"][number] = ["GET", path, (_m, request, url) => answer(url, request)];
@@ -90,7 +90,7 @@ test("with only what Nora serves today, the page shows people, Nora, the rooms, 
   await show(page);
   await says("Sunday hikers");
   await says("Theo");
-  expect(words()).toMatch(/Theo([^,]+, since|Seen|Driving)/);
+  expect(words()).toMatch(/Theo(At .+ · \d|Seen|Driving)/);
   expect(words()).toContain("RaviNot sharing where they are");
   expect(box.querySelector('.panel a[href="/nora"]')!.textContent).toContain("Nora");
   await says("Lucky Noodles");
@@ -114,7 +114,7 @@ test("the menu says who is where from the live positions alone, beside every pag
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
   await show(page, {}, <nav><NowMap /></nav>);
   const menu = () => box.querySelector("nav")!.textContent!;
-  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now|\d+ min ago)?([^,]+, since|Seen|Driving)/)), 5_000);
+  await vi.waitFor(() => act(async () => expect(menu()).toMatch(/Theo(Just now|\d+ min ago)?(At .+ · \d|Seen|Driving)/)), 5_000);
   expect(menu()).toContain("RaviNot sharing where they are");
   expect([menu().includes("can't be read"), box.querySelectorAll("nav .note").length]).toEqual([false, 0]);
   // A position says how old it is, here as on the map.
@@ -284,7 +284,7 @@ test("who has just come to a place is told, and not that no visit was seen", asy
   const page = await load(), { samplePlace } = await sample();
   await show(page, { place: "place-pitch" });
   await says("No visit was seen in the last few days.");
-  await standsAt(people.you.id, samplePlace("pitch").at);
+  await standsAt(people.you.id, samplePlace("pitch").at, samplePlace("pitch"));
   await says("Here now: you");
   expect(words()).not.toContain("No visit was seen");
 });
@@ -295,7 +295,7 @@ test("of a place that somebody saved for their group it is said who is there now
   await says("Nobody is here now");
   await settled();
   expect([words().includes("This week"), words().includes("No visit was seen")]).toEqual([false, false]);
-  await standsAt(people.you.id, samplePlace("coffee").at);
+  await standsAt(people.you.id, samplePlace("coffee").at, samplePlace("coffee"));
   await says("Here now: you");
   await act(async () => page.moment.showDay(-1));
   await says("Everybody in your group");
@@ -331,9 +331,9 @@ test("somebody whose name cannot be told has a word for it everywhere, the day b
 test("a stay goes on by the newest position alone, and has ended once that is in it no more, in the day and at the place", async () => {
   const page = await load(), { samplePlace } = await sample();
   await show(page, { who: people.you.id });
-  await says("Flat 12, since 12:50");
+  await vi.waitFor(() => act(async () => expect(words()).toMatch(/At Flat 12 · 1 h \d\d min/)), 5_000);
   await says("Flat 12Since 12:50");
-  await standsAt(people.you.id, samplePlace("coffee").at);
+  await standsAt(people.you.id, samplePlace("coffee").at, samplePlace("coffee"));
   await says("Tide Coffee");
   expect(words()).toMatch(/Flat 1212:50 to 14:\d\d/);
   await quiet(page, { who: null, place: "place-flat" });
