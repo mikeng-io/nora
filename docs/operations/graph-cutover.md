@@ -151,7 +151,9 @@ Create the server once, then load the finished copy. The second block can be run
 ( set -euo pipefail
   docker run -d --name "$WORK" --network none --shm-size 1g -e POSTGRES_USER=nora \
     -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" "$POSTGRES_IMAGE" \
-    -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c autovacuum=off \
+    -c fsync=off -c full_page_writes=off -c synchronous_commit=off \
+    -c autovacuum_naptime=15s -c autovacuum_vacuum_threshold=2000000000 \
+    -c autovacuum_vacuum_insert_threshold=-1 \
     -c maintenance_work_mem=1GB -c max_wal_size=16GB -c checkpoint_timeout=30min
   until docker exec "$WORK" pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
 ); echo "exit $?"
@@ -168,8 +170,10 @@ Create the server once, then load the finished copy. The second block can be run
 
 These settings give up safety after a crash for speed, which is safe here: the server is thrown away,
 the dump taken from it is checked by digest and by the checks after the install, and a crash of the host
-means starting the step again. With `autovacuum=off` nothing refreshes the planner's statistics, so each
-large load is followed by an `ANALYZE`.
+means starting the step again. The three `autovacuum` settings leave it only its `ANALYZE`: the
+registration fills tables that were empty, and with stale statistics it took 32 minutes instead of 10,
+while a vacuum of the large tables only keeps the disk busy. Each large load is still followed by an
+`ANALYZE`, because the next step starts at once.
 
 `$POSTGRES_IMAGE` is the `db` image in `docker-compose.yml`, by digest. `$FINISHED_DUMP` is a
 `pg_dump -Fc` of the copy taken after its last backfill command. `$REVISION` is the release's head, and
