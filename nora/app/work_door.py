@@ -260,5 +260,9 @@ class WorkDoorProcess:
         self._calls.add(call)
         call.add_done_callback(self._calls.discard)
         answer = await call
+        if self._calls <= {call}:  # the process may be frozen now, and the server ends what is idle
+            for engine in (self.deps.bridge_runtime.store._engine, self._telegram.engine):
+                if engine is not None:
+                    await engine.dispose()
         body = {"state": answer.state, **({"at": answer.at.isoformat()} if answer.at else {})}
         return web.json_response(body, status=503 if answer.state == "unavailable" else 200)

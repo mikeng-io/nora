@@ -45,6 +45,10 @@ class TelegramInside:
     def port(self) -> int:
         return int(self._runners[-1].addresses[0][1])
 
+    @property
+    def engine(self) -> AsyncEngine | None:
+        return self._engine
+
     async def open(self, cfg: Any) -> None:
         settings = cfg.platforms.telegram
         if not (settings.enabled and settings.webhook):
