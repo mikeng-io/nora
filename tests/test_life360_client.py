@@ -29,6 +29,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.domain.presence import WireState
 from nora.infra.life360 import Life360Client, ReadStatus
+from nora.infra.life360.client import PLACES_URL
 from nora.infra.life360.members import parse_members
 from nora.obs.metrics import Metrics
 
@@ -136,13 +137,16 @@ class _Life360:
                 text="<html><body>Are you human?</body></html>",
                 status=200, content_type="text/html",
             )
+        home = {"id": "p-home", "ownerId": "o1", "circleId": "c-echoed-differently",
+                "name": "Home", "latitude": "22.4471", "longitude": "114.0228",
+                "radius": "80", "type": None, "typeLabel": None}
         return web.json_response({"places": [
-            {"id": "p-home", "ownerId": "o1", "circleId": "c-echoed-differently",
-             "name": "Home", "latitude": "22.4471", "longitude": "114.0228",
-             "radius": "80", "type": None, "typeLabel": None},
+            home,
             {"id": "p-tower", "ownerId": "o1", "circleId": "c1",
              "name": "Acme Tower", "latitude": "22.2794", "longitude": "114.1720",
              "radius": "150", "type": None, "typeLabel": None},
+            {**home, "id": "p-new", "name": "New Home", "source": "u", "radius": 76.2,
+             "address": "Example Street 1"},
             {"id": "", "name": "malformed — no id", "latitude": "x", "longitude": None},
         ]}, status=200)
 
@@ -184,7 +188,7 @@ async def life360():
     app.router.add_post("/token.json", fake.token)
     app.router.add_get("/circles", fake.circles)
     app.router.add_get("/circles/{cid}/members", fake.members)
-    app.router.add_get("/circles/{cid}/places", fake.places)
+    app.router.add_get("/circles/{cid}/allplaces", fake.places)
     app.router.add_post("/circles/{cid}/members/{mid}/request", fake.request_location)
     server = TestServer(app)
     await server.start_server()
@@ -200,7 +204,7 @@ def _client(base, *, metrics=None, access_token=None) -> Life360Client:
         token_url=f"{base}token.json",
         members_url=f"{base}circles/{{circle_id}}/members",
         circles_url=f"{base}circles",
-        places_url=f"{base}circles/{{circle_id}}/places",
+        places_url=f"{base}{PLACES_URL.partition('/v3/')[2]}",
         request_url=f"{base}circles/{{circle_id}}/members/{{member_id}}/request",
         metrics=metrics,
     )
@@ -476,8 +480,9 @@ async def test_a_places_read_types_the_wire_and_trusts_the_asked_circle(life360)
     read = await _client(base).read_places(circle_id="c1", now_ms=NOW_MS)
     assert read.status is ReadStatus.OK
     assert [(p.name, p.circle_id) for p in read.places] == [
-        ("Home", "c1"), ("Acme Tower", "c1"),
+        ("Home", "c1"), ("Acme Tower", "c1"), ("New Home", "c1"),
     ]
+    assert (read.places[2].address, read.places[2].radius_m) == ("Example Street 1", 76.2)
     home = read.places[0]
     assert home.lat == pytest.approx(22.4471)
     assert home.radius_m == pytest.approx(80.0)

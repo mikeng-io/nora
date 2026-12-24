@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { api } from "../api/client";
 import { people } from "../api/sample/common";
@@ -33,6 +33,9 @@ const rest = () => act(async () => { await new Promise((go) => setTimeout(go, 20
 const leave = async () => { await act(async () => root?.unmount()); root = undefined; };
 const card = () => box.querySelector(".faceask");
 const press = (name: string) => act(async () => { [...box.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.click(); await new Promise((go) => setTimeout(go, 20)); });
+
+// The code steps read this field's module when they are shown, which on a busy machine outlasts a wait.
+beforeAll(() => import("../gate/PhoneField"), 30_000);
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

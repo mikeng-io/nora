@@ -104,11 +104,9 @@ class MediaJoin:
         self, rows: Sequence[Row], *, path: JoinPath = "unknown",
         chat: tuple[str, str] | None = None,
     ) -> tuple[Row, ...]:
-        """Count lookup failures and preserve the turn even with a thinner prompt. Separate
-        replay cost from live traffic because backfill would saturate the latency histogram.
-        `chat`: the platform and conversation Nora speaks in, which may be told who is in a
-        picture; without one nobody is named.
-        """
+        """A failed lookup is counted and the turn goes on with a thinner prompt; `path` keeps a
+        replay's cost out of live traffic's. `chat`: the platform and conversation Nora speaks in,
+        which may be told who is in a picture; without one nobody is named."""
         try:
             return await self._enrich(rows, path=path, chat=chat)
         except Exception:
