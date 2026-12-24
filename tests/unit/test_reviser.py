@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
@@ -44,7 +45,8 @@ class _Model:
         if isinstance(reply, Exception):
             raise reply
         content, finish = reply if isinstance(reply, tuple) else (reply, "stop")
-        return SimpleNamespace(content=content, finish_reason=finish)
+        return SimpleNamespace(content=content, finish_reason=finish, input_tokens=None,
+                               output_tokens=None)
 
 
 def _claim(n: int, audience=ROOM, part="fact", unit="u") -> ClaimToRevise:
@@ -123,3 +125,47 @@ async def test_what_the_screen_refuses_is_not_stored():
                  {"n": 2, "title": "Home", "attribute": "home", "value": "secret"})
     await _run(claims, _Model(said), screen=lambda text: "x" if text == "secret" else None)
     assert claims.stored == {"claim-1": ClaimParts(None, "Fine."), "claim-2": ClaimParts("Home")}
+
+
+class _Slow(_Model):
+    """Holds every call until so many are under way, and counts its own tokens."""
+
+    def __init__(self, together: int) -> None:
+        super().__init__(_said({"n": 1, "title": "Release 8.0.3"}))
+        self.under_way, self.most, self.gate = 0, 0, asyncio.Event()
+        self.together = together
+
+    async def complete(self, *, system: str, prompt: str) -> SimpleNamespace:
+        self.under_way += 1
+        self.most = max(self.most, self.under_way)
+        if self.under_way == self.together:
+            self.gate.set()
+        await asyncio.wait_for(self.gate.wait(), 5)
+        self.under_way -= 1
+        answer = await super().complete(system=system, prompt=prompt)
+        answer.input_tokens, answer.output_tokens = 100, 7
+        return answer
+
+
+async def test_no_more_calls_than_allowed_are_under_way_and_each_claim_is_asked_about_once():
+    claims = _Claims(*(_claim(n, (n,)) for n in range(9)))
+    model, waits = _Slow(4), []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    report = await revise_claims(
+        claims, model, lambda _: None, per_minute=60, limit=100, parallel=4, sleep=sleep)
+    assert (model.most, len(model.prompts), len(claims.stored)) == (4, 9, 9)
+    assert (report.input_tokens, report.output_tokens, report.estimated) == (900, 63, False)
+    assert set(waits) == {1.0} and "900 tokens in and 63 out" in "\n".join(render_revision(report))
+
+
+async def test_a_run_that_is_cut_short_goes_on_with_what_is_left():
+    claims = _Claims(*(_claim(n, (n,)) for n in range(5)))
+    first = _Model(_said({"n": 1, "title": "Told"}), ConnectionError("generated"))
+    report, _ = await _run(claims, first)
+    assert (report.stopped, len(claims.stored)) == (True, 1)
+    second = _Model(_said({"n": 1, "title": "Told"}))
+    report, _ = await _run(claims, second)
+    assert (report.found, len(second.prompts), len(claims.stored)) == (4, 4, 5)

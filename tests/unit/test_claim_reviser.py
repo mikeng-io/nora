@@ -39,7 +39,8 @@ class _Model:
             raise ConnectionError("generated")
         said = {"claims": [{"n": 1, "title": "Release 8.0.3", "attribute": "colour",
                             "value": "Blue"}]}
-        return SimpleNamespace(content=json.dumps(said), finish_reason="stop")
+        return SimpleNamespace(content=json.dumps(said), finish_reason="stop", input_tokens=None,
+                               output_tokens=None)
 
 
 class _Reviser:

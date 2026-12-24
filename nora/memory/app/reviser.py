@@ -88,6 +88,12 @@ class _Answer(Protocol):
     @property
     def finish_reason(self) -> str: ...
 
+    @property
+    def input_tokens(self) -> int | None: ...
+
+    @property
+    def output_tokens(self) -> int | None: ...
+
 
 class Asked(Protocol):
     async def complete(self, *, system: str, prompt: str) -> _Answer: ...
@@ -103,6 +109,8 @@ class RevisionReport:
     failed_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    #: Whether some of the tokens are an estimate, for the provider did not count them.
+    estimated: bool = False
     filled: int = 0
     left: int = 0
     unknown_attributes: int = 0
@@ -161,14 +169,19 @@ async def revise_batch(
     alone gets none is left as it is."""
     prompt = render_claims_to_revise(batch)
     report.calls += 1
-    report.input_tokens += estimate_tokens(INSTRUCTION) + estimate_tokens(prompt)
     try:
         answer = await asked.complete(system=INSTRUCTION, prompt=prompt)
     except Exception as exc:  # noqa: BLE001 — a later call may go through; this one wrote nothing
         log.warning("reviser: a call failed, error=%s", type(exc).__name__)
         report.failed_calls += 1
         return False
-    report.output_tokens += estimate_tokens(answer.content)
+    if answer.input_tokens is None or answer.output_tokens is None:
+        report.estimated = True
+        report.input_tokens += estimate_tokens(INSTRUCTION) + estimate_tokens(prompt)
+        report.output_tokens += estimate_tokens(answer.content)
+    else:
+        report.input_tokens += answer.input_tokens
+        report.output_tokens += answer.output_tokens
     entries = answer_entries(answer, len(batch), key="claims")
     if entries is None and len(batch) > 1:
         done = [await revise_batch(claims, asked, screen, (claim,), report) for claim in batch]
@@ -186,40 +199,60 @@ async def revise_batch(
 
 async def revise_claims(
     claims: ClaimsToRevise, asked: Asked | None, screen: Callable[[str], str | None], *,
-    per_minute: float, limit: int, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    per_minute: float, limit: int, parallel: int = 1,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    progress: Callable[[RevisionReport], None] = lambda _: None,
 ) -> RevisionReport:
-    """Fill what is missing, one small batch at a time; without `asked`, only count it."""
+    """Fill what is missing, in small batches of which up to `parallel` are asked about at once;
+    without `asked`, only count it. Each batch is stored by itself, so a run that is cut short
+    goes on where it stopped when it is run again."""
     held = await claims.to_revise(limit)
     work = batches(held)
     report = RevisionReport(asked is not None, Counter(claim.part for claim in held))
     if asked is None:
-        report.calls = len(work)
+        report.calls, report.estimated = len(work), True
         report.input_tokens = sum(
             estimate_tokens(INSTRUCTION) + estimate_tokens(render_claims_to_revise(batch))
             for batch in work)
         report.output_tokens = len(work) * THINKING_TOKENS + len(held) * ANSWER_TOKENS
         return report
-    in_a_row = 0
-    for batch in work:
-        if report.calls:
-            await sleep(60.0 / per_minute)
-        in_a_row = 0 if await revise_batch(claims, asked, screen, batch, report) else in_a_row + 1
-        if in_a_row == FAILED_IN_A_ROW:
-            report.stopped = True
-            break
+    waiting = iter(work)
+    start, started, in_a_row = asyncio.Lock(), False, 0
+
+    async def worker() -> None:
+        nonlocal started, in_a_row
+        while True:
+            async with start:  # one start at a time, so that the pace is that of the whole run
+                batch = None if report.stopped else next(waiting, None)
+                if batch is None:
+                    return
+                if started:
+                    await sleep(60.0 / per_minute)
+                if report.stopped:
+                    return
+                started = True
+            answered = await revise_batch(claims, asked, screen, batch, report)
+            in_a_row = 0 if answered else in_a_row + 1
+            report.stopped |= in_a_row >= FAILED_IN_A_ROW
+            progress(report)
+
+    async with asyncio.TaskGroup() as group:
+        for _ in range(min(parallel, len(work))):
+            group.create_task(worker())
     return report
 
 
 def render_revision(report: RevisionReport) -> list[str]:
+    about = "about " if report.estimated else ""
     head = "APPLIED" if report.applied else "dry run: nothing asked, nothing written"
     parts = ", ".join(f"{count} {part}" for part, count in sorted(report.parts.items()))
     lines = [f"memory revise-claims ({head})",
              f"  claims that lack a part: {report.found}" + (f" ({parts})" if parts else "")]
     if not report.applied:
-        return [*lines, f"  would make {report.calls} model call(s), about {report.input_tokens} "
+        return [*lines, f"  would make {report.calls} model call(s), {about}{report.input_tokens} "
                         f"tokens in and {report.output_tokens} out",
                 "re-run with --apply to ask the reflection's model and write"]
-    lines.append(f"  {report.calls} model call(s), about {report.input_tokens} tokens in and "
+    lines.append(f"  {report.calls} model call(s), {about}{report.input_tokens} tokens in and "
                  f"{report.output_tokens} out, {report.failed_calls} call(s) FAILED")
     lines.append(f"  {report.filled} claim(s) got a part, {report.left} left as they were, "
                  f"{report.unknown_attributes} attribute(s) outside the vocabulary")

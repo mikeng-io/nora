@@ -582,7 +582,9 @@ changes what a claim says.
 | `max_tokens` | `6000` | the longest answer to one call, the model's thinking included |
 
 `nora memory revise-claims` does the same by hand. It prints how many claims, calls and
-tokens it comes to and changes nothing, unless `--apply` is given. The counters
+tokens it comes to and changes nothing, unless `--apply` is given. Then up to
+`--parallel` calls, at most 4, are under way at once and `--per-minute` starts are made a
+minute. Each batch is stored by itself, so the same command goes on after a stop. The counters
 `nora_claim_reviser_claims_total`, `nora_claim_reviser_calls_total` and
 `nora_claim_reviser_tokens_total` tell what the standing one did.
 

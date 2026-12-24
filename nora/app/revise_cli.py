@@ -22,7 +22,7 @@ def add_parser(
         cfg = config(args)
         return await revise_claims(
             cfg, database_url(cfg), apply=args.apply, per_minute=args.per_minute,
-            limit=args.limit)
+            limit=args.limit, parallel=args.parallel)
 
     revise = commands.add_parser(
         "revise-claims", parents=[parent],
@@ -36,6 +36,10 @@ def add_parser(
     revise.add_argument(
         "--per-minute", type=more_than_none(float), default=12.0,
         help="at most this many model calls a minute",
+    )
+    revise.add_argument(
+        "--parallel", type=int, choices=range(1, 5), default=1,
+        help="so many calls may be under way at once",
     )
     revise.add_argument(
         "--limit", type=more_than_none(int), default=5_000, help="at most this many claims")
@@ -52,8 +56,13 @@ def more_than_none(number: type[int] | type[float]) -> Callable[[str], float]:
     return read
 
 
+def _told(report: memory.RevisionReport) -> None:
+    if report.calls % 10 == 0:
+        print(f"  {report.filled + report.left} of {report.found} looked at", flush=True)
+
+
 async def revise_claims(
-    cfg: Config, url: str, *, apply: bool, per_minute: float, limit: int,
+    cfg: Config, url: str, *, apply: bool, per_minute: float, limit: int, parallel: int = 1,
 ) -> int:
     """Print how many there are, or with `apply` ask the reflection's own model, slowly, and
     store the parts. 1 when a call failed."""
@@ -73,7 +82,7 @@ async def revise_claims(
                 timeout_seconds=wiring.tier.timeout_seconds)
         report = await memory.wire.revise_claims(
             memory.wire.SqlClaimsToRevise(engine), asked, screen,
-            per_minute=per_minute, limit=limit)
+            per_minute=per_minute, limit=limit, parallel=parallel, progress=_told)
     finally:
         if close is not None:
             await close()
