@@ -13,6 +13,7 @@ from nora.domain.lineage import PORTAL, RoomFacts, room_key
 from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.domain.sightings import said_beside
+from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import (
     graph_handles,
     mark_pass_do_not_share,
@@ -21,7 +22,7 @@ from nora.memory.app.act_scope import (
     remember_internal,
     remember_kept_here,
 )
-from nora.memory.domain.events import Event
+from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
@@ -179,7 +180,12 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
     if row.part == "guess" and row.prediction:
         end = aware_instant(row.close_when.get("window_end"))
         parts.append(f"Prediction by {when(end, now)} — {row.prediction}")
-    if row.valid_to:
+    if row.part == "situation" and (
+            held := event_in_span(row.valid_from, row.valid_to, row.part_of_day, ZONE)):
+        open_end = held.since is not None and held.until is None
+        parts.append(f"Valid from {when(held.since, now)}" if open_end
+                     else f"Valid {_time_said(held, now)}")
+    elif row.valid_to:
         parts.append(f"Valid until {when(row.valid_to, now)}")
     return _sentences(parts)
 
@@ -215,20 +221,23 @@ def _condition(value: object, now: datetime) -> str:
 
 def _takes_place(event: Event, now: datetime) -> str:
     """When and where it takes place as it was said, and what nobody said of the hour."""
-    parts = ["Takes place"]
-    if event.since is not None:
-        parts.append(f"from {when(event.since, now)} to {when(event.until, now)}"
-                     if event.until else f"at {when(event.since, now)}")
-    elif event.day is not None:
-        part = f", {event.part_of_day}" if event.part_of_day else ""
-        parts.append(f"on {event.day:%a %Y-%m-%d}{part}, no hour said")
-    else:
-        parts.append("at no time said")
+    parts = ["Takes place", _time_said(event, now)]
     parts.append("at " + " or ".join(f"“{place.name}”" for place in event.places)
                  if event.places else "with no place said")
     if event.created_by:
         parts.append(f"as {event.created_by} asked")
     return " ".join(parts)
+
+
+def _time_said(event: Event, now: datetime) -> str:
+    if event.since is not None:
+        return (f"from {when(event.since, now)} to {when(event.until, now)}"
+                if event.until else f"at {when(event.since, now)}")
+    if event.day is None:
+        return "at no time said"
+    part = f", {event.part_of_day}" if event.part_of_day else ""
+    ends = f", until {when(event.until, now)}" if event.until else ""
+    return f"on {event.day:%a %Y-%m-%d}{part}, no hour said{ends}"
 
 
 def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:

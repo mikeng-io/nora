@@ -21,7 +21,7 @@ from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.app.matters import SAID_CHARS, MatterToJoin
 from nora.memory.domain.admission_ports import NewMatter
 from nora.memory.domain.admission_proposals import AddEdge, Retire, Scope
-from nora.memory.domain.matters import PLAN, Named, last_day, named, sounds_alike, worn
+from nora.memory.domain.matters import MATTERS, PLAN, Named, last_day, named, sounds_alike, worn
 from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
 
 #: How many open matters a reflection pass is told of by name.
@@ -52,6 +52,21 @@ def _hangs(at: datetime) -> sa.ColumnElement[bool]:
              # A link stays with the version of the matter that it was made to.
              main.part == DATED_PART, main.state.in_(("live", "superseded")),
              sa.or_(main.valid_to.is_(None), main.valid_to > at)))
+
+
+async def _parts(conn: AsyncConnection, unit: str) -> Mapping[str, int]:
+    """How many open matters hang under each, whichever version of it they were hung under."""
+    e, part, later = EDGE.c, CLAIM.alias("part"), CLAIM.alias("later")
+    hung = sa.select(e.src_id.label("part"), e.dst_id.label("id")).select_from(EDGE.join(
+        part, sa.and_(part.c.unit == e.unit, part.c.id == e.src_id),
+    )).where(e.unit == unit, e.type == HANGS_BY, e.state == "live", part.c.state == "live",
+             part.c.part == DATED_PART, part.c.sort.in_(MATTERS),
+             ).cte("hung", recursive=True)
+    hung = hung.union(sa.select(hung.c.part, later.c.id).select_from(later.join(
+        hung, sa.and_(later.c.unit == unit, later.c.replaces == hung.c.id))))
+    rows = await conn.execute(sa.select(
+        hung.c.id, sa.func.count(hung.c.part.distinct()).label("count")).group_by(hung.c.id))
+    return {row.id: row.count for row in rows}
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,11 +143,14 @@ class SqlMattersToJoin:
                 ).where(*_open(unit, at), ~_hangs(at)).order_by(
                     _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id))).all()
                 rooms = {row.id: _claim_rooms(row.origin_room, row.lineage) for row in rows}
+                parts = await _parts(conn, unit)
                 direct = await _direct(conn, {room for held in rooms.values() for room in held})
                 found[unit] = [MatterToJoin(
-                    row.id, row.sort, row.title, row.summary or _content_text(row.content),
+                    row.id, row.sort, row.title,
+                    " ".join(filter(None, (row.summary, _content_text(row.content)))),
                     row.valid_to, frozenset(row.identities),
                     frozenset(rooms[row.id]), direct.intersection(rooms[row.id]),
+                    parts.get(row.id, 0),
                 ) for row in rows]
         return found
 

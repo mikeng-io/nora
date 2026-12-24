@@ -45,6 +45,7 @@ from nora.memory.app.member_reads import (
     row_people,
 )
 from nora.memory.app.sent_things import Sent, said_in, screened, sent_with
+from nora.memory.app.thread_events import each_once, event_of, held_event, lies_in, span
 from nora.memory.app.thread_evidence import NORA, author_of, evidence_of, form_of, shows
 from nora.memory.app.thread_shape import chains_of, linked, shape_of
 from nora.memory.domain.events import Event, EventKey, PartOfDay
@@ -76,7 +77,6 @@ from nora.memory.domain.threads import (
     thread_address,
     waits_on,
 )
-from nora.memory.domain.time_trigger import aware_instant
 
 _SOURCE = "graph.threads"
 _ORDER = "owed_at,waits_on_viewer desc,changed_at desc,id"
@@ -322,12 +322,14 @@ class ThreadReads:
                 raise NotVisible
             held = walk.take(await read.anchor_candidates(key, with_event=coming))
             candidates = tuple(row for row in held if is_open(row) and (
-                not coming or _lies_in(row, walk, since, until)))
+                not coming or lies_in(row, walk, since, until)))
             now = self._guard.read_clock()
             shape = await shape_of(read, walk, candidates, now)
             # What is coming is told of each event, whatever matter it is a step of.
             stands = shape.anchors if coming else shape.listed
             anchors = tuple(row for row in candidates if stands(row, now))
+            if coming:
+                anchors = each_once(anchors, shape, walk)
             drafts = sorted(await _assemble(read, walk, anchors, now),
                             key=lambda draft: place(draft).sort())
             if after is not None:
@@ -447,7 +449,7 @@ class ThreadReads:
         account = anchor.kind == "intention" and not is_open(anchor)
         text = self._text(anchor)
         names = claim_names(anchor, text, self._guard.safe_text)
-        since, until = _span(anchor)
+        since, until = span(anchor)
         earlier = earlier_parts(draft.parts, now)
         return ShownThread(
             id=draft.key.address, unit=draft.unit, anchor=anchor.graph_id,
@@ -483,7 +485,7 @@ class ThreadReads:
             event=self._event(draft, people, places),
             title=names.title, summary=names.summary,
             since=since, until=until,
-            whose="people" if anchor.kind == "claim" or _event_of(anchor, Walk()) else "nora",
+            whose="people" if anchor.kind == "claim" or held_event(anchor, Walk()) else "nora",
             sort=stated_sort((anchor.image or {}).get("sort")) if text else None,
             parts=tuple(self._part(row, draft.unit, people, row.graph_id in earlier)
                         for row in draft.parts),
@@ -604,9 +606,7 @@ async def _assemble(
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
         address = thread_address(read.scope.unit, key)
-        # A matter takes place when and where its first step with an event does.
-        event = next((event for row in (anchor, *(k for k in kids[key] if is_open_intention(k)))
-                      if (event := _event_of(row, walk)) is not None), None)
+        event = event_of(anchor, (k for k in kids[key] if is_open_intention(k)), walk)
         named = (anchor, *parts[key], *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*evidence[key], *own_closers.values())
@@ -661,37 +661,6 @@ async def _parts(
                     reverse=True)
     return {anchor: tuple(row for row in newest if row.graph_id in keys and row.graph_id != anchor)
             for anchor, keys in hung.items()}
-
-
-def _event_of(row: GraphRow, walk: Walk) -> Event | None:
-    """When and where what this row is about takes place; only an intention holds that."""
-    if row.kind != "intention":
-        return None
-    try:
-        return Event.from_json((row.image or {}).get("event"))
-    except ValueError:
-        log.warning("%s: the event of %s cannot be read", _SOURCE, row.graph_id)
-        walk.complete = False
-        return None
-
-
-def _span(row: GraphRow) -> tuple[datetime | None, datetime | None]:
-    """The span a claim holds in; nothing of an intention."""
-    image = (row.image or {}) if row.kind == "claim" else {}
-    return aware_instant(image.get("valid_from")), aware_instant(image.get("valid_to"))
-
-
-def _lies_in(
-    row: GraphRow, walk: Walk, since: datetime | None, until: datetime | None,
-) -> bool:
-    """Whether its event lies in the span; one without a place in time is left out."""
-    event = _event_of(row, walk)
-    try:
-        return event is not None and event.lies_in(since, until)
-    except ValueError:
-        log.warning("%s: the event of %s has no place in time", _SOURCE, row.graph_id)
-        walk.complete = False
-        return False
 
 
 async def _nothing() -> ShownThread:

@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,13 +17,18 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.memory as memory
-from nora.app.composition_lesson_check import reviser_client
-from nora.app.composition_models import lane
-from nora.app.operator_plan import beside, note_written, write_change, write_private, written_lines
+from nora.app.operator_asking import add_steps, asking, new_files, tell
+from nora.app.operator_plan import (
+    beside,
+    note_written,
+    spread,
+    write_change,
+    write_private,
+    written_lines,
+)
 from nora.app.revise_cli import more_than_none
 from nora.config import Config
-from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
-from nora.memory import SituationEnd
+from nora.infra.sql.engine import create_sql_engine
 from nora.policy import Policy, load_policy
 
 EXAMPLES = 20
@@ -45,41 +50,20 @@ def add_parser(
         "end-situations", parents=[parent],
         help="give old situations that are over their end: first --find, then --apply its plan",
     )
-    step = ends.add_mutually_exclusive_group(required=True)
-    step.add_argument(
-        "--find", type=Path, metavar="PLAN",
-        help="ask the reflection's model, print counts, and write a new plan here with up to "
-             f"{EXAMPLES} examples beside it; the memory is not changed",
-    )
-    step.add_argument("--apply", type=Path, metavar="PLAN", help="write the ends of this plan")
-    step.add_argument("--undo", type=Path, metavar="PLAN", help="take back what --apply wrote")
-    ends.add_argument("--per-minute", type=more_than_none(float), default=12.0,
-                      help="at most this many model calls a minute")
+    add_steps(ends, examples=f"up to {EXAMPLES} examples", writes="ends")
     ends.add_argument("--limit", type=more_than_none(int), default=5_000,
                       help="at most this many situations")
     ends.set_defaults(func=run)
 
 
 async def find(cfg: Config, url: str, plan: Path, *, per_minute: float, limit: int) -> int:
-    examples = beside(plan, "examples.txt")
-    for path in (plan, examples):
-        if path.exists():
-            print(f"{path} is there already; name a new plan")
-            return 1
+    if (examples := new_files(plan)) is None:
+        return 1
     now, zone = datetime.now(UTC), ZoneInfo(cfg.cognition.timezone)
-    wiring, engine = lane(cfg), create_readonly_sql_engine(url)
-    connection = wiring.model_client_for("dreamer")
-    try:
+    async with asking(cfg, url) as (engine, model):
         found, held = await memory.wire.find_ends(
-            memory.wire.SqlOpenSituations(engine),
-            reviser_client(
-                cfg, connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
-                temperature=wiring.tier.temperature, timeout_seconds=wiring.tier.timeout_seconds),
-            now, zone, per_minute=per_minute, limit=limit)
-    finally:
-        if (close := getattr(connection, "close", None)) is not None:
-            await close()
-        await engine.dispose()
+            memory.wire.SqlOpenSituations(engine), model, now, zone,
+            per_minute=per_minute, limit=limit)
     texts = {(one.unit, one.id): one for one in held}
     write_private(plan, json.dumps({"made_at": now.isoformat(), "ends": [
         {"unit": end.unit, "id": end.id, "valid_to": end.valid_to.isoformat(), "why": end.why}
@@ -88,17 +72,9 @@ async def find(cfg: Config, url: str, plan: Path, *, per_minute: float, limit: i
         f"{end.why}, ends {end.valid_to.astimezone(zone):%Y-%m-%d %H:%M}, recorded "
         f"{texts[(end.unit, end.id)].told_at.astimezone(zone):%Y-%m-%d}\n"
         f"{texts[(end.unit, end.id)].text}"
-        for end in _spread(found.ends, EXAMPLES)) + "\n")
-    for line in memory.wire.render_ends(found):
-        print(line)
-    print(f"look at {examples}, then re-run with --apply {plan}")
+        for end in spread(found.ends, EXAMPLES)) + "\n")
+    tell(memory.wire.render_ends(found), examples, plan)
     return 1 if found.failed_calls else 0
-
-
-def _spread(found: Sequence[SituationEnd], most: int) -> list[SituationEnd]:
-    """Up to `most` of them from the whole length, not only the oldest."""
-    step = max(1.0, len(found) / most)
-    return [found[int(n * step)] for n in range(min(most, len(found)))]
 
 
 async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:

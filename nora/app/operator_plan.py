@@ -6,8 +6,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
+from typing import TypeVar
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -21,6 +22,8 @@ from nora.memory import PassContext, Proposal, Refusal, Unavailable
 from nora.persons import Persons
 from nora.policy import Policy
 
+T = TypeVar("T")
+
 
 def beside(plan: Path, name: str) -> Path:
     return plan.with_name(f"{plan.stem}.{name}")
@@ -30,6 +33,12 @@ def write_private(path: Path, text: str) -> None:
     """A new file only its owner may read: it holds what the memory says."""
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         out.write(text)
+
+
+def spread(found: Sequence[T], most: int) -> list[T]:
+    """Up to `most` of them from the whole length, not only the oldest."""
+    step = max(1.0, len(found) / most)
+    return [found[int(n * step)] for n in range(min(most, len(found)))]
 
 
 def written_lines(path: Path) -> list[dict[str, str]]:

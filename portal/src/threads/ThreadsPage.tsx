@@ -117,7 +117,7 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
     <>
       {items.length > 0 && <Ahead threads={items} />}
       {threads.isPending && <Waiting what={t("read.threads")} like="rows" />}
-      {items.length > 0 && !items.some((th) => stepsOf(th, now).length) && <p className="soft">{t("threads.nothingPlanned")}</p>}
+      {items.length > 0 && !items.some((th) => stepsOf(th, now).length || (th.event && threadTime(th, now))) && <p className="soft">{t("threads.nothingPlanned")}</p>}
       {!threads.isFetchNextPageError && trouble}
       {waiting && (
         <p className="note" role="status">
@@ -177,7 +177,7 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
           <span className="meta">
             <span className="at-a-glance">
               <Avatars people={th.people} />
-              {matters ? <span className="now">{matters}</span> : step?.at ? <span className="will-t swap" key={step.at}>{clock(step.at)}</span> : <span>{th.room ? roomName(th.room) : names(th.people)}</span>}
+              {matters ? <span className="matters">{matters}</span> : step?.at ? <span className="will-t swap" key={step.at}>{clock(step.at)}</span> : <span>{th.room ? roomName(th.room) : names(th.people)}</span>}
             </span>
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}

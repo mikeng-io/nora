@@ -11,7 +11,9 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from typing import Final, Literal
+from zoneinfo import ZoneInfo
 
+from nora.domain.time_text import ZONE
 from nora.memory.domain.situation_ends import EXCHANGE_AGE
 
 PLAN: Final = "plan"
@@ -46,15 +48,21 @@ def is_matter(
 
 
 def is_over(
-    sort: str | None, valid_to: datetime | None, last_said: datetime | None, now: datetime, *,
-    held: bool = False,
+    sort: str | None, valid_from: datetime | None, valid_to: datetime | None,
+    last_said: datetime | None, now: datetime, *, held: bool = False,
 ) -> bool:
     """Whether an open matter is no longer shown as one: its time has passed, or it is a plan or a
-    question without an end that nothing was said of for long and no open intention rests on."""
+    question without an end that nothing was said of for long, or a plan nothing was said of since
+    the day it began on, and no open intention rests on it."""
     if valid_to is not None:
         return valid_to <= now
-    return (sort in AHEAD and not held and last_said is not None
-            and last_said <= now - SILENT_FOR)
+    if sort not in AHEAD or held or last_said is None:
+        return False
+    if sort == PLAN and valid_from is not None:
+        day_over = last_day(valid_from + timedelta(microseconds=1), ZoneInfo(ZONE))[1]
+        if last_said <= day_over <= now:
+            return True
+    return last_said <= now - SILENT_FOR
 
 
 @dataclass(frozen=True, slots=True)

@@ -53,7 +53,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 |---|---|
 | **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, the span the situation is valid for |
+| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), and else the span the situation is valid for |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **its parts** | the open situations that hang under it, each by its name |
 | **where it comes from** | the rows it rests on, draws on or cites, [as something to read](#where-it-comes-from) |
@@ -90,8 +90,9 @@ The thread is the anchor and what its edges reach, within the read's bounds.
   3. the latest change: the newest time a row of the thread was asserted, newest first;
   4. the thread's address, so the order is total.
 - **What is coming.** The list may be asked for the open threads whose event lies in a span
-  of time, in the order the events begin. From now on, that is what is coming; a thread
-  without an event, or whose event has no time, is not in it.
+  of time, in the order the events begin. From now on, that is what is coming; a plan is in it by
+  its day, and a thread that says no time is not. One event is told once: by the step that holds it
+  rather than by its plan, and by a plan rather than by the parts of the same day under it.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.
   The order is computed again for each page and nothing is held for the caller
   between pages, because [nothing stores a thread](#threads). So a thread whose
@@ -153,8 +154,8 @@ engine owns that rule. A thread adds these:
   sentence and event, who it concerned, how it ended and when, and never anything else a
   model wrote, is shown by those limits like any row: to people who may view its room, a
   direct room's to its holder alone, and none to an [MCP client](../api/callers.md#mcp).
-  One internal while open, closed by something internal, or ended by words said in
-  another room stays hidden. Nora's own delivery into its room closes it at its own
+  One internal while open or closed by something internal stays hidden, and one ended by words
+  said in another room is shown only to who may view both. Nora's own delivery into its room closes it at its own
   exposure: that room heard nothing new. A person's stop is recorded at the intention's own
   limits, because it says no more than that this was stopped, so the thread can say it was.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted

@@ -34,7 +34,7 @@ EXTRAS = {
     "entity": {"name", "aliases", "pointer_kind", "pointer_ref",
                "source_ref_kind", "source_ref_value"},
     "claim": {"part", "content", "prediction", "window_end", "grade",
-              "title", "summary", "attribute", "value", "sort",
+              "title", "summary", "attribute", "value", "sort", "part_of_day",
               "parts_checked_at"},
     "intention": {
         "owner", "owed_to", "form", "content", "done_when_form", "done_when",

@@ -14,6 +14,7 @@ import tomli_w
 from aiohttp import web
 from alembic import command
 
+from nora.domain.prompt import HKT
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -92,6 +93,31 @@ async def test_what_was_written_down_twice_is_found_and_put_down_for_a_look(
     assert "Dinner" not in said and "reels" not in asked[0]["messages"][-1]["content"]
     examples = tmp_path / "joins.examples.txt"
     assert examples.read_text() == "Dinner on the 27th\n  - Names for the 27th\n"
+    assert (plan.stat().st_mode | examples.stat().st_mode) & 0o077 == 0
+
+
+async def test_the_day_a_plan_names_is_found_and_put_down_for_a_look(
+    env, scenario, aiohttp_server, tmp_path,
+):
+    ahead = datetime.now(HKT) + timedelta(days=3)
+    words = f"{ahead.day} {ahead:%B}"
+    asked = await _model(env, aiohttp_server, lambda _: {"notes": [
+        {"n": 1, "first_day": f"{ahead:%Y-%m-%d}", "last_day": f"{ahead:%Y-%m-%d}",
+         "words": words, "part_of_day": "evening"}]})
+    now = datetime.now(UTC)
+    await scenario.claim("dinner", part="situation", sort="plan", asserted_at=now,
+                         content={"text": f"Dinner on {words}, no place yet."})
+    await scenario.claim("hike", part="situation", sort="plan", asserted_at=now,
+                         content={"text": "A hike some day."})
+    plan = tmp_path / "days.json"
+    status, said = await _nora(env, "memory", "date-plans", "--find", str(plan))
+    assert status == 0 and "do not say their day: 2" in said and "given it: 1" in said, said
+    assert "1 not answered" in said and "Dinner" not in said and len(asked) == 1
+    [day] = json.loads(plan.read_text())["days"]
+    assert (day["id"], day["part_of_day"], day["had_end"]) == ("dinner", "evening", None)
+    assert day["valid_from"].startswith(f"{ahead:%Y-%m-%d}T00:00")
+    examples = tmp_path / "days.examples.txt"
+    assert "no place yet" in examples.read_text() and "A hike" not in examples.read_text()
     assert (plan.stat().st_mode | examples.stat().st_mode) & 0o077 == 0
 
 

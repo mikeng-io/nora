@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 from uuid import uuid4
 
 import sqlalchemy as sa
@@ -13,7 +14,9 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.domain.admission_proposals import CreateClaim, Link, Revise, Scope
+from nora.memory.domain.matters import PLAN
 from nora.memory.domain.operator_changes import DATED_PART
+from nora.memory.domain.plan_days import HeldPlan
 from nora.memory.domain.situation_ends import OpenSituation
 
 _C = CLAIM.c
@@ -56,19 +59,53 @@ class SqlOpenSituations:
              frozenset(row.identities)),
         ) for row in rows), left or 0
 
+    async def plans_without_day(self, now: datetime, limit: int) -> Sequence[HeldPlan]:
+        told = sa.func.coalesce(_C.occurred_at, _C.asserted_at)
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(sa.select(
+                _C.unit, _C.id, _C.content, _C.exposure, _C.origin_room, _C.lineage,
+                _C.identities, _C.valid_to, told.label("told_at"),
+            ).where(
+                _C.part == DATED_PART, _C.state == "live", _C.sort == PLAN,
+                _C.valid_from.is_(None), sa.or_(_C.valid_to.is_(None), _C.valid_to > now),
+                _C.exposure != "operator", visible_to_reads(CLAIM),
+            ).order_by(told, _C.id).limit(limit))).all()
+        return tuple(HeldPlan(
+            row.unit, row.id, _content_text(row.content), row.told_at, row.valid_to,
+            (row.exposure, frozenset(_claim_rooms(row.origin_room, row.lineage)),
+             frozenset(row.identities)),
+        ) for row in rows)
+
     async def dated(
         self, unit: str, claim_id: str, valid_to: datetime | None,
     ) -> tuple[Revise, tuple[str, ...]] | None:
         """The situation said again with this end, or without one, and the rows it names. None
         when it is no longer as it was looked at. Everything else about it stays as it is."""
-        hung, e = _hung_on(), EDGE.c
-        was = _C.valid_to.is_(None) if valid_to is not None else _C.valid_to.is_not(None)
+        hung = _hung_on()
+        return await self._said_again(unit, claim_id, (
+            _C.valid_to.is_(None), ~sa.exists().where(
+                hung.c.unit == _C.unit, hung.c.id == _C.id),
+        ) if valid_to is not None else (_C.valid_to.is_not(None),), valid_to=valid_to)
+
+    async def on_day(
+        self, unit: str, claim_id: str, valid_from: datetime | None, valid_to: datetime | None,
+        part_of_day: str | None,
+    ) -> tuple[Revise, tuple[str, ...]] | None:
+        """The plan said again with this day, or without one, as `dated` does with an end."""
+        return await self._said_again(
+            unit, claim_id, (_C.sort == PLAN, _C.valid_from.is_(None) if valid_from is not None
+                             else _C.valid_from.is_not(None)),
+            valid_from=valid_from, valid_to=valid_to, part_of_day=part_of_day)
+
+    async def _said_again(
+        self, unit: str, claim_id: str, as_looked_at: tuple[sa.ColumnElement[bool], ...],
+        **when: Any,
+    ) -> tuple[Revise, tuple[str, ...]] | None:
+        e = EDGE.c
         async with self._engine.connect() as conn:
             row = (await conn.execute(sa.select(CLAIM).where(
                 _C.unit == unit, _C.id == claim_id, _C.part == DATED_PART, _C.state == "live",
-                was, visible_to_reads(CLAIM),
-                *((~sa.exists().where(hung.c.unit == _C.unit, hung.c.id == _C.id),)
-                  if valid_to is not None else ()),
+                visible_to_reads(CLAIM), *as_looked_at,
             ))).mappings().one_or_none()
             if row is None:
                 return None
@@ -88,9 +125,9 @@ class SqlOpenSituations:
                 type=link.type, source=new, target=link.dst_id, basis=link.basis,
                 reasoning=link.reasoning, confidence=link.confidence,
             ) for link in links if link.type != "cites"),
-            part=DATED_PART, content=row["content"], valid_from=row["valid_from"],
-            valid_to=valid_to, title=row["title"], summary=row["summary"],
-            sort=row["sort"],
+            part=DATED_PART, content=row["content"], title=row["title"], summary=row["summary"],
+            sort=row["sort"], **{"valid_from": row["valid_from"], "valid_to": row["valid_to"],
+                                 "part_of_day": row["part_of_day"], **when},
         )
         return (Revise(base=claim_id, replacement=replacement),
                 (claim_id, *dict.fromkeys(link.dst_id for link in links)))

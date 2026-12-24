@@ -10,16 +10,20 @@ ENGINE_SQL_OWNERS = (
     # model wrote, goes back to that model only beside notes the same people may read.
     | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
        ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
-    # The operator's own command over situations without an end, outside every pass. An open
-    # intention only ever keeps one back, so none is hidden from that check.
+    # The operator's own commands over situations without an end or a day, outside every pass. An
+    # open intention only ever keeps one back, so none is hidden from that check.
     | {("nora.memory.adapters.situation_ends", "_hung_on"),
        ("nora.memory.adapters.situation_ends", "SqlOpenSituations.without_end"),
-       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.dated")}
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.dated"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.plans_without_day"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.on_day"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations._said_again")}
     # The unit's open matters: what a reflection pass is told of by name, and which of them a new
     # one may be. Both read only what reads may see; a link or a part only ever keeps one back.
     | {("nora.memory.adapters.matters", "open_matters"),
        ("nora.memory.adapters.matters", "matters_like"),
        ("nora.memory.adapters.matters", "_hangs"),
+       ("nora.memory.adapters.matters", "_parts"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),

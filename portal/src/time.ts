@@ -124,6 +124,9 @@ export function dayLabel(ms: number, now = clockNow()): string {
   return Math.abs(daysTo(ms, now)) < 7 ? dayName().format(ms) : dated(ms, now);
 }
 
+/** An instant in a few words. One at the very start or end of a day stands for that day alone. */
+export const dayOrClock = (iso: string, now = clockNow()) => (minuteOf(Date.parse(iso)) % (24 * 60 - 1) < 1 ? dayLabel(Date.parse(iso), now) : clock(iso, now));
+
 /** A day that a list is parted by: today and yesterday by those words, and with its year when it is not this one. */
 export function dayHeading(ms: number, now = clockNow()): string {
   const days = daysTo(ms, now);
