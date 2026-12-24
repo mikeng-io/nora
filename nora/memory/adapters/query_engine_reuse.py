@@ -1,6 +1,6 @@
-"""Reuse work already admitted for this retrieval and its held snapshot."""
+"""Reuse work already admitted for this read and its held snapshot."""
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 from nora.memory.adapters.query_engine_rows import RowRoute
@@ -8,11 +8,15 @@ from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import GraphReadResult, GraphRow
 
 Admitted = dict[str, tuple[RowRoute, Mapping[str, Any], bool]]
+Versions = dict[str, tuple[Mapping[str, Any], bool]]
 
 
 class RetrievalReadReuse:
     def __init__(self, rows: int, edge_cap: int) -> None:
         self.structure: Admitted = {}
+        #: The table of a row not yet opened, where an earlier step told it.
+        self.tables: dict[str, str] = {}
+        self._contents: Versions = {}
         self._row_cap = rows
         self._edge_cap = edge_cap
         self._covered: set[str] = set()
@@ -25,6 +29,21 @@ class RetrievalReadReuse:
         rows = {key: value for key, value in rows.items() if value[0].kind != "edge"}
         if len(self.structure.keys() | rows.keys()) <= self._row_cap:
             self.structure.update(rows)
+            # A revision replaces one of its own table.
+            self.tables.update((str(image["replaces"]), route.source)
+                               for route, image, _ in rows.values() if image.get("replaces"))
+
+    async def contents(
+        self, routes: Iterable[RowRoute], load: Callable[[list[RowRoute]], Awaitable[Versions]],
+    ) -> Versions:
+        """The content of each row, loading only what this read has not loaded before."""
+        wanted = list(routes)
+        found = await load([one for one in wanted if one.graph_id not in self._contents])
+        known = {one.graph_id: self._contents[one.graph_id] for one in wanted
+                 if one.graph_id in self._contents}
+        if len(self._contents) + len(found) <= self._row_cap:
+            self._contents.update(found)
+        return known | found
 
     def remember_edges(
         self, keys: tuple[str, ...], candidates: int, rows: tuple[GraphRow, ...],
