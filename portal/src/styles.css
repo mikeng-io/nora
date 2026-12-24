@@ -550,10 +550,12 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .cols.of-room > :first-child { display: contents; }
   .cols.of-room > :first-child > .blk { margin-top: 0; }
   .cols.of-room > :first-child > .papers { order: 1; }
-  /* What is still read above waits to be there, so that nothing under it is moved by it: the map and its people stand under the threads, the papers under the people. */
+  /* The map and its people stand under the threads here, and the papers under the people, so they wait for those. */
   .top:has(+ .of-room[data-above]) .who-here { visibility: hidden; }
-  .cols.of-room[data-above] > .side, .cols.of-room:is([data-above], [data-people]) > :first-child > .papers, .cols.of-room > :first-child > .papers:has(.tacked) ~ .papers { display: none; }
+  .cols.of-room[data-above] > .side, .cols.of-room[data-people] > :first-child > .papers { display: none; }
 }
+/* What is still read above waits to be there, so that nothing under it is moved by it: a room's papers stand under its threads, and its files under its documents. */
+.cols.of-room[data-above] > :first-child > .papers, .cols.of-room > :first-child > .papers:has(.tacked) ~ .papers { display: none; }
 .show-all { margin-top: 8px; }
 /* what no route serves yet, said once at a page's foot */
 .not-yet { margin-top: 32px; }
