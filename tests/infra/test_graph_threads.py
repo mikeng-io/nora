@@ -212,11 +212,13 @@ class _World:
         assert type(result.outcomes[0]).__name__ == "Stored", result.outcomes
         return result.outcomes[0].id
 
-    async def situation(self, text: str, room: str, cites: tuple[str, ...]) -> str:
+    async def situation(
+        self, text: str, room: str, cites: tuple[str, ...], sort: str | None = "ongoing",
+    ) -> str:
         key = f"claim:{uuid5(NAMESPACE_DNS, text)}"
         claim = CreateClaim(
             id=key, basis="inferred", part="situation", content={"text": text},
-            reasoning="told", confidence="high", citations=cites,
+            reasoning="told", confidence="high", citations=cites, sort=sort,
             scope=Scope(UNIT, exposure=None),
         )
         return await self.admit(claim, room, cites, wake=True)
@@ -262,7 +264,8 @@ async def world(scenario: Scenario) -> _World:
 async def _shared(world: _World) -> dict[str, str]:
     """The group room's matter: a dinner plan resting on a situation, a child, a deed."""
     said = await world.message("msg-dinner", f"Dinner on Friday at {COORD}?")
-    situation = await world.situation(f"Dinner on Friday near {COORD}", ROOM, (said,))
+    situation = await world.situation(
+        f"Dinner on Friday near {COORD}", ROOM, (said,), "noticed")
     plan = await world.intention(ROOM, content="Plan the dinner", rests_on=[situation])
     child = await world.intention(
         ROOM, content="Book a table", serves=[plan], owed_to=B)
@@ -361,21 +364,6 @@ async def test_an_earlier_revision_reaches_the_same_thread(world, scenario):
     assert any(getattr(event, "outcome", None) for event in new.payload.happened)
 
 
-async def test_a_situation_is_an_anchor_only_where_no_visible_plan_rests_on_it(world, scenario):
-    said = await world.message("msg-trip", "Trip in May")
-    trip = await world.situation("Trip in May", ROOM, (said,))
-    private = await world.intention(DM_B, content="Book my flight", rests_on=[trip])
-    graph = _Graph(scenario)
-    reads = _reads(graph)
-    listed = (await reads.list_threads(A, unit=UNIT)).payload.items
-    assert [(t.kind, t.text) for t in listed] == [("situation", "Trip in May")]
-    assert (await reads.get_thread(A, thread_id=thread_address(UNIT, private))).outcome is (
-        ReadOutcome.NOTHING_FOUND)
-    plan = await world.intention(ROOM, content="Plan the trip", rests_on=[trip])
-    listed = (await reads.list_threads(A, unit=UNIT)).payload.items
-    assert [t.id for t in listed] == [thread_address(UNIT, plan)]
-
-
 async def test_an_anchor_only_another_may_see_does_not_exist_for_the_viewer(world, scenario):
     mine = await world.intention(DM_B, content="B's own errand")
     reads = _reads(_Graph(scenario))
@@ -441,7 +429,8 @@ async def test_each_row_a_thread_reaches_is_judged_on_its_own(world, scenario):
 
 async def test_a_situation_says_what_it_is_called_and_when_it_holds(world, scenario):
     ends = datetime.now(UTC) + timedelta(days=3)
-    shown = {"origin_room": GROUP_KEY, "part": "situation", "exposure": "external"}
+    shown = {"origin_room": GROUP_KEY, "part": "situation", "exposure": "external",
+             "sort": "plan"}
     await scenario.claim("claim:named", **shown, content={"text": "A long careful note"},
                          title="Trip in May", summary="Booked.", valid_from=AT, valid_to=ends)
     await scenario.claim("claim:withheld", **shown, content={"text": f"Holds {CANARY}"},
@@ -655,7 +644,8 @@ async def test_a_list_loads_content_only_for_what_orders_it(world, scenario):
     page = (await reads.list_threads(A, unit=UNIT)).payload
     assert [t.text for t in page.items] == ["Plan the dinner for four"]
     content = {key for how, ids in recorded.loads if how == "content" for key in ids}
-    assert content == {keys["child"]}
+    # And what the plan rests on, which says whether it is a matter that the plan is a step of.
+    assert content == {keys["child"], keys["situation"]}
     assert [how for how, _ in recorded.loads if how.startswith("deeds:")] == ["deeds:structure"]
     # What the store answers to those structure reads still orders the list as detail does.
     detail = (await reads.get_thread(A, thread_id=page.items[0].id)).payload

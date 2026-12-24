@@ -261,7 +261,7 @@ class HoldingReads:
                 raise NotVisible
             found = await self._found(read, opened, 1)
             # Only a claim or an intention anchors a thread.
-            thread = (await thread_of(read, rows[0])
+            thread = (await thread_of(read, rows[0], self._guard.read_clock())
                       if rows[0].kind in ("claim", "intention") else None)
             return replace(found, threads={rows[0].graph_id: thread})
 

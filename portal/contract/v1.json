@@ -8488,6 +8488,14 @@
       ],
       "default": null
      },
+     "parts": {
+      "description": "The open matters that hang under it.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPart"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -8538,6 +8546,25 @@
       "default": null,
       "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
       "title": "Since"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of what sort a situation is; null for an intention, and while nobody said.",
+      "title": "Sort"
      },
      "state": {
       "enum": [
@@ -8610,6 +8637,15 @@
       "default": null,
       "description": "When a situation ends; null when not said.",
       "title": "Until"
+     },
+     "whose": {
+      "description": "`people`: a matter between them. `nora`: what she promised, prepares or watches by herself.",
+      "enum": [
+       "people",
+       "nora"
+      ],
+      "title": "Whose",
+      "type": "string"
      }
     },
     "required": [
@@ -8617,6 +8653,8 @@
      "unit",
      "anchor",
      "kind",
+     "whose",
+     "parts",
      "state",
      "people",
      "next",
@@ -8846,6 +8884,14 @@
       ],
       "default": null
      },
+     "parts": {
+      "description": "The open matters that hang under it.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPart"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -8889,6 +8935,25 @@
       "default": null,
       "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
       "title": "Since"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of what sort a situation is; null for an intention, and while nobody said.",
+      "title": "Sort"
      },
      "state": {
       "enum": [
@@ -8961,6 +9026,15 @@
       "default": null,
       "description": "When a situation ends; null when not said.",
       "title": "Until"
+     },
+     "whose": {
+      "description": "`people`: a matter between them. `nora`: what she promised, prepares or watches by herself.",
+      "enum": [
+       "people",
+       "nora"
+      ],
+      "title": "Whose",
+      "type": "string"
      }
     },
     "required": [
@@ -8968,6 +9042,8 @@
      "unit",
      "anchor",
      "kind",
+     "whose",
+     "parts",
      "state",
      "people",
      "next",
@@ -9016,6 +9092,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread it is by itself, where it can be read and stopped; null when it has none.",
+      "title": "Thread"
      }
     },
     "required": [
@@ -9023,6 +9112,89 @@
      "people"
     ],
     "title": "ThreadNext",
+    "type": "object"
+   },
+   "ThreadPart": {
+    "description": "An open matter that hangs under this one, such as who is coming to a dinner.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while nobody said.",
+      "title": "Sort"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Summary"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     },
+     "thread": {
+      "description": "The thread it is by itself.",
+      "title": "Thread",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Title"
+     }
+    },
+    "required": [
+     "id",
+     "thread",
+     "people"
+    ],
+    "title": "ThreadPart",
     "type": "object"
    },
    "ThreadPlace": {
@@ -9059,7 +9231,7 @@
     "type": "object"
    },
    "ThreadRow": {
-    "description": "A row a thread rests on: what was said, seen or counted, with who and when.",
+    "description": "Something a thread comes from: what was said or sent, or what Nora believes, with who and\nwhen. A stretch of talk is given as its single messages.",
     "properties": {
      "at": {
       "anyOf": [
@@ -9084,6 +9256,25 @@
        }
       ],
       "default": null
+     },
+     "by_nora": {
+      "default": false,
+      "description": "Whether Nora said it herself; `by` is then null.",
+      "title": "By Nora",
+      "type": "boolean"
+     },
+     "form": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "One word for what it is: `message`, `media`, a claim's part, or `intention`; words may be added.",
+      "title": "Form"
      },
      "id": {
       "title": "Id",
@@ -9124,6 +9315,18 @@
       ],
       "default": null,
       "title": "Reasoning"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The shared room it was said in; null when the caller may not view it now."
      },
      "state": {
       "anyOf": [

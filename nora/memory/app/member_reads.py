@@ -13,6 +13,7 @@ from nora.domain.managed import CheckResult
 from nora.memory.app.api_reads import ActivePerson, NotVisible, ReleaseGuard, Unsettled
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
+    GraphReadResult,
     GraphReadTime,
     GraphRow,
 )
@@ -35,6 +36,20 @@ class MemberGraph(Protocol):
 
 
 MemberAccess = Callable[[str], Awaitable[Any]]
+
+
+@dataclass
+class Walk:
+    """What one read reached, and whether any bound stopped it."""
+
+    complete: bool = True
+
+    def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
+        if result.status == "unavailable" and not result.rows_withheld:
+            raise Unsettled
+        if result.status != "ok":
+            self.complete = False
+        return result.values
 
 
 async def read_twice(
@@ -76,7 +91,7 @@ def raw_text(row: GraphRow) -> str | None:
         value = content.get("text") if isinstance(content, Mapping) else content
     else:
         value = image.get("text") if row.source in ("graph_deed", "graph_exchange") else (
-            image.get("content"))
+            image.get("description" if row.source == "media_item" else "content"))
     return value if isinstance(value, str) else None
 
 

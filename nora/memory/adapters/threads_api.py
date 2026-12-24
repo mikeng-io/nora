@@ -50,8 +50,10 @@ from nora.memory.app.threads import (
     ThreadKind,
     ThreadReads,
     ThreadState,
+    Whose,
 )
 from nora.memory.domain.events import PartOfDay
+from nora.memory.domain.graph_operations import Sort
 from nora.memory.domain.threads import parse_address
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
@@ -86,9 +88,16 @@ class ThreadListParams(ClaimListParams):
 
 
 class ThreadRow(BaseModel):
-    """A row a thread rests on: what was said, seen or counted, with who and when."""
+    """Something a thread comes from: what was said or sent, or what Nora believes, with who and
+    when. A stretch of talk is given as its single messages."""
 
     id: str
+    form: str | None = Field(None, description=(
+        "One word for what it is: `message`, `media`, a claim's part, or `intention`; words may "
+        "be added."))
+    by_nora: bool = Field(False, description="Whether Nora said it herself; `by` is then null.")
+    room: RoomRef | None = Field(None, description=(
+        "The shared room it was said in; null when the caller may not view it now."))
     text: str | None = None
     title: str | None = Field(None, description=(
         "What a claim is called; null without a title, and for what is no claim."))
@@ -108,6 +117,20 @@ class ThreadNext(BaseModel):
     text: str | None = None
     people: list[PersonRef]
     next_delivery_at: datetime | None = None
+    thread: str | None = Field(None, description=(
+        "The thread it is by itself, where it can be read and stopped; null when it has none."))
+
+
+class ThreadPart(BaseModel):
+    """An open matter that hangs under this one, such as who is coming to a dinner."""
+
+    id: str
+    thread: str = Field(description="The thread it is by itself.")
+    text: str | None = None
+    title: str | None = None
+    summary: str | None = None
+    sort: Sort | None = Field(None, description="Null while nobody said.")
+    people: list[PersonRef]
 
 
 class ThreadClosed(BaseModel):
@@ -162,6 +185,12 @@ class ThreadItem(BaseModel):
     anchor: str
     room: RoomRef | None = None
     kind: ThreadKind
+    whose: Whose = Field(description=(
+        "`people`: a matter between them. `nora`: what she promised, prepares or watches by "
+        "herself."))
+    sort: Sort | None = Field(None, description=(
+        "Of what sort a situation is; null for an intention, and while nobody said."))
+    parts: list[ThreadPart] = Field(description="The open matters that hang under it.")
     text: str | None = None
     title: str | None = Field(None, description=(
         "What a situation is called, in a few words; null while it has no title, and for an "
@@ -195,6 +224,7 @@ class ThreadItem(BaseModel):
 class ThreadDetail(ThreadItem):
     """A thread with what it rests on and what happened."""
 
+    #: The newest first.
     rests_on: list[ThreadRow]
     happened: list[ThreadClosed | ThreadDeed]
 
@@ -202,8 +232,9 @@ class ThreadDetail(ThreadItem):
 def _row(row: ShownRow) -> ThreadRow:
     return ThreadRow(
         id=row.id, text=row.text, title=row.title, summary=row.summary, at=row.at,
-        by=person_ref(row.by) if row.by else None,
-        part=row.part, reasoning=row.reasoning, state=row.state, items_since=row.items_since,
+        by=person_ref(row.by) if row.by else None, form=row.form, by_nora=row.by_nora,
+        room=room_ref(row.room), part=row.part, reasoning=row.reasoning, state=row.state,
+        items_since=row.items_since,
     )
 
 
@@ -220,14 +251,19 @@ def _header(shown: ShownThread) -> dict[str, Any]:
     return {
         "id": shown.id, "unit": shown.unit, "anchor": shown.anchor,
         "room": room_ref(shown.room),
-        "kind": shown.kind, "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
+        "kind": shown.kind, "whose": shown.whose, "sort": shown.sort,
+        "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
         "title": shown.title, "summary": shown.summary, "since": shown.since, "until": shown.until,
         "asserted_at": shown.asserted_at, "items_since": shown.items_since,
         "people": [person_ref(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,
         "changed_by": person_ref(shown.changed_by) if shown.changed_by else None,
         "next": [ThreadNext(id=n.id, text=n.text, people=[person_ref(p) for p in n.people],
-                            next_delivery_at=n.next_delivery_at) for n in shown.next],
+                            next_delivery_at=n.next_delivery_at, thread=n.thread)
+                 for n in shown.next],
+        "parts": [ThreadPart(id=p.id, thread=p.thread, text=p.text, title=p.title,
+                             summary=p.summary, sort=cast("Sort | None", p.sort),
+                             people=[person_ref(one) for one in p.people]) for p in shown.parts],
         "ending": shown.ending, "ended_at": shown.ended_at,
         "stoppable": shown.stoppable, "stopped": shown.stopped,
         "event": _event(shown.event) if shown.event else None,

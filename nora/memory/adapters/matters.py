@@ -5,38 +5,24 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.lineage import split_room
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.query_engine_ranges import recorded_room_kinds
+from nora.memory.adapters.query_engine_ranges import matter_at, recorded_room_kinds
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.app.matters import MatterToJoin
 from nora.memory.domain.admission_proposals import AddEdge, Retire, Scope
-from nora.memory.domain.matters import MATTERS, PLAN
+from nora.memory.domain.matters import PLAN
 from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
 
 #: How many open matters a reflection pass is told of by name.
 MATTERS_SHOWN = 80
 _C = CLAIM.c
-
-
-def matter_at(claim: Any, at: datetime) -> sa.ColumnElement[bool]:
-    """`is_matter` in SQL, for a claim's columns."""
-    e, i = EDGE.alias("held_edge"), INTENTION.alias("held_by")
-    held = sa.exists(sa.select(1).select_from(e.join(
-        i, sa.and_(i.c.unit == e.c.unit, i.c.id == e.c.src_id),
-    )).where(
-        e.c.unit == claim.unit, e.c.dst_id == claim.id, e.c.type == "rests_on",
-        e.c.state == "live", i.c.state == "open",
-    ))
-    return sa.or_(claim.sort.in_(MATTERS), sa.and_(claim.sort.is_(None), sa.or_(
-        claim.valid_from > at, claim.valid_to > at, held)))
 
 
 def _open(unit: str, at: datetime) -> tuple[sa.ColumnElement[bool], ...]:

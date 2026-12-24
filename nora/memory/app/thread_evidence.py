@@ -1,0 +1,70 @@
+"""What a thread comes from, as something to read: single messages and pictures and Nora's own
+beliefs, never a whole stretch of talk or a row without words."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from datetime import UTC, datetime
+
+from nora.memory.app.member_reads import NORA, Walk
+from nora.memory.app.thread_shape import linked
+from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
+
+#: What a thread may show of a row it reaches: never a pass's output, act or deed item.
+_SHOWN = frozenset({"claim", "messages", "graph_exchange", "intention"})
+_RAW_WORDS = frozenset({"messages", "graph_exchange", "media_item"})
+#: The most rows one thread shows, the newest first.
+MOST = 60
+_OLDEST = datetime.min.replace(tzinfo=UTC)
+
+
+def shows(read: MemberRead, row: GraphRow, also: Collection[str] = ()) -> bool:
+    """A reached row a thread may show: no pass output, and a direct room's words stay in it."""
+    if (row.source not in _SHOWN and row.source not in also) or row.deleted_source or (
+            row.unavailable):
+        return False
+    return not (row.source in _RAW_WORDS and read.from_direct_room(row))
+
+
+async def evidence_of(
+    read: MemberRead, walk: Walk, ids: Collection[str], reached: Mapping[str, GraphRow],
+) -> tuple[GraphRow, ...]:
+    """What the rows `ids` of a thread show: each message of a stretch of talk by itself, and a
+    picture until its message was taken back."""
+    rows = {key: reached[key] for key in ids if key in reached}
+    talks = [key for key, row in rows.items() if row.source == "graph_exchange"]
+    said = {edge.target for edge in (await linked(read, walk, talks, ("cites",)))[0]
+            if edge.source in rows} - rows.keys() if talks else set()
+    if said:
+        opened = walk.take(await read.open_rows(tuple(sorted(said))))
+        rows |= {row.graph_id: row for row in opened}
+    pictures = {row.graph_id: native for row in rows.values() if row.source == "media_item"
+                and isinstance(native := (row.image or {}).get("message_id"), int)}
+    there = {native for native, _, gone in walk.take(
+        await read.holding_messages(tuple(sorted(set(pictures.values())))))
+        if not gone} if pictures else set()
+    kept = [row for row in rows.values() if row.source != "graph_exchange"
+            and shows(read, row, ("media_item",))
+            and (row.source != "media_item" or pictures.get(row.graph_id) in there)]
+    kept.sort(key=lambda row: (row.event_time or row.asserted_at or _OLDEST, row.graph_id),
+              reverse=True)
+    return tuple(kept[:MOST])
+
+
+def form_of(row: GraphRow) -> str | None:
+    """One word for what it is: `message`, `media`, a claim's part, or `intention`."""
+    if row.kind == "claim":
+        return row.part
+    return {"messages": "message", "media_item": "media", "intention": "intention"}.get(row.source)
+
+
+def author_of(row: GraphRow) -> str | None:
+    """Who said or sent it: a person's id, `nora`, or None for nobody that is told."""
+    image = row.image or {}
+    if row.source == "messages":
+        said = NORA if image.get("is_nora") else image.get("person_id")
+        return said if isinstance(said, str) else None
+    listed = image.get("identities") if row.source == "media_item" else None
+    # A picture is written with its message's author as its one identity.
+    return listed[0] if isinstance(listed, list | tuple) and len(listed) == 1 else None
