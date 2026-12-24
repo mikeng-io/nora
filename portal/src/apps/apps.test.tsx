@@ -85,11 +85,11 @@ test("the app takes the keyboard from nobody who is writing", async () => {
 test("where none is named there is no such page, and nothing leads to one", async () => {
   await open([]);
   await sees(() => expect(box.querySelector(".main h1")?.textContent).toBe("There is no page here"));
-  expect([shown(), menu()]).toEqual([null, ["Threads", "Circle", "Graph", "Music", "Documents", "You", "Manage", "Status", "Settings"]]);
+  await sees(() => expect([shown(), menu()]).toEqual([null, ["Threads", "Circle", "Graph", "Music", "Documents", "You", "Manage", "Status", "Settings"]]));
 });
 
 test("where Nora cannot say, the page says that and is not taken for one that does not exist", async () => {
   await open(null);
   await sees(() => expect(box.querySelector(".main .note")?.textContent).toContain("The app can't be read right now."));
   expect([box.querySelector(".main h1")?.textContent, shown()]).toEqual(["The app", null]);
-});
+}, 15_000); // An answer without a time is asked for again, which takes seconds.
