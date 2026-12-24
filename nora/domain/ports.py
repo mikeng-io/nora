@@ -246,9 +246,10 @@ class ChannelDirectory(Protocol):
     """Live guild directory for policy expansion; no access when a guild cannot be listed."""
 
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
-        """Map text, announcement and forum room IDs to names. Threads belong to
-        their parent. Return None if enumeration fails."""
-        ...
+        """Map text, announcement and forum room IDs to names; None if they cannot be listed."""
+
+    def guild_categories(self, *, guild_id: str) -> Mapping[str, str] | None:
+        """The category name of each room ID that stands in one; None when that is not known."""
 
     def listing_age(self, *, guild_id: str) -> float:
         """At least how many seconds ago the listing `guild_channels` gives now was read from
@@ -257,7 +258,6 @@ class ChannelDirectory(Protocol):
     def parent_channel(self, *, channel_id: str) -> str | None:
         """The channel `channel_id` is a thread OF, or `None` when it is not a thread (or is
         unknown). A forum post is a thread by this contract: its parent is the forum channel."""
-        ...
 
 
 @runtime_checkable

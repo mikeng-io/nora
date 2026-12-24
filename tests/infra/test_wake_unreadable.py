@@ -279,10 +279,13 @@ _GUILD = "100000000000000001"
     ({}, {"origin_room": f"discord:{_GUILD}/one"}),  # said in the channel itself
     ({"lineage": (PLAY, "server-member")}, {}),  # known to the unit only through that channel
 ], ids=["said there", "a player from there"])
-async def test_a_unit_wake_gives_back_what_rests_on_a_channel_whose_name_collides(
-    scenario, plan, words,
+@pytest.mark.parametrize("names", [
+    {"one": " "}, {"one": "Generated lounge", "two": "Generated lounge"},
+], ids=["blank", "shared"])
+async def test_a_unit_wake_gives_back_what_rests_on_a_channel_only_while_it_has_no_name(
+    scenario, plan, words, names,
 ):
-    names = {"one": "Generated lounge", "two": "Generated lounge"}
+    names = dict(names)
     space = Conversation("discord", frozenset(), frozenset({"server-member", PERSON}),
                          unit=UNIT, guild=_GUILD)
     rooms = scenario.policy.rooms()
@@ -297,13 +300,15 @@ async def test_a_unit_wake_gives_back_what_rests_on_a_channel_whose_name_collide
     await _verify(scenario, now)
     model, clock = WakeModel([]), [now + timedelta(seconds=5)]
     poller = _poller(scenario, model, Metrics(), clock)
-    await tick(poller)
-    assert await _claimed(scenario) == ("released", 1, None) and model.seen == []
+    tries = 0
+    if len(names) == 1:
+        await tick(poller)
+        assert await _claimed(scenario) == ("released", 1, None) and model.seen == []
+        tries, names["one"] = 1, "Generated lounge"
+        clock[0] += timedelta(hours=7)
 
-    names["two"] = "Generated workshop"
-    clock[0] += timedelta(hours=7)
     await tick(poller)
-    assert await _claimed(scenario) == ("closed", 1, None)
+    assert await _claimed(scenario) == ("closed", tries, None)
     assert "Generated plan in-channel." in model.prompt()
 
 

@@ -86,6 +86,7 @@ RULE_TESTS = {
     "R-193": "test_a_failing_reminder_is_tried_when_its_rest_ends_and_no_nudge_makes_it_sooner",
     "R-194": "test_a_dropped_verdict_the_unit_may_not_read_closes_with_its_reason",
     "R-195": "test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_once",
+    "R-197": "test_channels_of_one_name_are_all_heard_and_told_apart",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

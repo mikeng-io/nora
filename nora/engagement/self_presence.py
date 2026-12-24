@@ -248,6 +248,7 @@ def _unit_rooms(
                 here=c is convos[0],
                 state=states[c.platform],
                 members=count,
+                channel_name=c.channel_name,
             )
             for c, count in zip(convos, counts, strict=True)
         ),

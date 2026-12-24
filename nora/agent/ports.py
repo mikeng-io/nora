@@ -111,7 +111,8 @@ def contract_violation(contract: str, result: Any) -> str | None:
     if not isinstance(result, dict):
         return "not an object"
     # A named transcript can fail before any messages are available.
-    if contract == "messages" and result.get("status") in ("unavailable", "nothing_found"):
+    if contract == "messages" and result.get("status") in (
+            "unavailable", "nothing_found", "ambiguous"):
         return None
     if not required <= set(result):
         return "missing required key"

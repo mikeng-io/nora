@@ -77,6 +77,7 @@ class Presence:
 class KnownRoom:
     """Keep the native ID for routing and derive its public reference when rendering.
     A member count of None means the roster was unreadable, distinct from zero.
+    `channel_name` is the name its channel shares with another room, when `label` had to differ.
     """
 
     platform: str
@@ -86,6 +87,7 @@ class KnownRoom:
     state: TransportState
     members: int | None = None
     kind: str | None = None
+    channel_name: str = ""
 
 
 @dataclass(frozen=True)
