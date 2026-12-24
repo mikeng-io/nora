@@ -10,6 +10,8 @@ import pytest
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
+from nora.agent.room import Room
+from nora.agent.whereis import circles_from_persons
 from nora.domain.framing import TAG_HEADER
 from nora.domain.models import Quote
 from nora.engagement.context import TranscriptInjection
@@ -27,12 +29,16 @@ from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.app.retrieval import RetrievalService
 from nora.obs.metrics import Metrics
+from nora.persons import Life360Membership
+from nora.policy import Policy
+from nora.testing import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.test_pass_anchors import pointers, reader
 from tests.infra.test_pass_assembly import CountedRetrieval, _counted
 from tests.infra.test_retrieval_scope import DM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 from tests.infra.test_situation_staleness import intention
+from tests.infra.test_wake_gatherings import _taken_back_stay
 from tests.unit.test_engagement_pipeline import _msg, _request
 
 scenario = scope_scenario
@@ -52,14 +58,14 @@ def message_graph_ids(scenario, access):
     return wire.message_graph_ids(scenario.engine, access, lineage)
 
 
-async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
+async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue="", room=None):
     floor = engagement_floor(
         ctx, display_name="Nora", tagger_name="Fixture reader",
         context_window=10, now=now, catalogue=catalogue,
     )
     pre, tag, shown = await graph.prompt(
         "called", ctx, floor=floor, unit=unit, display_name="Nora",
-        now=now, header=TAG_HEADER, row_id=row,
+        now=now, header=TAG_HEADER, row_id=row, room=room,
     )
     assert [m["role"] for m in pre] == ["user", "assistant"]
     context = pre[0]["content"][0]["text"]
@@ -303,3 +309,37 @@ async def test_a_learned_skill_reaches_a_conversation_only_through_its_catalogue
     assert body not in rendered and "rain-report" not in rendered
     assert "learned-skill" not in shown
     assert walked and "learned-skill" not in walked  # the walk does not step onto it either
+
+
+async def test_a_belief_that_cites_a_taken_back_stay_does_not_cost_a_reply_its_memory(scenario):
+    # Location reaches a prefill only where the room allows it and who is there is looked up.
+    scenario.policy = Policy(tuple(
+        replace(room, location=True, persons=None) if room.primary_id == ROOM else room
+        for room in scenario.policy.rooms()))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "fixture-circle"),
+    ))
+    access, ctx, row, now = await build_called_context(scenario)
+    stay = await _taken_back_stay(scenario)
+    await write_edge(scenario, "sender-claim", stay, "cites")
+    lineage = LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons))
+    assembler = wire.pass_assembler(
+        scenario.engine, access, lineage, FakeQueryEmbedder(), None)
+
+    roster = FakeRosterSource(groups={ROOM: (frozenset({ctx.message.sender_id}),)})
+
+    _, rendered, shown = await _prompt(
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
+        ctx, row, now, room=Room(
+            platform="signal", conversation_id=ROOM, roster_source=roster, access=access),
+    )
+
+    blocks = elements(rendered)
+    profiles = "".join(blocks.find("profiles").itertext())
+    assert "Generated sender fact" in profiles and "Generated room fact" in profiles
+    assert item_graph_id("messages", (row,), UNIT) in shown and stay not in shown
+    for name in ("lessons", "profiles", "intentions_and_situations", "connected_records"):
+        block = blocks.find(name)
+        assert (block.get("status"), block.get("cause")) == ("partial", "aggregate_input_revoked")
+    assert stay not in rendered

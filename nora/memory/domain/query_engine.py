@@ -142,6 +142,8 @@ class GraphRow:
     part: str | None = None
     #: When an intention ended; a structure read carries it, so an order never needs content.
     ended_at: datetime | None = None
+    #: Which of `ROW_UNAVAILABLE` withholds this row's content; a structure read says it too.
+    unavailable: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

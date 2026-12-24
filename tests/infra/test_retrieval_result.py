@@ -16,7 +16,10 @@ from nora.memory.domain.retrieval import (
     RetrievalAnchors,
     RetrievedEdge,
     RetrievedIdentity,
+    RetrievedReference,
 )
+from nora.persons import Life360Membership
+from nora.policy import Policy
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -29,6 +32,8 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
+from tests.infra.test_situation_staleness import intention
+from tests.infra.test_wake_gatherings import _taken_back_stay
 
 scenario = scope_scenario
 
@@ -205,6 +210,36 @@ async def test_as_of_marks_tombstoned_content_unavailable_without_returning_it(s
     assert [(row.graph_id, row.unavailable, row.content) for row in old.rows] == [
         ("pruned-item", "tombstoned_since", None),
     ]
+
+
+async def test_a_taken_back_stay_costs_only_itself_and_names_the_cause(scenario) -> None:
+    stay = await _taken_back_stay(scenario)
+    scenario.policy = Policy(tuple(
+        replace(room, location=room.primary_id == ROOM) for room in scenario.policy.rooms()))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "fixture-circle"),
+    ))
+    await scenario.claim("belief")
+    await scenario.item("evidence")
+    await write_edge(scenario, "belief", stay, "cites")
+    await write_edge(scenario, "belief", "evidence", "cites")
+    await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
+    await write_edge(scenario, "settled", stay, "rests_on")
+    service = scenario.service()
+    # Reached, or only named by a row that is: the same answer.
+    for depth in (1, 0):
+        result = await service.retrieve(
+            READ, references("belief", "settled"), replace(BOUNDS, depth=depth))
+        assert (result.status, result.cause) == ("partial", "aggregate_input_revoked")
+        rows = {row.graph_id: row for row in result.rows}
+        assert rows.keys() - {"evidence"} == {"belief", "settled"}
+        assert result.new_count == len(rows)
+        assert rows["belief"].evidence == (EvidenceHandle("evidence"),)
+        assert rows["settled"].references == (RetrievedReference("rests on", withheld=True),)
+        assert stay not in repr(result)
+    alone = await service.retrieve(READ, references(stay), replace(BOUNDS, depth=0))
+    assert (alone.status, alone.cause, alone.rows) == (
+        "unavailable", "aggregate_input_revoked", ())
 
 
 async def test_statement_error_is_unavailable(scenario) -> None:

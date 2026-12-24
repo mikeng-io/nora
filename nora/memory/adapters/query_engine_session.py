@@ -18,7 +18,12 @@ from nora.domain.lineage import RenderRoom
 from nora.infra.sql.activity_schema import EVENT, SESSION
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.query_engine_clock import _instant, at_clock, shown_assertion
+from nora.memory.adapters.query_engine_clock import (
+    _instant,
+    at_clock,
+    shown_assertion,
+    withheld_content,
+)
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
@@ -670,10 +675,8 @@ class SqlGraphRead:
             payload = payloads.get(key)
             if payload is not None and payload[1]:
                 raise GraphReadError("revocation_snapshot_changed")
-            if projection == "content" and image.get("aggregate_unavailable"):
-                rows.append((self._project(route, image, None, removed=removed),
-                             "aggregate_after_clock" if image.get("open_at_clock")
-                             else "aggregate_input_revoked"))
+            if projection == "content" and (withheld := withheld_content(image)):
+                rows.append((self._project(route, image, None, removed=removed), withheld))
                 continue
             if key in content_ids and payload is None and not (route.tombstoned or removed):
                 raise GraphReadError("row_version_unavailable")
@@ -791,5 +794,5 @@ class SqlGraphRead:
             image.get("origin_room"),
             image.get("exposure"),
             image.get("possible_successor"), valid_to=valid_to, part=image.get("part"),
-            ended_at=_instant(image.get("ended_at")),
+            ended_at=_instant(image.get("ended_at")), unavailable=withheld_content(image),
         )
