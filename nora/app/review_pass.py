@@ -109,7 +109,7 @@ class _Held:
 
 
 class _GradeBatch:
-    """The grades admission would store now, one per due row. A refusal keeps the others."""
+    """The grades admission would store now: each due row's last proposal, unless refused."""
 
     def __init__(
         self, due: tuple[_Due, ...], admission: ReviewAdmission, context: PassContext,
@@ -127,6 +127,8 @@ class _GradeBatch:
         self, proposal: Proposal | Refusal, shown: set[str],
     ) -> Refusal | Unavailable | None:
         if isinstance(proposal, Refusal):
+            # It names no row, and a run has one: the judge no longer stands by what it staged.
+            self.grades.clear()
             return proposal
         target = grade_target(proposal) if isinstance(proposal, CreateClaim) else None
         if not isinstance(proposal, CreateClaim) or target is None or target not in self.due:
@@ -135,6 +137,8 @@ class _GradeBatch:
         outcome = await self._admission.check_grade(grade, self._context, shown)
         if outcome is None:
             self.grades[target] = grade
+        else:
+            self.grades.pop(target, None)
         return outcome
 
 

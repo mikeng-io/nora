@@ -204,6 +204,27 @@ async def test_a_judge_that_runs_out_of_turns_keeps_the_grade_it_finished(scenar
     assert [row.grade for row in await grade_rows(scenario)] == ["refuted"]
 
 
+@pytest.mark.parametrize("turns", [2, 8], ids=["at-the-turn-limit", "at-a-normal-end"])
+@pytest.mark.parametrize(("second", "kept"), [
+    (_grade("guess", "expired", "later"), []),
+    (_grade("guess", "confirmed", "later", op="grade"), []),
+    (_grade("other", "confirmed", "later"), ["refuted"]),
+], ids=["refused", "unreadable", "for-another-row"])
+async def test_a_judge_that_changed_its_mind_leaves_no_old_grade_behind(
+    scenario, second, kept, turns,
+):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+    model = WakeModel([ScriptedTurn(tool_calls=[_grade("guess", "refuted", "later"), second])])
+    await _review(scenario, model, turns=turns)()
+
+    assert [answer["status"] for answer in _proposed(model)] == (
+        ["ok"] if turns == 2 else ["ok", "refused"])
+    assert model.turn == min(turns, 3)
+    assert [row.grade for row in await grade_rows(scenario)] == kept
+
+
 @pytest.mark.parametrize("kinds", ["guesses", "one_of_each"])
 async def test_three_due_rows_are_graded_in_three_runs_without_the_retry_pause(scenario, kinds):
     if kinds == "guesses":
