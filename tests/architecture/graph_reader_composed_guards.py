@@ -56,9 +56,9 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 _COMPOSITIONS = (
     (
         # A room's kind counts only where one of its messages is visible.
-        _sites(_SUBJECT, ("_is_dm_origin", "44c40221c9b8ee5d76b2"),
-               ("_is_dm_origin", "4154ff2a20e7f2c642bb")),
-        _nodes(_SUBJECT, _is_dm_origin="0284bdea46ba51461715")
+        _sites(_SUBJECT, *(("_is_dm_origin", pin) for pin in (
+            "026bdfec7bd0d9661b48", "262b41266a5b6c952505", "d54afa8098271d7c2fa8"))),
+        _nodes(_SUBJECT, _is_dm_origin="c739953611b7f4ff90d0")
         | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
                  visible_message_parent="2d963ded769efa9dac03"),
     ),
@@ -248,13 +248,14 @@ def apply_composed_guards(
 def room_kinds_split(
     pinned: Counter[Site], prior: Counter[Site], guarded: Counter[Site],
 ) -> Counter[Site]:
-    """One read of a unit's room kinds became one statement in three parts: its rooms first, then
-    whether each has a visible message. Every part stays guarded and the old read is gone."""
-    before = Site(_SUBJECT, "_is_dm_origin", "6cba305067df34541f08")
+    """One read of a unit's room kinds became one statement in parts: a step to each room, then
+    whether it has a visible message. Every part stays guarded and the old read is gone."""
+    earlier = {site for site in prior if site[:2] == (_SUBJECT, "_is_dm_origin")}
     parts = _sites(_SUBJECT, *(("_is_dm_origin", pin) for pin in (
-        "4154ff2a20e7f2c642bb", "44c40221c9b8ee5d76b2", "45a13a9188a696340bfe")))
-    if not (prior[before] and parts <= pinned.keys()):
+        "026bdfec7bd0d9661b48", "10019175ee2e650dd56e", "262b41266a5b6c952505",
+        "66208e4c46a78706dfb6", "d54afa8098271d7c2fa8")))
+    if not earlier or parts <= prior.keys() or not parts <= pinned.keys():
         return Counter()
-    assert not pinned[before], "the read that was split is still there"
+    assert not earlier & pinned.keys(), "the read that was split is still there"
     assert all(pinned[part] == guarded[part] == 1 for part in parts), "a part lost its guard"
     return Counter(parts)

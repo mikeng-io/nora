@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace as Row
 from typing import Any
+from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory.adapters.query_engine_holdings import range_rows
 from nora.memory.adapters.query_engine_ranges import newest_room_items
@@ -32,6 +35,28 @@ async def sent(scenario: Any) -> AsyncIterator[list[tuple[str, Any]]]:
     sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", _statement)
     yield seen
     sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", _statement)
+
+
+async def _many_lines(scenario: Any, like: str) -> None:
+    """Five thousand older lines like the one named, in its room."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+        await conn.execute(sa.text("""
+            INSERT INTO messages SELECT (jsonb_populate_record(NULL::messages,
+                to_jsonb(m) || jsonb_build_object('id', 100000 + n, 'graph_id', 'many-' || n,
+                    'msg_id', 'many-' || n, 'occurred_at', m.occurred_at - n * interval '1 minute'))
+            ).* FROM messages m, generate_series(1, 5000) n WHERE m.graph_id = :like"""),
+            {"like": like})
+        await conn.execute(sa.text("ANALYZE messages"))
+
+
+async def _pages(scenario: Any, statement: str, params: Any) -> int:
+    """How many pages of the database a sent statement touches."""
+    async with scenario.engine.connect() as conn:
+        plan = (await conn.exec_driver_sql(
+            "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement, params)).scalar_one()
+    top = (plan if isinstance(plan, list) else json.loads(plan))[0]["Plan"]
+    return int(top["Shared Hit Blocks"] + top["Shared Read Blocks"])
 
 
 async def test_only_the_newest_claims_evidence_is_asked_for(
@@ -60,24 +85,39 @@ async def test_the_newest_items_of_a_room_are_found_by_its_time_and_not_among_al
     scenario: Any, sent: list[tuple[str, Any]],
 ) -> None:
     await scenario.item("template")
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
-        await conn.execute(sa.text("""
-            INSERT INTO messages SELECT (jsonb_populate_record(NULL::messages,
-                to_jsonb(m) || jsonb_build_object('id', 100000 + n, 'graph_id', 'many-' || n,
-                    'msg_id', 'many-' || n, 'occurred_at', m.occurred_at - n * interval '1 minute'))
-            ).* FROM messages m, generate_series(1, 5000) n WHERE m.graph_id = 'template'"""))
-        await conn.execute(sa.text("ANALYZE messages"))
+    await _many_lines(scenario, "template")
     async with scenario.engine.connect() as conn:
         sent.clear()
         found = await newest_room_items(
             conn, UNIT, (READ.conversation_id, "another-name"), AT - timedelta(days=365), AT, 3)
         assert [key for key, _ in found] == ["template", "many-1", "many-2"]
-        statement, params = sent[0]
-        plan = (await conn.exec_driver_sql(
-            "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement, params)).scalar_one()
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    assert plan[0]["Plan"]["Shared Hit Blocks"] + plan[0]["Plan"]["Shared Read Blocks"] < 150
+    assert await _pages(scenario, *sent[0]) < 150
+
+
+async def test_a_rooms_kind_is_looked_up_and_not_read_from_every_line(
+    scenario: Any, sent: list[tuple[str, Any]],
+) -> None:
+    # The person's direct room holds one old line, the shared one thousands of newer ones; what
+    # a third is has no line to tell, so it is neither and its claim is not shown.
+    direct = str(uuid5(NAMESPACE_DNS, "touch-little.direct"))
+    persons = replace(
+        scenario.persons, index={**scenario.persons.index, ("signal", direct): PERSON})
+    for room, line in ((direct, {"dm": True, "at": AT - timedelta(days=900)}),
+                       (READ.conversation_id, {}), ("no-line-tells", None)):
+        if line is not None:
+            await scenario.item(f"in-{room}", room=room, exposure="external", **line)
+        await scenario.graph.create(CLAIM, claim_values(
+            f"claim-{room}", identities=[PERSON], exposure="external",
+            origin_room=f"signal:{room}"))
+    await _many_lines(scenario, f"in-{READ.conversation_id}")
+    claims = SqlSubjectClaims(
+        scenario.engine, access=IdentityAccess(file_persons=persons, file_policy=scenario.policy))
+    sent.clear()
+    shown = await claims.read(unit=UNIT, viewer=PERSON, viewer_rooms=())
+    assert {claim["id"]: claim["dm_origin"] for claim in shown} == {
+        f"claim-{direct}": True, f"claim-{READ.conversation_id}": False}
+    (statement, params), = [one for one in sent if "room_kinds" in one[0]]
+    assert await _pages(scenario, statement, params) < 150
 
 
 async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
