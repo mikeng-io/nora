@@ -6217,14 +6217,15 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_available",
-    "fingerprint": "a8ef356e3c9ecba040cd",
+    "fingerprint": "009a6f4169b02a18f377",
     "count": 1,
     "tables": "graph_stimulus + graph_stimulus_claim",
     "purpose": "Pending join by unit and occurrence; age/attempt policies. **Cross-unit workflow.** Each mechanical wake caller supplies its current unit, including group discovery.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "04839537c98fe1fe7e60"
+    "replacement_reason": "Tries that an outage of access ended are added to the attempts, so the pause grows; the scope and visibility guards are unchanged.",
+    "replaces": "a8ef356e3c9ecba040cd"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
