@@ -158,6 +158,9 @@ def _threads(
         assert scope.id == room_scope_id("signal", ROOM)
         return tuple(SimpleNamespace(person_id=person) for person in (A, B))
 
+    async def _rosters(scopes: Any) -> dict[Any, tuple[Any, ...]]:
+        return {scope: await _members(scope) for scope in scopes}
+
     async def _same(person: str) -> str:
         return person
 
@@ -169,7 +172,9 @@ def _threads(
 
     return _reads(_Graph(scenario), bindings=_Bindings(), place_ids=told_place_ids(door_places(
         scenario.engine, positions=SimpleNamespace(), named_rooms=_rooms, current_circles=_circles,
-        bindings=SimpleNamespace(members_of=_members, canonical_person=_same, person=_nobody),  # type: ignore[arg-type]
+        bindings=SimpleNamespace(  # type: ignore[arg-type]
+            members_of=_members, rosters_of=_rosters, canonical_person=_same, person=_nobody,
+            standings_of=_Bindings().standings_of),
         member_units=_units, location_unit=lambda _platform, _room: UNIT).reads))
 
 
