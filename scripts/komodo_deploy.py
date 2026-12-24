@@ -43,7 +43,8 @@ ISSUER_SERVICES = ('hydra-provision', 'hydra-migrate', 'hydra')
 PORTAL_EXTENSION = 'x-nora-portal'
 PORTAL_LABEL = 'io.nora.release.portal=true'
 PORTAL_SERVICES = ('public-door', 'portal', 'portal-relay')
-PORTAL_ISSUER = 'portal-issuer'  # the relay to the issuer, there only while one is installed
+PORTAL_ISSUER_EXTENSION = 'x-nora-portal-issuer'  # added while both are installed
+PORTAL_ISSUER = 'portal-issuer'
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -270,11 +271,9 @@ def passkey_settings(origin: str) -> dict[str, str]:
             prefix + 'CONFIG_RP_ID': host, prefix + 'CONFIG_RP_ORIGINS': json.dumps([origin])}
 
 
-def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, ory: bool,
-                   issuer: bool = False) -> dict:
+def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, ory: bool) -> dict:
     """The release's portal services for this host: the door gets the credentials config.toml
-    names for it and, with Ory installed, its network; Kratos learns the portal's origin. With an
-    issuer installed, the door reaches it and the file server passes on its public side."""
+    names for it and, with Ory installed, its network; Kratos learns the portal's origin."""
     door = overlay['services']['public-door']
     # Compose reads literal dollars escaped.
     door['environment'].update(
@@ -282,28 +281,36 @@ def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, o
     if ory:
         door['networks'].append('ory')
         overlay['services']['kratos'] = {'environment': passkey_settings(origin)}
-    if issuer:
-        door['networks'].append('ory-issuer')
-        overlay['services']['portal']['environment'].append(
-            'NORA_ISSUER_ROUTES=/etc/caddy/issuer.caddy')
-    else:
-        overlay['services'].pop(PORTAL_ISSUER, None)
     return overlay
 
 
 def portal_images(overlay: dict, manifest: dict) -> dict[str, str]:
-    """The images to verify: Nora's own for the door, the release's, and the pinned relays."""
-    images = {name: overlay['services'][name]['image']
-              for name in (*PORTAL_SERVICES, PORTAL_ISSUER) if name in overlay['services']}
+    """The three images to verify: Nora's own for the door, the release's, and the pinned relay."""
+    images = {name: overlay['services'][name]['image'] for name in PORTAL_SERVICES}
     released = manifest['artifacts']['portal']['image']
     if (not re.fullmatch(re.escape(REGISTRY) + r'portal@sha256:[0-9a-f]{64}', released)
             or images['portal'] != released
             or images['public-door'] != manifest['services']['nora']
-            or images.get(PORTAL_ISSUER, images['portal-relay']) != images['portal-relay']
             or not re.fullmatch(r'alpine/socat:[0-9.]+@sha256:[0-9a-f]{64}',
                                 images['portal-relay'])):
         raise ValueError('portal images differ from pinned manifest')
     return images
+
+
+def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[str, str],
+                 directory: Path, *, ory: bool, issuer: str | None) -> tuple[dict, list[str]]:
+    """The web app's images and Compose files, with its way to the issuer where one is installed."""
+    overlay = portal_overlay(release[PORTAL_EXTENSION], origin, credentials, ory=ory)
+    images = portal_images(overlay, manifest)
+    options = overlay_file(overlay, 'portal', directory)
+    if issuer is None:
+        return images, options
+    way = release[PORTAL_ISSUER_EXTENSION]
+    relay = way['services'][PORTAL_ISSUER]['image']
+    if relay != images['portal-relay']:
+        raise ValueError('the issuer relay differs from the pinned one')
+    return {**images, PORTAL_ISSUER: relay}, [
+        *options, *overlay_file(way, 'portal-issuer', directory)]
 
 
 def teardown_portal(project: str) -> None:
@@ -464,13 +471,13 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
     if ory:
         prefix = [*prefix, *ory_overlay(prefix, private, issuer)]
-    portal = release_model(prefix, 'portal-release-config').get(PORTAL_EXTENSION) if door else None
+    release = release_model(prefix, 'portal-release-config') if door else {}
+    portal = release.get(PORTAL_EXTENSION)
     if portal:
-        overlay = portal_overlay(portal, door.get('portal_origin', ''),
-                                 public_door_credentials(settings, source(runtime)), ory=ory,
-                                 issuer=issuer is not None)
-        images = {**images, **portal_images(overlay, manifest)}
-        prefix = [*prefix, *overlay_file(overlay, 'portal', private)]
+        added, options = portal_parts(
+            release, manifest, door.get('portal_origin', ''),
+            public_door_credentials(settings, source(runtime)), private, ory=ory, issuer=issuer)
+        images, prefix = {**images, **added}, [*prefix, *options]
     elif door:
         print('PORTAL: this release carries no web app; its services are removed', flush=True)
     # Resolve only in this captured host process; never return this config to Komodo.

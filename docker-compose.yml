@@ -1485,28 +1485,6 @@ x-nora-portal:
       mem_limit: 384m
       logging: *portal-logging
 
-    # Hydra answers its public and its admin side in one container. The file server, which reads
-    # what strangers send, is not to reach the admin side, so this forwards the public port and no
-    # other. The wrapper leaves it out unless the issuer is installed.
-    portal-issuer:
-      image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
-      container_name: nora-portal-issuer
-      labels:  # both, so it goes with whichever of the two is switched off
-        io.nora.release.portal: "true"
-        io.nora.release.issuer: "true"
-      restart: unless-stopped
-      networks: [portal, ory-issuer]
-      command:
-        - TCP-LISTEN:4444,fork,reuseaddr,backlog=64,max-children=100,rcvbuf=65536,sndbuf=65536
-        - TCP:hydra:4444,rcvbuf=65536,sndbuf=65536
-      user: "65532:65532"
-      read_only: true
-      cap_drop: [ALL]
-      security_opt: [no-new-privileges:true]
-      pids_limit: 160
-      mem_limit: 128m
-      logging: *portal-logging
-
   networks:
     # The file server, the relay and the door. Internal gives no way out to the internet;
     # `isolated` (Docker Engine 28+) also takes the host's address off it, so no port of the host
@@ -2182,3 +2160,35 @@ x-nora-issuer:
             enforced_for_public_clients: true
         sqa:
           opt_out: true
+
+# The way from the web app to the issuer, which the wrapper adds while both are installed. A section
+# of its own: an installed wrapper takes each section it knows whole, and an older one knows no issuer.
+x-nora-portal-issuer:
+  services:
+    public-door:
+      networks: [ory-issuer]
+    portal:
+      environment:
+        - NORA_ISSUER_ROUTES=/etc/caddy/issuer.caddy
+
+    # Hydra answers its public and its admin side in one container. The file server, which reads
+    # what strangers send, is not to reach the admin side, so this forwards the public port and no
+    # other.
+    portal-issuer:
+      image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+      container_name: nora-portal-issuer
+      labels:  # both, so it goes with whichever of the two is switched off
+        io.nora.release.portal: "true"
+        io.nora.release.issuer: "true"
+      restart: unless-stopped
+      networks: [portal, ory-issuer]
+      command:
+        - TCP-LISTEN:4444,fork,reuseaddr,backlog=64,max-children=100,rcvbuf=65536,sndbuf=65536
+        - TCP:hydra:4444,rcvbuf=65536,sndbuf=65536
+      user: "65532:65532"
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 160
+      mem_limit: 128m
+      logging: *portal-logging

@@ -18,7 +18,6 @@ import pytest
 import yaml
 
 from scripts.ci_images import image_for_ci
-from scripts.komodo_deploy import PORTAL_ISSUER, portal_overlay
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "deploy/portal/Caddyfile"
@@ -86,9 +85,9 @@ class _Answer(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"body": (first + rest).decode()}).encode())
 
 
-def released() -> dict:
+def released(section: str = "x-nora-portal") -> dict:
     """What a release adds for the web app, as docker-compose.yml describes it."""
-    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())["x-nora-portal"]
+    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())[section]
 
 
 @dataclass
@@ -134,7 +133,7 @@ def portal(tmp_path_factory):
 @contextmanager
 def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
     """The file server beside a stand-in for the door and, with the port of one on this host,
-    beside an issuer too, as the release's wrapper adds the way there."""
+    beside an issuer too, as a release adds the way there."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -144,14 +143,16 @@ def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
     door = Door()
     threading.Thread(target=door.serve_forever, daemon=True).start()
     name = f"nora-portal-test-{uuid.uuid4().hex[:10]}"
-    stack = portal_overlay(released(), "", {}, ory=False, issuer=issuer is not None)
+    stack = released()
+    way = {} if issuer is None else released("x-nora-portal-issuer")["services"]
     del stack["services"]["public-door"]
     server, relay = stack["services"]["portal"], stack["services"]["portal-relay"]
     # The Caddy the image is made from, with other files in it.
     del server["build"]
     caddy = image_for_ci(re.findall(r"^FROM (\S+)$", RECIPE.read_text(), re.M)[-1])
     server.update(image=caddy, container_name=name, environment=[
-        f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}", *server["environment"][1:]],
+        f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}",
+        *way.get("portal", {}).get("environment", [])],
         volumes=[f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro",
                  f"{ISSUER_ROUTES}:/etc/caddy/issuer.caddy:ro"])
     # Only here is the server on `portal-front` too: its door runs on this host, not beside it.
@@ -160,7 +161,8 @@ def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
     relay.update(image=image_for_ci(relay["image"]), container_name=f"{name}-relay",
                  ports=["127.0.0.1::8080"])
     if issuer is not None:  # its stand-in runs on this host too, and not on the release's network
-        stack["services"][PORTAL_ISSUER].update(
+        stack["services"]["portal-issuer"] = way["portal-issuer"]
+        stack["services"]["portal-issuer"].update(
             image=relay["image"], container_name=f"{name}-issuer",
             networks=["portal", "portal-front"], extra_hosts=["hydra:host-gateway"],
             command=["TCP-LISTEN:4444,fork,reuseaddr", f"TCP:hydra:{issuer}"])

@@ -8,7 +8,6 @@ import threading
 
 import pytest
 
-from scripts.komodo_deploy import portal_overlay
 from tests.infra.test_portal_files_server import PAGE, RECIPE, Door, released, serving
 
 
@@ -87,9 +86,10 @@ def test_an_address_of_the_issuers_outside_oauth_is_a_page_of_the_app(portal, pa
 
 
 def test_the_file_server_reaches_the_issuers_public_port_alone():
-    services = released()["services"]
-    relay = services["portal-issuer"]
-    assert services["portal"]["networks"] == ["portal"]
+    way = released("x-nora-portal-issuer")["services"]
+    relay = way["portal-issuer"]
+    assert released()["services"]["portal"]["networks"] == ["portal"]
+    assert set(way["portal"]) == {"environment"}  # it joins no network by this
     assert relay["networks"] == ["portal", "ory-issuer"] and "ports" not in relay
     assert [part.split(",")[0] for part in relay["command"]] == [
         "TCP-LISTEN:4444", "TCP:hydra:4444"]
@@ -97,10 +97,10 @@ def test_the_file_server_reaches_the_issuers_public_port_alone():
     assert int(listen["max-children"]) + 50 < relay["pids_limit"]
 
 
-def test_the_image_carries_the_way_to_the_issuer_where_the_wrapper_names_it():
-    named = portal_overlay(released(), "", {}, ory=True, issuer=True)
-    [route] = [value.partition("=")[2] for value in named["services"]["portal"]["environment"]
-               if value.startswith("NORA_ISSUER_ROUTES=")]
+def test_the_image_carries_the_way_to_the_issuer_where_the_release_names_it():
+    [named] = released("x-nora-portal-issuer")["services"]["portal"]["environment"]
+    name, _, route = named.partition("=")
+    assert name == "NORA_ISSUER_ROUTES"
     folder, _, file = route.rpartition("/")
     [copied] = [line.split()[1:] for line in RECIPE.read_text().splitlines()
                 if line.startswith("COPY deploy/portal/")]
