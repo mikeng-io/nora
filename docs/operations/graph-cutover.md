@@ -208,7 +208,7 @@ SET TimeZone = 'UTC';
 WITH added(tablename, columns) AS (VALUES
   ('presence_event', '{coverage}'), ('intention_verdict', '{coverage}'),
   ('graph_stimulus', '{coverage,platform,event_kind}'),
-  ('graph_stimulus_claim', '{trigger_rule,trigger_room}'),
+  ('graph_stimulus_claim', '{trigger_rule,trigger_room,close_reason}'),
   ('pending_pass_stimulus', '{lost_tools,lost_room,lost_intention}'),
   ('intention', '{date_moves,event}'), ('messages', '{direct_owner}'),
   ('social_perception', '{faces}'), ('managed_operation', '{actor}'),

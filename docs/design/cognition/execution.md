@@ -199,8 +199,12 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - A late pass cannot close over work a later one has claimed.
 - Reaching a round, token or time bound is a failed pass, not a normal end.
   What was admitted stays durable and is safe to meet again on retry.
-- A claimed stimulus that a wake cannot show is given back alone and counted; the
-  wake goes on with the rest.
+- A claimed stimulus that the wake's scope may not read is closed alone with that
+  reason, because no retry would show it; an uncertain roster never decides this.
+  Any other that cannot be shown is given back alone and counted. The wake goes on
+  with the rest.
+- A stimulus that names several records is shown with those the scope may read, and
+  says how many are withheld.
 - Input that repeatedly cannot be processed is parked for the operator, never
   silently consumed. An outage never deletes human input.
 - A failed proactive pass rests longer after each failure, so an outage

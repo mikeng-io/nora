@@ -28,12 +28,18 @@ WAITING_CLOCK_KINDS = ("review_time", "valid_to")
 DEFAULT_RULE = "default"
 
 
+#: Why a claim closed without its stimulus being shown: the wake's room or unit may not read it.
+OUTSIDE_SCOPE = "outside_reading_scope"
+
+
 @dataclass(frozen=True, slots=True)
 class WakeClosed:
     state: Literal["closed"] = "closed"
     observed: tuple[tuple[str, str], ...] = ()
     #: Claimed stimuli the wake could not show: given back and counted, each on its own.
     left_out: tuple[GraphStimulus, ...] = ()
+    #: Claimed stimuli this wake's scope may not read: closed with that reason, never retried.
+    unreadable: tuple[GraphStimulus, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

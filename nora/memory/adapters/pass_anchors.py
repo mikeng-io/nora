@@ -80,6 +80,7 @@ class AnchorRead:
     standing_cut: bool = False  # that read had more rows than it kept
     witness_gone: bool = False  # the row that made it due is gone, not only hidden here
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
+    unreadable: frozenset[str] = frozenset()  # claimed rows this scope may not read
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +97,7 @@ class _Seeds:
     gathering_triggers: tuple[tuple[str, int], ...] = ()
     unshown_witness: str | None = None
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
+    unreadable: frozenset[str] = frozenset()
 
 
 class SqlPassAnchors:
@@ -271,6 +273,7 @@ class SqlPassAnchors:
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
             witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads,
+            unreadable=seeds.unreadable,
         )
 
     async def _removed(self, unit: str, graph_id: str, time: GraphReadTime) -> bool:
@@ -444,7 +447,25 @@ class _AnchorQueries:
             ),
             gathering_triggers=triggers,
             stimulus_heads=stimulus_heads,
+            unreadable=await self._unreadable(claimed_order, visible, stimulus_heads),
         )
+
+    async def _unreadable(
+        self, claimed: tuple[str, ...], visible: Mapping[str, GraphRow], heads: Mapping[str, str],
+    ) -> frozenset[str]:
+        """The claimed rows this scope may not read, never one only withheld for now."""
+        audience = self._read._audience
+        live = audience.reading.live if audience is not None else None
+        if live is not None and (not live.available or live.degraded):
+            return frozenset()  # an uncertain roster refuses rows it may allow later
+        unopened = tuple(key for key in claimed if key not in visible)
+        admitted = {row.graph_id for row in await _structure(self._read, unopened)
+                    if not _gone(row)}
+        return frozenset((
+            *(key for key in unopened if key not in admitted),
+            *(key for key in claimed if key in visible and key not in heads
+              and visible[key].state in ("superseded", "merged")),  # its head was refused
+        ))
 
     async def _open_wake_refs(
         self, claimed: tuple[str, ...], secondary: tuple[str, ...],

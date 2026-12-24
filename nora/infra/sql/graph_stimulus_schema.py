@@ -56,6 +56,8 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
         # The source rule that started the claim's wake, and the direct room it spends in.
         sa.Column("trigger_rule", sa.Text),
         sa.Column("trigger_room", sa.Text),
+        # Why it closed without being shown; NULL for every other claim.
+        sa.Column("close_reason", sa.Text),
         sa.PrimaryKeyConstraint(*key, "claimant", name="pk_graph_stimulus_claim"),
         sa.ForeignKeyConstraint(key, tuple(f"graph_stimulus.{name}" for name in key),
                                 name="fk_graph_stimulus_claim_stimulus"),
@@ -63,6 +65,8 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
                            name="ck_graph_stimulus_claim_state"),
         sa.CheckConstraint("(state = 'claimed') = (settled IS NULL)",
                            name="ck_graph_stimulus_claim_settled"),
+        sa.CheckConstraint("close_reason IS NULL OR state = 'closed'",
+                           name="ck_graph_stimulus_claim_close_reason"),
         sa.Index("idx_graph_stimulus_claim_trigger", "unit", "trigger_rule", "settled",
                  postgresql_where=sa.text("trigger_rule IS NOT NULL AND state = 'closed'")),
     )

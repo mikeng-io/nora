@@ -25,6 +25,7 @@ from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
+    OUTSIDE_SCOPE,
     RuleTriggers,
     WakeClaim,
     WakeGroup,
@@ -447,6 +448,14 @@ class SqlWakeClaims:
                 ).values(state=state, attempts=attempts, settled=now).returning(C.state))
                 return sum(value == "parked" for value in updated)
 
+            keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
+            if outcome.unreadable:
+                # No rule: a wake that showed nothing spends none of its rule's cap.
+                await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                    C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
+                    C.state == "claimed", keys.in_([_key(s) for s in outcome.unreadable]),
+                ).values(state="closed", settled=now, close_reason=OUTSIDE_SCOPE,
+                         trigger_rule=None, trigger_room=None))
             unanswered = await _unanswered_deed_claims(conn, claim.group.unit, claim.pass_id)
             back = unanswered | {_key(stimulus) for stimulus in outcome.left_out}
             if not back:
@@ -456,7 +465,6 @@ class SqlWakeClaims:
                 ).values(state="closed", settled=now))
                 return 0
 
-            keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                 C.state == "claimed", keys.not_in(sorted(back)),
