@@ -52,11 +52,12 @@ def _message_budget_key(tool_input: Mapping[str, Any]) -> str:
 
 
 #: What a tool's own answer says when the call did nothing.
-_FAILED = frozenset({"refused", "bad_arguments", "unavailable", "failed", "error"})
+_FAILED = frozenset(
+    {"refused", "bad_arguments", "unavailable", "failed", "error", "nothing_found"})
 
 _FAILED_TWICE = (
-    "This same call has now failed twice in the same way. Change it, or say what you could not "
-    "do. Sent once more as it is, it ends your turn."
+    "This same call has now given you nothing twice, in the same way. Change it, or say what you "
+    "could not do or find."
 )
 
 
@@ -203,8 +204,9 @@ class ReplyGuard(HookProvider):
         terminal: Collection[str], deliverer=None, metrics: Metrics,
         forced_first_tool: str | None = None,
         param_names: Mapping[str, frozenset[str]] | None = None, here: str | None = None,
+        gives_up: bool = False,
     ) -> None:
-        self._here = here
+        self._here, self._gives_up = here, gives_up
         # Each failed call with its answer: how often it came, and after which model call last.
         self._failures: dict[str, tuple[int, int]] = {}
         self._stuck = False
@@ -491,19 +493,21 @@ class ReplyGuard(HookProvider):
         self._stuck = False
 
     def _count_failure(self, event: Any, name: str, tool_input: Any) -> None:
-        """Say so when a call has failed twice the same way; the third time the turn ends."""
+        """Say so when a call has failed twice alike; the third time an answering turn ends."""
         result = getattr(event, "result", None)
         failure = _failure(result)
         if result is None or failure is None:
             return
-        key = json.dumps([name, tool_input, failure], sort_keys=True, default=str)
+        # Other words do not make it another send: only where it goes does.
+        said = tool_input.get("room") if name == "message_send" else tool_input
+        key = json.dumps([name, said, failure], sort_keys=True, default=str)
         times, after = self._failures.get(key, (0, 0))
         if times and after == self._model_calls:
             return                           # side by side: no answer was seen in between
         self._failures[key] = (times + 1, self._model_calls)
         if times == 1:
             event.result = {**result, "content": [*result["content"], {"text": _FAILED_TWICE}]}
-        self._stuck |= times >= 2
+        self._stuck |= self._gives_up and times >= 2
 
     def _after_tool(self, event) -> None:
         """Release on every exit, then charge only calls that actually ran."""

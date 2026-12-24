@@ -15,9 +15,7 @@ from nora.agent.links import LinkCarry
 from nora.agent.outbound import OutboundComposer
 from nora.agent.reasoning_strip import ReasoningStripWatch
 from nora.doctrine.loader import Doctrine
-from nora.domain.identity import room_handle
 from nora.domain.models import ConversationTarget
-from nora.domain.rollup import room_key
 from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.engagement.deliver")
@@ -61,6 +59,7 @@ def build(
     param_names: Mapping[str, frozenset[str]] | None = None,
     intent: str | None = None,
     content_checks: bool = True,
+    here: str | None = None,
 ) -> DeliveryHandle:
     """Require audience so heartbeat failures cannot count against tags. Require an explicit
     composer choice because an accidental omission would silently disable decoration. None opts
@@ -89,7 +88,9 @@ def build(
         conversation_id=conversation_id, budgets=budgets, terminal=terminal,
         deliverer=deliverer, metrics=metrics, forced_first_tool=forced_first_tool,
         param_names=param_names,
-        here=room_handle(room_key(target.platform, target.conversation_id)),
+        here=here,
+        # Only a turn that answers someone delivers the draft that ends it early.
+        gives_up=audience == "tag",
     )
     tool_call_log = ToolCallLog(
         conversation_id=conversation_id, conversation_type=target.conversation_type,

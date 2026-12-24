@@ -98,6 +98,11 @@ def _context_header(header: str = TAG_HEADER) -> str:
     return assemble((block,), sep="")
 
 
+def shown_room(ctx: TagContext) -> str:
+    """The id the prompt shows for the room she is in, whichever of its ids a message came by."""
+    return room_handle(_room_key(ctx))
+
+
 def _room_key(ctx: TagContext) -> str:
     if ctx.presence:
         for room in ctx.presence.directory:
@@ -204,7 +209,7 @@ def _transcript_block(
     if ctx.source_reads_failed:
         rows = "\n".join(filter(None, (rows, '<source_reads status="unavailable"/>')))
     legend = transcript_legend(ctx.transcript, window=True)
-    room = room_handle(_room_key(ctx))
+    room = shown_room(ctx)
     return _block(
         "transcript",
         attrs=(("legend", legend), ("window", str(len(ctx.transcript))),
@@ -303,7 +308,7 @@ def _tag_block(ctx: TagContext, now: datetime, quote: str = "") -> ContextBlock:
     # direct call; the occasion header says why the turn opened.
     attrs: tuple[tuple[str, str], ...] = (
         ("sender_id", tagger.person_id if tagger else sender_handle(ctx.message.sender_id)),
-        ("room_id", room_handle(_room_key(ctx))), ("at", event_time(ctx.message.timestamp, now)),
+        ("room_id", shown_room(ctx)), ("at", event_time(ctx.message.timestamp, now)),
     )
     if ctx.message.quote:
         parent = (_by_ts(ctx.transcript).get(ctx.message.quote.quoted_ts)

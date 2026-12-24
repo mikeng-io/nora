@@ -55,6 +55,8 @@ def _send_status(
         return UNAVAILABLE
     if getattr(deliverer, "last_outcome", None) == STOPPED:
         return HELD  # Withheld on a person's word: nothing failed, and nothing is tried again.
+    if getattr(deliverer, "last_outcome", None) == "send_uncertain":
+        return HELD  # It may have arrived, so a second one could stand beside it.
     return HELD if deliverer.held_count > held_before else REFUSED
 
 
