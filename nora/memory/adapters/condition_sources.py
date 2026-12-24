@@ -45,9 +45,8 @@ _CURRENT_BUILD = sa.select(ROLLUP_BUILD.c.id).where(
 
 
 class ConditionSources:
-    def __init__(self, conn: AsyncConnection, *, lock: bool = True) -> None:
+    def __init__(self, conn: AsyncConnection) -> None:
         self._conn = conn
-        self._lock = lock  # A read-only snapshot cannot lock the rows it reads.
 
     async def resolve(self, intention: RowData, condition: ConditionValue) -> set[Source]:
         if isinstance(condition, IdentityEvent):
@@ -93,9 +92,7 @@ class ConditionSources:
             )
             if "build_id" in c:
                 stmt = stmt.where(c.build_id == _CURRENT_BUILD, ~aggregate_unavailable(table))
-            result = await self._conn.execute(
-                stmt.with_for_update(read=True) if self._lock else stmt,
-            )
+            result = await self._conn.execute(stmt.with_for_update(read=True))
             row = result.mappings().one_or_none()
             if row is not None:
                 return table, dict(row)

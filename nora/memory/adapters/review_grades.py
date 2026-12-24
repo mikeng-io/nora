@@ -100,11 +100,10 @@ async def _lesson_evidence(
 
 
 async def _healthy_evidence(
-    conn: AsyncConnection, target: RowData, citations: Iterable[str], *, lock: bool = True,
+    conn: AsyncConnection, target: RowData, citations: Iterable[str],
 ) -> bool:
-    """Whether a citation is a computed record dated after the window, its source healthy then."""
     unit, end = target["unit"], target["window_end"]
-    resolver = ConditionSources(conn, lock=lock)
+    resolver = ConditionSources(conn)
     for citation in citations:
         entry = await resolver.aggregate(unit, citation)
         if entry is None:
