@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 RECHECK_UNAVAILABLE = "recheck_unavailable"
-#: The item that made the intention due was withdrawn, or this room may no longer be shown it.
+#: The item that made the intention due was withdrawn or forgotten.
 WITNESS_GONE = "witness_gone"
 
 

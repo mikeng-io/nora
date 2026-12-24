@@ -55,7 +55,9 @@ To tell "quiet" from "broken":
    distinguish a backlog from a completed turn. A rise in
    `nora_proactive_stimulus_parked_total` reports occurrences parked at
    their tenth failed pass, about nine hours after they were due. Until then a
-   failed one rests twice as long after each try and is not a backlog.
+   failed one rests twice as long after each try and is not a backlog. One held
+   back by who is in the room is no failure: it is looked at every five minutes
+   and never parked, and the `pass_id` of its claim begins with `held:`.
 
    ```bash
    curl -s http://127.0.0.1:9100/metrics \

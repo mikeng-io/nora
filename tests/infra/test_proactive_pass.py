@@ -109,11 +109,12 @@ def setup(
         runner.settlement_waits = getattr(runner, "settlement_waits", 0) + 1
         return await awaitable
 
+    clock = now if callable(now) else lambda: now
     rooms = tuple(replace(room, proactive=proactive) for room in scenario.policy.rooms())
     policy = Policy(rooms, _by_id={(room.platform, address): room
                                   for room in rooms for address in room.ids})
     scenario = replace(scenario, policy=policy)
-    services, act_store = wiring(scenario, clock=lambda: now)
+    services, act_store = wiring(scenario, clock=clock)
     acts = ActEnvelope(act_store)
     scope = RegistrationScope(scenario.policy, scenario.persons)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
@@ -141,10 +142,10 @@ def setup(
     )
     assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
     turn = ProactiveFire(room, agent, assembler, claims, acts,
-                         wire.delivery_arbitration(scenario.engine, policy), lambda: now)
+                         wire.delivery_arbitration(scenario.engine, policy), clock)
     landing = ProactiveLanding(scenario.policy, access, {sender.platform})
     shared_slots = slots() if room_slots is None else room_slots
-    poller = ProactivePoller(claims, shared_slots, landing, turn, lambda: now,
+    poller = ProactivePoller(claims, shared_slots, landing, turn, clock,
                              tick_seconds=1, timeout_seconds=4)
     return poller, sender, services
 

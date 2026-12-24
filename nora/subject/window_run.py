@@ -132,7 +132,7 @@ async def _proactive_state(
             ),
         )
         # A held child waits for its wake, so the poller would never take it up. The time is past
-        # `until` when all that is left rests after a failure.
+        # `until` when all that is left rests.
         held = await memory.wire.held_intentions(conn, unit)
         next_due = min((at for graph_id, at in due if (unit, graph_id) not in held), default=None)
     return in_flight, parked, next_due
@@ -467,7 +467,7 @@ async def run_window(
                 if review_step is not None and review_step[1] == "review_stranded":
                     raise EvidenceError("window ended with failed scheduled review")
                 if proactive_due is not None:
-                    raise EvidenceError("window ended with a failed due reminder")
+                    raise EvidenceError("window ended with an unsettled due reminder")
                 unclaimed_context = step.unclaimed_context
                 break
     except TimeoutError:

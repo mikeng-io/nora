@@ -73,6 +73,9 @@ class DeliveryRecheck(Protocol):
 
 class _PassView(Protocol):
     @property
+    def status(self) -> str: ...
+
+    @property
     def intention_visible(self) -> bool: ...
 
     @property
@@ -197,6 +200,7 @@ class ProactiveFire:
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")
+                held = False
                 lost = [0]  # tool records lost whose marker the pass could not store
                 try:
                     async with agent.timeout(agent.timeout_seconds):
@@ -205,7 +209,9 @@ class ProactiveFire:
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
-                        await self._turn(claim, ctx, authority, doctrine, adapter, identity, lost)
+                        held = await self._turn(
+                            claim, ctx, authority, doctrine, adapter, identity, lost,
+                        )
                 except TimeoutError:
                     await self._acts.record_failure(authority, "timeout")
                     raise
@@ -213,11 +219,11 @@ class ProactiveFire:
                     unmarked = await self._mark_lost(authority, lost[0])
                     settled = await agent.wait_for(
                         self._claims.settle(
-                            claim, self._clock(), lost=unmarked, room=authority.room,
+                            claim, self._clock(), lost=unmarked, room=authority.room, held=held,
                         ),
                         timeout=agent.timeout_seconds,
                     )
-                    annotate(**{"nora.outcome": settled or "unavailable"})
+                    annotate(**{"nora.outcome": "held" if held else settled or "unavailable"})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
@@ -286,7 +292,8 @@ class ProactiveFire:
         self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
         doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
         lost: list[int],
-    ) -> None:
+    ) -> bool:
+        """Run the turn. True when it was held back: this room may not be shown it now."""
         agent, room = self._agent, self._room
         registry, message = agent.registry, ctx.message
         target = message.target()
@@ -360,11 +367,13 @@ class ProactiveFire:
                     ), floor, scope, now,
                 )
                 if not assembled.intention_visible:
-                    if assembled.witness_gone and live.available and not live.degraded:
-                        # Settled: a later item makes it due again. An unread room proves nothing.
+                    if assembled.witness_gone:  # A later item makes it due again.
                         await self._acts.record_silence(authority, reason=WITNESS_GONE)
-                        return
-                    raise LookupError("Due intention or trigger is unavailable in this scope")
+                        return False
+                    if assembled.status == "unavailable":
+                        raise LookupError("Due intention or trigger could not be read")
+                    log.info("Proactive occurrence held back: its room may not be shown it now")
+                    return True
                 seed_pass_shown(assembled.shown)
                 prompt = assembled.render()
                 ok, _, reason, _, trace = await invoke.run(
@@ -386,6 +395,7 @@ class ProactiveFire:
                     )
                     if not handle.deliverer.called:
                         agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+                return False
             finally:
                 lost[0] = await record_pass_lost_tools()
 

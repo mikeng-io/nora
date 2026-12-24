@@ -35,6 +35,9 @@ _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "proactive")
 #: further failure: tries at 0, 1, 3, 7 ... 511 minutes, so an outage of a night loses nothing.
 _FIRST_REST = timedelta(minutes=1)
 _ATTEMPT_LIMIT = 10
+#: A pass held back before it could speak, as while a stranger is in the room, waits and is no
+#: failure. Its claim says so in front of the pass id, so every process gives it the same rest.
+_HELD, _HELD_REST = "held:", timedelta(minutes=5)
 
 
 def _silence(unit: sa.ColumnElement, pass_id: sa.ColumnElement, reason: sa.ColumnElement):
@@ -80,8 +83,12 @@ def free_at() -> sa.ColumnElement[datetime]:
     """When an occurrence may be tried. A restart counts no failure, so alone it asks no rest."""
     rest = sa.literal(_FIRST_REST).op("*", return_type=sa.Interval())(
         sa.func.power(2, C.attempts - 1))
-    return sa.case((sa.and_(C.state == "released", C.attempts > 0), C.settled + rest),
-                   else_=S.eligible_at)
+    released = C.state == "released"
+    return sa.case(
+        (sa.and_(released, C.pass_id.startswith(_HELD)), C.settled + _HELD_REST),
+        (sa.and_(released, C.attempts > 0), C.settled + rest),
+        else_=S.eligible_at,
+    )
 
 
 def _available(now: datetime) -> sa.Select:
@@ -101,7 +108,7 @@ class SqlProactiveClaims:
                 await _settle_claims(conn, now, sa.tuple_(C.unit, C.pass_id).in_(expired))
 
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]:
-        """What may be tried now. An occurrence that failed is left out while it rests."""
+        """What may be tried now. One that failed or was held back is left out while it rests."""
         async with self._engine.connect() as conn:
             rows = await conn.execute(_available(now).order_by(
                 S.eligible_at, S.unit, S.graph_id, S.occurrence,
@@ -153,11 +160,14 @@ class SqlProactiveClaims:
 
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
+        held: bool = False,
     ) -> str | None:
+        """Settle a pass that ended; `held` when it decided before it began that it may not
+        speak now."""
         unmarked = LostRecords(lost, room, claim.due.intention) if lost else None
         async with self._engine.begin() as conn:
             results = await _settle_claims(
-                conn, now, *_claim_key(claim), count=True, lost=unmarked,
+                conn, now, *_claim_key(claim), count=not held, held=held, lost=unmarked,
             )
             return results[0][2] if results else None
 
@@ -172,7 +182,7 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count: bool = False, lost: LostRecords | None = None,
+    count: bool = False, held: bool = False, lost: LostRecords | None = None,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
     attempts = C.attempts + sa.case((~recorded, 1), else_=0) if count else C.attempts
@@ -181,6 +191,7 @@ async def _settle_claims(
                       else_="released"),
         attempts=attempts,
         settled=now,
+        pass_id=_HELD + C.pass_id if held else C.pass_id,
     ).returning(C.unit, C.pass_id, C.state))
     results = [(unit, pass_id, state) for unit, pass_id, state in updated]
     for unit, pass_id, _ in results:

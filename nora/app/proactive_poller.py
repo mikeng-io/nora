@@ -26,6 +26,7 @@ class ClaimStore(Protocol):
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None: ...
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
+        held: bool = False,
     ) -> str | None: ...
 
 
@@ -116,7 +117,7 @@ class ProactivePoller:
         await self.poll(unit=unit)
 
     async def poll(self, *, intention: str | None = None, unit: str | None = None) -> None:
-        """Fire what is due. The store leaves out what rests after a failure."""
+        """Fire what is due. The store leaves out what rests."""
         now = self._clock()
         await self._store.recover(now, self._bound)
         waiting = await self._store.due_intentions(now)
