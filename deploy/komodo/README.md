@@ -312,6 +312,30 @@ validate a candidate first, request the scoped file reload above, and run the
 native Stack deployment under the same lock. A host config edit does not create
 a new release.
 
+## Updating Periphery
+
+Releases never recreate Periphery. A new base in `Periphery.Dockerfile` reaches
+the host only when the operator rebuilds the local image and recreates that one
+service.
+
+For 2.4.0, from 2.3.x:
+
+1. Confirm that Periphery's config does not rely on `passkey` or `passkeys`:
+   2.4.0 ignores them and knows Core by `core_public_keys`. A `keys/core.pub`
+   file, if used, must not be empty.
+2. Back up the Periphery keys volume and keep using it. 2.4.0 adds a key to
+   `periphery.key` at first start, so going back means restoring that backup.
+3. Build `Periphery.Dockerfile` as `nora-komodo-periphery:2.4.0-python`, select
+   it in the private Compose config and recreate Periphery only.
+4. Read back that the server is `Ok` at 2.4.0 and run the release Procedure once.
+
+Core may stay at 2.3.4; on a disposable install that pair deployed a Git-backed
+Stack through a command wrapper as the 2.3.4 pair did. Until Core is 2.4,
+Periphery logs that the connection is protected by TLS alone, and Komodo advises
+updating Core first. A Core update is its own step, with a database backup taken
+before it ([2.4.0 notes](https://docs.mogh.tech/komodo/docs/releases/v2.4.0)).
+The 2.4.0 base carries Compose 5.8.1 (2.3.4 carried 5.6.1).
+
 ## Failure and recovery
 
 A failed build/pull/config check leaves the running services untouched. A failed
