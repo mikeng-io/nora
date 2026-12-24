@@ -11,6 +11,8 @@ import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
 import { useRoomName } from "../shell/rooms";
 import { age, calendarDay, clock, hourMinute } from "../time";
+import type { Noted } from "./called";
+import { Note } from "./Note";
 
 export type Seen = {
   id: string;
@@ -21,6 +23,8 @@ export type Seen = {
   text: string | null;
   at: string | null;
   room?: Schemas["RoomRef"] | null;
+  /** The note behind a sentence of hers that is called by its name. */
+  note?: Noted;
   guess?: boolean; gone?: boolean; disputed?: boolean;
   /** What stands below a sentence in place of when it was. */
   below?: string;
@@ -88,6 +92,7 @@ function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | u
       {open ? <button className="bub" onClick={() => open(s.id)}><span className="cutoff">{words}</span></button>
         : s.as === "told" ? <p className="bub">{words}</p> : <Long>{words}</Long>}
       {(below || tags) && <p className="small soft">{tags}{below && <span>{below}</span>}</p>}
+      {!open && s.note && s.text && <Note note={s.note} name={s.text} folded />}
     </div>
   );
 }

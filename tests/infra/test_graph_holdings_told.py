@@ -3,16 +3,13 @@ through the public door, in the threads world."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import replace
 from typing import Any
 
 import sqlalchemy as sa
 
 from nora.infra.sql.schema import ROLLUP_BUILD
 from nora.memory.app.holdings import HoldingReads
-from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge, make_door
+from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import media, message, row, touch
@@ -108,46 +105,18 @@ async def test_a_message_that_is_only_a_picture_is_that_picture(door, scenario):
         "aggregate:talk": ("aggregate:talk", "a picture: item:picture")}
 
 
-class _Titled:
-    """The member engine, with a title on some claims as their column holds it."""
-
-    def __init__(self, engine: Any, titles: dict[str, str]) -> None:
-        self.engine, self.titles = engine, titles
-
-    @asynccontextmanager
-    async def open_member(self, *args: Any) -> AsyncIterator[Any]:
-        titles = self.titles
-
-        class _Read:
-            def __getattr__(self, name: str) -> Any:
-                return getattr(read, name)
-
-            async def open_rows(self, ids: tuple[str, ...], **kind: Any) -> Any:
-                found = await read.open_rows(ids, **kind)
-                return replace(found, values=tuple(
-                    replace(one, image={**(one.image or {}), "title": titles[one.graph_id]})
-                    if one.graph_id in titles else one for one in found.values))
-
-        async with self.engine.open_member(*args) as read:
-            yield _Read()
-
-
-async def test_a_conversation_is_called_by_the_newest_live_note_its_reader_may_see(
-    scenario, aiohttp_client,
-):
-    titles = {"claim:older": "An older name", "claim:newer": "A dinner on Friday",
-              "claim:elsewhere": "Of another room", "claim:replaced": "No longer held"}
-    door = await make_door(scenario, aiohttp_client,
-                           engine=lambda engine: _Titled(engine, titles))
+async def test_a_conversation_is_called_by_the_newest_live_note_its_reader_may_see(door, scenario):
     await message(scenario, "item:one", "friday then?", at=ago(minutes=9))
     await message(scenario, "item:two", "friday it is", at=ago(minutes=8))
     key = await talk(scenario, "aggregate:talk", "item:one", "item:two")
     assert (await door.payload(f"/{key}"))["title"] is None
-    await claim(scenario, "claim:older", at=ago(minutes=4))
-    await claim(scenario, "claim:newer", at=ago(minutes=3))
+    await claim(scenario, "claim:older", title="An older name", at=ago(minutes=4))
+    await claim(scenario, "claim:newer", title="A dinner on Friday", at=ago(minutes=3))
     await claim(scenario, "claim:untitled", at=ago(minutes=2))
-    await claim(scenario, "claim:elsewhere", room=OTHER_ROOM, at=ago(minutes=1))
-    await claim(scenario, "claim:replaced", state="superseded", at=ago(seconds=30))
+    await claim(scenario, "claim:elsewhere", title="Of another room", room=OTHER_ROOM,
+                at=ago(minutes=1))
+    await claim(scenario, "claim:replaced", title="No longer held", state="superseded",
+                at=ago(seconds=30))
     for note, kind in (("claim:older", "cites"), ("claim:newer", "rests_on"),
                        ("claim:untitled", "cites"), ("claim:elsewhere", "cites"),
                        ("claim:replaced", "cites")):

@@ -31,8 +31,10 @@ from nora.memory.app.api_reads import (
 )
 from nora.memory.app.member_reads import (
     NORA,
+    ClaimNames,
     MemberAccess,
     MemberGraph,
+    claim_names,
     ending,
     named_people,
     owed_to,
@@ -113,12 +115,12 @@ class ShownHolding:
     lines: tuple[ShownLine, ...]
     words: Words = "not_sent"
     text: str | None = None
+    #: A claim's parts, given wherever its words are; of a conversation the title of a note on it.
+    names: ClaimNames = field(default_factory=ClaimNames)
     thread: str | None = None
     unit: str | None = None
     #: Whom an intention is owed to: a person's id or `nora`.
     owed_to: str | None = None
-    #: What a conversation was about: the title of the newest live claim that rests on it.
-    title: str | None = None
     #: The message a reaction, an edit, a pin or a count is of, where the viewer may see it.
     of: str | None = None
     #: Which change or object it is, or how a reaction or a count reads.
@@ -281,7 +283,7 @@ class HoldingReads:
                 raise NotVisible
             found = await self._found(read, opened, 1, words=True)
             # Only a claim or an intention anchors a thread.
-            thread = (await thread_of(read, rows[0])
+            thread = (await thread_of(read, rows[0], self._guard.read_clock())
                       if rows[0].kind in ("claim", "intention") else None)
             return replace(found, threads={rows[0].graph_id: thread})
 
@@ -406,9 +408,9 @@ class HoldingReads:
             ended_at=sent.ended_at, ending=ending(row),
             lines=tuple(ShownLine(edge.type, edge.target)
                         for edge in found.lines.get(row.graph_id, ())),
-            words=said, text=text, thread=found.threads.get(row.graph_id),
+            words=said, text=text, names=self._names(row, text, found),
+            thread=found.threads.get(row.graph_id),
             owed_to=owed_to(row, people), what=what_of(row),
-            title=self._title(row, found),
             of=about.graph_id if about and row.source != "graph_exchange" else None,
             emoji=self._guard.safe_text(emoji_display(emoji)) if words and isinstance(
                 emoji, str) and row.graph_id not in found.direct else None,
@@ -416,13 +418,12 @@ class HoldingReads:
             reactions=_number(counted.get("reactions")),
         )
 
-    def _title(self, row: GraphRow, found: _Found) -> str | None:
-        for note in found.notes.get(row.graph_id, ()):
-            title = (note.image or {}).get("title")
-            if isinstance(title, str) and title.strip() and (
-                    safe := self._guard.safe_text(title)):
-                return safe
-        return None
+    def _names(self, row: GraphRow, text: str | None, found: _Found) -> ClaimNames:
+        """What a claim is called; and a conversation by the newest of its notes that is."""
+        notes = found.notes.get(row.graph_id, ())
+        titles = (claim_names(note, "", self._guard.safe_text).title for note in notes)
+        return claim_names(row, text, self._guard.safe_text) if row.kind == "claim" else (
+            ClaimNames(title=next(filter(None, titles), None)))
 
     def _words(self, row: GraphRow, found: _Found) -> tuple[str | None, Words]:
         """Her sentence, or what was said, by the row or the message it is about."""

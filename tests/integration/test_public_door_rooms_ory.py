@@ -272,14 +272,14 @@ async def test_a_renamed_a_removed_and_a_newly_allowed_channel_are_taken_up(
         assert await rooms_and_titles() == (["#hall", "Family"], ["Hall plans", "Plans"])
 
         nora.name(HALL, "great hall")
-        assert await rooms_and_titles() == (["Family", "great hall"], ["Hall plans", "Plans"])
+        assert await rooms_and_titles() == (["#great hall", "Family"], ["Hall plans", "Plans"])
 
         await nora.change(world.person, VAULT, allow=True)
         assert await rooms_and_titles() == (
-            ["Family", "great hall", "vault"], ["Hall plans", "Plans", "Vault plans"])
+            ["#great hall", "#vault", "Family"], ["Hall plans", "Plans", "Vault plans"])
 
         await nora.change(world.person, VAULT, allow=False)
-        assert await rooms_and_titles() == (["Family", "great hall"], ["Hall plans", "Plans"])
+        assert await rooms_and_titles() == (["#great hall", "Family"], ["Hall plans", "Plans"])
 
         nora.remove(HALL)
         assert await rooms_and_titles() == (["Family"], ["Plans"])
@@ -336,7 +336,7 @@ async def test_a_running_door_reads_the_rooms_at_boot_and_again_by_itself(
     async with running_nora(cfg, clean_pg_url) as nora:
         await nora.look()
         async with started(cfg) as booted:
-            assert labels(booted) == ["#hall", "#vault", "Family"]
+            assert labels(booted) == ["Family", "hall", "vault"]
 
         process = PublicDoorProcess(cfg, reload_seconds=0.05)
         running = asyncio.ensure_future(process.run())

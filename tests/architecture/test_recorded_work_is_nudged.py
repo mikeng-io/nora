@@ -44,6 +44,7 @@ NO_NUDGE = {
     "memory/adapters/memory_intake.py:_forget_in": "hides the claim, so nothing falls due",
     "memory/adapters/memory_intake.py:_dispute_in":
         "hides the claim; what rests on it is weighed again, and that stimulus sends the nudge",
+    "memory/adapters/reviser.py:fill": "fills a claim's missing parts; nothing falls due",
     "memory/adapters/wake_claims.py:_insert_claim": "takes the work",
     "memory/adapters/wake_claims.py:settle": "the poller asks again once it has freed the unit",
     "memory/adapters/wake_claims.py:recover": "the same look claims what it frees",

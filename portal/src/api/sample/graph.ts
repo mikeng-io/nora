@@ -52,7 +52,7 @@ function tell(now: Date): HoldingWhole[] {
     const words = row.kind === "item" && !row.room ? "direct_room" : row.text ? "sent" : "none";
     const made: HoldingWhole = {
       id: row.id ?? `row-${(seq++).toString(36)}`, by: null, people: Object.values(people).filter((p) => p.id === row.by), room: null, reasoning: null, confidence: null, state: null,
-      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, of: null, what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
+      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
     };
     rows.push(made);
     return made;
@@ -178,7 +178,7 @@ function tell(now: Date): HoldingWhole[] {
     // What was said stays; what she made of it is gone at once when the one it is about says it is wrong.
     if (sampleState.hidden.has(c.id)) continue;
     mine.set(c.id, add({
-      id: c.id, kind: "claim", form: c.part, text: c.text ?? null, people: [you], room, reasoning: c.reasoning ?? null, confidence: c.part === "guess" ? "low" : c.reasoning === "told" ? "high" : "medium",
+      id: c.id, kind: "claim", form: c.part, text: c.text ?? null, title: c.title ?? null, summary: c.summary ?? null, attribute: c.attribute ?? null, value: c.value ?? null, people: [you], room, reasoning: c.reasoning ?? null, confidence: c.part === "guess" ? "low" : c.reasoning === "told" ? "high" : "medium",
       state: c.state === "disputed" ? "disputed" : "current", lines: line("cites", ...from),
     }, Date.parse(c.asserted_at)));
   }
@@ -217,7 +217,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const more = BEFORE[th.id];
     const ago = (hours: number) => now.getTime() - hours * HOUR;
     const said = (more?.said ?? []).map(([by, h, text]) => add({ kind: "item", form: "message", text, by: by.id, room }, ago(h)));
-    const told = th.rests_on.filter((r) => r.by).map((r) => add({ kind: "item", form: "message", text: room ? r.text!.replace(/^“|”$/g, "") : null, by: r.by!.id, room }, Date.parse(r.at!)));
+    const told = th.rests_on.filter((r) => r.by).map((r) => add({ kind: "item", form: r.form ?? "message", text: room ? r.text! : null, by: r.by!.id, room }, Date.parse(r.at!)));
     const read = more?.looked && add({ kind: "item", form: "page", by: nora.id, room, text: "openstreetmap.org/search" }, ago(more.looked));
     // Nothing rests on what was only said after it.
     const words = [...said, ...told].sort((a, b) => a.at!.localeCompare(b.at!));
@@ -226,7 +226,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const beliefs = th.rests_on.filter((r) => !r.by).map((r) => {
       const guess = r.reasoning === "abduced";
       return add({
-        kind: "claim", form: guess ? "guess" : "fact", text: r.text ?? null, ...own, reasoning: guess ? "abduced" : "told", confidence: guess ? "low" : "high", state: "current",
+        kind: "claim", form: guess ? "guess" : "fact", text: r.text ?? null, title: r.title ?? null, summary: r.summary ?? null, ...own, reasoning: guess ? "abduced" : "told", confidence: guess ? "low" : "high", state: "current",
         lines: line("cites", (guess ? counted : read) || undefined, by(Date.parse(r.at!)).at(-1)),
       }, Date.parse(r.at!));
     });
@@ -235,7 +235,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const since = Math.max(Date.parse(th.asserted_at ?? th.changed_at), ...from) + 60_000;
     const means = th.kind === "intention";
     const anchor = add({
-      id: th.anchor, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, ...own,
+      id: th.anchor, kind: means ? "intention" : "claim", form: means ? "achieve" : "situation", text: th.text ?? null, title: th.title ?? null, summary: th.summary ?? null, ...own,
       reasoning: means ? null : "told", confidence: means ? null : "high",
       state: !means ? "current" : th.state === "open" ? "open" : "ended", due_at: th.next_delivery_at ?? null, ended_at: th.ended_at ?? null, ending: th.ending ?? null, thread: th.id,
       lines: means ? [...line("rests_on", ...beliefs, counted || undefined, ...told), ...line("draws_on", more?.draws ? mine.get(more.draws) : undefined)] : line("cites", ...by(since), counted || undefined, read || undefined),
@@ -266,7 +266,7 @@ export function holdings({ unit, cursor, limit, ...asked }: HoldingsAsked): Hold
   const rows = from ? all.filter((r) => r.at! > from && (!to || r.at! <= to)) : all.filter(goesOn).sort((a, b) => (a.id < b.id ? -1 : 1));
   const at = cursor ? rows.findIndex((r) => r.id === cursor) + 1 : 0;
   const items = rows.slice(at, at + Math.min(limit, PAGE));
-  return page(items.map((r) => ({ ...r, text: null, words: "not_sent" })), from ? "at desc,id" : "id", at + items.length < rows.length ? items.at(-1)!.id : null);
+  return page(items.map((r) => ({ ...r, text: null, words: "not_sent", title: null, summary: null, attribute: null, value: null, of: null, emoji: null, replies: null, reactions: null })), from ? "at desc,id" : "id", at + items.length < rows.length ? items.at(-1)!.id : null);
 }
 export const holdingWords = (unit: string, ids: string[]): Holdings => page(ids.slice(0, NAMED).flatMap((id) => (unit === UNIT && everything().get(id)) || []), "ids");
 export const holding = (id: string): HoldingWhole | null => everything().get(id) ?? null;

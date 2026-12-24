@@ -4,11 +4,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from nora.domain.blocks import ContextBlock, render_group
+from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.identity import room_handle
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import stamp
+from nora.domain.prompt import one_line, stamp
 from nora.memory.adapters.graph_row_render import (
     from_direct_room,
     origin_marker,
@@ -19,10 +19,13 @@ from nora.memory.adapters.graph_row_render import (
     when,
     with_edge_note,
 )
+from nora.memory.adapters.matters import MATTERS_SHOWN, SUMMARY_CHARS, OpenMatter
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
 from nora.memory.domain.proactive import ConditionWitness
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
+
+#: How much of an open matter without a title is told in the list of them.
 
 
 def _graph_block(
@@ -123,6 +126,24 @@ class GraphPresentationBlocks:
             result, "\n".join(elements), name="profiles",
             attrs=(("status", "empty"),) if empty and elements else (),
         ), tuple(shown)
+
+    def matters_block(self, matters: Sequence[OpenMatter], *, read: bool) -> ContextBlock:
+        """The unit's open matters by name and day, with where each stands. Their handles open
+        them; none is shown."""
+        told, cut = matters[:MATTERS_SHOWN], len(matters) > MATTERS_SHOWN
+        handles = graph_handles({matter.id for matter in told})
+        status = "unavailable" if not read else "partial" if cut else "" if told else "empty"
+        return ContextBlock(
+            name="open_matters", when_empty="self_close",
+            attrs=(("status", status),) if status else (),
+            body=compose_body(render_elements(
+                told, tag="matter",
+                attrs=lambda one, _: (
+                    ("id", handles[one.id]), *((("sort", one.sort),) if one.sort else ()),
+                    *((("until", when(one.valid_to, self._now)),) if one.valid_to else ())),
+                body=lambda one: ". ".join(said for said in (
+                    one.title, one_line(one.summary or one.text)[:SUMMARY_CHARS]) if said),
+            )))
 
     def standing_block(
         self, result: RetrievalResult, room: str, room_entities: Mapping[str, str],

@@ -323,6 +323,18 @@ test("words that are not there yet are not taken for words that stay in a direct
   expect([k.row.words, wordsOf(k)]).toEqual(["direct_room", expect.stringMatching(/private/)]);
 });
 
+test("what came with the words of a row stays when the shape is read again", async () => {
+  const given = { title: "Friday", of: "asked", emoji: "❤️", replies: 2, reactions: 1 };
+  nora.begin([row("asked", "item", "message", 4, { by: "ann" }), row("heart", "item", "reaction", 3, { by: "ben", text: "words of asked", words: "sent", ...given })]);
+  const { held } = await look(), k = held.graph.get().of("heart")!;
+  held.say([k]);
+  await pass(50);
+  expect(k.row).toMatchObject(given);
+  await held.renew();
+  await pass(100);
+  expect(k.row).toMatchObject(given);
+});
+
 test("a row that may not be seen any more leaves no trace, and nobody asks for it again", async () => {
   nora.begin(matter());
   const { held } = await look();

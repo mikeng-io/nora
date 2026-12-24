@@ -29,9 +29,10 @@ def _deadlines(row: RowData) -> set[datetime]:
 
 
 def _unpublished_expiry() -> sa.ColumnElement[bool]:
-    return ~sa.exists().where(
+    # An end the operator gave to an old situation is no news for a pass to look into.
+    return sa.and_(_C.occasion.is_distinct_from("operator"), ~sa.exists().where(
         _S.unit == _C.unit, _S.graph_id == _C.id, _S.kind == "valid_to",
-    )
+    ))
 
 
 def _occurrence(at: datetime) -> str:

@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 from nora.domain.managed import CheckResult
 from nora.memory.app.api_reads import ActivePerson, NotVisible, ReleaseGuard, Unsettled
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
+    GraphReadResult,
     GraphReadTime,
     GraphRow,
 )
@@ -34,6 +36,20 @@ class MemberGraph(Protocol):
 
 
 MemberAccess = Callable[[str], Awaitable[Any]]
+
+
+@dataclass
+class Walk:
+    """What one read reached, and whether any bound stopped it."""
+
+    complete: bool = True
+
+    def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
+        if result.status == "unavailable" and not result.rows_withheld:
+            raise Unsettled
+        if result.status != "ok":
+            self.complete = False
+        return result.values
 
 
 async def read_twice(
@@ -77,8 +93,36 @@ def raw_text(row: GraphRow) -> str | None:
         value = content.get("text") if isinstance(content, Mapping) else content
     else:
         value = image.get("text") if row.source in ("graph_deed", "graph_exchange") else (
-            image.get("content"))
+            image.get("description" if row.source == "media_item" else "content"))
     return value if isinstance(value, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimNames:
+    """What a claim is called and says at a glance, beside its text."""
+
+    title: str | None = None
+    summary: str | None = None
+    attribute: str | None = None
+    value: str | None = None
+
+
+def claim_names(
+    row: GraphRow, text: str | None, safe: Callable[[str], str | None],
+) -> ClaimNames:
+    """A claim's parts, shown only where its text is; none of any other row."""
+    if row.kind != "claim" or text is None:
+        return ClaimNames()
+    image = row.image or {}
+
+    def shown(name: str) -> str | None:
+        said = image.get(name)
+        return safe(said) if isinstance(said, str) and said else None
+
+    attribute, value = image.get("attribute"), shown("value")
+    stated = value is not None and isinstance(attribute, str)
+    return ClaimNames(shown("title"), shown("summary"), attribute if stated else None,
+                      value if stated else None)
 
 
 def row_identities(row: GraphRow) -> Iterable[str]:

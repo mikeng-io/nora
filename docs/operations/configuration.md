@@ -577,6 +577,59 @@ start:
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
   the conversation runs on Nova.
 
+## Claims without a title
+
+`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-parts-of-a-claim)
+they lack. It is off unless `enabled = true`. On, it asks the reflection's own model
+about at most ten claims at a time, only while no reflection pass runs or waits. It never
+changes what a claim says.
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | whether Nora does this by herself |
+| `pause_seconds` | `60` | the pause between two calls; it doubles with each failed call, to an hour, and is ten minutes when no claim is due |
+| `max_tokens` | `6000` | the longest answer to one call, the model's thinking included |
+
+`nora memory revise-claims` does the same by hand. It prints how many claims, calls and
+tokens it comes to and changes nothing, unless `--apply` is given. Then up to
+`--parallel` calls, at most 4, are under way at once and `--per-minute` starts are made a
+minute. Each batch is stored by itself, so the same command goes on after a stop. The counters
+`nora_claim_reviser_claims_total`, `nora_claim_reviser_calls_total` and
+`nora_claim_reviser_tokens_total` tell what the standing one did.
+
+`[memory.index] search_titles` lets a search also read a claim's title, attribute and
+value, and puts a claim matched so before one whose note only mentions the words. It is
+`false` until recall has been measured with it.
+
+## Old situations without an end
+
+`nora memory end-situations` gives situations that are over [their end](../design/cognition/claims.md#situations),
+in two steps. Nothing runs it by itself.
+
+1. `--find PLAN` asks the reflection's model what each open situation tells of, and
+   changes nothing in the memory. It prints counts. It writes the plan, which holds ids and
+   times, and beside it `<plan>.examples.txt` with up to 20 situations in full, both
+   readable by their owner alone. Keep them on the host.
+2. `--apply PLAN` writes the ends once somebody has read the examples. A situation that
+   changed since is left as it is. `--undo PLAN` takes back what was written, from
+   `<plan>.applied.json`.
+
+## Open matters that are one
+
+`nora memory join-matters` hangs open matters that turn out to be [one](../design/cognition/claims.md#one-matter-one-situation)
+under one of them, in the same two steps. Run it after `revise-claims`, which says which
+situations are matters. `--find PLAN` asks the reflection's model, prints counts and writes
+every group by name to `<plan>.examples.txt`; `--apply PLAN` writes the links and `--undo PLAN`
+takes them back. Nothing is merged or deleted, and nothing runs it by itself.
+
+## Notes that begin with a copied header
+
+`nora memory clean-notes` takes the header of a rendered row, such as "Do not share. Room …",
+off notes whose writer copied it. No model is asked. `--find PLAN` prints counts and writes each
+note before and after to the plan, which only its owner may read; keep it on the host. `--apply
+PLAN` writes them where they stand, and leaves one that changed since as it is. `--undo PLAN`
+puts back what was there.
+
 ## Files in Amazon S3
 
 Files go to a folder beside the record, to an S3 service reached by `endpoint` and a key, or

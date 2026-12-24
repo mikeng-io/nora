@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.4](https://github.com/mikeng-io/nora/compare/v8.0.3...v8.0.4) (2026-12-24)
+
+
+### Features
+
+* **api:** let the issuer have an address of its own beside the web app's ([eda9466](https://github.com/mikeng-io/nora/commit/eda9466f6e5c491efbc38736828077dd4960c53e))
+* **deploy:** install the issuer beside Kratos and Keto, on the portal's origin ([e8c03ad](https://github.com/mikeng-io/nora/commit/e8c03ad834d6347fadda97cc7394ebb8d5ea67f4))
+* **deploy:** let the release open the way to the issuer with the web app ([a595749](https://github.com/mikeng-io/nora/commit/a595749d10ea855c642dc7d7a23bfd3301b4e004))
+
+
+### Bug Fixes
+
+* **deploy:** close the issuer's escaped addresses and say how it is removed ([b82506a](https://github.com/mikeng-io/nora/commit/b82506ada7ff5a9d5973aecebeb6d61d30d4091c))
+* **deploy:** keep the issuer's relay out of what an older wrapper reads ([e7f9994](https://github.com/mikeng-io/nora/commit/e7f99941b74097271187f0f9fdd2d2042e77eeb5))
+* **deploy:** refuse a separate issuer on a release that cannot serve it ([c9f35ee](https://github.com/mikeng-io/nora/commit/c9f35ee8e81c6eff6d7ead736fa686d3388aed01))
+
 ## [8.0.3](https://github.com/mikeng-io/nora/compare/v8.0.2...v8.0.3) (2026-12-24)
 
 

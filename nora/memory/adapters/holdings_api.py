@@ -133,11 +133,16 @@ class Holding(BaseModel):
             "they are of, as it stands now; a page where it is, without its query; a post its "
             "caption; a poll or a question what was asked; a room its name."))
     title: str | None = Field(None, description=(
-        "What an exchange was about: the title of the newest live claim that rests on it or "
-        "cites it, where the reader may see that. Given only with words."))
+        "What a claim is called, in a few words, and an exchange by the newest live claim that "
+        "rests on it or cites it, where the reader may see that. This and the seven after it "
+        "are given only with words, and are null where there is nothing to give."))
+    summary: str | None = Field(None, description="What a claim says holds now.")
+    attribute: str | None = Field(None, description=(
+        "Which attribute of its subject a fact states: a word of an open list."))
+    value: str | None = Field(None, description="That attribute's value.")
     of: str | None = Field(None, description=(
         "The message, or its picture, a reaction, an edit, a pin or a count is of, where the "
-        "reader may see it. This and the three after it are given only with words."))
+        "reader may see it."))
     emoji: str | None = Field(None, description="What a reaction was.")
     replies: int | None = Field(None, description="How many replies a count found.")
     reactions: int | None = Field(None, description="How many reactions a count found.")
@@ -158,8 +163,10 @@ def _fields(shown: ShownHolding) -> dict[str, Any]:
         "state": shown.state, "reasoning": shown.reasoning, "confidence": shown.confidence,
         "due_at": shown.due_at, "ended_at": shown.ended_at, "ending": shown.ending,
         "lines": [HoldingLine(type=line.type, to=line.to) for line in shown.lines],  # type: ignore[arg-type]
-        "words": shown.words, "text": shown.text, "title": shown.title, "what": shown.what,
-        "of": shown.of, "emoji": shown.emoji, "replies": shown.replies,
+        "words": shown.words, "text": shown.text, "title": shown.names.title,
+        "summary": shown.names.summary, "attribute": shown.names.attribute,
+        "value": shown.names.value,
+        "what": shown.what, "of": shown.of, "emoji": shown.emoji, "replies": shown.replies,
         "reactions": shown.reactions,
     }
 

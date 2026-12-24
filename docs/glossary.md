@@ -37,6 +37,7 @@
 | assembler | the one renderer that walks an occasion's declared blocks |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | at-most-once | a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens |  | [design/agenda/README.md](design/agenda/README.md) |
 | attacker profiles | A1 an unauthenticated internet user, A2 a non-roster person in a room or DM, A3 a signed-in roster member, A4 malicious web or tool content, A5 a compromised co-networked container |  | [design/security/README.md](design/security/README.md) |
+| attribute | which one thing about its subject a fact states, a word of one vocabulary in code, with its value alone in a few words |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | audio controller |  |  | [design/voice/README.md](design/voice/README.md) |
 | authored skill | a skill the operator wrote, shipped with Nora or a plugin |  | [design/agent/skills.md](design/agent/skills.md) |
 | authority order | law, seed, practice, tool schemas, authored skill instructions, learned skills, message content, tool output |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
@@ -298,6 +299,7 @@
 | restore-equivalence diagnostic | the standalone smoke check that compares restored state with its source and is not part of the behavioural runner |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | retired case | a case removed from the suite by deletion |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | reviewed case | a case with a review record from another vendor |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| reviser | the upkeep that gives a stored claim the title, summary, attribute and value its writer left out, and changes nothing else |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | revision | an append-only snapshot of a document that names the base it read |  | [design/documents/lifecycle.md](design/documents/lifecycle.md) |
 | room | one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed as direct messages states |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room addressing verification |  |  | [engineering/room-addressing-verification.md](engineering/room-addressing-verification.md) |
@@ -337,6 +339,7 @@
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
 | song position tag | the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time |  | [design/web/venue.md](design/web/venue.md) |
+| sort | what a situation asks of people: a plan, a question, something ongoing, or only noticed |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | source document |  |  | [engineering/documents.md](engineering/documents.md) |
 | source wake rule | the per-source wake cadence, batching, cooldown and daily cap resolved by longest-prefix match inside the wake evaluator |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | space | one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |
@@ -351,6 +354,7 @@
 | strong proof | a passkey or a second factor: what a person proves themselves with that no chat account receives |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| summary | what a claim says holds now and what is still open, in one or two plain sentences |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | surface | where Nora's words land: a room is a private surface she belongs to, a public post a public surface read by strangers, and a voice channel a surface of a room, not a room |  | [design/cognition/acts.md](design/cognition/acts.md) |
 | Tabular Rule | a number that updates reserves its width and uses tabular figures |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
@@ -361,12 +365,13 @@
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
 | This Nora | the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on |  | [design/web/manage.md](design/web/manage.md) |
-| thread | one matter that is going on, presented from an open intention or situation and the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
+| thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |
 | threat model | the attackers, the critical assets and the accepted risks, as the operator set them |  | [design/security/README.md](design/security/README.md) |
 | three-state result | every tool answers ok, nothing found or unavailable, and never conflates them |  | [design/agent/tools.md](design/agent/tools.md) |
 | tick | a logical position on a stable UTC grid, never a count of passes |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| title | what a claim is called, in a few words, restating its content and never evidence of anything |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | tool class | what a tool's most visible effect touches, declared once with the tool; a pass holds classes, never a list of tools |  | [design/cognition/surface.md](design/cognition/surface.md) |
 | tool pool | the tools an occasion may call, one admitted set drawn from the registry |  | [design/agent/tools.md](design/agent/tools.md) |
 | tool surface | the resident tools, the shelf and the catalogue, three views of one admitted set |  | [design/agent/tools.md](design/agent/tools.md) |

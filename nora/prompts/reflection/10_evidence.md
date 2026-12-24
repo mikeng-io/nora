@@ -1,7 +1,7 @@
 ---
 name: evidence
 kind: shared
-version: 3
+version: 4
 applies_to: [wake, review]
 description: How to assess evidence and revise claims.
 change_policy: operator-only
@@ -9,7 +9,7 @@ change_policy: operator-only
 
 # Evidence and change
 
-The evidence describes the world as of the time shown on the clock. Check it against what you previously believed and how much the sources cover. Cite each record you rely on. Use only evidence you actually read. Keep who said or did what, when and how you know it. Reconsider earlier claims. They cannot prove themselves. Distinguish observation, interpretation and guess, preserving each one's limits.
+The evidence describes the world as of the time shown on the clock. Check it against what you previously believed and how much the sources cover. Cite each record you rely on; the citation keeps who said or did what, and when. Use only evidence you actually read. Reconsider earlier claims. They cannot prove themselves. Distinguish observation, interpretation and guess, preserving each one's limits.
 
 Check what each section says it contains and whether you can read it. Missing context leaves uncertainty. Read another way or leave dependent judgements open.
 

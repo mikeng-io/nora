@@ -1,0 +1,63 @@
+"""A change of the memory in two steps: a plan somebody looks at, then its writes, each of which
+is noted beside the plan so that a run cut short can go on and be taken back."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import Iterable
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+import nora.memory as memory
+from nora.agent.egress import LeakGuard
+from nora.app.wake_rooms import WakeRoomSlots
+from nora.doctrine.loader import Doctrine
+from nora.engagement.slots import ConversationSlots
+from nora.memory import PassContext, Proposal, Refusal, Unavailable
+from nora.persons import Persons
+from nora.policy import Policy
+
+
+def beside(plan: Path, name: str) -> Path:
+    return plan.with_name(f"{plan.stem}.{name}")
+
+
+def write_private(path: Path, text: str) -> None:
+    """A new file only its owner may read: it holds what the memory says."""
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        out.write(text)
+
+
+def written_lines(path: Path) -> list[dict[str, str]]:
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def note_written(path: Path, row: dict[str, str]) -> None:
+    """Each as it is written."""
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as out:
+        out.write(json.dumps(row) + "\n")
+
+
+async def write_change(
+    engine: AsyncEngine, policy: Policy, unit: str, change: Proposal, shown: Iterable[str],
+) -> tuple[str | None, str]:
+    """Admit one change as the operator's: the id of the new row when it was, and what became of
+    it."""
+    admission = memory.wire.admission(
+        engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
+        content_checks=False,
+        room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
+    context = PassContext(
+        unit, None, False, "operator", "operator", f"operator:{uuid4()}",
+        "", "", "", "", "", "", "", "",
+    )
+    [outcome] = (await admission.admit((change,), context, shown)).outcomes
+    if isinstance(outcome, Refusal):
+        return None, f"refused: {outcome.reason}"
+    if isinstance(outcome, Unavailable):
+        return None, "unavailable"
+    return outcome.id, "written"

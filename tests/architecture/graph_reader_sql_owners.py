@@ -6,6 +6,24 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_load", "_document_entries"),
         ("nora.memory.adapters.query_engine_load", "_deed_details"),
     }
+    # The naming job's work list, outside every pass: a claim's own note, which the reflection's
+    # model wrote, goes back to that model only beside notes the same people may read.
+    | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
+       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
+    # The operator's own command over situations without an end, outside every pass. An open
+    # intention only ever keeps one back, so none is hidden from that check.
+    | {("nora.memory.adapters.situation_ends", "_hung_on"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.without_end"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.dated")}
+    # The unit's open matters: what a reflection pass is told of by name, and which of them a new
+    # one may be. Both read only what reads may see; a link or a part only ever keeps one back.
+    | {("nora.memory.adapters.matters", "open_matters"),
+       ("nora.memory.adapters.matters", "matters_like"),
+       ("nora.memory.adapters.matters", "_hangs"),
+       ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
+    # The operator's own command over notes with a copied header, outside every pass and model.
+    | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
+       ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),
@@ -95,6 +113,9 @@ ENGINE_SQL_OWNERS = (
             "settled_candidates",
             "deed_candidates",
             "open_anchor_ids",
+            # Whether an open matter goes on: a held one, or one with a newer part.
+            "_held",
+            "not_over",
             "deed_ids_serving",
             "stop_ids",
             "change_askers",
@@ -164,6 +185,8 @@ OPERATIONAL_HISTORY_OWNERS = {
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
+    # Locks the inferred links of a row and copies them to the revision that replaces it.
+    ("nora.memory.adapters.admission_store", "_carry_inferred"),
     # The cutover settle's own transaction inputs on the offline result: claim, intention and
     # edge keys it then recounts or revises. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_settle", name)

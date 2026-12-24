@@ -3,6 +3,7 @@ import type { Holding } from "../api/holdings";
 import { parts, t, tn, type MessageKey } from "../i18n";
 import { list, useNames } from "../shell/people";
 import { clock, stretch } from "../time";
+import { called } from "../threads/called";
 import { zone } from "../zone";
 import { NORA, type Knot } from "./model";
 
@@ -43,13 +44,15 @@ const sure = (r: Holding): MessageKey | null => (r.state === "disputed" ? "graph
 const messagesOf = ({ lines }: Holding) => lines.filter((l) => l.type === "cites").length;
 /** What a count found, as "3 replies and 2 reactions". */
 const answers = ({ replies, reactions }: Holding) => list().format([!!replies && tn("graph.replies", replies), !!reactions && tn("graph.reactions", reactions)].filter((n) => n !== false));
-/** The words of a row: its own or of what it is about, that they stay where they were said, what it is when it has none, or, until they were read, that they are to come. */
+/** Whether a row is a note of Nora's own, which has a name and says more below it. */
+export const noted = ({ kind }: Holding) => kind === "claim" || kind === "intention";
+/** The words of a row: what a note of hers is called, else its own or of what it is about, that they stay where they were said, what it is when it has none, or, until they were read, that they are to come. */
 export function wordsOf({ row: r, read }: Knot): string {
   if (!read) return "…";
   if (r.words === "direct_room") return t("graph.private");
   if (r.form === "reaction" && r.emoji) return r.text ? t("graph.reactedTo", { emoji: r.emoji, words: r.text }) : t("graph.reacted", { emoji: r.emoji });
   if (r.form === "count" && answers(r)) return r.text ? t("graph.countTo", { answers: answers(r), words: r.text }) : t("graph.count", { answers: answers(r) });
-  return r.title ?? r.text ?? t(NONE[r.form ?? ""] ?? "threads.untitled");
+  return (noted(r) ? r.text && called(r) : r.title ?? r.text) ?? t(NONE[r.form ?? ""] ?? "threads.untitled");
 }
 /** Whether the words are somebody's own, to be shown as they were said. */
 export const quoted = ({ row: r, read }: Knot) => read && !!r.text && !r.title && (QUOTED.has(r.form ?? "") || r.what === "pinned" || r.what === "unpinned");

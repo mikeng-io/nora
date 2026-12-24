@@ -528,6 +528,8 @@ class MemoryIndexConfig(BaseModel):
     embedder_url: str = "http://embedder:8080"
     embedder_model: str = "Qwen3-VL-Embedding-2B.Q4_K_M.gguf@7812c91cd1e0"
     embed_batch: int = Field(default=64, ge=1, le=1000)
+    #: Match a claim on its title and value too, and rank that before a mention in its note.
+    search_titles: bool = False
 
 
 class AnalyticsConfig(BaseModel):
@@ -1400,6 +1402,17 @@ class DreamerConfig(BaseModel):
         return self.budgets.get(adaptor, DreamBudgetConfig())
 
 
+class ClaimReviserConfig(BaseModel):
+    """The upkeep that gives stored claims the title, summary and attribute they lack."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    #: Between two model calls, each about at most ten claims.
+    pause_seconds: float = Field(default=60.0, gt=0)
+    max_tokens: int = Field(default=6000, ge=1000)
+
+
 class CognitionConfig(BaseModel):
     """Graph wake and review settings. Wake enablement follows the Dreamer."""
 
@@ -1416,6 +1429,7 @@ class CognitionConfig(BaseModel):
     sweep_seconds: float = Field(default=86_400.0, gt=0)
     cooldown_seconds: float = Field(default=300.0, ge=0)
     wake: WakeConfig = Field(default_factory=WakeConfig)
+    reviser: ClaimReviserConfig = Field(default_factory=ClaimReviserConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
     reply_quiet_seconds: float = Field(default=600.0, ge=0)
     # The daily floors, local wall-clock "HH:MM" in `timezone`: each wakes a

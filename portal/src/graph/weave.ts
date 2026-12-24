@@ -24,6 +24,9 @@ async function each<T>(all: readonly T[], work: (one: T) => void) {
 /** What a row says beside its words. */
 const saysOf = (r: Holding) => [r.form, r.by, r.state, r.reasoning, r.confidence, r.due_at, r.ended_at, r.ending, r.room?.id, ...r.people.map((p) => p.id), ...r.lines.map((l) => l.type + l.to).sort()].join();
 
+/** What a row is given only together with its words. */
+const wordsIn = ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions }: Holding) => ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions });
+
 /** A graph that counts its days from `zero`, with nothing in it yet. The first rows that come settle whose strips there are. */
 export function weaver(zero: number, me: string) {
   let lanes = lanesOf([], me);
@@ -66,7 +69,7 @@ export function weaver(zero: number, me: string) {
       const was = k.row;
       const has = (of: Holding, type: string, to: string) => of.lines.some((l) => l.type === type && l.to === to);
       if (part) row = { ...row, lines: [...row.lines, ...was.lines.filter((l) => !has(row, l.type, l.to))] };
-      [k.row, k.end, k.unit] = [read || !k.read ? row : { ...row, words: was.words, text: was.text }, endOf(row, zero), unit];
+      [k.row, k.end, k.unit] = [read || !k.read ? row : { ...row, ...wordsIn(was) }, endOf(row, zero), unit];
       if (read) stale.delete(k);
       if ((changed = saysOf(was) !== saysOf(row))) {
         if (k.read && !read) stale.add(k);

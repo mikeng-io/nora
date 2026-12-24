@@ -39,6 +39,12 @@ from nora.memory.app.condition_matcher import DeliveryAudiences as DeliveryAudie
 from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
 from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
+from nora.memory.app.reviser import Asked as AskedToRevise  # noqa: F401
+from nora.memory.app.reviser import ClaimsToRevise as ClaimsToRevise
+from nora.memory.app.reviser import ClaimToRevise as ClaimToRevise
+from nora.memory.app.reviser import RevisionReport as RevisionReport
+from nora.memory.app.reviser import batches as batches
+from nora.memory.app.reviser import revise_batch as revise_batch
 from nora.memory.domain.acts import Act as Act
 from nora.memory.domain.acts import ActAuthority as ActAuthority
 from nora.memory.domain.acts import Outcome as Outcome
@@ -165,6 +171,7 @@ from nora.memory.domain.registration import (
 from nora.memory.domain.retrieval import ReadingRoom as ReadingRoom
 from nora.memory.domain.retrieval import RetrievalUnavailableError as RetrievalUnavailableError
 from nora.memory.domain.review_admission import grade_target as grade_target
+from nora.memory.domain.situation_ends import SituationEnd as SituationEnd
 from nora.memory.domain.skill_admission import LEARNED_PARTS as LEARNED_PARTS
 from nora.memory.domain.skill_admission import SkillRules as SkillRules
 from nora.memory.domain.threads import thread_address as thread_address
