@@ -176,6 +176,25 @@ async def test_incomplete_judge_writes_nothing_and_retries_on_its_bound(scenario
     assert anchors.review_due == ("guess",)
 
 
+async def test_a_judge_that_runs_out_of_turns_keeps_the_grades_it_finished(scenario):
+    await guess(scenario)
+    await scenario.claim("other", part="guess", prediction="Another prediction",
+                         window_end=AT, asserted_at=AT - timedelta(days=1))
+    await _bind_review_subject(scenario, "guess", "other")
+    await scenario.item("later")
+    model = WakeModel([
+        ScriptedTurn(tool_calls=[_grade("guess", "refuted", "later")]),
+        ScriptedTurn(tool_calls=[("graph_read", {"id": "other"})]),
+        ScriptedTurn(tool_calls=[_grade("other", "refuted", "later")]),
+    ])
+    await _review(scenario, model, turns=2)()
+    assert model.turn == 2
+    [stored] = await grade_rows(scenario)
+    assert tuple(stored)[1:] == ("refuted", "scripted-judge")
+    anchors = await reader(scenario).build(declaration("review"), ReviewInput(), SCOPE, NOW)
+    assert anchors.review_due == ("other",)
+
+
 async def test_a_refused_grade_is_repaired_from_the_items_behind_the_claim(scenario):
     await guess(scenario)
     await scenario.item("seen", at=AT - timedelta(minutes=5), person=OTHER)

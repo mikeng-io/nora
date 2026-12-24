@@ -15,6 +15,7 @@ from nora.agent.surface import deferred_surface
 from nora.app.cognition_agent_runner import CognitionAgentRunner
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
 from nora.domain.lineage import room_key
+from nora.domain.stimuli import LIMIT_STOP_REASONS
 from nora.instructions.dreamer import DreamerInstructions
 from nora.language.catalogue_render import render_tool_catalogue
 from nora.memory import (
@@ -378,7 +379,9 @@ class ReviewPass:
                 trace_attributes={"review.unit": scope.unit, "review.pass_id": context.pass_id},
             )
             shown = pass_shown()
-            if result.stop_reason != "end_turn" or not batch.grades or not shown:
+            # Each staged grade was checked alone, so running out of room keeps the finished ones.
+            finished = result.stop_reason in ("end_turn", *LIMIT_STOP_REASONS)
+            if not finished or not batch.grades or not shown:
                 return False
             admitted = await self._admission.admit(batch.grades.values(), context, shown)
             for outcome in admitted.outcomes:
