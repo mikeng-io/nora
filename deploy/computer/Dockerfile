@@ -11,7 +11,7 @@
 # hash (requirements.txt, from `uv pip compile --generate-hashes`). Bump those
 # deliberately with a rebuild. Node 24 / trixie is also digest-pinned;
 # --pull alone does not advance any pinned base.
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS node
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 
 FROM ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 

@@ -1,6 +1,6 @@
 # The portal's files and the Caddy that sends them. The context is the repository's root, because
 # the app takes its document catalogue and icons from app/ and its emblem from assets/.
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS map
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS map
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/*
@@ -10,7 +10,7 @@ WORKDIR /portal
 COPY portal/scripts/basemap.sh scripts/
 RUN scripts/basemap.sh
 
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS app
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS app
 WORKDIR /nora/portal
 COPY portal/package.json portal/package-lock.json ./
 RUN npm ci
