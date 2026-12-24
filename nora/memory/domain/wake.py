@@ -32,6 +32,8 @@ DEFAULT_RULE = "default"
 class WakeClosed:
     state: Literal["closed"] = "closed"
     observed: tuple[tuple[str, str], ...] = ()
+    #: Claimed stimuli the wake could not show: given back and counted, each on its own.
+    left_out: tuple[GraphStimulus, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

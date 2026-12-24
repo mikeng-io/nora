@@ -52,7 +52,9 @@ from nora.memory.domain.retrieval import (
     RetrievalUnavailableError,
 )
 
-_ANCHOR_BUDGET = GraphReadBudget(256, 256, 8, 512, 256, 12)
+# 256 revisions: a standing intention is revised for months (47 in one replayed unit), and a
+# stimulus may name its first row.
+_ANCHOR_BUDGET = GraphReadBudget(256, 256, 256, 512, 256, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,6 +406,10 @@ class _AnchorQueries:
                 ),
             ),
             partial=partial,
+            required_since=min(
+                (visible[key].event_time for key in ids if visible[key].event_time is not None),
+                default=None,
+            ),
             gathering_triggers=triggers,
             stimulus_heads=stimulus_heads,
         )

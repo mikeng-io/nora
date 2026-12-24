@@ -364,7 +364,7 @@ async def test_claimed_items_and_touched_intentions_and_situations_are_in_the_wa
     assert {"claimed-row", "touched-open"} <= shown
 
 
-async def test_an_unreadable_claim_releases_then_parks_in_a_live_wake(scenario):
+async def test_an_unreadable_claim_releases_then_parks_alone_in_a_live_wake(scenario):
     await stimulus(scenario, "visible")
     await scenario.item("operator-only", exposure="operator")
     hidden = replace(observation("operator-only"), room=ORIGIN)
@@ -383,11 +383,11 @@ async def test_an_unreadable_claim_releases_then_parks_in_a_live_wake(scenario):
         state = "released" if attempts < 3 else "parked"
         rows = await claim_rows(scenario)
         assert {(row["graph_id"], row["state"], row["attempts"]) for row in rows} == {
-            (id_, state, attempts) for id_ in ("visible", "operator-only")
+            ("visible", "closed", 0), ("operator-only", state, attempts),
         }
 
-    assert model.seen == []
-    assert metrics.get("nora_wake_stimulus_parked_total") == 2
+    assert len(model.seen) == 1 and "operator-only" not in str(model.seen)
+    assert metrics.get("nora_wake_stimulus_parked_total") == 1
 
 
 async def _two_room_inputs(scenario):

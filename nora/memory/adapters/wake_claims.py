@@ -448,7 +448,8 @@ class SqlWakeClaims:
                 return sum(value == "parked" for value in updated)
 
             unanswered = await _unanswered_deed_claims(conn, claim.group.unit, claim.pass_id)
-            if not unanswered:
+            back = unanswered | {_key(stimulus) for stimulus in outcome.left_out}
+            if not back:
                 await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                     C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                     C.state == "claimed",
@@ -458,20 +459,19 @@ class SqlWakeClaims:
             keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
-                C.state == "claimed", keys.not_in(sorted(unanswered)),
+                C.state == "claimed", keys.not_in(sorted(back)),
             ).values(state="closed", settled=now))
-            deed_attempts: sa.ColumnElement[int] = C.attempts + 1
-            deed_state: sa.ColumnElement = sa.case(
-                (deed_attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
-            )
-            deed_states = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
+            attempts = C.attempts + 1
+            state = sa.case((attempts >= _ATTEMPT_LIMIT, "parked"), else_="released")
+            settled = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
-                C.state == "claimed", keys.in_(sorted(unanswered)),
-            ).values(state=deed_state, attempts=deed_attempts, settled=now).returning(C.state))
-            parked = sum(value == "parked" for value in deed_states)
-            if parked and self._metrics is not None:
-                self._metrics.inc("nora_deed_unanswered_parked_total", value=parked)
-            return parked
+                C.state == "claimed", keys.in_(sorted(back)),
+            ).values(state=state, attempts=attempts, settled=now).returning(
+                C.kind, C.graph_id, C.occurrence, C.state))
+            parked = {_key(row) for row in settled if row.state == "parked"}
+            if (deeds := len(parked & unanswered)) and self._metrics is not None:
+                self._metrics.inc("nora_deed_unanswered_parked_total", value=deeds)
+            return len(parked)
 
     async def recover(
         self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),

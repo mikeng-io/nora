@@ -4,9 +4,12 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_ITEM_COUNT
 from nora.memory import WakeClaim, WakeClosed, WakeInput
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown
@@ -281,3 +284,47 @@ async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_i
     assert (seeds.cause, seeds.partial) == (None, None)
     assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
     assert assembled.agenda_stimuli == tuple(s.graph_id for s in stimuli)
+
+
+async def test_a_stimulus_that_cannot_be_shown_does_not_stop_the_rest(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "readable", "Generated message.", at=AT)
+    await scenario.claim("unreadable", lineage=[["unresolved", None, None]])
+    lost = replace(observation("unreadable"), kind="verdict", source="verify", room=None)
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (observation("readable"), lost), await scenario.now(), "wake-left-out")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+    assert "Generated message." in model.prompt()
+
+
+async def test_a_wake_finds_the_head_of_an_intention_revised_many_times(scenario):
+    await pointers(scenario)
+    rows = [f"revision-{index:02d}" for index in range(40)]
+    for index, row in enumerate(rows):
+        last = index == len(rows) - 1
+        await intention(scenario, row, state="open" if last else "superseded",
+                        replaces=rows[index - 1] if index else None)
+    first = replace(observation(rows[0]), kind="dependency", source="intention")
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput((first,)), SCOPE, await scenario.now())
+    assert (seeds.cause, seeds.stimulus_heads) == (None, {rows[0]: rows[-1]})
+
+
+async def test_a_wake_shows_a_post_and_its_count_from_before_its_own_window(scenario):
+    await pointers(scenario)
+    old, now = AT - timedelta(days=800), await scenario.now()
+    await scenario.social("old-post", PERSON)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(SOCIAL_ITEM).values(taken_at=old, occurred_at=old))
+        await conn.execute(sa.insert(REGISTRY).values(id="old-count", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(SOCIAL_ITEM_COUNT).values(
+            graph_id="old-count", unit=UNIT, network="instagram", item_id="old-post",
+            likes=3, likes_hidden=False, occurred_at=AT, asserted_at=AT, identities=[PERSON],
+        ))
+    stimuli = tuple(
+        replace(observation(id_), source=source)
+        for id_, source in (("old-post", "social_item"), ("old-count", "social_item_count"))
+    )
+    assembled = await _assembler(scenario).assemble("wake", WakeInput(stimuli), (), SCOPE, now)
+    assert assembled.agenda_stimuli == ("old-post", "old-count")
