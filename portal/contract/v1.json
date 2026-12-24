@@ -5867,6 +5867,145 @@
     "title": "PagePayload[Trip]",
     "type": "object"
    },
+   "PageVisitLoad": {
+    "additionalProperties": false,
+    "description": "How the app itself came, when the visit began by opening it.",
+    "properties": {
+     "html_seconds": {
+      "description": "When the page's HTML had come.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Html Seconds",
+      "type": "number"
+     },
+     "paint_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the browser first painted something of it.",
+      "title": "Paint Seconds"
+     },
+     "script_seconds": {
+      "description": "When the app's script ran.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Script Seconds",
+      "type": "number"
+     }
+    },
+    "required": [
+     "html_seconds",
+     "script_seconds",
+     "paint_seconds"
+    ],
+    "title": "PageVisitLoad",
+    "type": "object"
+   },
+   "PageVisitRequest": {
+    "additionalProperties": false,
+    "description": "One request the page made, by its route in this contract, never by its address.",
+    "properties": {
+     "answered_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the first of the answer came.",
+      "title": "Answered Seconds"
+     },
+     "end_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the last of it came.",
+      "title": "End Seconds"
+     },
+     "ended": {
+      "description": "`dropped` when the page itself no longer wanted the answer, `open` when it had not come by the end of the visit.",
+      "enum": [
+       "answered",
+       "failed",
+       "dropped",
+       "open"
+      ],
+      "title": "Ended",
+      "type": "string"
+     },
+     "method": {
+      "enum": [
+       "GET",
+       "POST",
+       "PUT"
+      ],
+      "title": "Method",
+      "type": "string"
+     },
+     "route": {
+      "maxLength": 100,
+      "pattern": "^/v1(/([a-z][a-z-]*|\\{[a-z_]+\\})){1,6}$",
+      "title": "Route",
+      "type": "string"
+     },
+     "span": {
+      "description": "As in the `traceparent` the request was sent with.",
+      "pattern": "^[0-9a-f]{16}$",
+      "title": "Span",
+      "type": "string"
+     },
+     "start_seconds": {
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Start Seconds",
+      "type": "number"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "maximum": 599,
+        "minimum": 100,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null unless it was answered.",
+      "title": "Status"
+     }
+    },
+    "required": [
+     "span",
+     "method",
+     "route",
+     "start_seconds",
+     "answered_seconds",
+     "end_seconds",
+     "ended",
+     "status"
+    ],
+    "title": "PageVisitRequest",
+    "type": "object"
+   },
    "PasskeyAssertion": {
     "description": "The passkey's answer, from `navigator.credentials.get`.",
     "properties": {
@@ -13521,6 +13660,107 @@
      "frames"
     ],
     "title": "PageFault",
+    "type": "object"
+   },
+   "page_visits.report": {
+    "additionalProperties": false,
+    "description": "One visit of a page until it was usable. Every time counts from when it began.\nIt has no room for an address, a record's id, a word or a person.",
+    "properties": {
+     "drawn_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the page's frame was first drawn.",
+      "title": "Drawn Seconds"
+     },
+     "ended": {
+      "description": "`settled` once nothing more was asked for, `left` before that, `late` when it never came to rest.",
+      "enum": [
+       "settled",
+       "left",
+       "late"
+      ],
+      "title": "Ended",
+      "type": "string"
+     },
+     "length_seconds": {
+      "description": "Until the page was usable, or else until it ended.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Length Seconds",
+      "type": "number"
+     },
+     "load": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageVisitLoad"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "more": {
+      "description": "How many requests are not listed.",
+      "maximum": 9999,
+      "minimum": 0,
+      "title": "More",
+      "type": "integer"
+     },
+     "page": {
+      "description": "The page's pattern, such as `/people/$id`.",
+      "maxLength": 60,
+      "pattern": "^(/|(/\\$?[a-z-]+)+)$",
+      "title": "Page",
+      "type": "string"
+     },
+     "release": {
+      "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}$",
+      "title": "Release",
+      "type": "string"
+     },
+     "requests": {
+      "items": {
+       "$ref": "#/components/schemas/PageVisitRequest"
+      },
+      "maxItems": 40,
+      "title": "Requests",
+      "type": "array"
+     },
+     "sent_seconds": {
+      "description": "When this report was sent.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Sent Seconds",
+      "type": "number"
+     },
+     "span": {
+      "description": "The visit's own, which this report is sent under.",
+      "pattern": "^[0-9a-f]{16}$",
+      "title": "Span",
+      "type": "string"
+     }
+    },
+    "required": [
+     "page",
+     "release",
+     "span",
+     "ended",
+     "length_seconds",
+     "sent_seconds",
+     "drawn_seconds",
+     "load",
+     "requests",
+     "more"
+    ],
+    "title": "PageVisit",
     "type": "object"
    },
    "people.list": {
@@ -26653,6 +26893,124 @@
     "x-nora-contract": "system",
     "x-nora-kind": "report",
     "x-nora-name": "page_faults"
+   }
+  },
+  "/v1/system/page-visits": {
+   "post": {
+    "description": "How long a page of the web app took to be usable, and each request it made for that. Whoever runs Nora may have these kept among her traces, without who sent it; otherwise it is let go. The answer is the same.",
+    "operationId": "report_page_visits",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/page_visits.report"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Well formed. It says nothing of what became of it."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not of this shape."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "A browser session whose request does not prove it comes from the portal's own origin."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The check of who is calling could not be made."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "page-visits",
+    "x-nora-contract": "system",
+    "x-nora-kind": "report",
+    "x-nora-name": "page_visits"
    }
   },
   "/v1/system/skills": {

@@ -2,10 +2,13 @@ import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { ANSWERS, demo } from "../api/demo";
+import { q } from "../api/queries";
 import { people, rooms } from "../api/sample/common";
 import { routes } from "../api/sample/fetch";
 import { documents } from "../api/sample/merged";
@@ -372,6 +375,83 @@ test("on a room's page what stands under something still read is told to wait fo
   await settles(() => expect(told()).toEqual([true, false, 0]));
   await act(async () => threads());
   await settles(() => expect(told()).toEqual([false, false, 0]));
+});
+
+/** Fails each address the first time it is asked and never answers it after that, and tells how often each was asked. */
+function lost(path: RegExp) {
+  const asked: Record<string, number> = {};
+  const own: (typeof put)[number] = ["GET", path, (_m, _r, url) => {
+    // What is coming is asked from the moment of asking on, which is one address for this.
+    const address = url.search.replace(/since=[^&]*/, "since");
+    return (asked[address] = (asked[address] ?? 0) + 1) > 1 ? new Promise<Response>(() => {}) : cannot();
+  }];
+  put.push(own);
+  routes.unshift(own);
+  return () => Object.values(asked);
+}
+/** The reads in this state. */
+const reads = (that: (state: { status: string; fetchStatus: string; errorUpdateCount: number }) => boolean) => client.getQueryCache().findAll({ predicate: (query) => that(query.state) }).length;
+/** What the stylesheet puts out of sight on a narrow page. No style is loaded in a test, so its rules are read and matched against what is drawn. */
+function outOfSight(what: string) {
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const narrow = [...css.matchAll(/@container \(max-width: 639px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => m[1]).join("");
+  const unseen = [...narrow.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , sets]) => /(display:\s*none|visibility:\s*hidden)/.test(sets!)).flatMap(([, of]) => of!.split(/,(?![^()]*\))/).map((of) => of.trim()));
+  return [...box.querySelectorAll(what)].map((el) => unseen.some((rule) => !!el.closest(rule)));
+}
+
+test("on a narrow room page the people, the papers and the faces that lead to them are out of sight until what stands above them is first read", async () => {
+  const come = held(/\/v1\/graph\/threads$/, []);
+  await show(() => <RoomPage id="room-hikers" />);
+  const unseen = () => [outOfSight("button.who-here"), outOfSight(".cols > .side"), outOfSight(".papers")];
+  await settles(() => expect(unseen()).toEqual([[true], [true], [true, true]]));
+  await act(async () => come());
+  await settles(() => expect(unseen()).toEqual([[false], [false], [false, false]]));
+});
+
+test("while a room's events are first read a shape stands under its threads, and not before they are there to stand under", async () => {
+  // Both are reads of threads: what is coming is asked from a moment on.
+  let events = () => {}, threads = () => {};
+  const late = [new Promise<void>((go) => { events = go; }), new Promise<void>((go) => { threads = go; })] as const;
+  const own: (typeof put)[number] = ["GET", /\/v1\/graph\/threads$/, async (_m, _r, url) => {
+    await late[url.searchParams.has("since") ? 0 : 1];
+    return new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [], complete: true, next_cursor: null, order: "" } }));
+  }];
+  put.push(own);
+  routes.unshift(own);
+  await show(() => <RoomPage id="room-hikers" />);
+  await settles(() => expect([seen().late.includes("Threads"), seen().late.includes("Events")]).toEqual([true, false]));
+  await act(async () => threads());
+  await settles(() => expect([seen().late.includes("Threads"), seen().late.includes("Events")]).toEqual([false, true]));
+  await act(async () => events());
+  await settles(() => expect(seen().late.includes("Events")).toBe(false));
+});
+
+test("a read of a room's events, threads or people that failed and is asked again holds nothing back", async () => {
+  lost(/\/v1\/graph\/threads$/);
+  lost(/\/v1\/management\/rooms\/[^/]+\/members$/);
+  await show(() => <RoomPage id="room-hikers" />);
+  await settles(() => expect(reads((state) => state.status === "error")).toBe(3));
+  await act(async () => void client.refetchQueries({ predicate: (query) => query.state.status === "error" }));
+  await tick();
+  expect(reads((state) => state.errorUpdateCount > 0 && state.fetchStatus === "fetching")).toBe(3);
+  expect([box.querySelector(".cols")?.hasAttribute("data-above"), box.querySelector(".cols")?.hasAttribute("data-people"), count("span.who-here.waits"), count(".scene"), seen().late.includes("Events")]).toEqual([false, false, 0, 0, false]);
+});
+
+test("positions that could not be read have no shape while they are asked again", async () => {
+  const asked = lost(/\/v1\/presence\/positions$/);
+  await show(() => <Panel />);
+  await settles(() => expect(client.getQueryState(q.positions.queryKey)?.status).toBe("error"));
+  await act(async () => void client.refetchQueries({ queryKey: q.positions.queryKey }));
+  await tick();
+  expect([asked(), count(".tacked[data-like=line]"), count(".list > li > .tacked[data-like=list]")]).toEqual([[2], 0, 0]);
+});
+
+test("the list of threads and the words that wait are each asked for once, though both fail", async () => {
+  const threads = lost(/\/v1\/graph\/threads$/), drafts = lost(/\/v1\/graph\/drafts$/);
+  await show(() => <ThreadsPage />);
+  await settles(() => expect([count(".note.bad"), seen().late]).toEqual([2, []]));
+  await tick();
+  expect([threads(), drafts()]).toEqual([[1], [1]]);
 });
 
 test("while positions are read, whoever has none is left a row and each line that says where somebody is has its shape", async () => {

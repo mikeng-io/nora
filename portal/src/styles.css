@@ -551,6 +551,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .cols.of-room > :first-child > .blk { margin-top: 0; }
   .cols.of-room > :first-child > .papers { order: 1; }
   /* What is still read above waits to be there, so that nothing under it is moved by it: the map and its people stand under the threads, the papers under the people. */
+  .top:has(+ .of-room[data-above]) .who-here { visibility: hidden; }
   .cols.of-room[data-above] > .side, .cols.of-room:is([data-above], [data-people]) > :first-child > .papers, .cols.of-room > :first-child > .papers:has(.tacked) ~ .papers { display: none; }
 }
 .show-all { margin-top: 8px; }

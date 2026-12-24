@@ -783,6 +783,7 @@ enabled = true
 exporter = "file"                     # console | otlp_http | file
 endpoint = ""
 headers_env = ""                      # env var NAME holding OTLP auth headers, never the value (DEC-8); read only when exporter is "otlp_http"
+page_visits = false                   # the public door traces how long the web app's pages take, each with its requests in one trace; needs enabled = true
 # aws_log_group = "/nora/spans"       # for functions on AWS only: docs/operations/configuration.md
 
 [obs.errors]

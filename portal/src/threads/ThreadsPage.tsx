@@ -18,7 +18,7 @@ import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
-import { stepsOf, threadsQuery, titleName, type Unit } from "./data";
+import { stepsOf, threadsQuery, titleName } from "./data";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
 import { useOnMap, useThreadPlaces } from "./places";
@@ -28,7 +28,8 @@ import { UnitChoice } from "./UnitChoice";
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   const { units, unit, again, answered, complete, error } = useGroup(chosen);
   // Words that wait stand above the list, so neither is shown before both have been read once: whichever came late would move the other.
-  const drafts = useQuery(q.drafts), list = useInfiniteQuery({ ...threadsQuery(unit?.id ?? ""), enabled: !!unit });
+  // Both are handed down: a second asker that came after a failure would ask it all over again.
+  const drafts = useQuery(q.drafts), list = useThreads(unit?.id);
   const came = useRef(false);
   came.current ||= !drafts.isLoading && (unit ? !list.isLoading : answered || !!error);
   return (
@@ -43,10 +44,10 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
       </div>
       {came.current ? (
         <>
-          <WaitingDrafts />
+          <WaitingDrafts drafts={drafts} />
           <ReadNotice error={error} what={t("read.rooms")} />
           {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
-          {unit && <UnitThreads key={unit.id} unit={unit} />}
+          {unit && <UnitThreads key={unit.id} threads={list} />}
           {answered && units.length === 0 && <NoRooms complete={complete} />}
         </>
       ) : <Waiting what={t("read.threads")} like="rows" />}
@@ -54,8 +55,9 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   );
 }
 
-function UnitThreads({ unit }: { unit: Unit }) {
-  const threads = useInfiniteQuery(threadsQuery(unit.id));
+const useThreads = (unit: string | undefined) => useInfiniteQuery({ ...threadsQuery(unit ?? ""), enabled: !!unit });
+
+function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
   const byId = useMemo(() => {
     const m = new Map<string, ThreadItem>();
     for (const page of threads.data?.pages ?? []) for (const th of page.payload?.items ?? []) if (!m.has(th.id)) m.set(th.id, th);

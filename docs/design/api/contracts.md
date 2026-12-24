@@ -67,7 +67,7 @@ of several owners; a collection is never shared by two.
 | `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), and [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | | `admission-projections`, each read only by the bridge of its account | none | people |
-| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
+| `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
@@ -130,7 +130,8 @@ document](conventions.md#versions) holds each one's shape.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them
   to the error service her own errors go to only where the operator switched that on, without who
-  sent them or from where.
+  sent them or from where. *Page visits* are told in the same way: how long a page took, which the door
+  puts among its own traces where that is switched on.
 - In `management`, *identities* are the caller and [whom they
   see](../identity/access.md#who-sees-whom), each with how that person chose to be drawn, which
   *profile* changes for its own holder alone. *Rooms* are the group rooms the caller may view, all of them

@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { newCache } from "./api/cache";
 import { watched } from "./reports";
 import { router } from "./router";
+import { timed } from "./visits";
 
 // Only who is signed in is read here; each person's own reads have a cache of their own.
 const queryClient = newCache();
@@ -21,6 +22,7 @@ if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js").t
   document.addEventListener("visibilitychange", () => { if (!document.hidden) worker.update().catch(() => {}); });
 }, () => {});
 
+timed(router);
 createRoot(document.getElementById("root")!, watched(router)).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

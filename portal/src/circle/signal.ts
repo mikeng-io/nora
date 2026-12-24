@@ -46,9 +46,10 @@ function newestOf({ sharing, position, place, since }: Schemas["PositionItem"], 
 export type Sharer = { person: Person; newest: Heard | null };
 /** Everyone in the read of positions, with what their sharing is and a word for a name that Nora cannot tell. Null until the first answer. */
 export function usePeople() {
-  const { data, error, isPending } = useQuery(q.positions);
+  const { data, error, isPending, errorUpdateCount } = useQuery(q.positions);
   const people = useMemo(() => data ? (data.payload?.items ?? []).map((p): Sharer & { sharing: Sharing } => ({ person: { id: p.person.id, name: nameOf(p.person, true) }, sharing: p.sharing, newest: newestOf(p, data) })) : null, [data]);
-  return { people, error, isPending, complete: data?.payload?.complete !== false };
+  // One that failed and is asked again is not a first wait, so no shape comes back for it.
+  return { people, error, isPending: isPending && !errorUpdateCount, complete: data?.payload?.complete !== false };
 }
 
 /** Asks for positions. Mounted once, beside every page. */

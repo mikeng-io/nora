@@ -53,8 +53,7 @@ class SqlSourceHealthLog:
     async def _last_units(
         self, conn: AsyncConnection, source: str, scope: str,
     ) -> tuple[str, ...]:
-        """The units of the newest placed reading. A read that failed cannot say whose it is, and
-        left unplaced it would let the last good one stand for them."""
+        """The units of the newest placed reading, for a failed read cannot say its own."""
         h = SOURCE_HEALTH.c
         return tuple(await conn.scalar(sa.select(h.units).where(
             h.source == source, h.scope == scope, sa.func.cardinality(h.units) > 0,

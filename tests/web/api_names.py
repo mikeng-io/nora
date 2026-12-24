@@ -41,6 +41,7 @@ EXCEPTIONS: dict[str, str] = {
     "subject music/resume": "it is about the unit's one list, which `unit` names",
     "field page_faults.report.kind": "JavaScript's own names of its errors",
     "field page_faults.report.language": "the web app's languages, by their standard tags",
+    "field PageVisitRequest.method": "HTTP's own names of its methods",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
 }
