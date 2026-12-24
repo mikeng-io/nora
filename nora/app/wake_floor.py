@@ -355,6 +355,8 @@ class WakeRoomFloor:
         # Each room's members are read once: the unit's presence and directory reuse them.
         readers = {key: self._room(room.platform, room.primary_id, now)
                    for key, room in rooms.items()}
+        # First and together, so that no room's documents wait behind the questions of the others.
+        named = await self._named(rooms)
         async with asyncio.TaskGroup() as tasks:
             seen = {key: tasks.create_task(room.scope()) for key, room in readers.items()}
         async with asyncio.TaskGroup() as tasks:
@@ -366,7 +368,6 @@ class WakeRoomFloor:
             unit = tasks.create_task(self._unit_reads(
                 allowed, claim, now, {key: room.roster for key, room in readers.items()}))
         presence, directory = unit.result()
-        named = await self._named(rooms)
         documents = []
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
