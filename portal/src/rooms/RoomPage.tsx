@@ -25,6 +25,9 @@ import { clock } from "../time";
 const FEW = 5;
 
 /** A room as Nora works in it: what is going on, what is planned, what she wrote, what was sent there as a file, and who is where. */
+/** Read for the first time. One that failed and is asked again is not: what stands on the page stays where it is. */
+const first = (read: { isLoading: boolean; isFetched: boolean }) => read.isLoading && !read.isFetched;
+
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
   const people = useQuery(q.roomPeople(id));
@@ -57,7 +60,7 @@ export function RoomPage({ id }: { id: string }) {
               <p className="soft">{t("room.on", { platform: platformName(r.platform) })}</p>
               {/* A list that is not whole is not read out as who is here. */}
               {/* Room for the faces, so that the page under them stays where it is when they come. */}
-              {people.isLoading && <span className="who-here waits" aria-hidden="true"><span className="avs"><span className="av" /></span></span>}
+              {first(people) && <span className="who-here waits" aria-hidden="true"><span className="avs"><span className="av" /></span></span>}
               {members.length > 0 && people.data?.payload?.complete !== false && (
                 <button type="button" className="who-here" aria-label={t("room.who", { names: names(members) })} onClick={() => peopleHead.current?.focus()}>
                   <Avatars people={members} />
@@ -66,7 +69,7 @@ export function RoomPage({ id }: { id: string }) {
             </div>
           </div>
           {/* On a narrow page what is read late stands above the rest, which waits for it (styles.css). */}
-          <div className="cols of-room" data-above={inRoom.isLoading || coming.isLoading || undefined} data-people={people.isLoading || undefined}>
+          <div className="cols of-room" data-above={first(inRoom) || first(coming) || undefined} data-people={first(people) || undefined}>
             <div>
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
@@ -77,6 +80,8 @@ export function RoomPage({ id }: { id: string }) {
                 {inRoom.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
               </section>
               <Unread week={week} days={[]} />
+              {/* Under the threads once they are there: drawn before them it would be pushed down by them. */}
+              {first(coming) && !first(inRoom) && <section className="blk"><Waiting what={t("read.events")} /></section>}
               {events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
@@ -132,7 +137,7 @@ function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.
   // The button goes with its press, so the keyboard is put on the first of those it opened.
   useEffect(() => { if (whole) rows.current?.querySelectorAll("a")[FIRST]?.focus(); }, [whole]);
   signal.use();
-  const toCome = usePeople().isPending || people.isPending;
+  const toCome = usePeople().isPending || first(people);
   const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.items.some((p) => p.id === tr.person.id)) ?? [];
   const marks = tracks.flatMap((tr) => {
     const l = whereNow(tr, now);
