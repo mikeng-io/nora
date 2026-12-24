@@ -1831,6 +1831,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gmid .gside { margin: 32px 0 0 28px; }
 .gmid .gside :is(h3, .gto, p) { padding-left: 24px; }
 .gmid .gside .gpin { left: 2px; top: 20px; }
+.gself .seen { margin-top: 20px; }
+/* Each bubble has its thread end in the gutter of the words above. */
+.gself .piece .gpin { left: -82px; top: 18px; }
+.gself button.bub { transition: background-color .1s var(--in); }
+.gself button.bub:hover { background: var(--p6); }
 /* What it comes from is read from the left like any words, and its threads leave at the right. */
 .graph .gread > .gside h3 { text-align: left; padding: 0; }
 .gside .seer { padding-right: 20px; }
@@ -1863,6 +1868,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .graph[data-slim] .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
 .graph[data-slim] .gself { padding-left: 46px; order: 1; }
 .graph[data-slim] .gself > .gpin { left: 14px; }
+.graph[data-slim] .gself .piece .gpin { left: -70px; }
 .graph[data-slim] .gmore { margin-left: 46px; }
 .graph[data-slim] .gtop .word { display: none; }
 

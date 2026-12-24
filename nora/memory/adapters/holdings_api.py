@@ -40,7 +40,12 @@ HOLDINGS_DESCRIPTION = (
     "What Nora holds, as the signed-in person may see it: what happened and what was counted, "
     "her claims and her intentions; a window "
     "of time newest first (90 days before `until` by default, a year at most), or every open "
-    "row with `open=true`, or the words of `ids`. A page that is not complete and has no "
+    "row with `open=true`, or the words of `ids`. An exchange of one message is told as that "
+    "message, and a message that is only a picture as that picture: neither is a row of its "
+    "own, a line to it leads to the other, and its id answers with the other. What says "
+    "nothing, such as a message that was taken back or a count of no answers, is no row; the "
+    "removal itself is one, so that a reader knows words it read before no longer stand. A page "
+    "that is not complete and has no "
     "`next_cursor` stopped after many rows not shown to this person; older rows may follow, "
     "and in a window an earlier `until` reads past them. A row carries at most 64 lines and a "
     "page 8,000; past either the page is not complete, and past the page's its later rows may "
@@ -94,6 +99,10 @@ class Holding(BaseModel):
         "One word for what the row is. An item: message, media, reaction, edit, removal, page, "
         "post or change. An aggregate: exchange, count or object. A claim's part, or an "
         "intention's form."))
+    what: Literal["pinned", "unpinned", "room", "poll", "question"] | None = Field(
+        None, description=(
+            "Which change or object it is: a message was pinned or unpinned, a room was opened "
+            "or named, a poll, or a question Nora put; null for every other form."))
     at: datetime | None = Field(None, description="When it happened: what the list orders by.")
     by: str | None = Field(None, description=(
         "Who said or did an item: the id of a person in `people`, `nora` for her own, "
@@ -117,16 +126,26 @@ class Holding(BaseModel):
         "window or open=true), read them with ids or by id; `direct_room`, what was said in "
         "the reader's own direct room, whose words stay there; `none`, no words to give."))
     text: str | None = Field(
-        None, description="Nora's own sentence, or what was said: a message as it stands now, "
-                          "or a picture's description. An exchange gives no words: its "
-                          "`cites` lines name its messages, read by id.")
+        None, description=(
+            "Nora's own sentence, or what was said: a message as it stands now, or a picture's "
+            "description. An exchange gives its first message with words, and its `cites` lines "
+            "name all of its messages. A reaction, an edit, a pin and a count give the message "
+            "they are of, as it stands now; a page where it is, without its query; a post its "
+            "caption; a poll or a question what was asked; a room its name."))
     title: str | None = Field(None, description=(
-        "What a claim is called, in a few words. This and the three after it are given only "
-        "with a claim's `text`, and are null where it has none."))
+        "What a claim is called, in a few words, and an exchange by the newest live claim that "
+        "rests on it or cites it, where the reader may see that. This and the seven after it "
+        "are given only with words, and are null where there is nothing to give."))
     summary: str | None = Field(None, description="What a claim says holds now.")
     attribute: str | None = Field(None, description=(
         "Which attribute of its subject a fact states: a word of an open list."))
     value: str | None = Field(None, description="That attribute's value.")
+    of: str | None = Field(None, description=(
+        "The message, or its picture, a reaction, an edit, a pin or a count is of, where the "
+        "reader may see it."))
+    emoji: str | None = Field(None, description="What a reaction was.")
+    replies: int | None = Field(None, description="How many replies a count found.")
+    reactions: int | None = Field(None, description="How many reactions a count found.")
 
 
 class HoldingDetail(Holding):
@@ -147,6 +166,8 @@ def _fields(shown: ShownHolding) -> dict[str, Any]:
         "words": shown.words, "text": shown.text, "title": shown.names.title,
         "summary": shown.names.summary, "attribute": shown.names.attribute,
         "value": shown.names.value,
+        "what": shown.what, "of": shown.of, "emoji": shown.emoji, "replies": shown.replies,
+        "reactions": shown.reactions,
     }
 
 

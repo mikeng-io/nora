@@ -1,7 +1,7 @@
-// Reads what Nora holds a part at a time, and keeps it for as long as the person stays: first the
-// shape of the newest weeks and whatever is still open, then the rest of the last months week by week, words
+// Reads what Nora holds a part at a time, and keeps it for as long as the person stays: a row whose
+// address was opened before anything else, then the shape of the newest weeks and whatever is still open, then the rest of the last months week by week, words
 // where one looks, and older months once a hand goes there.
-import { CancelledError, queryOptions, type QueryClient } from "@tanstack/react-query";
+import { CancelledError, queryOptions, skipToken, type QueryClient } from "@tanstack/react-query";
 import { SignedOut, Refused, Unavailable } from "../api/client";
 import { holding, holdings, holdingWords, LINES, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
 import { q } from "../api/queries";
@@ -26,6 +26,8 @@ const GATHER = 20, REST = 5_000, LONGEST = 60_000;
 const SHARE = 20, APART = 60_000, FAR_APART = 600_000;
 /** How long it rests before a page of the first read is asked for again, each time, in ms: after the last of them it is left out. */
 const AGAIN = [500, 1_500];
+/** How long the picture waits at most for a row whose address was opened and what that rests on, in ms. */
+const FIRST = 1_500;
 /** What another try may answer. That nobody is signed in, or that it may not be read, it will say again; and what was broken off was not wanted any more. */
 const passing = (error: unknown) => !(error instanceof SignedOut) && !(error instanceof Refused) && !(error instanceof CancelledError);
 
@@ -48,6 +50,8 @@ export type Held = {
 };
 /** How many rows came of a picture that is not there yet. */
 export const coming = store(0);
+/** What can be asked before the picture stands, for a row whose address was opened. It is given as a function, which the cache neither compares nor copies. */
+export const openingQuery = queryOptions<() => Held>({ queryKey: ["graph", "opening"], queryFn: skipToken });
 type Stretch = { since: string; until?: string } | { open: true };
 /** An answer that lacks something and says so. */
 class Part extends Unavailable {}
@@ -81,15 +85,14 @@ const open = (client: QueryClient) => !!client.getQueryCache().find({ queryKey: 
 /** Breaks off what is still asked for a place that was left. Whoever comes back has it asked from there on. */
 export const breakOff = (client: QueryClient) => void client.cancelQueries({ queryKey: ["graph"] });
 
-async function begin(client: QueryClient, me: string): Promise<Held> {
+async function begin(client: QueryClient, me: string, row?: string): Promise<Held> {
   coming.set(0);
   const zero = nowMs(), iso = (day: number) => new Date(zero + day * DAY).toISOString();
-  const units = unitsOf((await client.fetchQuery(q.rooms)).payload?.items ?? []).map((u) => u.id);
+  let units: string[] = [];
 
   const came = store(0), trouble = store(0);
-  let held: Held | undefined;
   /** Nobody is asked for what nobody looks at, nor for what was let go of. */
-  const looked = () => !!held && client.getQueryData(["graph"]) === held && open(client);
+  const looked = () => (client.getQueryData<Held>(["graph"]) ?? client.getQueryData(openingQuery.queryKey)?.()) === held && open(client);
   const through = gate(OUT);
   /** Whether the shape was read whole the last time, and how many answers lack something just now. */
   let whole = true, lacks = 0;
@@ -341,7 +344,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     return going;
   }
 
-  held = {
+  const held: Held = {
     graph, came, trouble, back: reading, say,
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
@@ -363,6 +366,14 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     },
     renew,
   };
+  client.setQueryData(openingQuery.queryKey, () => () => held);
+  /** A row whose address was opened goes before all else, since questions about the months would keep it waiting. */
+  const early = row && Promise.race([
+    held.one(row).then((k) => k && held.follow(k, 1)).catch(() => {}),
+    new Promise((go) => setTimeout(go, FIRST)),
+  ]);
+  units = unitsOf((await client.fetchQuery(q.rooms)).payload?.items ?? []).map((u) => u.id);
+  await early;
   // The first rows that come open the place, and the rest of the months join them there. Whoever asks for a reading meanwhile has it after that.
   const opens = new Promise<void>((go) => { const off = graph.subscribe(() => { if (graph.get().knots.length) (off(), go()); }); });
   going = fill().then(() => {
@@ -374,12 +385,12 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
 }
 
 /** What was read stays in the memory of the page and nowhere else, and goes when somebody else signs in. Reading again makes it true again, unless it was let go because less may be seen now. */
-export const graphQuery = (me: string) => queryOptions({
+export const graphQuery = (me: string, row?: string) => queryOptions({
   queryKey: ["graph"],
   queryFn: async ({ client }): Promise<Held> => {
     const held = client.getQueryData<Held>(["graph"]);
     await held?.renew();
-    return held ?? begin(client, me);
+    return held ?? begin(client, me, row);
   },
   staleTime: 0, gcTime: Infinity, structuralSharing: false, retry: false,
   // No notice tells of what was only said or counted.

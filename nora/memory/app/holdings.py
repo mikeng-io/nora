@@ -1,7 +1,8 @@
 """Read use case for `GET /v1/graph/holdings`: what happened, what was counted, her claims and
 intentions, for one member. A list gives shapes and no words; words are read by id, and a direct
 room's stay in it. Every row and line is what the member authority admits (contracts.md
-«Reading»); access asked again before release, and a change makes the read unavailable.
+«Reading»); access asked again before release, and a change makes the read unavailable. A row
+that only holds another is told as that one, and one that says nothing is not told.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from nora.domain.api import InvalidCursorError, NamedRoom, Page, Read
 from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
+from nora.domain.models import emoji_display
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     ActivePerson,
@@ -41,6 +43,7 @@ from nora.memory.app.member_reads import (
     reasoning,
     row_people,
 )
+from nora.memory.app.row_words import SOURCES_OF_WORDS, about_of, lead_ids, own_words, what_of
 from nora.memory.app.threads import thread_of
 from nora.memory.domain.holdings import (
     FORMS,
@@ -79,9 +82,6 @@ _FORMS = frozenset({"achieve", "maintain"})
 UNNAMED = "unnamed"
 #: Rows whose message is asked whether it is Nora's and stands removed, by its native id.
 _OF_MESSAGE = {"messages": "id", "media_item": "message_id", "message_edit": "message_id"}
-#: The items that give words by id. An exchange gives none: its lines name its messages,
-#: each read by id under every present rule.
-_WORDED = frozenset({"messages", "media_item"})
 
 HoldingKind = Literal["item", "aggregate", "claim", "intention"]
 #: What `text` holds: the words, words not sent in this answer, words that stay in a direct
@@ -115,12 +115,28 @@ class ShownHolding:
     lines: tuple[ShownLine, ...]
     words: Words = "not_sent"
     text: str | None = None
-    #: A claim's parts, given wherever its words are.
+    #: A claim's parts, given wherever its words are; of a conversation the title of a note on it.
     names: ClaimNames = field(default_factory=ClaimNames)
     thread: str | None = None
     unit: str | None = None
     #: Whom an intention is owed to: a person's id or `nora`.
     owed_to: str | None = None
+    #: The message a reaction, an edit, a pin or a count is of, where the viewer may see it.
+    of: str | None = None
+    #: Which change or object it is, or how a reaction or a count reads.
+    what: str | None = None
+    emoji: str | None = None
+    replies: int | None = None
+    reactions: int | None = None
+
+
+@dataclass(frozen=True)
+class _Message:
+    """What is known of a message a row names, before anybody is told of it."""
+
+    nora: bool
+    gone: bool
+    graph_id: str | None
 
 
 @dataclass(frozen=True)
@@ -136,8 +152,12 @@ class _Found:
     #: The walk spent its bound before its end, or an id asked for was not read.
     stopped: bool = False
     threads: Mapping[str, str | None] = field(default_factory=dict)
-    #: Of each message the rows name: whether it is Nora's, and whether it stands removed.
-    messages: Mapping[int, tuple[bool, bool]] = field(default_factory=dict)
+    #: The messages the rows name.
+    messages: Mapping[int, _Message] = field(default_factory=dict)
+    #: Of each row about messages, the first of them that has words; and of a conversation, its
+    #: notes, newest first.
+    about: Mapping[str, GraphRow] = field(default_factory=dict)
+    notes: Mapping[str, tuple[GraphRow, ...]] = field(default_factory=dict)
     #: The rows said in a direct room: their holder's, whose words stay in it.
     direct: frozenset[str] = frozenset()
 
@@ -208,10 +228,10 @@ class HoldingReads:
         seen is nothing found, whether absent, malformed or not theirs."""
 
         async def _work(read: MemberRead) -> _Found:
-            opened = _sendable(await read.open_rows(ids))
+            opened, _ = await _told(read, ids)
             if not opened.values and len(ids) == 1:
                 raise Unsettled if opened.rows_withheld else NotVisible
-            return await self._found(read, opened, len(ids))
+            return await self._found(read, opened, len(ids), words=True)
 
         async def _answer() -> Page[ShownHolding]:
             found, shown = await self._read(viewer, unit, _work, words=True)
@@ -233,11 +253,13 @@ class HoldingReads:
             reached = await read.current(ids)
             if reached.status == "unavailable":
                 raise Unsettled
-            heads.update((key, row.graph_id) for key, row in reached.values)
-            opened = _sendable(await read.open_rows(tuple(dict.fromkeys(heads.values()))))
+            opened, told = await _told(
+                read, tuple(dict.fromkeys(row.graph_id for _, row in reached.values)))
+            heads.update((key, told[row.graph_id]) for key, row in reached.values
+                         if row.graph_id in told)
             if opened.status == "ok" and reached.status == "partial":
                 opened = replace(opened, status="partial", stop=reached.stop)
-            return await self._found(read, opened, len(ids))
+            return await self._found(read, opened, len(ids), words=True)
 
         async def _answer() -> Mapping[str, ShownHolding]:
             found, rows = await self._read(viewer, unit, _work, words=True)
@@ -249,18 +271,17 @@ class HoldingReads:
             _answer, complete=lambda: not any(found.stopped for found in read_so))
 
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
-        """One row's shape, words and thread, found in whichever unit the viewer may read. An id
-        is one row in one unit, so a unit that could not be read leaves the answer unavailable
-        only when no other unit holds it."""
+        """One row with words and thread, in whichever unit has it for the viewer; one told as
+        another answers with that. Unavailable when a unit was not read and no other holds it."""
         shown: list[_Found] = []
 
         async def _work(read: MemberRead) -> _Found:
-            opened = _sendable(await read.open_rows((holding_id,)))
+            opened, _ = await _told(read, (holding_id,))
             if opened.status != "ok":
                 raise Unsettled
             if not (rows := opened.values):
                 raise NotVisible
-            found = await self._found(read, opened, 1)
+            found = await self._found(read, opened, 1, words=True)
             # Only a claim or an intention anchors a thread.
             thread = (await thread_of(read, rows[0], self._guard.read_clock())
                       if rows[0].kind in ("claim", "intention") else None)
@@ -321,9 +342,10 @@ class HoldingReads:
         return found, tuple(shown)
 
     async def _found(
-        self, read: MemberRead, result: GraphReadResult[GraphRow], limit: int,
+        self, read: MemberRead, result: GraphReadResult[GraphRow], limit: int, *,
+        words: bool = False,
     ) -> _Found:
-        """The page's rows, the lines leaving them and the rooms they name, in one snapshot."""
+        """The page's rows, their lines and rooms, and with `words` what they are about."""
         if result.status == "unavailable" and not result.rows_withheld:
             raise Unsettled
         rows = result.values[:limit]
@@ -333,18 +355,16 @@ class HoldingReads:
         by_row: dict[str, list[GraphEdge]] = {}
         for edge in lines.values:
             by_row.setdefault(edge.source, []).append(edge)
-        natives = tuple(dict.fromkeys(
-            key for row in rows if isinstance(key := _native(row), int)))
-        messages = await read.holding_messages(natives) if natives else None
-        if messages is not None and messages.status != "ok":
-            raise Unsettled
+        messages = await _messages(read, (
+            key for row in rows for key in (_native(row), about_of(row) if words else None)))
+        about, notes = ({}, {}) if not words else (
+            await _about(read, rows, messages), await _notes(read, rows))
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
             complete=lines.status == "ok" and not result.rows_withheld,
             more=len(result.values) > limit, stopped=result.status != "ok",
-            messages={key: (nora, gone) for key, nora, gone in
-                      (messages.values if messages else ())},
+            messages=messages, about=about, notes=notes,
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
         )
 
@@ -371,6 +391,9 @@ class HoldingReads:
             row.part if claim else image.get("form"))
         confidence = image.get("confidence") if claim else None
         text, said = self._words(row, found) if words else (None, "not_sent")
+        about = found.about.get(row.graph_id)
+        counted = image if words and row.source == "rollup_response" else {}
+        emoji = image.get("emoji") if row.source == "message_reaction" else None
         return ShownHolding(
             id=row.graph_id, kind=row.kind,  # type: ignore[arg-type]
             form=form if isinstance(form, str) and (
@@ -385,21 +408,35 @@ class HoldingReads:
             ended_at=sent.ended_at, ending=ending(row),
             lines=tuple(ShownLine(edge.type, edge.target)
                         for edge in found.lines.get(row.graph_id, ())),
-            words=said, text=text, names=claim_names(row, text, self._guard.safe_text),
+            words=said, text=text, names=self._names(row, text, found),
             thread=found.threads.get(row.graph_id),
-            owed_to=owed_to(row, people),
+            owed_to=owed_to(row, people), what=what_of(row),
+            of=about.graph_id if about and row.source != "graph_exchange" else None,
+            emoji=self._guard.safe_text(emoji_display(emoji)) if words and isinstance(
+                emoji, str) and row.graph_id not in found.direct else None,
+            replies=_number(counted.get("replies")),
+            reactions=_number(counted.get("reactions")),
         )
 
+    def _names(self, row: GraphRow, text: str | None, found: _Found) -> ClaimNames:
+        """What a claim is called; and a conversation by the newest of its notes that is."""
+        notes = found.notes.get(row.graph_id, ())
+        titles = (claim_names(note, "", self._guard.safe_text).title for note in notes)
+        return claim_names(row, text, self._guard.safe_text) if row.kind == "claim" else (
+            ClaimNames(title=next(filter(None, titles), None)))
+
     def _words(self, row: GraphRow, found: _Found) -> tuple[str | None, Words]:
-        """A row's words by id: her sentence, or what was said, which stays in a direct room."""
+        """Her sentence, or what was said, by the row or the message it is about."""
         if row.kind in ("claim", "intention"):
             raw = raw_text(row)
-        elif row.source not in _WORDED:
+        elif row.source not in SOURCES_OF_WORDS:
             return None, "none"
         elif row.graph_id in found.direct:
             return None, "direct_room"
+        elif (about := found.about.get(row.graph_id)) is not None:
+            raw = _item_text(about, found.messages)
         else:
-            raw = _item_text(row, found.messages)
+            raw = _item_text(row, found.messages) if row.source in _OF_MESSAGE else own_words(row)
         text = self._guard.safe_text(raw) if raw else None
         return text, "sent" if text else "none"
 
@@ -409,10 +446,85 @@ def _native(row: GraphRow) -> object:
     return (row.image or {}).get(field_name) if field_name else None
 
 
-def _item_text(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str | None:
+def _number(value: object) -> int | None:
+    return value if type(value) is int else None
+
+
+async def _told(
+    read: MemberRead, ids: tuple[str, ...],
+) -> tuple[GraphReadResult[GraphRow], Mapping[str, str]]:
+    """The rows `ids` are told as, once each, and which each id is told as."""
+    opened = _sendable(await read.open_rows(ids))
+    result = await read.told_as(tuple(row.graph_id for row in opened.values))
+    if result.status != "ok":
+        raise Unsettled
+    told, rows = dict(result.values), {row.graph_id: row for row in opened.values}
+    if others := tuple(dict.fromkeys(key for key in told.values() if key not in rows)):
+        more = _sendable(await read.open_rows(others))
+        if more.status != "ok":
+            raise Unsettled
+        rows |= {row.graph_id: row for row in more.values}
+    told = {key: held for key, held in told.items() if held in rows}
+    return replace(opened, values=tuple(
+        rows[key] for key in dict.fromkeys(told.values()))), told
+
+
+async def _messages(read: MemberRead, natives: Iterable[object]) -> dict[int, _Message]:
+    asked = tuple(dict.fromkeys(key for key in natives if isinstance(key, int)))
+    if not asked:
+        return {}
+    found = await read.holding_messages(asked)
+    if found.status != "ok":
+        raise Unsettled
+    return {key: _Message(nora, gone, graph_id) for key, nora, gone, graph_id in found.values}
+
+
+async def _about(
+    read: MemberRead, rows: tuple[GraphRow, ...], messages: dict[int, _Message],
+) -> dict[str, GraphRow]:
+    """The first message with words each row is about; `messages` gains those it opened."""
+    asked: dict[str, tuple[str, ...]] = {}
+    for row in rows:
+        native = about_of(row)
+        message = messages.get(native) if native is not None else None
+        ids = lead_ids(row) or ((message.graph_id,) if message and message.graph_id else ())
+        if ids:
+            asked[row.graph_id] = ids
+    if not asked:
+        return {}
+    opened, told = await _told(read, tuple(dict.fromkeys(key for ids in asked.values()
+                                                         for key in ids)))
+    if opened.status == "partial":
+        raise Unsettled
+    messages |= await _messages(read, (_native(row) for row in opened.values))
+    by_id = {row.graph_id: row for row in opened.values}
+    return {key: found for key, ids in asked.items() if (found := next(
+        (by_id[told[one]] for one in ids
+         if one in told and _item_text(by_id[told[one]], messages)), None)) is not None}
+
+
+async def _notes(
+    read: MemberRead, rows: tuple[GraphRow, ...],
+) -> dict[str, tuple[GraphRow, ...]]:
+    """The live claims about each conversation of `rows`, newest first."""
+    talks = tuple(row.graph_id for row in rows if row.source == "graph_exchange")
+    if not talks:
+        return {}
+    pairs = await read.holding_notes(talks)
+    if pairs.status != "ok":
+        raise Unsettled
+    opened = _sendable(await read.open_rows(tuple(dict.fromkeys(
+        note for _, note in pairs.values))))
+    by_id = {row.graph_id: row for row in opened.values}
+    return {talk: tuple(by_id[note] for key, note in pairs.values if key == talk
+                        and note in by_id and by_id[note].state == "live") for talk in talks}
+
+
+def _item_text(row: GraphRow, messages: Mapping[int, _Message]) -> str | None:
     """A message or its picture as it stands now, none once removed."""
     native = _native(row)
-    if not isinstance(native, int) or messages.get(native, (False, True))[1]:
+    message = messages.get(native) if isinstance(native, int) else None
+    if message is None or message.gone:
         return None
     if row.source == "messages":
         return raw_text(row)
@@ -420,7 +532,7 @@ def _item_text(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str 
     return value if isinstance(value, str) else None
 
 
-def _author(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str | None:
+def _author(row: GraphRow, messages: Mapping[int, _Message]) -> str | None:
     """Who said or did an item: a raw person id, `nora`, or None for what came from outside."""
     image, source = row.image or {}, row.source
     if row.kind != "item":
@@ -428,7 +540,8 @@ def _author(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str | N
     if source == "fetched_pages":
         return NORA  # A page is read by Nora.
     native = _native(row)
-    if isinstance(native, int) and messages.get(native, (False, False))[0]:
+    message = messages.get(native) if isinstance(native, int) else None
+    if message is not None and message.nora:
         return NORA
     if source in ("messages", "message_reaction", "message_delete"):
         value = image.get("person_id")
@@ -450,7 +563,7 @@ def _by(author: str | None, people: Mapping[str, ActivePerson]) -> str | None:
     return people[author].id if author in people else UNNAMED
 
 
-def _identities(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> Iterable[str]:
+def _identities(row: GraphRow, messages: Mapping[int, _Message]) -> Iterable[str]:
     """Whom a row names: as threads name a claim or an intention; else identities and author."""
     if row.kind in ("claim", "intention"):
         yield from named_people(row)
@@ -464,7 +577,7 @@ def _identities(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> Ite
 
 
 def _people(
-    row: GraphRow, messages: Mapping[int, tuple[bool, bool]],
+    row: GraphRow, messages: Mapping[int, _Message],
     people: Mapping[str, ActivePerson],
 ) -> tuple[ActivePerson, ...]:
     if row.kind in ("claim", "intention"):

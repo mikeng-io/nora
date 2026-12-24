@@ -10,7 +10,7 @@ import { Brand } from "../gate/Brand";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
 import { useRoomName } from "../shell/rooms";
-import { age, calendarDay, clock } from "../time";
+import { age, calendarDay, clock, hourMinute } from "../time";
 import type { Noted } from "./called";
 import { Note } from "./Note";
 
@@ -36,26 +36,26 @@ const whose = ({ by }: Seen) => (typeof by === "string" ? by : by?.id);
 const together = (a: Seen, b: Seen) =>
   a.as !== "told" && b.as !== "told" && whose(a) === whose(b) && a.room?.id === b.room?.id && (a.at === b.at || (!!a.at && !!b.at && calendarDay(ms(a)) === calendarDay(ms(b))));
 
-/** The newest first, a few of them until all are asked for. What one person said in a row stands together. `open` leads from each to its own place, and then its thread in the picture ends at it. */
-export function Evidence({ seen, open, children }: { seen: Seen[]; open?: (id: string) => void; /** What is said once everything is shown. */ children?: ReactNode }) {
+/** The newest first, or as it was `talked`, a few of them until all are asked for. What one person said in a row stands together, and in a talk, whose day stands above it, with the hour alone. `open` leads from each to its own place, and then its thread in the picture ends at it. */
+export function Evidence({ seen, talked = false, few = FEW, open, children }: { seen: Seen[]; talked?: boolean; few?: number; open?: (id: string) => void; /** What is said once everything is shown. */ children?: ReactNode }) {
   const [all, setAll] = useState(false);
   // One without words that is no picture would be an empty row.
-  const rows = seen.filter((s) => s.text || s.as === "sent").sort((a, b) => ms(b) - ms(a) || 0);
+  const rows = seen.filter((s) => s.text || s.as === "sent").sort((a, b) => (talked ? ms(a) - ms(b) : ms(b) - ms(a)) || 0);
   const groups: Seen[][] = [];
-  for (const s of all ? rows : rows.slice(0, FEW)) {
+  for (const s of all ? rows : rows.slice(0, few)) {
     const last = groups.at(-1);
     if (last && together(last[0]!, s)) last.push(s); else groups.push([s]);
   }
   return (
     <>
-      <ol className="seen">{groups.map((g) => <Group key={g[0]!.id} group={g} open={open} />)}</ol>
-      {rows.length > FEW && <button className="b sm seen-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("seen.fewer") : t("seen.all", { count: rows.length })}</button>}
-      {(all || rows.length <= FEW) && children}
+      <ol className="seen">{groups.map((g) => <Group key={g[0]!.id} group={g} talked={talked} open={open} />)}</ol>
+      {rows.length > few && <button className="b sm seen-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("seen.fewer") : t("seen.all", { count: rows.length })}</button>}
+      {(all || rows.length <= few) && children}
     </>
   );
 }
 
-function Group({ group, open }: { group: Seen[]; open: ((id: string) => void) | undefined }) {
+function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: ((id: string) => void) | undefined }) {
   const names = useNames(), { as, by, room, at } = group[0]!;
   return (
     <li className={by === "nora" ? "seer hers" : "seer"} data-as={as}>
@@ -65,7 +65,7 @@ function Group({ group, open }: { group: Seen[]; open: ((id: string) => void) | 
           <p className="from small soft">
             <b>{by === "nora" ? "Nora" : by ? names([by]) : t("graph.somebody")}</b>
             {room && <Where room={room} />}
-            {at && <span>{clock(at)}</span>}
+            {at && <span>{talked ? hourMinute(Date.parse(at)) : clock(at)}</span>}
           </p>
         )}
         {group.map((s) => <Piece key={s.id} seen={s} open={open} />)}

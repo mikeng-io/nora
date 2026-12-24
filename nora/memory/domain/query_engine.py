@@ -315,7 +315,15 @@ class MemberGraphRead(Protocol):
 
     async def holding_messages(
         self, native_ids: tuple[int, ...],
-    ) -> GraphReadResult[tuple[int, bool, bool]]: ...
+    ) -> GraphReadResult[tuple[int, bool, bool, str | None]]: ...
+
+    async def told_as(
+        self, graph_ids: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]: ...
+
+    async def holding_notes(
+        self, targets: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]: ...
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]: ...
 

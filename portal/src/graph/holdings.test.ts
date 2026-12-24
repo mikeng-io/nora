@@ -1,7 +1,7 @@
 import { onlineManager, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Holding } from "../api/holdings";
-import { breakOff, graphQuery, OUT, SLICES, WINDOW, type Held } from "./holdings";
+import { breakOff, graphQuery, openingQuery, OUT, SLICES, WINDOW, type Held } from "./holdings";
 import { lineSize, markSize } from "./loom";
 import type { Graph, Knot } from "./model";
 import { hours, line, matter, memory, nora, NOW, row } from "./testing";
@@ -198,6 +198,36 @@ test("what is still open is there however old it is, and what it rests on is rea
   expect(held.graph.get().knots).toBe(knots);
 });
 
+test("the row whose address was opened is there after one answer, with what it rests on after the next, before any question of the months, and takes its place in the picture", async () => {
+  nora.begin(matter());
+  Object.assign(nora, { takes: 200, lag: () => 12_000 });
+  const client = memory(), page = new QueryObserver(client, graphQuery("ben", "talk"));
+  page.subscribe(() => {});
+  await pass(201);
+  const held = client.getQueryData(openingQuery.queryKey)!(), k = held.graph.get().of("talk")!;
+  expect([k.read, nora.shapes.length]).toEqual([true, 0]);
+  await pass(249);
+  expect([ids(k.before.map((l) => l.from)), k.before.every((l) => l.from.read)]).toEqual([["asked", "agreed"], true]);
+  expect(page.getCurrentResult().data).toBeUndefined();
+  await pass(60_000);
+  const { of, knots } = page.getCurrentResult().data!.graph.get();
+  expect([page.getCurrentResult().data === held, of("talk") === k, knots.length]).toEqual([true, true, 6]);
+  // Where it would stand had it come with the others.
+  const { page: whole } = await look();
+  await pass(60_000);
+  const anew = whole.getCurrentResult().data!.graph.get();
+  for (const id of ["talk", "asked"]) expect([of(id)!.y, of(id)!.z]).toEqual([anew.of(id)!.y, anew.of(id)!.z]);
+});
+
+test("a row whose address was opened and that does not answer keeps the picture waiting for a moment only", async () => {
+  nora.begin(matter());
+  nora.silent = "words";
+  const client = memory(), page = new QueryObserver(client, graphQuery("ben", "talk"));
+  page.subscribe(() => {});
+  await pass(2_000);
+  expect(ids(page.getCurrentResult().data!.graph.get().knots)).toContain("aim");
+});
+
 test("older rows join at the far end, and nothing that was there moves", async () => {
   const cleo = { id: "cleo", name: "Cleo" };
   const early = [said("early", 100), row("hers", "item", "message", day(95), { by: "cleo", people: [cleo] }), row("their plan", "claim", "situation", day(94), { state: "settled", people: [cleo], lines: line("cites", "hers") })];
@@ -291,6 +321,18 @@ test("words that are not there yet are not taken for words that stay in a direct
   await held.renew();
   await pass(100);
   expect([k.row.words, wordsOf(k)]).toEqual(["direct_room", expect.stringMatching(/private/)]);
+});
+
+test("what came with the words of a row stays when the shape is read again", async () => {
+  const given = { title: "Friday", of: "asked", emoji: "❤️", replies: 2, reactions: 1 };
+  nora.begin([row("asked", "item", "message", 4, { by: "ann" }), row("heart", "item", "reaction", 3, { by: "ben", text: "words of asked", words: "sent", ...given })]);
+  const { held } = await look(), k = held.graph.get().of("heart")!;
+  held.say([k]);
+  await pass(50);
+  expect(k.row).toMatchObject(given);
+  await held.renew();
+  await pass(100);
+  expect(k.row).toMatchObject(given);
 });
 
 test("a row that may not be seen any more leaves no trace, and nobody asks for it again", async () => {

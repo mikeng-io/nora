@@ -93,7 +93,7 @@ class AskedAboutRows:
         if row is None or not _askable(row):
             return None
         form = row.kind if row.kind == "intention" else row.form
-        return AskedAbout(text=row.text, graph_id=row.id, at=row.at, by=row.by, form=form,
+        return AskedAbout(text=_said(row), graph_id=row.id, at=row.at, by=row.by, form=form,
                           state=row.state, due_at=row.due_at, owed_to=row.owed_to,
                           subjects=_subjects(row, "claim"))
 
@@ -123,9 +123,15 @@ class AskedAboutRows:
         return unit
 
 
+def _said(row: ShownHolding) -> str | None:
+    """A row's own words, never those of a message it is only about."""
+    own = row.kind in ("claim", "intention") or row.form in _WORDED_FORMS
+    return row.text if own else None
+
+
 def _askable(row: ShownHolding) -> bool:
     """Whether a row says anything here: a direct room's words stay in it, so it has none."""
-    return row.text is not None or (
+    return _said(row) is not None or (
         row.kind in ("item", "aggregate") and row.form not in _WORDED_FORMS)
 
 

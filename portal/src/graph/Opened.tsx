@@ -13,14 +13,16 @@ import { labelOf } from "../you/profile";
 import { cutOf, type Held } from "./holdings";
 import { NORA, type Knot, type Link as Edge } from "./model";
 import { storyOf } from "./story";
-import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
+import { noted, quoted, saidOf, useRowWords, Words, wordsOf } from "./words";
 
 const FEW = 9;
+/** How many messages of a conversation are shown before all are asked for. */
+const TALK = 6;
 /** How many of the rows one further on have their words read before somebody goes there. */
 const BEYOND = 50;
 
 /** A row that is read: its words in the middle, what it rests on before it and what came of it after. The threads of the picture run between them. */
-export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Knot; open: (k: Knot) => void; /** Missing when there is no picture to tell it on. */ tell?: (k: Knot) => void; close: () => void }) {
+export function Opened({ held, knot, known, stands, open, tell, close }: { held: Held; knot: Knot; /** Whether it was read by itself just now. */ known: boolean; /** Whether there is a picture yet: before that nobody can say what came of it. */ stands: boolean; open: (k: Knot) => void; /** Missing when there is no picture to tell it on. */ tell?: (k: Knot) => void; close: () => void }) {
   const r = knot.row;
   const words = useRowWords(), names = useNames(), roomName = useRoomName();
   const title = useRef<HTMLHeadingElement>(null);
@@ -29,12 +31,14 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
   // Each row is read from its top, however far down the one before it was read.
   useEffect(() => { page.current!.scrollTop = 0; }, [r.id]);
   const came = held.came.use();
-  const before = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => a.k.t - b.k.t);
+  const under = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => a.k.t - b.k.t);
+  // The messages of a conversation are what it is, not what it rests on.
+  const talk = r.form === "exchange", said = talk ? under.filter(({ l }) => l.as === "cites") : [], before = under.filter((o) => !said.includes(o));
   const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => a.k.t - b.k.t);
   // Whatever fails here is said where the page says so, and asked again.
-  useEffect(() => { held.one(r.id).catch(() => {}); held.follow(knot, 1).catch(() => {}); }, [held, knot, r.id]);
+  useEffect(() => { if (!known) held.one(r.id).catch(() => {}); held.follow(knot, 1).catch(() => {}); }, [held, knot, r.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const beside = [...before, ...after].map((o) => o.k);
+    const beside = [...under, ...after].map((o) => o.k);
     held.say(beside);
     held.say(beside.flatMap((k) => [...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]).slice(0, BEYOND), false);
   }, [held, knot, came]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,27 +53,33 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
           <p className="gkind">{words.what(r)}</p>
           <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} /></h2>
           {noted(r) && <Note note={r} name={wordsOf(knot)} />}
-          <p className="small soft">{words.when(r)}</p>
+          <p className="small soft">{talk ? words.talked(knot) : words.when(r)}</p>
           {facts.map((f) => <p key={f} className="small">{f}</p>)}
           {(r.people.length > 0 || r.room) && (
             <div className="gabout">
-              {r.kind !== "item" && <span className="small soft">{t("graph.about")}</span>}
+              {r.kind !== "item" && !talk && <span className="small soft">{t("graph.about")}</span>}
               {r.people.map((p) => <Link key={p.id} className="chip" to="/people/$id" params={{ id: p.id }} viewTransition>{names([p])}</Link>)}
               {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name ? roomName(r.room) : t("graph.room")}</Link>}
             </div>
           )}
+          {said.length > 0 && <Evidence talked few={TALK} seen={said.map(({ k }) => seenOf(k))} open={(id) => open(said.find((o) => o.k.row.id === id)!.k)} />}
           <div className="gacts">
+            {r.of && <button className="b sm" onClick={() => void held.one(r.of!).then((k) => k && open(k), () => {})}>{t("graph.toMessage")}</button>}
             {knot.thread && <Link className="b pri sm" to="/threads/$id" params={{ id: knot.thread }} viewTransition>{t("graph.openThread")}<ArrowRight className="i" aria-hidden="true" /></Link>}
             {tell && storyOf(knot).length > 3 && <button className="b sm" onClick={() => tell(knot)}><Film className="i" aria-hidden="true" />{t("graph.tellThis")}</button>}
             {askable.row(r) && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: wordsOf(knot) })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
           </div>
         </div>
-        <Side key={`a${r.id}`} name="graph.cameOfIt" {...(r.state === "open" && { none: "graph.notYet" as const })} rows={after} open={open} />
+        <Side key={`a${r.id}`} name="graph.cameOfIt" {...(r.state === "open" && stands && { none: "graph.notYet" as const })} rows={after} open={open} />
       </div>
       <button className="ib gclose" onClick={close} aria-label={t("graph.close")}><X className="i" aria-hidden="true" /></button>
     </section>
   );
 }
+
+/** A message as it was seen. */
+const seenOf = ({ row: { id, at, by, people, form, text } }: Knot): Seen =>
+  ({ id, at, text, as: form === "media" ? "sent" : "said", by: by === NORA ? "nora" : people.find((p) => p.id === by) ?? null });
 
 const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: "graph.line.drawsOn", rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
 
@@ -85,8 +95,8 @@ function Whence({ rows, open, cut }: { rows: Beside; open: (k: Knot) => void; /*
   const seen = rows.map((r): Seen => {
     const { k } = r, { id, at, room, by, people } = k.row, form = k.row.kind === "item" ? k.row.form : null;
     const who = by === NORA || k.row.kind !== "item" ? "nora" as const : people.find((p) => p.id === by) ?? null;
-    if (quoted(k)) return { id, at, room, by: who, text: k.row.text, as: "said" };
-    return form === "media" ? { id, at, room, by: who, text: wordsOf(k), as: "sent" } : { id, at, by: who, text: wordsOf(k), as: "told", below: besideOf(r, words) };
+    if (form === "message" && k.row.text) return { id, at, room, by: who, text: k.row.text, as: "said" };
+    return form === "media" ? { id, at, room, by: who, text: wordsOf(k), as: "sent" } : { id, at, by: k.row.form === "exchange" ? null : who, text: saidOf(k), as: "told", below: besideOf(r, words) };
   });
   return (
     <div className="gside">

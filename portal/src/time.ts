@@ -79,6 +79,13 @@ export function clock(iso: string, now = clockNow()): string {
   return dated(then, now);
 }
 
+/** From when to when something went on, with the day it began: "Thu 19:02–19:20". */
+export function stretch(from: string, to: string, now = clockNow()): string {
+  const [a, b] = [Date.parse(from), Date.parse(to)], hours = (ms: number) => (Math.abs(daysTo(ms, now)) < 7 ? clock(new Date(ms).toISOString(), now) : `${dated(ms, now)} ${hm().format(ms)}`);
+  if (b - a < MINUTE) return hours(a);
+  return `${hours(a)}–${calendarDay(a) === calendarDay(b) ? hm().format(b) : hours(b)}`;
+}
+
 /** How old something is: "5 minutes ago", "3 days ago". Days are those of the calendar, so yesterday is never the day before it. */
 export function age(iso: string, now = clockNow()): string {
   const then = Date.parse(iso), seconds = (then - now.getTime()) / 1000, days = daysTo(then, now);

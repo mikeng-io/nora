@@ -133,10 +133,15 @@ ENGINE_SQL_OWNERS = (
     }
     # The member's holdings range: candidates newest first per room, open rows by id, the
     # edges leaving a page, each admitted under the member rule on the same snapshot, and of
-    # the messages of admitted rows only whether each is Nora's and stands removed.
+    # the messages of admitted rows only whether each is Nora's, stands removed, and its id.
     | {("nora.memory.adapters.query_engine_holdings", name)
        for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
                     "message_facts")}
+    # Of rows already admitted: whether each says anything, the one row it only holds and the
+    # lines of its newest claims. They answer ids alone, each then admitted like any other.
+    | {("nora.memory.adapters.query_engine_told", name)
+       for name in ("_stands", "_worded", "says_something", "_held_alone", "_silent",
+                    "note_edge_ids")}
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
     # whose it is and when, and shows nothing by itself. No row goes to a model.
