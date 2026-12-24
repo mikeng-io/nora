@@ -13,9 +13,7 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
     RowRoute,
-    live_route_statement,
-    live_route_values,
-    route_params,
+    read_live_structure,
 )
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.graph import EdgeType
@@ -79,13 +77,16 @@ async def adjacent_structure(
     ).subquery()
     # Each endpoint has at most one route in this unit. Keep the unique-key
     # probe correlated so a plan cannot substitute a full registry hash join.
-    route = live_route_statement().where(REGISTRY.c.id == wanted.c.key).limit(1).lateral()
-    statement = sa.select(*route.c, wanted.c.edge_candidate, wanted.c.key).select_from(
-        wanted.join(route, sa.true()),
-    )
-    records = (await conn.execute(statement, route_params(unit, time))).all()
-    edge_ids = tuple(sorted(row.key for row in records if row.edge_candidate))
-    routes, versions = live_route_values(records)
+    r = REGISTRY.c
+    route = sa.select(r.table_name).where(
+        r.unit == unit, r.id == wanted.c.key).limit(1).lateral()
+    records = (await conn.execute(sa.select(
+        wanted.c.key, wanted.c.edge_candidate, route.c.table_name,
+    ).select_from(wanted.join(route, sa.true())))).all()
+    routes, versions = await read_live_structure(
+        conn, unit, (), time, sources={row.key: row.table_name for row in records})
+    edge_ids = tuple(sorted(
+        row.key for row in records if row.edge_candidate and row.key in routes))
     return edge_ids, routes, versions
 
 

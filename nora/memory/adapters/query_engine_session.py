@@ -541,14 +541,13 @@ class SqlGraphRead:
         standing = standing_candidates(self._unit, rooms, cap + 1) if rooms is not None else None
         if standing is not None and self._time.system_at is None:
             targets = selected.union_all(standing)
-            query = live_route_statement().where(REGISTRY.c.id.in_(targets))
-            rows = await self._conn.execute(query, route_params(self._unit, self._time))
+            query = live_route_statement(frozenset({"entity", "intention"}))
+            rows = await self._conn.execute(
+                query.where(REGISTRY.c.id.in_(targets)), route_params(self._unit, self._time))
             routes, versions = live_route_values(rows)
             ids = tuple(sorted((key for key, route in routes.items() if route.kind == "entity"),
                                reverse=True))
-            opened = tuple(sorted(
-                key for key, route in routes.items() if route.kind == "intention"
-            ))
+            opened = tuple(sorted(k for k, route in routes.items() if route.kind == "intention"))
             filtered = {key: routes[key] for key in (*ids[:cap], *opened[:cap])}
             admitted = await self._admit(filtered, versions)
         else:
