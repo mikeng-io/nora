@@ -12,8 +12,9 @@ from typing import Any
 import pytest
 
 from nora.memory.app.member_reads import read_twice
-from nora.memory.app.read_turns import ReadTurns
+from nora.memory.app.read_turns import MOST_WAITING, ReadTurns
 from nora.memory.domain.query_engine import GraphReadBudget
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 #: Far less than a read waits for its turn below, far more than its own work takes.
 SECONDS = 0.2
@@ -63,6 +64,26 @@ async def test_a_read_given_up_while_it_waits_leaves_its_turn_to_the_next() -> N
         assert not entered.is_set()
     await asyncio.wait_for(following, 5)
     assert given_up.cancelled() and entered.is_set()
+
+
+async def test_past_the_most_that_may_wait_a_read_is_refused_and_later_ones_are_not() -> None:
+    turns, end = ReadTurns(1), asyncio.Event()
+
+    async def _read() -> None:
+        async with turns.of("a"):
+            await end.wait()
+
+    async with asyncio.TaskGroup() as group:
+        for _ in range(MOST_WAITING):
+            group.create_task(_read())
+        await _settle()
+        with pytest.raises(RetrievalUnavailableError):
+            async with turns.of("a"):
+                pass
+        async with turns.of("b"):
+            end.set()
+    async with turns.of("a"):
+        pass
 
 
 async def _read_behind_another(work: Any) -> Any:

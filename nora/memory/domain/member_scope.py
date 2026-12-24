@@ -1,9 +1,10 @@
 """The member authority's row rule: what one signed-in person may be shown of a unit.
 
 Narrower than the design where a limit needs a room's roster (cognition/query-engine.md
-«Authority»): a row drawn from more than one room, or resting on presence, play, social,
-face or perception evidence, is left out, because a limit it cannot decide leaves the row
-out. A deed's account is judged apart and leaves only as that account (observation.md «Deeds»).
+«Authority»): a row resting on presence, play, social, face or perception evidence is left
+out, because a limit it cannot decide leaves the row out. One drawn from more than one room is
+shown to whoever may view them all, and to nobody when one of them is a direct one. A deed's
+account is judged apart and leaves only as that account (observation.md «Deeds»).
 """
 
 from __future__ import annotations
