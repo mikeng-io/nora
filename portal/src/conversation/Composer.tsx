@@ -17,6 +17,8 @@ import { Waiting } from "../shell/states";
 import { bringFiles, sentAlong, useAllHeld, useLimits, withWords } from "./files";
 import { Clip, Speak, Speaking, Tray } from "./Tray";
 import { Wrote } from "./Wrote";
+import { noted } from "../graph/words";
+import { called } from "../threads/called";
 import { threadQuery } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { talk } from "./state";
@@ -49,7 +51,7 @@ function Picked({ about }: { about: AskedAbout }) {
   const { kind, id, label } = about, lost = !label;
   const thread = useQuery({ ...threadQuery(id), enabled: lost && kind === "thread" }), paper = useQuery({ ...q.document(id), enabled: lost && kind === "document" });
   const row = useQuery({ queryKey: ["graph", "asked", id], queryFn: () => read(api.GET("/v1/graph/holdings/{id}", { params: { path: { id } } })), enabled: lost && kind === "row" });
-  const name = { thread: thread.data?.payload?.text, document: paper.data?.payload?.title, row: row.data?.payload?.text, person: null, place: null }[kind];
+  const name = { thread: thread.data?.payload && called(thread.data.payload), document: paper.data?.payload?.title, row: row.data?.payload && (noted(row.data.payload) ? called(row.data.payload) : row.data.payload.text), person: null, place: null }[kind];
   return <About about={{ kind, id, label: label || name || "" }} />;
 }
 

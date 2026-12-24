@@ -13,7 +13,7 @@ import { parts, t, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { withProof } from "../shell/proof";
 import { Avatar, nameOf } from "../shell/people";
-import { called, groupName, saysMore } from "../threads/called";
+import { beyond, called, groupName } from "../threads/called";
 import { useUnits } from "../threads/data";
 import { First } from "../shell/First";
 import { Waiting } from "../shell/states";
@@ -184,7 +184,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
       {failure}
       <div className="why" data-open={open} inert={!open}>
         <div>
-          {[claim.summary, claim.text].filter((said) => saysMore(said, glance)).map((said, i) => <p key={i} className={i ? "noted small soft" : "noted"}>{said}</p>)}
+          {beyond(claim, glance).map((said, i) => <p key={i} className={i ? "noted small soft" : "noted"}>{said}</p>)}
           <p className="small soft">{sure(claim)}</p>
           <p className="whence small soft">
             {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}

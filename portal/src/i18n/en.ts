@@ -360,6 +360,7 @@ export const en = {
   "graph.somebodyInside": "somebody",
   "graph.room": "A room",
   "graph.due": "Due {time}",
+  "graph.states": "{label}: {value}",
   "graph.until": "Until {time}",
   "graph.what.said": "{name} said",
   "graph.what.noraSaid": "Nora said",

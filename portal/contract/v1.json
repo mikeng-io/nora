@@ -1804,6 +1804,19 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute"
+     },
      "by": {
       "anyOf": [
        {
@@ -1957,6 +1970,19 @@
       "description": "A claim's or an intention's state; null for an item or an aggregate.",
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -1969,6 +1995,32 @@
       "default": null,
       "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words. This and the three after it are given only with a claim's `text`, and are null where it has none.",
+      "title": "Title"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value"
      },
      "words": {
       "default": "not_sent",
@@ -2009,6 +2061,19 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute"
+     },
      "by": {
       "anyOf": [
        {
@@ -2162,6 +2227,19 @@
       "description": "A claim's or an intention's state; null for an item or an aggregate.",
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -2187,9 +2265,35 @@
       "default": null,
       "title": "Thread"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words. This and the three after it are given only with a claim's `text`, and are null where it has none.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value"
      },
      "words": {
       "default": "not_sent",
@@ -8830,6 +8934,19 @@
       "default": null,
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -8841,6 +8958,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called; null without a title, and for what is no claim.",
+      "title": "Title"
      }
     },
     "required": [

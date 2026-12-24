@@ -3,6 +3,7 @@ import type { Holding } from "../api/holdings";
 import { parts, t, type MessageKey } from "../i18n";
 import { namesOf, useNames } from "../shell/people";
 import { session } from "../shell/session";
+import { called } from "../threads/called";
 import { clock } from "../time";
 import { zone } from "../zone";
 import { NORA, type Knot } from "./model";
@@ -38,9 +39,11 @@ const sure = (r: Holding): MessageKey | null => (r.state === "disputed" ? "graph
 
 /** Whether a row may have words, as far as can be told before they are read. */
 export const mayHaveWords = ({ form }: Holding) => !NEVER[form ?? ""];
-/** The words of a row: its own, that they stay where they were said, what it is when it has none, or, until they were read, that they are to come. */
+/** Whether a row is a note of Nora's own, which has a name and says more below it. */
+export const noted = ({ kind }: Holding) => kind === "claim" || kind === "intention";
+/** The words of a row: what a note of hers is called, else its own, that they stay where they were said, what it is when it has none, or, until they were read, that they are to come. */
 export function wordsOf({ row: r, read }: Knot): string {
-  if (r.text) return r.text;
+  if (r.text) return noted(r) ? called(r)! : r.text;
   if (r.words === "direct_room") return t("graph.private");
   const none = (read ? NONE : NEVER)[r.form ?? ""];
   if (none === "graph.bare.talked" && !r.people.length) return t("graph.bare.talk");

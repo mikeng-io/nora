@@ -5,11 +5,13 @@ import { askable } from "../api/messages";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
+import { Note } from "../threads/Note";
 import { clock } from "../time";
+import { labelOf } from "../you/profile";
 import { cutOf, type Held } from "./holdings";
 import type { Knot, Link as Edge } from "./model";
 import { storyOf } from "./story";
-import { quoted, useRowWords, Words, wordsOf } from "./words";
+import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
 const FEW = 9;
 /** How many of the rows one further on have their words read before somebody goes there. */
@@ -34,7 +36,8 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
     held.say(beside);
     held.say(beside.flatMap((k) => [...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]).slice(0, BEYOND), false);
   }, [held, knot, came]); // eslint-disable-line react-hooks/exhaustive-deps
-  const facts = [words.how(r), words.ended(r)].filter(Boolean);
+  const label = labelOf(r);
+  const facts = [label && t("graph.states", { label, value: r.value! }), words.how(r), words.ended(r)].filter(Boolean);
   return (
     <section className="gread" ref={page} aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
       <Side key={`b${r.id}`} name="graph.restsOn" rows={before} open={open} {...(cutOf(r) && { note: "graph.cut" as const })} />
@@ -43,6 +46,7 @@ export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Kn
           <i className="gpin" data-pin={r.id} />
           <p className="gkind">{words.what(r)}</p>
           <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} /></h2>
+          {noted(r) && <Note note={r} name={wordsOf(knot)} />}
           <p className="small soft">{words.when(r)}</p>
           {facts.map((f) => <p key={f} className="small">{f}</p>)}
           {(r.people.length > 0 || r.room) && (

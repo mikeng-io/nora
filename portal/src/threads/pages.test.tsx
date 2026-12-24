@@ -182,7 +182,7 @@ test("what Nora believes says how old it is and how much was said since", async 
 });
 
 test("what a thread rests on and what happened stand in the order of time", async () => {
-  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null });
+  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null });
   one({
     ...sample("thread-dinner"), rests_on: [said("second", "2026-12-02T09:00:00Z"), said("undated", null), said("first", "2026-12-01T09:00:00Z")],
     happened: [
@@ -198,7 +198,7 @@ test("what a thread rests on and what happened stand in the order of time", asyn
 
 test("whose name Nora cannot tell is somebody, in a list, in a sentence and beside what they said", async () => {
   const nameless = { id: "person-x", name: null };
-  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null }] });
+  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null }] });
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect([...box.querySelectorAll("li")].find((l) => l.textContent!.includes("their words"))?.querySelector(".small")?.textContent).toMatch(/^Somebody, /));
   expect([namesOf([nameless], undefined), namesOf([people.mei, nameless], undefined, true)]).toEqual(["Somebody", "Mei and somebody"]);

@@ -28,8 +28,10 @@ from nora.memory.app.api_reads import (
 )
 from nora.memory.app.member_reads import (
     NORA,
+    ClaimNames,
     MemberAccess,
     MemberGraph,
+    claim_names,
     ending,
     named_people,
     owed_to,
@@ -112,6 +114,8 @@ class ShownHolding:
     lines: tuple[ShownLine, ...]
     words: Words = "not_sent"
     text: str | None = None
+    #: A claim's parts, given wherever its words are.
+    names: ClaimNames = field(default_factory=ClaimNames)
     thread: str | None = None
     unit: str | None = None
     #: Whom an intention is owed to: a person's id or `nora`.
@@ -373,7 +377,8 @@ class HoldingReads:
                 ended_at=sent.ended_at, ending=ending(row),
                 lines=tuple(ShownLine(edge.type, edge.target)
                             for edge in found.lines.get(row.graph_id, ())),
-                words=said, text=text, thread=found.threads.get(row.graph_id),
+                words=said, text=text, names=claim_names(row, text, self._guard.safe_text),
+                thread=found.threads.get(row.graph_id),
                 owed_to=owed_to(row, people),
             ))
         return tuple(shown)

@@ -16,9 +16,10 @@ import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, nameOf, useNames } from "../shell/people";
 import { age, clock } from "../time";
-import { saysMore, threadName } from "./called";
+import { called, threadName } from "./called";
 import { inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
 import { eventOf, type Event } from "./event";
+import { Note } from "./Note";
 import { useOnMap, useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
@@ -84,8 +85,7 @@ export function ThreadPage({ id }: { id: string }) {
           </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           {/* What holds now, which a list only names, and her whole note behind it. */}
-          {saysMore(head.summary ?? head.text, title) && <p className="noted">{head.summary ?? head.text}</p>}
-          {head.summary && saysMore(head.text, head.summary) && <details className="whole"><summary>{t("thread.note")}</summary><p className="noted">{head.text}</p></details>}
+          <Note note={head} name={title} />
           <div className={event ? (asking && asking.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div className="matter">
@@ -195,6 +195,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
                 <div>
                   {s.at && <span className="will-t">{clock(s.at)}</span>}
                   <div>{s.own ? t("threads.nextStep") : s.text ?? t("thread.aStep")}</div>
+                  {s.text && <Note note={{ text: s.note }} name={s.text} folded />}
                 </div>
               </div>
             </li>
@@ -234,7 +235,10 @@ function OfferBlock({ given }: { given: Offer }) {
   );
 }
 
+/** What a row is called: a belief by its name, and what somebody said as they said it. */
+const rowName = (row: ThreadRow) => (row.part ? called(row) : row.text);
 function Rests({ row }: { row: ThreadRow }) {
+  const name = rowName(row);
   const guess = row.part === "guess" || row.reasoning === "abduced";
   const when = row.at ? (guess ? age(row.at) : clock(row.at)) : null;
   const since = row.items_since ? tn("thread.newSince", row.items_since) : null;
@@ -243,8 +247,9 @@ function Rests({ row }: { row: ThreadRow }) {
       <div className="ev">
         <div>
           <div className={row.state === "retired" ? "gone" : undefined}>
-            {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {row.text}
+            {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {name}
           </div>
+          {row.part && name && <Note note={row} name={name} folded />}
           <div className="small soft">{parts([row.by && nameOf(row.by), when, since])}</div>
         </div>
       </div>
@@ -256,12 +261,13 @@ const happenedAt = (event: ThreadClosed | ThreadDeed) => (event.kind === "deed" 
 function Happened({ event }: { event: ThreadClosed | ThreadDeed }) {
   const when = happenedAt(event);
   const how = event.kind === "deed" ? event.outcome : event.ending;
-  const by = event.kind === "closed" ? event.closed_by?.text : null;
+  const by = event.kind === "closed" ? event.closed_by && rowName(event.closed_by) : null, name = called(event);
   return (
     <li style={step} className="swap">
       <div className="ev">
         <div>
-          <div>{event.text ?? t("thread.aStepTaken")}</div>
+          <div>{name ?? t("thread.aStepTaken")}</div>
+          {name && <Note note={event} name={name} folded />}
           <div className="small soft">
             {[how && ended(how), when && clock(when), by, event.kind === "deed" && event.incomplete ? t("thread.incomplete") : null]
               .filter(Boolean)

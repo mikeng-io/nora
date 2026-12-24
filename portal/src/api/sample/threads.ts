@@ -11,6 +11,8 @@ const { you, theo, mei, ravi } = people;
 type Row = Omit<ThreadRow, "id">;
 const row = (r: Partial<Row> & { text: string }): Row => ({
   text: r.text,
+  title: r.title ?? null,
+  summary: r.summary ?? null,
   by: r.by ?? null,
   at: r.at ?? null,
   part: r.part ?? null,
@@ -74,7 +76,7 @@ function threads(now: Date): Open[] {
       reasoning: null,
       rests_on: [
         row({ text: "“Somewhere we can hear each other this time.”", by: mei, at: ago(44, now) }),
-        row({ text: "Harbour Lane seats eight and takes no deposit.", by: null, at: ago(29, now), part: "fact", reasoning: "told" }),
+        row({ title: "Harbour Lane has a table for eight", summary: "It is held until noon tomorrow, without a deposit.", text: "Harbour Lane seats eight and takes no deposit. The page of the restaurant says a table is held until noon of the day after it is asked for; whether that holds in December is not known.", by: null, at: ago(29, now), part: "fact", reasoning: "told" }),
         row({ text: "An early table suits most of you.", by: null, at: ago(48, now), part: "guess", reasoning: "abduced", items_since: 3 }),
       ],
       next: [

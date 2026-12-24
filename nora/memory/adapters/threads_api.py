@@ -90,6 +90,9 @@ class ThreadRow(BaseModel):
 
     id: str
     text: str | None = None
+    title: str | None = Field(None, description=(
+        "What a claim is called; null without a title, and for what is no claim."))
+    summary: str | None = Field(None, description="What a claim says holds now; null without one.")
     at: datetime | None = None
     by: PersonRef | None = None
     part: str | None = None
@@ -198,7 +201,8 @@ class ThreadDetail(ThreadItem):
 
 def _row(row: ShownRow) -> ThreadRow:
     return ThreadRow(
-        id=row.id, text=row.text, at=row.at, by=person_ref(row.by) if row.by else None,
+        id=row.id, text=row.text, title=row.title, summary=row.summary, at=row.at,
+        by=person_ref(row.by) if row.by else None,
         part=row.part, reasoning=row.reasoning, state=row.state, items_since=row.items_since,
     )
 

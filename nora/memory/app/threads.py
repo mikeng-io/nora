@@ -31,6 +31,7 @@ from nora.memory.app.api_reads import (
 from nora.memory.app.member_reads import (
     MemberAccess,
     MemberGraph,
+    claim_names,
     ending,
     named_people,
     owed_to,
@@ -111,6 +112,8 @@ class ShownRow:
     reasoning: str | None
     state: ClaimState | None
     items_since: int | None
+    title: str | None = None
+    summary: str | None = None
 
 
 @dataclass(frozen=True)
@@ -420,7 +423,8 @@ class ThreadReads:
         account = anchor.kind == "intention" and not is_open(anchor)
         rests = draft.rests if detail else ()
         text = self._text(anchor)
-        since, until, title, summary = _glance(anchor)
+        names = claim_names(anchor, text, self._guard.safe_text)
+        since, until = _span(anchor)
         return ShownThread(
             id=draft.key.address, unit=draft.unit, anchor=anchor.graph_id,
             room=self._guard.room(anchor.origin_room, draft.rooms, self._room_label,
@@ -447,8 +451,7 @@ class ThreadReads:
             stoppable=draft.stoppable, stopped=draft.stopped,
             key=draft.key, owed_to=owed_to(anchor, people),
             event=self._event(draft, people, places),
-            title=self._guard.safe_text(title) if title and text else None,
-            summary=self._guard.safe_text(summary) if summary and text else None,
+            title=names.title, summary=names.summary,
             since=since, until=until,
         )
 
@@ -463,8 +466,10 @@ class ThreadReads:
         image = row.image or {}
         author = image.get("person_id") if row.source == "messages" else None
         claim = row.kind == "claim"
+        text = self._text(row)
+        names = claim_names(row, text, self._guard.safe_text)
         return ShownRow(
-            id=row.graph_id, text=self._text(row), at=_at(row),
+            id=row.graph_id, text=text, title=names.title, summary=names.summary, at=_at(row),
             by=people.get(author) if isinstance(author, str) else None,
             part=row.part if claim else None, reasoning=reasoning(row) if claim else None,
             state=_CLAIM_STATES.get(row.state) if claim else None,  # type: ignore[arg-type]
@@ -574,17 +579,10 @@ def _event_of(row: GraphRow, walk: Walk) -> Event | None:
         return None
 
 
-def _glance(
-    row: GraphRow,
-) -> tuple[datetime | None, datetime | None, str | None, str | None]:
-    """The span a claim holds in, its title and its summary; nothing of an intention."""
-    if row.kind != "claim":
-        return None, None, None, None
-    image = row.image or {}
-    title, summary = image.get("title"), image.get("summary")
-    return (aware_instant(image.get("valid_from")), aware_instant(image.get("valid_to")),
-            title if isinstance(title, str) else None,
-            summary if isinstance(summary, str) else None)
+def _span(row: GraphRow) -> tuple[datetime | None, datetime | None]:
+    """The span a claim holds in; nothing of an intention."""
+    image = (row.image or {}) if row.kind == "claim" else {}
+    return aware_instant(image.get("valid_from")), aware_instant(image.get("valid_to"))
 
 
 def _lies_in(

@@ -426,7 +426,7 @@ async def test_each_row_a_thread_reaches_is_judged_on_its_own(world, scenario):
     }
     for name, fields in rows.items():
         await world.scenario.claim(f"claim-{name}", origin_room=GROUP_KEY,
-                                   content={"text": name}, **fields)
+                                   content={"text": name}, title=f"Title: {name}", **fields)
         await world.edge(plan, f"claim-{name}", "rests_on")
     for key in (said, forgotten):
         await world.edge(plan, key, "cites")
@@ -435,7 +435,8 @@ async def test_each_row_a_thread_reaches_is_judged_on_its_own(world, scenario):
             "UPDATE messages SET hidden_at = 1 WHERE graph_id = 'msg-forgotten'"))
     reads = _reads(_Graph(scenario))
     thread = (await reads.get_thread(A, thread_id=thread_address(UNIT, plan))).payload
-    assert sorted(row.text for row in thread.rests_on) == ["Group says hi", "own fact"]
+    assert sorted((row.text, row.title) for row in thread.rests_on) == [
+        ("Group says hi", None), ("own fact", "Title: own fact")]
 
 
 async def test_a_situation_says_what_it_is_called_and_when_it_holds(world, scenario):

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 from nora.domain.managed import CheckResult
@@ -77,6 +78,34 @@ def raw_text(row: GraphRow) -> str | None:
         value = image.get("text") if row.source in ("graph_deed", "graph_exchange") else (
             image.get("content"))
     return value if isinstance(value, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimNames:
+    """What a claim is called and says at a glance, beside its text."""
+
+    title: str | None = None
+    summary: str | None = None
+    attribute: str | None = None
+    value: str | None = None
+
+
+def claim_names(
+    row: GraphRow, text: str | None, safe: Callable[[str], str | None],
+) -> ClaimNames:
+    """A claim's parts, shown only where its text is; none of any other row."""
+    if row.kind != "claim" or text is None:
+        return ClaimNames()
+    image = row.image or {}
+
+    def shown(name: str) -> str | None:
+        said = image.get(name)
+        return safe(said) if isinstance(said, str) and said else None
+
+    attribute, value = image.get("attribute"), shown("value")
+    stated = value is not None and isinstance(attribute, str)
+    return ClaimNames(shown("title"), shown("summary"), attribute if stated else None,
+                      value if stated else None)
 
 
 def row_identities(row: GraphRow) -> Iterable[str]:

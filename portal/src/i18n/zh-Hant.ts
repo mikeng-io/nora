@@ -359,6 +359,7 @@ export const hant: Catalogue = {
   "graph.somebodyInside": "有人",
   "graph.room": "聊天室",
   "graph.due": "{time} 到期",
+  "graph.states": "{label}：{value}",
   "graph.until": "直到 {time}",
   "graph.what.said": "{name}說",
   "graph.what.noraSaid": "Nora 說",

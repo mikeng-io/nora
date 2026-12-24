@@ -22,7 +22,7 @@ function kindOf({ part, state, until }: Claim, now: number): Kind {
 }
 
 /** The label a fact stands under. */
-function labelOf({ attribute, value, title }: Claim) {
+export function labelOf({ attribute, value, title }: Pick<Claim, "attribute" | "value" | "title">) {
   const word = labelled(attribute);
   return !attribute || !value ? null : word ? t(`you.attribute.${word}`) : title;
 }

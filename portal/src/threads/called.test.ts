@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { called, firstClause, groupName } from "./called";
+import { beyond, called, firstClause, groupName } from "./called";
 
 test.each([
   ["Christmas barbecue on the 27th; Ana said so at 19:42, low confidence, do not conclude.", "Christmas barbecue on the 27th"],
@@ -17,6 +17,15 @@ test("a clause too long for a line is cut between two words, and one without gap
 
 test("a short name goes before the note, and nothing is made up where both are withheld", () => {
   expect([called({ title: "Barbecue", text: "A long note, with more" }), called({ title: "Release 8.0.3", text: "It is built, and waits" }), called({ title: null, text: null })]).toEqual(["Barbecue", "Release 8.0.3", null]);
+});
+
+test("without a title it is called by what holds now, and what it says beyond its name is told once", () => {
+  const release = { title: null, summary: "It waits for the client.", text: "The build is done; the client has yet to say yes." };
+  expect(called(release)).toBe("It waits for the client");
+  expect(beyond(release, "It waits for the client")).toEqual([release.text]);
+  expect(beyond({ ...release, title: "Release 8.0.3" }, "Release 8.0.3")).toEqual([release.summary, release.text]);
+  expect(beyond({ ...release, text: release.summary }, "Release 8.0.3")).toEqual([release.summary]);
+  expect(beyond({ text: "Barbecue." }, "Barbecue")).toEqual([]);
 });
 
 test("a group of many rooms is called by the first of them and how many more there are", () => {
