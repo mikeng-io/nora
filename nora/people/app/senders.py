@@ -43,9 +43,12 @@ async def _unrecorded(
     bindings: BindingStore, person_id: str, blocked: frozenset[Subject],
 ) -> Identity | CheckResult:
     """Whom the store holds no record of: a file installation may still list them."""
-    if Identity(person_id) in blocked:
+    canonical = await bindings.canonical_person(person_id)
+    if blocked & {Identity(person_id), Identity(canonical or person_id)}:
         return check_unavailable(AUTHORITY_BLOCKED)
-    return _known_as(person_id, await bindings.person_lifecycle(person_id))
+    if canonical is None:
+        return check_denied("unknown-person")
+    return _known_as(canonical, await bindings.person_lifecycle(canonical))
 
 
 def _known_as(person_id: str, lifecycle: PersonLifecycle | None) -> Identity | CheckResult:
