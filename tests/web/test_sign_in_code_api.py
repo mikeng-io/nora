@@ -255,6 +255,23 @@ def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
             )
 
 
+async def test_many_who_ask_at_once_where_a_code_can_go_cost_one_look() -> None:
+    looks = []
+
+    async def _well() -> tuple[str, ...]:
+        looks.append(1)
+        await asyncio.sleep(0)
+        return ("signal",)
+
+    authority = FakeSessionAuthority()
+    sign_in = CodeSignIn(
+        codes=_StubSignInCodes(), opener=FakeSessionOpener(authority),
+        account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+        platforms=CODE_PLATFORMS, well=_well, well_for_seconds=60)
+    assert set(await asyncio.gather(*(sign_in.sendable() for _ in range(50)))) == {("signal",)}
+    assert len(looks) == 1
+
+
 async def test_malformed_body_is_400_and_large_body_is_refused_before_read_whole() -> None:
     app, _, _, _, _, codes, _, _ = await _make_world()
     runner = await serve(app, 0, host="127.0.0.1")

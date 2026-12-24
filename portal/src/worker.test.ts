@@ -6,13 +6,13 @@ const code = readFileSync(join(import.meta.dirname, "../worker.js"), "utf8");
 type Asked = { request: { method: string; mode: string; url: string }; respondWith: (answer: Promise<Response>) => void };
 
 /** The worker on a device that holds these versions, oldest first, of which it is the first; the last may still wait for its turn. What it answers and what it asked the server for; undefined where it lets a request pass. */
-async function answers({ path = "/you", mode = "navigate", versions = ["1"], waiting = false, assets = {} as Record<string, string> } = {}) {
+async function answers({ path = "/you", mode = "navigate", versions = ["1"], waiting = false, broken = [] as string[], assets = {} as Record<string, string> } = {}) {
   const heard: Record<string, (e: Asked) => void> = {}, server = vi.fn(async () => new Response("from the server"));
   const names = ["notice", ...versions.map((v) => `app-${v}`)];
   const match = async (of: string | Request, { cacheName }: { cacheName?: string } = {}) => {
     const url = typeof of === "string" ? of : new URL(of.url).pathname, own = assets[url];
     if (own) return new Response(own);
-    return url === "/" && cacheName && names.includes(cacheName) ? new Response(cacheName) : undefined;
+    return url === "/" && cacheName && names.includes(cacheName) && !broken.includes(cacheName) ? new Response(cacheName) : undefined;
   };
   const caches = { match, open: async () => ({ put: async () => {} }), keys: async () => names };
   new Function("APP", "addEventListener", "caches", "fetch", "location", "registration", code)({ version: "1", files: [] }, (on: string, l: (e: Asked) => void) => { heard[on] = l; }, caches, server, { origin: "https://nora.example" }, { waiting: waiting ? {} : null });
@@ -31,6 +31,8 @@ test("the page of a newer version is shown as soon as all of it is on the device
   // What is still being taken in may lack a part.
   expect(await answers({ versions: ["1", "2"] })).toEqual(["app-1", 0]);
   expect(await answers({ versions: ["1", "2"], waiting: true })).toEqual(["app-2", 0]);
+  // One that broke off on its way in is no version: the newest whole one stands, and no server is asked.
+  expect(await answers({ versions: ["1", "2", "3"], waiting: true, broken: ["app-3"] })).toEqual(["app-2", 0]);
   // Its files are there too, whichever version took them in.
   expect(await answers({ path: "/assets/new.js", mode: "cors", versions: ["1", "2"], waiting: true, assets: { "/assets/new.js": "new" } })).toEqual(["new", 0]);
 });

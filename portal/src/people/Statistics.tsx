@@ -20,6 +20,8 @@ const KINDS: { kind: Kind; name: MessageKey; of: (d: Pick<Read, "home_seconds" |
   { kind: "away", name: "stat.away", of: (d) => d.away_seconds },
   { kind: "travel", name: "stat.travel", of: (d) => d.travel_seconds },
 ];
+/** Where no home is known, a stay may have been at it, so it is not said that somebody was out. */
+const nameOf = (name: MessageKey, read: Read) => t(name === "stat.away" && read.home_seconds === null ? "stat.somewhere" : name);
 const DAY_SECONDS = 86_400;
 /** How many days are summed, the same on every page while it is open. */
 const span = store<7 | 30>(7);
@@ -56,7 +58,7 @@ function Figures({ read }: { read: Read }) {
   // The hours are told of where they are now, and of no other place.
   const newest = signal.use().heard.get(read.person.id), now = newest && week.placeNow(newest);
   const here = now && read.places.find(({ place }) => (place.id ?? place.name) === (now.id ?? now.name)), home = here?.place.kind === "home";
-  const label = (d: Read["days"][number], on: number) => parts([dayLabel(on), ...kinds.map(({ name, of }) => { const s = of(d); return s ? `${t(name)} ${long(s)}` : null; })]);
+  const label = (d: Read["days"][number], on: number) => parts([dayLabel(on), ...kinds.map(({ name, of }) => { const s = of(d); return s ? `${nameOf(name, read)} ${long(s)}` : null; })]);
   return (
     <>
       <ol className="stat-days" style={{ "--n": read.days.length } as CSSProperties}>
@@ -75,7 +77,7 @@ function Figures({ read }: { read: Read }) {
         })}
       </ol>
       <ul className="stat-key">
-        {kinds.map(({ kind, name, of }) => <li key={kind}><i className={kind} /><span>{t(name)}</span><b>{long(of(read)!)}</b></li>)}
+        {kinds.map(({ kind, name, of }) => <li key={kind}><i className={kind} /><span>{nameOf(name, read)}</span><b>{long(of(read)!)}</b></li>)}
       </ul>
       {read.places.length > 0 && (
         <>

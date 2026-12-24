@@ -698,6 +698,7 @@ export const en = {
   "stat.days": "{count} days",
   "stat.home": "At home",
   "stat.away": "Out",
+  "stat.somewhere": "At a place",
   "stat.travel": "On the way",
   "stat.places": "Places",
   "stat.trips": "Trips",

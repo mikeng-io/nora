@@ -75,7 +75,8 @@ async def door(
         codes=codes, opener=FakeSessionOpener(sessions),
         account_sessions=AccountSessions(bindings, FakeIdentityRegistry()),
         platforms=[name for name, platform in cfg.platforms if platform.enabled],
-        well=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)).platforms_well)
+        well=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)).platforms_well,
+        well_for_seconds=0)
     statements = FakeStatementRecord()
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions), metrics=Metrics(),

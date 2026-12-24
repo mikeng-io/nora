@@ -690,6 +690,7 @@ export const hans: Catalogue = {
   "stat.days": "{count}天",
   "stat.home": "在家",
   "stat.away": "外出",
+  "stat.somewhere": "在某个地方",
   "stat.travel": "路上",
   "stat.places": "地方",
   "stat.trips": "行程",

@@ -364,6 +364,13 @@ test("the list of threads keeps its shape until it is known whether words wait a
   await settles(() => expect([count(".threads .row"), seen().late]).toEqual([7, []]));
 });
 
+test("a list that is there does not wait long for words that stay away", async () => {
+  const come = held(/\/v1\/graph\/drafts$/, []);
+  await show(() => <ThreadsPage />);
+  await settles(() => expect(count(".threads .row")).toBe(7));
+  await act(async () => come());
+});
+
 test("words that wait do not come above the shape of a list still read, and move it", async () => {
   instead(/\/v1\/graph\/drafts$/, () => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [{ id: "draft-x", room: { id: "room-hikers", name: "Sunday hikers" }, platform: "signal", said_as: "Ines", text: "Nine on Sunday.", until: "2999-01-01T09:00:00Z", state: "waiting", reason: null, made_at: new Date().toISOString(), approved_at: null, settled_at: null, message: null }], complete: true, next_cursor: null, order: "" } })));
   const come = held(/\/v1\/graph\/threads$/, []);
