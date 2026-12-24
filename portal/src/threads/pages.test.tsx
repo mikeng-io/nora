@@ -54,7 +54,7 @@ const one = (thread: ThreadDetail, complete = true) => answers((path) => (path =
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  for (const seen of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(seen, class { observe() {} unobserve() {} disconnect() {} });
   askAgain();
   present({ person: people.you, operator: false });
   document.body.append((box = document.createElement("div")));

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ScanFace, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
 import type { Schemas } from "../api/client";
 import { submit } from "../api/submit";
@@ -142,11 +142,25 @@ function Put({ stay, told, children }: { stay: string; told: boolean; children: 
   return room ? children : null;
 }
 
+/** Whether a window is open over the page. The page is also told that the card is there, to keep what is gone to clear of it: a style that looked for either from
+    the top of the page would have all of it styled anew whenever anything is added anywhere. */
+function useUnder(): boolean {
+  const [under, setUnder] = useState(false);
+  useLayoutEffect(() => {
+    const look = () => setUnder(!!document.querySelector("dialog[open]")), watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true, subtree: true, attributeFilter: ["open"] });
+    look();
+    document.documentElement.dataset.asks = "";
+    return () => { watch.disconnect(); delete document.documentElement.dataset.asks; };
+  }, []);
+  return under;
+}
+
 function Card({ title, label, close, children }: { title: string; label: string; close: () => void; children: ReactNode }) {
   // It keeps its place in the page, so that the keyboard finds back to it.
-  const proving = useProving();
+  const proving = useProving(), under = useUnder();
   return (
-    <section className="faceask" hidden={proving} aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
+    <section className="faceask" data-under={under || undefined} hidden={proving} aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
       <header>
         <ScanFace className="i" aria-hidden="true" />
         <h2 id="faces-title">{title}</h2>

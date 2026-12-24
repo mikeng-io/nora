@@ -14,12 +14,15 @@ const LIE: Record<Mood, { fan: number; deep: number; round: number; run: number 
   speaking: { fan: 1.9, deep: 0.12, round: 0.4, run: 0 },
 };
 
+/** How long another colour takes to come at most, in ms. */
+const TURNS = 600;
+
 /** Nora's clasp with her thread wound about it in five petals. It moves as she listens, works and answers. */
 export function Rosette({ size, className }: { size: number; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { mood } = useHer();
   const now = useRef(mood);
-  const wake = useRef(() => {});
+  const wake = useRef(() => {}), turned = useRef(0);
   const dark = useDark();
   now.current = mood;
 
@@ -34,6 +37,8 @@ export function Rosette({ size, className }: { size: number; className?: string 
     const thick = size > 90 ? 0.9 : 0.8;
     const lie = { ...LIE[now.current] };
     let frame = 0, last = 0, angle = 0.3, seen = true;
+    /** Her colour, and when it was read. To ask for it in every frame would have the whole page styled anew each time; it changes with her mood, and then slowly. */
+    let colour = "", asked = -Infinity;
     const held = () => (now.current === "thinking" ? reduced() : still());
 
     const draw = (t: number) => {
@@ -48,7 +53,7 @@ export function Rosette({ size, className }: { size: number; className?: string 
       angle += lie.round * dt;
       energy.typed *= Math.exp(-dt * 2.2 / Math.max(1, drawing.size));
       energy.spoke *= Math.exp(-dt * 1.1 / Math.max(1, drawing.size));
-      const colour = getComputedStyle(el).color;
+      if (t - asked > (t - turned.current < TURNS ? 0 : 1_000)) { asked = t; colour = getComputedStyle(el).color; }
       const loud = held() ? 0 : energy.spoke, near = held() ? 0 : energy.typed;
       const s = t / 1000;
       pen.setTransform(ratio * size / 2, 0, 0, ratio * size / 2, ratio * size / 2, ratio * size / 2);
@@ -105,7 +110,7 @@ export function Rosette({ size, className }: { size: number; className?: string 
       wake.current = () => {};
     };
   }, [size]);
-  useEffect(() => wake.current(), [mood, dark]);
+  useEffect(() => { turned.current = performance.now(); wake.current(); }, [mood, dark]);
   return (
     <span className={className ? `rosette ${className}` : "rosette"} data-mood={mood} style={{ width: size, height: size }}>
       <canvas ref={canvas} aria-hidden="true" />
