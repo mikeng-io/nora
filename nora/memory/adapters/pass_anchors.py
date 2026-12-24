@@ -376,13 +376,8 @@ class _AnchorQueries:
             and visible[key].kind in ("item", "intention")
         )
         ids = (*claimed_heads, *secondary_ids)
-        touched_refs = tuple(visible)
-        if len(touched_refs) > _ANCHOR_BUDGET.anchors:
-            touched_refs = tuple(dict.fromkeys((*claimed_heads, *claimed_order, *touched_refs)))[
-                :_ANCHOR_BUDGET.anchors
-            ]
-            partial = partial or "anchor_secondary_bound"
-        links = await self._touched_intentions(touched_refs)
+        touched, cut = await self._touched_intentions(tuple(visible))
+        partial = partial or ("anchor_links_bound" if cut else None)
         earlier = await self._earlier_verdicts(
             tuple(stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict")
         )
@@ -395,7 +390,7 @@ class _AnchorQueries:
             for person in _identities(row.image or {}, row.source)
         ))
         return _Seeds(
-            tuple(dict.fromkeys((*ids, *earlier, *links))),
+            tuple(dict.fromkeys((*ids, *earlier, *sorted(touched)))),
             (
                 *tuple(row.room for row in stimuli if row.room is not None),
                 *tuple(str(image["origin_room"]) for image in images if image.get("origin_room")),
@@ -420,7 +415,10 @@ class _AnchorQueries:
         if len(claimed) + len(secondary) <= cap:
             rows = _records(await self._read.open_rows((*claimed, *secondary)))
             return {row.graph_id: row for row in rows}, None
-        visible = {row.graph_id: row for row in _records(await self._read.open_rows(claimed))}
+        visible = {
+            row.graph_id: row for start in range(0, len(claimed), cap)
+            for row in _records(await self._read.open_rows(claimed[start:start + cap]))
+        }
         remaining = max(0, cap - len(claimed))
         extra = await self._read.open_rows(secondary[:remaining]) if remaining else None
         if extra is not None:
@@ -499,29 +497,22 @@ class _AnchorQueries:
         earlier = _records(await self._read.open_rows(keys, projection="structure"))
         return tuple(row.graph_id for row in earlier)
 
-    async def _touched_intentions(self, refs: tuple[str, ...]) -> tuple[str, ...]:
+    async def _touched_intentions(self, refs: tuple[str, ...]) -> tuple[frozenset[str], bool]:
+        # A full batch can have more links than one read holds: it is read in halves, never
+        # refused. The second answer is whether one row alone had more.
         if not refs:
-            return ()
-        roots = frozenset(refs)
-        links = _records(await self._read.edges(refs))
-        keys = tuple(
-            dict.fromkeys(
-                endpoint
-                for row in links
-                if row.edge is not None
-                for endpoint, anchor in (
-                    (row.edge.source, row.edge.target),
-                    (row.edge.target, row.edge.source),
-                )
-                if anchor in roots
-            )
-        )
-        related = _records(await self._read.open_rows(keys, projection="structure"))
-        return tuple(
-            sorted(
-                row.graph_id for row in related if row.kind == "intention" and row.state == "open"
-            )
-        )
+            return frozenset(), False
+        links, ends = await self._read.edge_batch(refs)
+        if links.status == "partial" and len(refs) > 1:
+            half = len(refs) // 2
+            first, first_cut = await self._touched_intentions(refs[:half])
+            second, second_cut = await self._touched_intentions(refs[half:])
+            return first | second, first_cut or second_cut
+        if links.status == "unavailable":
+            _records(links)
+        return frozenset(
+            key for key, row in ends.items() if row.kind == "intention" and row.state == "open"
+        ), links.status == "partial"
 
     async def review(self, data: ReviewInput, now: datetime) -> _Seeds:
         selected = await review_anchors(self._read, data, now, self._scope)

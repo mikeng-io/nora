@@ -224,3 +224,60 @@ async def test_wake_opens_claimed_stimuli_when_secondary_refs_exceed_anchor_cap(
     assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
     assert assembled.status == "partial"
     assert assembled.agenda_stimuli == tuple(s.graph_id for s in claimed_stimuli)
+
+
+async def test_a_full_batch_with_more_links_than_one_read_holds_still_finds_its_intention(scenario):
+    await pointers(scenario)
+    now = await scenario.now()
+    stimuli = []
+    for index in range(80):
+        at = now - timedelta(minutes=5) + timedelta(seconds=index)
+        await _stored_message(scenario, f"msg-{index:02d}", f"Batch message {index}.", at=at)
+        stimuli.append(replace(observation(f"msg-{index:02d}"), eligible_at=at))
+    for told in ("told-1", "told-2", "told-3", "told-4"):  # four links each, past the cap of 256
+        await scenario.item(told)
+        for stimulus in stimuli:
+            await write_edge(scenario, told, stimulus.graph_id, "cites")
+    await intention(scenario, "answers-the-last")
+    await write_edge(scenario, "answers-the-last", "msg-79", "rests_on")
+
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput(tuple(stimuli)), SCOPE, now)
+    assert (seeds.cause, seeds.partial) == (None, None)
+    assert "answers-the-last" in seeds.wake_anchors
+
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, tuple(stimuli), now, "wake-many-links")
+    assert isinstance(await runner(scenario, model).run(wake), WakeClosed)
+
+
+async def test_one_row_with_more_links_than_a_read_holds_leaves_the_pass_partial(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "cited-often", "Generated message.", at=AT)
+    for index in range(257):
+        await scenario.item(f"citing-{index:03d}")
+        await write_edge(scenario, f"citing-{index:03d}", "cited-often", "cites")
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput((observation("cited-often"),)), SCOPE, await scenario.now())
+    assert (seeds.cause, seeds.partial) == (None, "anchor_links_bound")
+
+
+async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_is_shown_whole(
+    scenario,
+):
+    await pointers(scenario)
+    now = await scenario.now()
+    stimuli = []
+    for index in range(40):
+        rows = tuple(f"left-{index:02d}-{n}" for n in range(8))  # 320 rows, past the cap of 256
+        for row in rows:
+            await scenario.item(row)
+        stimuli.append(GraphStimulus(
+            UNIT, "leftovers", rows[0], AT, "graph_deed", f"signal:{ROOM}", PERSON,
+            dependents=rows[1:],
+        ))
+    data = WakeInput(tuple(stimuli))
+    seeds = await reader(scenario).build(declaration("wake"), data, SCOPE, now)
+    assert (seeds.cause, seeds.partial) == (None, None)
+    assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
+    assert assembled.agenda_stimuli == tuple(s.graph_id for s in stimuli)
