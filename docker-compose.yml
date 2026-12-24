@@ -1664,10 +1664,43 @@ x-nora-ory:
           schemas:
             - id: nora_identity
               url: file:///etc/kratos/identity.schema.json
+        # How Nora signs people in, as deploy/ory/kratos/kratos.dev.yaml explains. Passkeys belong
+        # to one site, so the wrapper turns them on with `[api.public] portal_origin`.
+        session:
+          lifespan: 720h
+          whoami:
+            required_aal: aal1
+        feature_flags:
+          use_continue_with_transitions: true
         selfservice:
           default_browser_return_url: http://kratos:4433/
           allowed_return_urls:
             - http://kratos:4433/
+          methods:
+            password:
+              enabled: false
+            link:
+              enabled: false
+            totp:
+              enabled: true
+              config:
+                issuer: Nora
+            code:
+              enabled: true
+              passwordless_enabled: true
+              config:
+                lifespan: 5m
+          flows:
+            settings:
+              required_aal: aal1
+            registration:
+              enabled: false
+            verification:
+              enabled: false
+            recovery:
+              enabled: true
+              use: code
+              ui_url: http://kratos:4433/recovery
     ory-keto:
       content: |
         serve:
