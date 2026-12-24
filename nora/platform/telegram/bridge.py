@@ -1,7 +1,7 @@
 """The telegram bridge: the only reader of Nora's bot, its capture, queueing and action API.
 
-An update is confirmed by the next `getUpdates` only once it is journaled or refused. An
-admission file that cannot be read holds it, and a broken journal stops the reading. The
+An update is confirmed by the next `getUpdates` only once it is journaled or refused. While
+nobody can say which rooms are allowed it is held, and a broken journal stops the reading. The
 rest of the contract is docs/design/platform/telegram.md."""
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from aiohttp.typedefs import Handler
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import EffectRecorder
 from nora.platform.bridge import telemetry as bt
+from nora.platform.bridge.admission import AdmissionList, unknown_reason
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError
@@ -133,6 +134,7 @@ class TelegramBridge:
         self.redis = redis_client
         self.store = store
         self._metrics = metrics
+        self._admission_list = AdmissionList(cfg.projection_dir / f"{PLATFORM}.json")
         self._sleep = sleep
         self.journal = Journal(cfg.journal_path)
         self.lock = ReaderLock(cfg.lock_path)
@@ -157,18 +159,15 @@ class TelegramBridge:
     # ---- admission ---------------------------------------------------------
 
     def load_projection(self) -> dict[str, Any] | None:
-        """What policy admits, or None when it cannot be read: unknown, never a refusal."""
-        try:
-            proj = json.loads((self.cfg.projection_dir / f"{PLATFORM}.json").read_text())
-        except (OSError, ValueError):
-            return None
-        return proj if isinstance(proj, dict) else None
+        """What policy admits, or None while nobody can say: unknown, never a refusal."""
+        proj = self._admission_list.read()
+        return None if unknown_reason(proj) else proj
 
     async def _admission(self) -> dict[str, Any]:
-        """Wait for a readable projection: confirming the update meanwhile would lose it."""
+        """Wait until a list decides: confirming the update meanwhile would lose it."""
         while (proj := self.load_projection()) is None:
             if self.state != "admission_unavailable":
-                log.error("telegram admission file cannot be read; holding the update")
+                log.error("nobody can say which telegram rooms are allowed; holding the update")
             self.state = "admission_unavailable"
             await self._sleep(_ADMISSION_RETRY_SECONDS)
         if self.state == "admission_unavailable":
@@ -177,7 +176,7 @@ class TelegramBridge:
 
     def _projected_unit(self, room: str) -> str | None:
         return projected_room_unit(
-            self.cfg.projection_dir / f"{PLATFORM}.json", self.load_projection() or {}, room)
+            self._admission_list.path, self.load_projection() or {}, room)
 
     def _count(self, outcome: UpdateOutcome, reason: str = "") -> None:
         if self._metrics is not None:

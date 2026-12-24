@@ -109,6 +109,13 @@ def build(
     )
 
 
+def nothing_answered(handle: DeliveryHandle) -> bool:
+    """A heads-up leaves the answer outstanding even after a successful send."""
+    # An unresolved send vetoes: a send killed mid-wire may already be in the room.
+    return (bool(handle.guard.answer_still_owed)
+            and not getattr(handle.deliverer, "send_unresolved", False))
+
+
 async def send_unsent_words(handle: DeliveryHandle) -> bool:
     """Send what she wrote in a call that its card kept back, when no later send took its place.
     True when words arrived. They come before any prose of hers: they are what she meant to say."""

@@ -906,7 +906,7 @@ async function handleReact(req, res) {
 
 function healthV1() {
   const journalBroken = Boolean(pipeline?.broken);
-  const projMissing = projection ? !projection.valid : false;
+  const projMissing = Boolean(projection?.accessUnknown);
   const projStale = Boolean(projection?.stale);
   const degraded = Boolean(!redisUp || projMissing || projStale || journalBroken);
   const ok = Boolean(sock && connected && paired && !loggedOut) && !journalBroken;

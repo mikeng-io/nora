@@ -98,6 +98,8 @@ type Sink struct {
 	// event sources (socket delta goroutine, summons recorder) may call
 	// Emit concurrently; ordering must not depend on that.
 	captureMu sync.Mutex
+	// outageTold: this spell of unknown access is already in the log.
+	outageTold bool
 
 	// pending is the in-flight mirror of journaled-but-unconfirmed work.
 	// It is NEVER capacity-dropped: the journal is already the durable
@@ -259,6 +261,15 @@ func (s *Sink) Emit(ev any) {
 	if s.projection != nil {
 		proj = s.projection.Current()
 	}
+	if reason := proj.AccessUnknown(); reason != "" {
+		s.metrics.Count(accessUnknownDrops(reason))
+		if !s.outageTold {
+			slog.Error("nobody can say which rooms are allowed; what arrives is dropped and counted", "reason", reason)
+		}
+		s.outageTold = true
+		return
+	}
+	s.outageTold = false
 	admitted, granted := proj.Admit(env.ConversationID, env.ConversationType, env.SenderID)
 	if !admitted {
 		s.metrics.Count("admission_denied")

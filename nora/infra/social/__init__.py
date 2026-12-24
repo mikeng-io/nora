@@ -15,7 +15,7 @@ from .router import (
     SocialRouter,
     TargetKind,
 )
-from .subjects import PersonsSubjectIndex
+from .subjects import ManagedSubjectIndex, PersonsSubjectIndex
 
 __all__ = [
     "EXCEPTION_ROUTES",
@@ -25,6 +25,7 @@ __all__ = [
     "TARGET_PERSON",
     "TIER_ZERO_READS",
     "InstagramSocialClient",
+    "ManagedSubjectIndex",
     "OpenCliBridgeClient",
     "PersonsSubjectIndex",
     "SocialRouter",

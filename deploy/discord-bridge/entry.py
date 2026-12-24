@@ -40,7 +40,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
-import json
 import logging
 import os
 from pathlib import Path
@@ -60,6 +59,7 @@ from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.admission import AdmissionList
 from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.projection import projected_room_unit
@@ -118,13 +118,6 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--config", default="config.toml",
         help="the deployment's config.toml (mounted read-only in compose)")
     return parser.parse_args(argv)
-
-
-def load_projection() -> dict[str, Any]:
-    try:
-        return json.loads((PROJ_DIR / f"{PLATFORM}.json").read_text())
-    except (OSError, json.JSONDecodeError):
-        return {"revision": 0, "enabled": False}
 
 
 def _client() -> Any:
@@ -201,8 +194,10 @@ async def main() -> None:
     envelope = memory.wire.bridge_act_envelope(engine)
     effects = memory.EffectRecorder(envelope)
 
+    admission = AdmissionList(PROJ_DIR / f"{PLATFORM}.json")
+
     def room_unit(room: str) -> str | None:
-        return projected_room_unit(PROJ_DIR / f"{PLATFORM}.json", load_projection(), room)
+        return projected_room_unit(admission.path, admission.read(), room)
 
     command_acts = DiscordCommandActs(envelope, room_unit=room_unit)
     hub, manager, consumer = _voice_graph(cfg, engine, effects)
@@ -233,7 +228,7 @@ async def main() -> None:
         journal=JOURNAL,
         correlation_key=CORRELATION_KEY, key_version=KEY_VERSION,
         custody_dir=CUSTODY_DIR,
-        projection=load_projection,
+        projection=admission.read,
         manager=manager, hub=hub, voice_guild_ids=voice_guild_ids,
         voice_event_sink=consumer,
         command_acts=command_acts,

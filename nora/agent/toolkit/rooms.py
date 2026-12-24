@@ -186,10 +186,11 @@ def _said(body: str | None) -> str:
     return " ".join((body or "").split()).casefold()
 
 
-def _known_names(persons) -> frozenset[str]:
+def _known_names(persons, access: Any = None) -> frozenset[str]:
     """Every name and alias Nora can put to a person, normalised, ≥2 chars."""
     names: set[str] = set()
-    for ref in getattr(persons, "by_person", {}).values():
+    managed = access is not None and not access.is_file_backend
+    for ref in access.known_refs() if managed else getattr(persons, "by_person", {}).values():
         names |= {key for key in _names_of(ref) if len(key) >= 2}
     return frozenset(names)
 

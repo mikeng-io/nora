@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,23 +61,24 @@ def context_screen(
 
 
 def shared_document_room(
-    *, allowlist: Any, persons: Any, access: Any = None,
-) -> Callable[[str, str, str], bool]:
-    """A room the unit's own identified persons share, for document reads."""
-    def shared(unit: str, platform: str, cid: str) -> bool:
-        if access is not None and not access.is_file_backend:
-            # Known-person containment needs the selected backend's async read; this is a
-            # sync surface, so managed mode refuses rather than trusting a stale file roster.
-            return False
+    *, allowlist: Any, access: Any,
+) -> Callable[[str, str, str], Awaitable[bool]]:
+    """A room the unit's own identified persons share, for document reads. Raises when who the
+    room is for cannot be told."""
+    async def shared(unit: str, platform: str, cid: str) -> bool:
         if platform == PORTAL:
             return False  # its person's alone, never shared
         c = allowlist.conversation(platform, cid)
-        return bool(c is not None and c.unit == unit and c.persons
-                    and c.persons <= persons.by_person.keys())
+        if c is None or c.unit != unit:
+            return False
+        (people,) = await access.audiences([(platform, cid)])
+        # The file can list somebody identity.toml does not have; managed names only identities.
+        return bool(people) and (
+            not access.is_file_backend or people <= access.persons_view().by_person.keys())
     return shared
 
 
-def ground(allowlist, cfg, content_checks, doctrine_store, persons, access=None) -> GroundWiring:
+def ground(allowlist, cfg, content_checks, doctrine_store, access) -> GroundWiring:
     _require_a_sendable_public_url(cfg.documents.public_url, content_checks=content_checks)
     cognition_context_screen = context_screen(
         content_checks=content_checks,
@@ -85,7 +86,7 @@ def ground(allowlist, cfg, content_checks, doctrine_store, persons, access=None)
         canary=cfg.doctrine.canary,
     )
     cognition_shared_document_room = shared_document_room(
-        allowlist=allowlist, persons=persons, access=access)
+        allowlist=allowlist, access=access)
     return GroundWiring(
         cognition_context_screen=cognition_context_screen,
         cognition_shared_document_room=cognition_shared_document_room,

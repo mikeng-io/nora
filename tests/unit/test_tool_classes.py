@@ -63,6 +63,7 @@ from nora.testing import (
     FakeSandboxRuntime,
 )
 from nora.testing.social_actions import FakeSocialActionAdapter, InMemoryActStore
+from tests.fakes import answering
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
 NOW = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
@@ -303,9 +304,10 @@ async def _two_people_with_documents() -> SimpleNamespace:
     doc_service = DocumentService(
         store=doc_store, records=FakeRecordStore(), media=FakeMediaObjectStore(), media_window=20,
         room_ids=lambda p, c: policy.conversation(p, c).ids if policy.conversation(p, c) else {c},
-        is_person=lambda pid: pid in people,
+        is_person=answering(lambda pid: pid in people),
         rooms_of=named,
-        shared_room=shared_document_room(allowlist=policy, persons=persons),
+        shared_room=shared_document_room(
+            allowlist=policy, access=IdentityAccess.for_files(persons, policy)),
         now_ms=lambda: int(NOW.timestamp() * 1000) - 1000,
     )
 
@@ -355,11 +357,12 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     floor = _floor(policy, persons)
     current = floor
 
-    async def direct_rooms(scope: PassScope):
-        return await current.direct_rooms(scope)
+    async def may_read(scope: PassScope, label: str | None) -> bool:
+        return await current.may_read(scope, label)
 
     lookups = WakeLookups(
-        source, floor.shared_rooms, documents=world.service, direct_rooms=direct_rooms,
+        source, floor.shared_rooms, documents=world.service, direct_rooms=floor.direct_rooms,
+        may_read=may_read,
     )
     scope = PassScope(ReadingRoom("signal", ALICE_DM), UNIT)
     bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
@@ -419,10 +422,10 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     assert '"status": "refused"' in await _clock()
     assert (await _call_doc(world.own, ALICE_DM))["status"] == "refused"
 
-    async def broken(_scope: PassScope):
+    async def broken(_scope: PassScope, _label: str | None) -> bool:
         raise RuntimeError("access backend down")
 
-    current = SimpleNamespace(direct_rooms=broken)
+    current = SimpleNamespace(may_read=broken)
     assert '"status": "unavailable"' in await _clock()
 
 
@@ -468,7 +471,7 @@ async def test_an_access_check_that_cannot_answer_is_unavailable_and_never_refus
         rosters={"signal": FakeRosterSource(groups={ALICE_DM: (frozenset({ALICE}),)})},
     )
     bound = await WakeLookups(
-        source, floor.shared_rooms, direct_rooms=floor.direct_rooms,
+        source, floor.shared_rooms, direct_rooms=floor.direct_rooms, may_read=floor.may_read,
     ).bind(PassScope(ReadingRoom("signal", ALICE_DM), UNIT), NOW)
     clock = next(tool for tool in bound if tool.tool_name == "clock_read")
 
@@ -500,7 +503,9 @@ async def test_the_summary_offers_a_file_only_where_the_room_has_a_computer(
     source = RegistryToolSource(
         registry=_wired_registry(
             unit_for=lambda _platform, _room: UNIT,
-            computer_scope_for=_computer_scope_resolver(policy, None) if scoped else None,
+            computer_scope_for=_computer_scope_resolver(
+                policy, None, IdentityAccess.for_files(Persons({}, {}), policy),
+            ) if scoped else None,
         ),
         store=None, persons=None, metrics=Metrics(),
     )

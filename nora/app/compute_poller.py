@@ -11,7 +11,6 @@ from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from nora.access import IdentityAccess
-from nora.app.documents_service import room_names_audience
 from nora.app.fire import FAILED_ERROR, FAILED_POLICY, SENT, compute_occasion
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.checkpoint import read_row
@@ -176,14 +175,22 @@ class ComputeJobPoller:
             return None
         return self._clock() + timedelta(seconds=self._tick_seconds)
 
+    async def _names_audience(self, job: ComputeJob) -> bool:
+        """Whether the room is for people it names, so that all of them may open a document."""
+        try:
+            (people,) = await self._access_or_files().audiences(
+                [(job.platform, job.conversation_id)])
+        except Exception as exc:  # noqa: BLE001 — an unchecked room is promised nothing
+            log.error("compute job %s: its room's people unread: %s", job.id, type(exc).__name__)
+            return False
+        return bool(people)
+
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
     ) -> DocumentReadBack | None:
         """Leave unreadable or audience-hidden documents out whole. None for a DM means not read."""
         room = job.conversation_type != "dm"
-        if self._documents is None or (
-            room and not room_names_audience(self._policy, job.platform, job.conversation_id)
-        ):
+        if self._documents is None or (room and not await self._names_audience(job)):
             return DocumentReadBack() if room else None
         found: list[ReadBackDocument] = []
         missing: list[str] = []

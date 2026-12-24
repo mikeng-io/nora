@@ -19,6 +19,7 @@ from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.health import serve
+from nora.people import ManagedSenders, ory_session
 from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.projection import ProjectionPublisher
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
@@ -37,6 +38,7 @@ class TelegramInside:
         self._bridge: TelegramBridge | None = None
         self._engine: AsyncEngine | None = None
         self._projection: ProjectionPublisher | None = None
+        self._senders: ManagedSenders | None = None  # it disposes of the engine
         self._identifying: asyncio.Task[bool] | None = None
         self._runners: list[web.AppRunner] = []
         self._secret = ""
@@ -62,11 +64,14 @@ class TelegramInside:
         token, self._secret, key, bearer, database_url = values
         kept = Path(cfg.store.data_dir) / "bridge-projection"
         kept.mkdir(parents=True, exist_ok=True)
-        self._projection = ProjectionPublisher(
-            platform="telegram", config_path=Path(), out_dir=kept,
-            account_key=settings.account_key, config_loader=lambda _: cfg, ack_emoji=ACK)
         self._engine = engine = create_sql_engine(
             database_url, keep_connections=cfg.store.keep_connections)
+        self._senders = senders = ManagedSenders(engine, cfg.credentials, ory_session)
+        self._projection = ProjectionPublisher(
+            platform="telegram", config_path=Path(), out_dir=kept,
+            account_key=settings.account_key, config_loader=lambda _: cfg, ack_emoji=ACK,
+            read_senders=lambda cfg, policy, platform: senders.read(
+                cfg.identity.managed, policy, platform))
         try:
             self._bridge = TelegramBridge(
                 TelegramBridgeConfig(
@@ -98,8 +103,6 @@ class TelegramInside:
         if self._identifying is not None:
             self._identifying.cancel()
             await asyncio.gather(self._identifying, return_exceptions=True)
-        for part in (self._projection, self._bridge):
+        for part in (self._projection, self._bridge, self._senders):
             if part is not None:
                 await part.close()
-        if self._engine is not None:
-            await self._engine.dispose()
