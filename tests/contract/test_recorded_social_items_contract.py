@@ -1,4 +1,5 @@
-"""One suite for both `RecordedSocialItems`: the social stream's own rows and the fake.
+"""One suite for both `RecordedSocialItems`: the social stream's own rows, with who is off held
+in a set or asked of the person's live choice, and the fake.
 
 Each arm is built over the same generated world: `alex` is listed in both units and `blake`
 only in the second. The rows the first unit must never resolve are in the SQL arm as rows and
@@ -7,7 +8,7 @@ in the fake as absences, so the SQL filters are what the suite measures.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import UTC, datetime
 
 import pytest
@@ -46,6 +47,10 @@ _FOUND = {
 }
 
 
+async def _casey_is_off(among: Collection[str]) -> frozenset[str]:
+    return frozenset(among) & {"casey"}
+
+
 class _Revisions:
     def current(self) -> dict[str, str]:
         return {f"rev_{key}": f"test-{key}" for key in ("code", "config", "policy", "identity")}
@@ -77,7 +82,7 @@ async def _write(engine: AsyncEngine) -> dict[tuple[str, str], str]:
     return {(row.unit, names[row.item_id]): row.graph_id for row in rows}
 
 
-@pytest.fixture(params=["fake", "sql"])
+@pytest.fixture(params=["fake", "sql", "sql, live choice"])
 def database(request: pytest.FixtureRequest) -> str | None:
     return None if request.param == "fake" else request.getfixturevalue("clean_pg_url")
 
@@ -86,7 +91,9 @@ _World = tuple[RecordedSocialItems, dict[tuple[str, str], str]]
 
 
 @pytest.fixture
-async def world(database: str | None) -> AsyncIterator[_World]:
+async def world(
+    database: str | None, request: pytest.FixtureRequest,
+) -> AsyncIterator[_World]:
     if database is None:
         ids = {
             (unit, name): f"graph-{unit}-{name}"
@@ -100,7 +107,10 @@ async def world(database: str | None) -> AsyncIterator[_World]:
     engine = create_sql_engine(database)
     try:
         ids = await _write(engine)
-        yield SqlRecordedSocialItems(engine, lambda: _AT, opted_out=frozenset({"casey"})), ids
+        live = "live choice" in request.node.name
+        yield SqlRecordedSocialItems(
+            engine, lambda: _AT, opted_out=frozenset() if live else frozenset({"casey"}),
+            social_off=_casey_is_off if live else None), ids
     finally:
         await engine.dispose()
 

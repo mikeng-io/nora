@@ -23,7 +23,8 @@ class ClientsWiring:
 
 
 def clients(
-    allowlist, cfg, persons, *, act_envelope=None, recorded_items=None, metrics=None, clock=None
+    allowlist, cfg, persons, *, act_envelope=None, recorded_items=None, metrics=None, clock=None,
+    access=None,
 ) -> ClientsWiring:
     # Share one router across social tools so the registry need not distinguish independently wired
     # backends.
@@ -42,14 +43,21 @@ def clients(
     instagram_social = None
     social_subjects = None
     if cfg.social.instagram.enabled:
-        from nora.infra.social import InstagramSocialClient, PersonsSubjectIndex
+        from nora.infra.social import (
+            InstagramSocialClient,
+            ManagedSubjectIndex,
+            PersonsSubjectIndex,
+        )
 
         instagram_social = InstagramSocialClient(
             base_url=cfg.social.instagram.base_url,
             timeout_seconds=cfg.social.instagram.timeout_seconds,
             content_max_chars=cfg.social.content_max_chars,
         )
-        social_subjects = PersonsSubjectIndex(persons, allowlist)
+        social_subjects = (
+            PersonsSubjectIndex(persons, allowlist)
+            if access is None or access.is_file_backend else ManagedSubjectIndex(access)
+        )
     if opencli_client is not None or instagram_social is not None:
         from nora.infra.social import EXCEPTION_ROUTES, SocialRouter
 

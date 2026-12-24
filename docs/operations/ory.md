@@ -22,14 +22,40 @@ to the Ory network under the `db` alias. It provisions the stores, applies both
 migrations, requires healthy Kratos and Keto, then reconciles Nora. Postgres
 keeps its normal network and continues serving throughout the network attach.
 
-The internal Ory network contains the provisioning and migration containers,
+The internal `ory` network contains the provisioning and migration containers,
 Kratos, Keto, `db`, `nora`, `presence`, `analytics` and, while it runs, the
 [public API door](configuration.md#the-public-api-door). The Ory containers
 join only that network, except a Kratos that
-[signs people in with Discord](#signing-in-with-discord), and publish no ports. Both portals and the other base services
+[signs people in with Discord](#signing-in-with-discord) and Keto, which
+[the bridges' access list](#the-bridges-access-list) reads, and publish no ports.
+Both portals and the other base services
 stay outside it. Access to Kratos admin and Keto write is granted by network
 membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
 for authenticated gateways.
+
+### The bridges' access list
+
+With `backend = "managed"`, `bridge-projection` reads who may speak and write directly from
+Keto's read listener and the account bindings in Postgres. It asks Nora nothing.
+
+- **Keto.** The two share a second internal network, `keto-read`. Keto's write listener binds
+  to the address that the name `keto-write` has on `ory`, so on `keto-read` only the read
+  listener answers. The publisher is not on `ory` and reaches neither it nor Kratos.
+- **Postgres.** It signs in as `nora_access_reader`, which may only `SELECT` from the six tables
+  of people, accounts, former ids and holds. Provisioning makes the role when
+  `NORA_ACCESS_READER_DB_PASSWORD` is set (URL-safe, like the others). It grants only on tables
+  that exist, so on a fresh installation apply the release once more after Nora has first
+  started, before the backend becomes `managed`.
+  With `deploy_ory` on, the wrapper refuses a malformed password before it touches anything, and
+  a missing one once the backend is `managed`.
+- **Only the installed Keto.** The release gives the publisher neither the credential that
+  `keto_key_env` names nor a network to a Keto of your own. With either, or with `managed` while
+  `deploy_ory` is off, the list withholds everybody.
+- **When either cannot be read,** the list withholds everybody at once, the publisher asks again
+  every quarter of a second for five seconds and then with each tick, and the container turns
+  unhealthy; see [the runbook](runbook.md#4e-the-platform-bridges-and-the-admission-projection).
+
+### Databases and activation
 
 The `kratos` and `keto` Postgres login roles each own their namesake database
 and can only connect to their own application database. Provisioning keeps
@@ -84,6 +110,9 @@ if [ -n "$ory_network" ]; then
   docker network rm "$ory_network"
 fi
 ```
+
+Teardown leaves `keto-read` behind, empty and unused; remove it with `docker network rm` after
+the base release has recreated `bridge-projection`.
 
 NOR-143 owns installation of the updated wrapper, a read-only census of
 existing non-superuser login roles before provisioning, and adding Ory services

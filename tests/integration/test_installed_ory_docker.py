@@ -59,7 +59,8 @@ class InstalledOry:
         self.config = self.runtime / "config.toml"
         self.set_switch(False)
         self.values = today_env(git("show", f"{base_sha()}:docker-compose.yml"), self.runtime)
-        self.values.update(ORY_SECRETS | ISSUER_SECRETS)
+        self.values.update(ORY_SECRETS | ISSUER_SECRETS | {
+            "NORA_ACCESS_READER_DB_PASSWORD": "generated"})
         self.env = write_env(self.runtime / ".env", self.values)
         source = (ROOT / "docker-compose.yml").read_text()
         self.tree = yaml.safe_load(source)
@@ -78,6 +79,7 @@ class InstalledOry:
         self.restored = f"{self.project}-restored"
         self.shared = f"{self.project}_nora"
         self.network = f"{self.project}_ory"
+        self.keto_read = f"{self.project}_keto-read"
         db_override = self.directory / "db.yaml"
         db_override.write_text(f"services:\n  db:\n    container_name: {self.db}\n"
                                "    ports: !reset []\n")
@@ -178,6 +180,13 @@ class InstalledOry:
         return docker(*self.active[1:], "ps", "-q", service).stdout.strip()
 
     def policy_and_clients(self, prefix):
+        # The release binds the write listener to the Ory network alone, so a published port
+        # does not reach it. The checks run on the host and need it opened.
+        opened = self.write_overlay("write-opened", {
+            "services": {"keto": {"environment": {"SERVE_WRITE_HOST": "0.0.0.0"}}}})
+        prefix = [*prefix, "-f", opened]
+        docker(*prefix[1:], "up", "-d", "--no-deps", "--wait", "--wait-timeout", "90", "keto")
+
         def url(service, port):
             return "http://" + docker(*prefix[1:], "port", service, port).stdout.strip()
 
@@ -252,6 +261,24 @@ def test_released_ory_activates_and_tears_down_the_existing_db(installed, monkey
         ]
         assert results == [0, 1]
 
+    # The bridges' publisher joins `keto-read`: it can ask Keto, and neither write a grant nor
+    # reach Kratos, whichever address of theirs it tries.
+    def from_the_publisher(service, network, port):
+        address = stack.endpoint(stack.server(service), network)["IPAddress"]
+        return docker("run", "--rm", "--network", stack.keto_read, "--entrypoint", "nc",
+                      stack.probe_image, "-z", "-w", "2", address, port, check=False).returncode
+
+    assert from_the_publisher("keto", stack.keto_read, "4466") == 0
+    for service, network, port in (("keto", stack.keto_read, "4467"),
+                                   ("keto", stack.network, "4467"),
+                                   ("kratos", stack.network, "4434")):
+        assert from_the_publisher(service, network, port) == 1, (service, network, port)
+
+    # An ordinary deployment leaves a Keto whose definition did not change running.
+    keto = stack.server("keto")
+    stack.release_transaction(monkeypatch, enabled=True)
+    assert stack.server("keto") == keto
+
     missing = docker(*stack.active[1:], "run", "--rm", "--no-deps", "-T",
                      "-e", "SECRETS_PAGINATION=", "kratos", check=False)
     assert missing.returncode == 1 and "Kratos requires default, cookie" in missing.stderr
@@ -298,6 +325,37 @@ def test_the_released_kratos_sends_the_browser_to_discord_with_the_shipped_file(
     assert (asked["code_challenge_method"], asked["client_id"]) == (["S256"], ["generated"])
     assert asked["redirect_uri"] == [
         "https://portal.example/self-service/methods/oidc/callback"]
+
+
+def test_the_publishers_role_reads_the_account_bindings_and_nothing_else(installed, monkeypatch):
+    stack = installed
+    role, readable = "nora_access_reader", (
+        "managed_person", "managed_alias", "managed_identity_hold", "managed_account",
+        "managed_identifier", "managed_authority_block")
+
+    def tables(*names):
+        docker("exec", stack.db, "psql", "-Xqw", "-v", "ON_ERROR_STOP=1", "-U", "nora",
+               "-d", "nora", "-c", "".join(f"CREATE TABLE {name} (id int);" for name in names))
+
+    def ask(statement):
+        # The publisher reaches Postgres over the network it already shares with it.
+        return docker("run", "--rm", "--network", stack.shared, "-e",
+                      f"PGPASSWORD={stack.values['NORA_ACCESS_READER_DB_PASSWORD']}",
+                      stack.db_image, "psql", "-XAtw", "-h", "db", "-U", role, "-d", "nora",
+                      "-c", statement, check=False)
+
+    # A fresh installation is provisioned before Nora has made her tables; the next one grants.
+    stack.release_transaction(monkeypatch, enabled=True)
+    assert ask("SELECT current_user").stdout.strip() == role
+    tables(*readable, "messages")
+    assert "permission denied" in ask("SELECT count(*) FROM managed_person").stderr
+    stack.release_transaction(monkeypatch, enabled=True)
+    for name in readable:
+        assert ask(f"SELECT count(*) FROM {name}").stdout.strip() == "0", name  # noqa: S608 -- fixed names
+        assert "permission denied" in ask(f"INSERT INTO {name} VALUES (1)").stderr, name  # noqa: S608
+    assert "permission denied" in ask("SELECT count(*) FROM messages").stderr
+    assert stack.sql("SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles "
+                     "WHERE rolname = 'nora_access_reader'") == "f|f|f"
 
 
 def test_ory_roles_converge_and_the_two_databases_restore_elsewhere(installed, monkeypatch):

@@ -28,6 +28,7 @@ PLUMBING_GUARDS = (
     "tests/architecture/test_doc_references_resolve.py",
     "tests/architecture/test_documents.py",
     "tests/architecture/test_generated_docs.py",
+    "tests/architecture/test_access_single_reader.py",
 )
 
 

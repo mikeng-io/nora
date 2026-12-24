@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
+from ...domain.managed import PersonLifecycle
 from ...domain.ports import SocialSubjectIndex
+from ...domain.social_consent import withheld
 from ...domain.social_stream import Account, Member
 from ...persons import Persons
 
@@ -104,6 +106,58 @@ class PersonsSubjectIndex:
         except Exception:
             log.exception("subject index: reverse lookup failed")
             return None
+
+
+class ManagedSubjectIndex:
+    """The same answers from the managed identity service, asked at each read. Being listed is
+    being on the member list of a room or unit, the rule their posts are placed by."""
+
+    def __init__(self, access: Any) -> None:
+        self._access = access
+
+    async def igids_for(self, *, person_id: str) -> frozenset[str] | None:
+        try:
+            return frozenset(await self._access.instagram_igids(person_id))
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.error("subject index: igid lookup failed: %s", type(exc).__name__)
+            return None
+
+    async def is_tier_zero(self, *, person_id: str) -> bool:
+        return bool(await self._units(person_id))
+
+    async def listed_in_unit(self, *, person_id: str, unit: str) -> bool:
+        return bool(unit) and unit in await self._units(person_id)
+
+    async def members(self) -> frozenset[str] | None:
+        """Everybody active and listed, less who turned social reading off or cannot be asked."""
+        try:
+            listed = [ref.person_id for ref in await self._access.person_refs()
+                      if await self._access.member_units(ref.person_id)]
+            return frozenset(listed) - await withheld(self._access.social_off_ids, listed)
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.error("subject index: members were not read: %s", type(exc).__name__)
+            return None
+
+    async def _units(self, person_id: str) -> tuple[str, ...]:
+        """The units of an active person; none when that cannot be read."""
+        try:
+            if await self._access.person_lifecycle(person_id) is not PersonLifecycle.ACTIVE:
+                return ()
+            return tuple(await self._access.member_units(person_id))
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.error("subject index: membership read failed: %s", type(exc).__name__)
+            return ()
+
+    async def person_for_igid(self, *, igid: str) -> str | None:
+        try:
+            account = await self._access.account_for("instagram", "igid", igid)
+            person = None if account is None else await self._access.person(account.person_id)
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.error("subject index: reverse lookup failed: %s", type(exc).__name__)
+            return None
+        if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
+            return None
+        return str(person.person_id)
 
 
 async def instagram_roster(subjects: SocialSubjectIndex) -> tuple[Member, ...] | None:

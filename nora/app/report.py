@@ -72,9 +72,11 @@ f"(docs/design/people/identity.md)"
 
 
 def render_groups(
-    *, groups: list[SignalGroup], policy: Policy, policy_path: str, base_url: str
+    *, groups: list[SignalGroup], policy: Policy, policy_path: str, base_url: str,
+    managed: bool = False,
 ) -> list[str]:
-    """Every group signal-cli knows, with the policy verdict for each."""
+    """Every group signal-cli knows, with the policy verdict for each. `managed`: the identity
+    service holds who may speak, so the file's own listing is not shown."""
     lines = [
         f"signal-cli groups from {base_url}",
         f"policy: {policy_path}",
@@ -94,13 +96,14 @@ def render_groups(
             flags.append(f"members={len(group.members)}")
         lines.append(f"         {'  '.join(flags)}")
         if convo is not None:
-            who = "anyone in the room (persons = \"*\")" if convo.persons is None \
+            who = "who may speak is held by the identity service, not here" if managed \
+                else "anyone in the room (persons = \"*\")" if convo.persons is None \
                 else f"persons = {sorted(convo.persons)}"
             label = f' labelled "{convo.label}",' if convo.label else ""
             lines.append(f"         policy:{label} {who}")
         else:
             lines.append("         policy: not listed — Nora ignores this group.")
-            lines += [f"           {line}" for line in _allow_stanza(group)]
+            lines += [f"           {line}" for line in _allow_stanza(group, managed=managed)]
         lines.append("")
     lines.append(
         f"{len(groups)} group(s): {allowed} allowed, {len(groups) - allowed} denied."
@@ -192,7 +195,7 @@ def render_presence_members(circles: list[DiscoveredCircle]) -> list[str]:
     return lines
 
 
-def _allow_stanza(group: SignalGroup) -> list[str]:
+def _allow_stanza(group: SignalGroup, *, managed: bool) -> list[str]:
     label = (group.name or "").replace('"', "'")
     return [
         "to allow it, paste into policy.toml and restart:",
@@ -200,7 +203,7 @@ def _allow_stanza(group: SignalGroup) -> list[str]:
         'platform = "signal"',
         f'id       = "{group.id}"',
         f'label    = "{label}"',
-        'persons  = ["CHANGEME"]   # or "*" for anyone in this room',
+        *([] if managed else ['persons  = ["CHANGEME"]   # or "*" for anyone in this room']),
     ]
 
 

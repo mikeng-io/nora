@@ -386,10 +386,10 @@ services:
       - ./identity.toml:/app/identity.toml:ro
       - bridge-projection:/bridge-projection
     healthcheck:
-      # /live is process liveness — /health is authorization truth (503 while
-      # any platform's file may be stale). Docker must never restart on
-      # staleness: a stale grant already denies, a restart fixes nothing.
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/live"]
+      # /ready is 503 until the settings load, so a release whose publisher cannot
+      # read them is refused. It is not /health, which one unreachable bridge turns
+      # 503. Compose never restarts a container for being unhealthy.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8091/ready"]
       interval: 30s
       timeout: 5s
       start_period: 15s
@@ -1516,6 +1516,7 @@ x-nora-ory:
         PGCONNECT_TIMEOUT: "5"
         ORY_KRATOS_DB_PASSWORD: ${ORY_KRATOS_DB_PASSWORD:-}
         ORY_KETO_DB_PASSWORD: ${ORY_KETO_DB_PASSWORD:-}
+        NORA_ACCESS_READER_DB_PASSWORD: ${NORA_ACCESS_READER_DB_PASSWORD:-}
       configs:
         - source: ory-provision
           target: /etc/ory/provision.sh
@@ -1577,7 +1578,10 @@ x-nora-ory:
     keto:
       image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
       labels: *ory-label
-      networks: [ory]
+      # The write listener binds to the address that `keto-write` names, on `ory` alone.
+      networks:
+        ory: {aliases: [keto-write]}
+        keto-read: {}
       restart: unless-stopped
       environment:
         DSN: *keto-dsn
@@ -1597,9 +1601,16 @@ x-nora-ory:
       networks: [ory]
     analytics:
       networks: [ory]
+    # Reads the grants and changes nothing: it cannot reach Kratos or Keto's write listener.
+    bridge-projection:
+      networks: [keto-read]
+      environment:
+        NORA_ACCESS_DATABASE_URL: postgresql+asyncpg://nora_access_reader:${NORA_ACCESS_READER_DB_PASSWORD:-}@db:5432/nora
 
   networks:
     ory:
+      internal: true
+    keto-read:
       internal: true
 
   configs:
@@ -1633,11 +1644,28 @@ x-nora-ory:
         COMMIT;
         SQL
 
+        # The bridges' access list reads who holds which account, and nothing else, as this role.
+        if [ -n "$$NORA_ACCESS_READER_DB_PASSWORD" ]; then
+          psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT 'CREATE ROLE nora_access_reader'
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nora_access_reader')
+        \gexec
+        ALTER ROLE nora_access_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+        GRANT CONNECT ON DATABASE nora TO nora_access_reader;
+        SELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)
+          FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',
+                            'managed_account', 'managed_identifier',
+                            'managed_authority_block']) AS readable(name)
+         WHERE to_regclass('public.' || name) IS NOT NULL
+        \gexec
+        SQL
+        fi
+
         set_password() {
           # A successful SCRAM login proves the existing verifier already matches.
           # \password encrypts on the client before issuing ALTER ROLE.
           if PGPASSWORD="$$2" psql -X -w -q \
-            "user=$$1 dbname=$$1 require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
+            "user=$$1 dbname=$${3:-$$1} require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
             return
           fi
           printf '%s\n%s\n' "$$2" "$$2" | psql -X -w -v ON_ERROR_STOP=1 \
@@ -1645,6 +1673,9 @@ x-nora-ory:
         }
         set_password kratos "$$ORY_KRATOS_DB_PASSWORD"
         set_password keto "$$ORY_KETO_DB_PASSWORD"
+        if [ -n "$$NORA_ACCESS_READER_DB_PASSWORD" ]; then
+          set_password nora_access_reader "$$NORA_ACCESS_READER_DB_PASSWORD" nora
+        fi
 
     ory-kratos:
       content: |
@@ -1708,7 +1739,7 @@ x-nora-ory:
             host: 0.0.0.0
             port: 4466
           write:
-            host: 0.0.0.0
+            host: keto-write
             port: 4467
         log:
           leak_sensitive_values: false

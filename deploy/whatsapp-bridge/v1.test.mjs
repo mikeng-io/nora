@@ -1372,6 +1372,49 @@ test('e2e: denied sender in an allowed room is captured but receipted never', as
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('while nobody can say which rooms are allowed, a drop is counted and told once', async () => {
+  const dir = tmpDir();
+  try {
+    const publish = (doc) => writeFileSync(path.join(dir, 'whatsapp.json'), JSON.stringify(doc));
+    const projection = new Projection(dir, 'whatsapp');
+    projection._tick(true);
+    const { journal, deps } = captureDeps(dir);
+    const lines = [];
+    const metrics = new Metrics();
+    const p = createPipeline({ ...deps, projection, metrics,
+      jlog: (event, fields) => lines.push({ event, ...fields }) });
+    const told = () => lines.filter((l) => l.event === 'capture.access_unknown').length;
+    const withheld = { revision: 2, enabled: false, rooms: [], access_unknown: 'settings_unloaded' };
+
+    await p.capture(EVENT, {});                    // no list was ever read
+    publish(withheld);
+    projection._tick(true);
+    await p.capture(EVENT, {});
+    p.noteAmbiguous({ conversationId: EVENT.chat_jid, conversationType: 'group', senderId: '+999' });
+    assert.equal(told(), 1);
+    assert.match(metrics.text(), /access_unknown_drops_total\{platform="whatsapp",reason="list_unreadable"\} 1/);
+    assert.match(metrics.text(), /access_unknown_drops_total\{platform="whatsapp",reason="settings_unloaded"\} 2/);
+    assert.doesNotMatch(metrics.text(), /outcome="denied"/);
+
+    publish({ revision: 3, enabled: true, rooms: ['other@g.us'] });
+    projection._tick(true);
+    await p.capture(EVENT, {});                    // a denied room is only that
+    assert.match(metrics.text(), /outcome="denied",platform="whatsapp"\} 1/);
+    publish({ ...withheld, revision: 4 });
+    projection._tick(true);
+    await p.capture(EVENT, {});
+    assert.equal(told(), 2);
+    assert.equal(journal.recover().length, 0);
+    assert.ok(!JSON.stringify(lines).includes(EVENT.text));
+
+    publish({ revision: 5, enabled: true, rooms: [EVENT.chat_jid] });
+    projection._tick(true);
+    await p.capture(EVENT, {});
+    await p.replay();
+    assert.equal(journal.recover().filter((r) => r.envelope).length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 // -- metrics ----------------------------------------------------------------------
 
 test('metrics accumulate low-cardinality counters and render text', () => {
