@@ -131,6 +131,9 @@ ENGINE_SQL_OWNERS = (
             "_due_lessons",
             "lesson_evidence_ids",
             "audience_guess_ids",
+            # Keys and times only: each row is opened through the pass's audience before use.
+            "exchanges_after",
+            "stays_after",
         )
     }
     # Learned skills: live heads and their cited rows, on the audience snapshot that scopes them,

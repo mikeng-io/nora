@@ -1,18 +1,26 @@
 """Select the current review docket and its citable graph evidence."""
 
-from dataclasses import dataclass
+import asyncio
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.lineage import PLAY, PRESENCE, SOCIAL, Lineage, split_room
 from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.item_registration import epoch_ms
 from nora.memory.adapters.query_engine import open_mechanical_graph
 from nora.memory.adapters.query_engine_review import (
     audience_guess_ids,
     due_guesses,
+    exchanges_after,
     lesson_evidence_ids,
+    stays_after,
 )
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.review_grades import _healthy_evidence
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import ReviewCursor, ReviewInput, ReviewTarget
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
@@ -21,6 +29,8 @@ from nora.memory.domain.retrieval import RetrievalScope, RetrievalUnavailableErr
 _STATES = ("live", "awaiting_weighing")
 # ponytail: show the lesson tally and at most three counted verdicts, contradictions first.
 _LESSON_VERDICT_CAP = 3
+# ponytail: a source down for its first three records after the window shows none.
+_SOURCE_RECORD_CAP = 3
 
 
 class SqlReviewTargets:
@@ -49,12 +59,24 @@ class SqlReviewTargets:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceRecord:
+    """A computed record that shows a guess's source was working after its window ended."""
+
+    graph_id: str
+    kind: Literal["exchange", "stay"]
+    subject: str  # The canonical room of an exchange, or the person of a stay.
+    began: datetime
+    ended: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewAnchors:
     due: tuple[str, ...]
     evidence: tuple[tuple[str, str], ...]
     cursor: ReviewCursor | None
     since: datetime | None
     partial: str | None = None
+    sources: Mapping[str, SourceRecord] = field(default_factory=dict)
 
 
 async def review_anchors(
@@ -103,7 +125,10 @@ async def review_anchors(
         )
     )
     page = declaration("review").bounds(now).rows // (2 + _LESSON_VERDICT_CAP)
-    return await _review_page(read, chosen[:page], priority, now, incomplete=len(keys) > cap)
+    aliases = {ref: scope.room_keys[ref] for ref in room_aliases if ref in scope.room_keys}
+    return await _review_page(
+        read, chosen[:page], priority, now, aliases, incomplete=len(keys) > cap,
+    )
 
 
 async def _review_page(
@@ -111,11 +136,13 @@ async def _review_page(
     chosen: list[GraphRow],
     priority: dict[str, tuple[int, str]],
     now: datetime,
+    aliases: Mapping[str, str],
     *,
     incomplete: bool,
 ) -> ReviewAnchors:
     due: list[str] = []
     evidence: list[tuple[str, str]] = []
+    sources: dict[str, SourceRecord] = {}
     cursor = None
     since = None
     partial = "review_target_bound" if incomplete else None
@@ -126,6 +153,10 @@ async def _review_page(
             end = datetime.fromisoformat(raw_end)
             found = await read.later_items(id_, end, require_subject=True)
             fact_cap = 2
+            async with asyncio.timeout_at(read._deadline):
+                record = await _source_record(read, target, end, now, aliases)
+            if record is not None:
+                sources[id_] = record
         else:
             ids = await lesson_evidence_ids(read._conn, read.unit, id_, now)
             found = await read.open_rows(ids, projection="structure")
@@ -139,4 +170,45 @@ async def _review_page(
         due.append(id_)
         evidence.extend((row.graph_id, id_) for row in covering)
         cursor = ReviewCursor(priority[id_])
-    return ReviewAnchors(tuple(due), tuple(evidence), cursor, since, partial)
+    return ReviewAnchors(tuple(due), tuple(evidence), cursor, since, partial, sources)
+
+
+async def _source_record(
+    read: SqlGraphRead, guess: GraphRow, end: datetime, now: datetime, aliases: Mapping[str, str],
+) -> SourceRecord | None:
+    """The first record after `end` that admission would accept, from what the guess rests on."""
+    image = guess.image or {}
+    origin = image.get("origin_room")
+    entries = tuple(Lineage.from_json(image.get("lineage"), origin=origin).entries())
+    people = {entry.subject for entry in entries if entry.kind == PRESENCE and entry.subject}
+    until = min(now, read._time.event_ceiling or now)
+    kind: Literal["exchange", "stay"] = "stay" if people else "exchange"
+    if people:
+        found = await stays_after(
+            read._conn, read.unit, tuple(sorted(people)), end, until, _SOURCE_RECORD_CAP,
+        )
+    elif any(entry.kind in (PRESENCE, SOCIAL, PLAY) for entry in entries):
+        return None  # Talk in a room cannot show that another source was working.
+    else:
+        refs = {origin} if origin else {entry.origin for entry in entries}
+        keys = {aliases[ref] for ref in refs if ref in aliases}
+        rooms = {split_room(ref) for ref, key in aliases.items() if key in keys}
+        found = await exchanges_after(
+            read._conn, read.unit,
+            tuple(sorted((platform, room) for platform, room in rooms if platform is not None)),
+            end, until, _SOURCE_RECORD_CAP,
+        )
+    readable = await read.open_rows(tuple(row.graph_id for row in found), projection="structure")
+    if readable.status == "unavailable":
+        raise RetrievalUnavailableError(readable.cause or "source_record_unavailable")
+    allowed = {row.graph_id for row in readable.values if row.state == "live"}
+    for row in found:
+        began, ended = epoch_ms(row.began), epoch_ms(row.ended)
+        if row.graph_id in allowed and began is not None and ended is not None and (
+            await _healthy_evidence(
+                read._conn, {"unit": read.unit, "window_end": end}, (row.graph_id,), lock=False,
+            )
+        ):
+            subject = aliases[row.subject] if kind == "exchange" else row.subject
+            return SourceRecord(row.graph_id, kind, subject, began, ended)
+    return None

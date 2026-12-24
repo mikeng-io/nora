@@ -23,7 +23,7 @@ from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, pr
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_names
-from nora.memory.adapters.review_anchors import review_anchors
+from nora.memory.adapters.review_anchors import SourceRecord, review_anchors
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
 from nora.memory.domain.pass_inputs import (
@@ -71,6 +71,7 @@ class AnchorRead:
     cause: str | None = None
     review_due: tuple[str, ...] = ()
     review_evidence: tuple[tuple[str, str], ...] = ()
+    review_sources: Mapping[str, SourceRecord] = MappingProxyType({})
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
     partial: str | None = None
@@ -89,6 +90,7 @@ class _Seeds:
     query: str = ""
     review_due: tuple[str, ...] = ()
     review_evidence: tuple[tuple[str, str], ...] = ()
+    review_sources: Mapping[str, SourceRecord] = MappingProxyType({})
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
     partial: str | None = None
@@ -245,6 +247,7 @@ class SqlPassAnchors:
             names,
             review_due=seeds.review_due,
             review_evidence=seeds.review_evidence,
+            review_sources=seeds.review_sources,
             review_next=seeds.review_next,
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
@@ -528,6 +531,7 @@ class _AnchorQueries:
             (*selected.due, *(ref for ref, _ in selected.evidence)),
             review_due=selected.due,
             review_evidence=selected.evidence,
+            review_sources=selected.sources,
             review_next=selected.cursor,
             required_since=selected.since,
             partial=selected.partial,

@@ -2,13 +2,23 @@
 
 from collections.abc import AsyncIterator
 from datetime import datetime
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION_VERDICT, LESSON_TALLY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    GRAPH_EXCHANGE,
+    INTENTION_VERDICT,
+    LESSON_TALLY,
+)
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.schema import PRESENCE_STAYS
+from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory.adapters.review_grades import current_grade, lesson_verdict_ids
+from nora.memory.adapters.support_revocation import derived_revoked
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.skill_admission import LEARNED_PARTS
 
@@ -149,3 +159,68 @@ async def lesson_evidence_ids(
         .limit(3)
     )
     return tuple(await conn.scalars(tally.union_all(verdicts)))
+
+
+async def exchanges_after(
+    conn: AsyncConnection,
+    unit: str,
+    rooms: tuple[tuple[str, str], ...],
+    after: datetime,
+    until: datetime,
+    cap: int,
+) -> tuple[sa.Row[Any], ...]:
+    """The first exchanges of `rooms` that began after `after`, each room read to `cap`."""
+    e = GRAPH_EXCHANGE.c
+    paths = [
+        sa.select(
+            e.graph_id, e.first_ts.label("began"), e.last_ts.label("ended"),
+            (e.platform + ":" + e.conversation_id).label("subject"),
+        )
+        .where(
+            e.unit == unit,
+            e.platform == platform,
+            e.conversation_id == conversation,
+            e.state == "live",
+            e.first_ts >= epoch_millis(after),
+            e.last_ts <= epoch_millis(until),
+            ~derived_revoked("graph_exchange"),
+        )
+        .order_by(e.first_ts, e.first_id)
+        .limit(cap)
+        for platform, conversation in rooms
+    ]
+    if not paths:
+        return ()
+    found = sa.union_all(*(sa.select(path.subquery()) for path in paths)).subquery()
+    first = sa.select(found).order_by(found.c.began, found.c.graph_id).limit(cap)
+    return tuple(await conn.execute(first))
+
+
+async def stays_after(
+    conn: AsyncConnection,
+    unit: str,
+    people: tuple[str, ...],
+    after: datetime,
+    until: datetime,
+    cap: int,
+) -> tuple[sa.Row[Any], ...]:
+    """The first stays of `people` that began after `after`, in the current build."""
+    s = PRESENCE_STAYS.c
+    statement = (
+        sa.select(
+            s.graph_id, s.started_ts.label("began"), s.ended_ts.label("ended"),
+            s.subject_id.label("subject"),
+        )
+        .where(
+            s.unit == unit,
+            s.build_id == current_build_id(),
+            s.subject_id.in_(people),
+            s.state == "live",
+            s.graph_id.is_not(None),
+            s.started_ts >= epoch_millis(after),
+            s.ended_ts <= epoch_millis(until),
+        )
+        .order_by(s.started_ts, s.graph_id)
+        .limit(cap)
+    )
+    return tuple(await conn.execute(statement))

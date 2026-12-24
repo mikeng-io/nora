@@ -21,11 +21,21 @@ from nora.app.startup import StartupError
 from nora.app.wake_floor import WakeRoomFloor
 from nora.config import ModelRoute
 from nora.domain.graph_registration import aggregate_graph_id
-from nora.domain.lineage import ROW, Lineage, unresolved
+from nora.domain.lineage import (
+    PRESENCE,
+    ROW,
+    SOCIAL,
+    Lineage,
+    LineageEntry,
+    message,
+    unresolved,
+)
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, REGISTRY
+from nora.infra.sql.graph_revocation_schema import GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ReviewInput, WakeInput, wire
@@ -225,7 +235,9 @@ async def test_expired_is_saved_from_a_later_exchange_only_when_its_source_was_h
     await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
     await health_sample(scenario, health)
-    await scenario.exchange("afterwards", at=AT + timedelta(seconds=30), person=OTHER)
+    await scenario.exchange(
+        "afterwards", at=AT + timedelta(seconds=30), room=OTHER_ROOM, person=OTHER,
+    )
     model = WakeModel([ScriptedTurn(tool_calls=[
         _grade("guess", "expired", "later"),
         ("graph_search", {"kind": "exchange", "since": AT.isoformat()}),
@@ -238,6 +250,140 @@ async def test_expired_is_saved_from_a_later_exchange_only_when_its_source_was_h
     assert too_early["reason"] == "no_later_evidence" and "exchange" in too_early["note"]
     assert "afterwards" not in model.prompt()
     assert computed["status"] == ("ok" if graded else "refused")
+
+
+def _docket(model) -> dict[str, list[str]]:
+    """The first docket's items by role."""
+    items: dict[str, list[str]] = {}
+    for item in re.findall(r"<item .*?</item>", model.seen[0][0]["content"][0]["text"], re.DOTALL):
+        items.setdefault(re.search(r'role="(\w+)"', item)[1], []).append(item)
+    return items
+
+
+async def _stay(scenario, graph_id: str, at) -> None:
+    lineage = Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json()
+    ms = int(at.timestamp() * 1000)
+    async with scenario.engine.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="generated", status="current",
+            through_ms=ms, detail={},
+        ).returning(ROLLUP_BUILD.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=graph_id, unit=UNIT, kind="aggregate", table_name="presence_stays",
+        ))
+        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
+            started_ts=ms, ended_ts=ms + 1000, lat=1.0, lng=2.0, radius_m=5.0, fix_count=2,
+            build_id=build, build_lineage=lineage, lineage=lineage, graph_id=graph_id, unit=UNIT,
+            exposure="location", identities=[PERSON], occurred_at=at, asserted_at=at,
+            valid_from=at, valid_to=at,
+        ))
+
+
+async def test_the_first_proposal_saves_expired_from_the_record_the_docket_shows(scenario):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("early", at=AT - timedelta(minutes=2))
+    await scenario.item("late", at=AT - timedelta(minutes=1))
+    await health_sample(scenario, "up")
+    await scenario.exchange(
+        "afterwards", "Generated later talk", at=AT + timedelta(seconds=30), person=OTHER,
+    )
+    model = _model("guess", "expired", "afterwards")
+    await _review(scenario, model)()
+
+    assert [answer["status"] for answer in _proposed(model)] == ["ok"]
+    assert [row.grade for row in await grade_rows(scenario)] == ["expired"]
+    docket = _docket(model)
+    [record] = docket["source_was_working"]
+    assert 'source_checked_for="guess"' in record and "[afterwards]" in record
+    assert "the signal source was working after the window ended" in record
+    assert "does not show whether what was predicted happened" in record
+    assert "Generated later talk" not in model.prompt()
+    assert "source_check=" not in docket["claim_to_review"][0]
+    assert ["early" in item or "late" in item for item in docket["evidence"]] == [True, True]
+
+
+@pytest.mark.parametrize(("case", "shown"), [
+    ("readable", True), ("source_down", False), ("before_the_window_ended", False),
+    ("began_before_the_window_ended", False), ("another_room", False),
+    ("operator_only", False), ("rests_on_posts", False),
+    ("drawn_from_a_room", True), ("drawn_from_a_direct_room", False),
+])
+async def test_the_docket_shows_a_source_record_only_when_one_proves_the_guess_can_expire(
+    scenario, case, shown,
+):
+    direct = case == "drawn_from_a_direct_room"
+    source = {
+        "rests_on_posts": LineageEntry(SOCIAL, PERSON),
+        "drawn_from_a_room": message(f"signal:{ROOM}"),
+        "drawn_from_a_direct_room": message(f"signal:{DM}"),
+    }.get(case)
+    await scenario.claim(
+        "guess", part="guess", prediction="Generated prediction", window_end=AT,
+        asserted_at=AT - timedelta(minutes=15),
+        origin_room=None if case.startswith("drawn_from") else ROOM,
+        **({"lineage": Lineage.of({ROW: (source,)}).to_json()} if source else {}),
+    )
+    await health_sample(
+        scenario, "down" if case == "source_down" else "up", at=AT - timedelta(minutes=5),
+    )
+    await scenario.exchange(
+        "record", room=DM if direct else OTHER_ROOM if case == "another_room" else ROOM,
+        dm=direct, person=OTHER, exposure="operator" if case == "operator_only" else "external",
+        at=AT + timedelta(seconds=-30 if case == "before_the_window_ended" else 30),
+    )
+    if case == "began_before_the_window_ended":
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.update(GRAPH_EXCHANGE).values(
+                first_ts=int((AT - timedelta(seconds=30)).timestamp() * 1000),
+            ))
+    model = WakeModel([])
+    await _review(scenario, model)()
+
+    docket = _docket(model)
+    [target] = docket["claim_to_review"]
+    assert ("source_was_working" in docket) is shown
+    assert ("[record]" in model.prompt()) is shown
+    assert ('source_check="no record found' in target) is not shown
+
+
+async def test_a_source_record_is_never_talk_that_was_taken_back(scenario):
+    await guess(scenario)
+    await health_sample(scenario, "up")
+    taken_back = await scenario.exchange("taken-back", at=AT + timedelta(seconds=10))
+    await scenario.exchange("afterwards", at=AT + timedelta(minutes=30))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=UNIT, key_kind="graph", key_value=taken_back,
+        ))
+    model = _model("guess", "expired", "afterwards")
+    await _review(scenario, model)()
+
+    assert "taken-back" not in model.prompt()
+    assert [row.grade for row in await grade_rows(scenario)] == ["expired"]
+
+
+@pytest.mark.parametrize(("health", "graded"), [("up", ["expired"]), ("down", [])])
+async def test_a_guess_that_rests_on_place_data_is_shown_only_a_place_record(
+    scenario, health, graded,
+):
+    await scenario.claim(
+        "guess", part="guess", prediction="Generated prediction", window_end=AT,
+        asserted_at=AT - timedelta(minutes=15),
+        lineage=Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json(),
+    )
+    await health_sample(scenario, "up")
+    await health_sample(scenario, health, source="presence", scope="generated-circle")
+    await scenario.exchange("talk", at=AT + timedelta(seconds=10))
+    await _stay(scenario, "place-record", AT + timedelta(seconds=20))
+    model = _model("guess", "expired", "place-record")
+    await _review(scenario, model)()
+
+    assert [row.grade for row in await grade_rows(scenario)] == graded
+    records = _docket(model).get("source_was_working", [])
+    assert ["[place-record]" in item for item in records] == [True] * len(graded)
+    assert "[talk]" not in model.prompt()
 
 
 async def test_a_staged_grade_admission_refuses_is_logged_with_its_reason(scenario, caplog):

@@ -32,11 +32,13 @@ async def guess(scenario, *, state="live"):
     )
 
 
-async def health_sample(scenario, outcome, *, units=(UNIT,)):
+async def health_sample(
+    scenario, outcome, *, units=(UNIT,), source="signal", scope="", at=AT,
+):
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(SOURCE_HEALTH).values(
-            source="signal", event="transition", outcome=outcome, units=list(units),
-            at_ms=int(AT.timestamp() * 1000), recorded_at=AT,
+            source=source, scope=scope, event="transition", outcome=outcome, units=list(units),
+            at_ms=int(at.timestamp() * 1000), recorded_at=at,
         ))
 
 

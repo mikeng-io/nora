@@ -165,7 +165,7 @@ class PassAssembler:
             floor = (*agenda, *floor)
         elif isinstance(data, ReviewInput) and seeds.review_due:
             docket, due_ids, review_due = review_block(
-                result, builder, seeds.review_due, seeds.review_evidence,
+                result, builder, seeds.review_due, seeds.review_evidence, seeds.review_sources,
             )
             floor = (docket, *floor)
         blocks, shown = _presentation_order(
