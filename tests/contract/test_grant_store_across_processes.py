@@ -589,6 +589,33 @@ async def test_a_withdrawal_ends_every_answer_it_reached_not_only_the_one_asked_
             assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.DENIED]
 
 
+async def test_a_right_everyone_had_ends_for_the_one_who_asked_before(
+    keto_module: tuple[str, str],
+) -> None:
+    async with _stores(keto_module) as (asker, writer):
+        everyone = (allow(ANYONE, Action.SPEAK, R),)
+        assert (await writer.rebuild(TREE, everyone)).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        assert (await writer.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+
+
+async def test_a_withdrawal_counts_though_another_change_followed_it_unseen(
+    keto_module: tuple[str, str],
+) -> None:
+    both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+    questions = (_SPEAK, [ask(ID_B, Action.SPEAK, R)])
+    async with _stores(keto_module) as (asker, writer):
+        assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        for question in questions:
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.ALLOWED]
+        unrelated = (allow(Identity("id-generated-other"), Action.SPEAK, R),)
+        for held in ((), unrelated):
+            assert (await writer.rebuild(TREE, held)).status is OutcomeStatus.COMPLETE
+        for question in questions:
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.DENIED]
+
+
 async def test_a_change_to_somebody_else_leaves_an_answer_kept(
     keto_module: tuple[str, str], counted: type[_Counted],
 ) -> None:
