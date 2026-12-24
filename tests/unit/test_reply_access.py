@@ -11,6 +11,7 @@ import pytest
 from nora.access import IdentityAccess
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.guards import Deliverer
+from nora.agent.lasting_calls import may_last
 from nora.agent.registry import ToolRegistry
 from nora.agent.reply_access import ASK_AGAIN_AFTER, ReplyAccess
 from nora.app.fire import FAILED_ERROR, SENT
@@ -25,7 +26,6 @@ from nora.domain.managed import (
 )
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.domain.ports import EngageDecision, OutboundAttachment, OutboundQuote, SendResult
-from nora.engagement.run_again import may_last
 from nora.engagement.stages import indicate
 from nora.obs.metrics import Metrics
 from nora.persons import Persons

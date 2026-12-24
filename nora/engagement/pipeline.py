@@ -420,7 +420,7 @@ class EngagementPipeline:
                     keeps_lines=request.message.platform == PORTAL)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
                                      disposition=disposition, again=again,
-                                     steps=(again, *step_watch.begin(adapter, self._spawn)))
+                                     steps=(again.calls, *step_watch.begin(adapter, self._spawn)))
                 if disposition is not None:
                     disposition["value"] = again.disposition(
                         disposition.get("value", "handler_error"))

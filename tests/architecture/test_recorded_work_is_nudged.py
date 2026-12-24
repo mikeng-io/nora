@@ -26,6 +26,7 @@ NO_NUDGE = {
     "infra/sql/bridge_store.py:record_admission": "notes a verdict on work already taken",
     "infra/sql/bridge_store.py:renew_lease": "keeps work already taken",
     "infra/sql/bridge_store.py:record_step": "notes the step of a turn that runs",
+    "infra/sql/bridge_store.py:set_owed_again": "notes what a turn that runs left behind",
     "platform/bridge/telemetry.py:record_attempt_started": "notes an attempt on work taken",
     "infra/sql/compute_jobs.py:set_checkpoint": "a running job's progress",
     "infra/sql/compute_jobs.py:claim": "takes the work",
