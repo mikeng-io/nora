@@ -35,9 +35,10 @@ in float side;
 uniform vec4 colour;
 uniform float until;
 uniform float width;
+uniform float dash;
 out vec4 ink;
 void main() {
-  if (run > until) discard;
+  if (run > until || (dash > 0. && fract(run / dash) > .55)) discard;
   float edge = 1. - smoothstep(width * .5 - .8, width * .5, abs(side) * width * .5);
   ink = vec4(colour.rgb, 1.) * colour.a * edge;
 }`;
@@ -49,6 +50,8 @@ export type Route = {
   key: string; line: LngLat[]; run: number[]; colour: Rgb; width: number;
   /** How much of it is drawn, in metres from its beginning. */
   until: number; opacity: number;
+  /** From one dash to the next, in metres, for a line that was guessed and not received. */
+  dash?: number;
 };
 type Held = { route: Route; origin: { x: number; y: number }; walls: Instances | null; grounded: boolean };
 
@@ -64,7 +67,7 @@ export class Routes implements CustomLayerInterface {
   onAdd(map: LibreMap, gl: WebGL2RenderingContext) {
     this.map = map;
     this.gl = gl;
-    this.brush = program(gl, VERTEX, FRAGMENT, ["matrix", "size", "width", "colour", "until"]);
+    this.brush = program(gl, VERTEX, FRAGMENT, ["matrix", "size", "width", "colour", "until", "dash"]);
   }
 
   onRemove() {
@@ -142,6 +145,7 @@ export class Routes implements CustomLayerInterface {
       gl.uniform2f(at.size!, canvas.clientWidth, canvas.clientHeight);
       gl.uniform1f(at.width!, route.width);
       gl.uniform1f(at.until!, route.until);
+      gl.uniform1f(at.dash!, route.dash ?? 0);
       gl.bindVertexArray(h.walls.vao);
       for (const [test, opacity] of [[false, 0.45], [true, 1]] as const) {
         if (test) (gl.enable(gl.DEPTH_TEST), gl.depthFunc(gl.LEQUAL));

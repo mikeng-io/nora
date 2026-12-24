@@ -335,6 +335,99 @@ async def test_a_quiet_phone_parts_nothing_unless_another_circle_heard_it(
         assert [i["id"] for i in trips["items"]] == [trip]
 
 
+async def _unseen(aiohttp_client: Any, world: World) -> list[tuple[str, datetime | None]]:
+    """Every leg of Bob's day, oldest first, with since when he had not been seen before it."""
+    legs = []
+    for path in ("stays", "trips"):
+        _, payload = await _ask(aiohttp_client, world, path, person="bob")
+        assert payload is not None
+        legs += [(i["since"], path, i["not_seen_since"]) for i in payload["items"]]
+    return [(path, since and datetime.fromisoformat(since)) for _, path, since in sorted(legs)]
+
+
+async def _day_with_a_gap(world: World, *circles: str) -> str:
+    """At home until four, nothing for 45 minutes, on the way until five, and there at once."""
+    await world.stay("bob", hour(2), hour(4), seen_by=circles)
+    trip = await world.trip("bob", hour(4.75), hour(5), seen_by=circles)
+    await world.stay("bob", hour(5.1), hour(6), seen_by=circles)
+    return trip
+
+
+async def test_a_leg_after_a_long_gap_says_since_when_nobody_was_seen(
+    aiohttp_client: Any, world: World,
+) -> None:
+    trip = await _day_with_a_gap(world, "c1")
+    await world.stay("bob", hour(6.8), hour(7))
+    assert await _unseen(aiohttp_client, world) == [
+        ("stays", None), ("trips", hour(4)), ("stays", None), ("stays", hour(6))]
+    client = await aiohttp_client(world.app())
+    _, body = await _get(client, f"trips/{trip}")
+    assert body["payload"]["not_seen_since"] == "2026-12-18T04:00:00+08:00"
+
+
+@pytest.mark.parametrize("why", [
+    "paused", "paused_briefly", "left_the_circle", "location_off", "not_in_the_room",
+    "heard_elsewhere", "one_stray_position"])
+async def test_a_gap_is_told_alike_whatever_its_reason(
+    aiohttp_client: Any, world: World, why: str,
+) -> None:
+    """The whole answers are compared with those of a day on which only the phone was quiet."""
+    async def answers() -> list[Any]:
+        return [await _ask(aiohttp_client, world, path, **asked)
+                for path in ("stays", "trips") for asked in ({}, {"person": "bob"})]
+
+    await _day_with_a_gap(world, "c1")
+    quiet = await answers()
+    assert all(payload and payload["complete"] for _, payload in quiet)
+    assert await _unseen(aiohttp_client, world) == [
+        ("stays", None), ("trips", hour(4)), ("stays", None)]
+    start, end = hour(4) + timedelta(seconds=1), hour(4.75) - timedelta(seconds=1)
+    if why in ("paused", "paused_briefly"):
+        if why == "paused_briefly":
+            start, end = hour(4.3), hour(4.3) + timedelta(minutes=5)
+        await world.shares("bob", WireState.SHARING_OFF, at=start)
+        await world.shares("bob", WireState.LIVE, at=end)
+    elif why == "left_the_circle":
+        await world.record_circles(start, {"c1": ["alice", "carol"]})
+        await world.record_circles(end, {"c1": ["alice", "bob", "carol"]})
+    elif why == "location_off":
+        await world.record_policy(start, location=False)
+        await world.record_policy(end)
+    elif why == "not_in_the_room":
+        await world.record_roster(start, "alice", "carol")
+        await world.record_roster(end, "alice", "bob", "carol")
+    else:
+        await world.fixes("bob", hour(4.3), hour(4.3), spot=ROAD,
+                          circle="c2" if why == "heard_elsewhere" else "c1")
+    assert await answers() == quiet
+
+
+@pytest.mark.parametrize("why", ["not_polled", "not_known"])
+async def test_a_gap_that_was_not_read_is_told_alike_in_an_incomplete_list(
+    aiohttp_client: Any, world: World, why: str,
+) -> None:
+    await _day_with_a_gap(world, "c1")
+    if why == "not_polled":
+        await world.not_polled(hour(4.1), hour(4.6))
+    else:
+        await world.shares("bob", WireState.UNAVAILABLE, at=hour(4.1))
+        await world.shares("bob", WireState.LIVE, at=hour(4.6))
+    assert await _unseen(aiohttp_client, world) == [
+        ("stays", None), ("trips", hour(4)), ("stays", None)]
+    _, payload = await _ask(aiohttp_client, world)
+    assert payload is not None and payload["complete"] is False
+
+
+@pytest.mark.parametrize("cut", [False, True])
+async def test_a_gap_across_midnight_is_told_with_the_leg_that_ends_it(
+    aiohttp_client: Any, world: World, cut: bool,
+) -> None:
+    """A stay that had begun before the window is told from midnight on, so nothing led to it."""
+    await world.stay("bob", hour(-3), hour(-2))
+    await world.stay("bob", hour(-1 if cut else 0.5), hour(1.5))
+    assert await _unseen(aiohttp_client, world) == [("stays", None if cut else hour(-2))]
+
+
 async def test_positions_that_are_all_far_apart_are_not_an_empty_day(
     aiohttp_client: Any, world: World,
 ) -> None:
@@ -594,7 +687,8 @@ async def test_only_the_map_read_can_carry_a_coordinate(
 
     # A point of a trip's line is a coordinate with its time.
     held = {name for name, schema in schemas.items() if "latitude" in schema.get("properties", {})}
-    assert held == {"Coordinate", "TripPoint"}
+    # What was guessed is told in types of its own, so that no position is one of them.
+    assert held == {"Coordinate", "TripPoint", "GuessedPoint", "GuessedStop"}
     answers = {f'schemas/{name}"' for one in held for name in reaching(one)}
     assert {path for path, methods in document["paths"].items()
             if any(name in json.dumps(methods) for name in answers)} == {

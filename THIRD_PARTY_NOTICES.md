@@ -87,6 +87,20 @@ wording does.
 
 ---
 
+## OpenStreetMap — the MTR's railway lines
+
+**Used in:** `plugins/hk/nora_hk/transit/rail_lines.json`, the Hong Kong plugin's railway lines:
+the shape of each line's track, thinned to 12 m, and the names and positions of its stations.
+`plugins/hk/scripts/rail_lines.py` rebuilds it.
+
+**Licence:** Open Database License 1.0 (<https://opendatacommons.org/licenses/odbl/1-0/>). The file
+is a database derived from OpenStreetMap and stays under that licence, whatever licence the rest of
+the repository has.
+
+```
+© OpenStreetMap contributors (https://www.openstreetmap.org/copyright)
+```
+
 ## Noto Sans HK and three.js — the portal
 
 **Used in:** the portal's Chinese text, Noto Sans HK from

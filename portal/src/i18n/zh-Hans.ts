@@ -547,6 +547,8 @@ export const hans: Catalogue = {
   "move.fromTo": "从{from}到{to}",
   "move.from": "从{from}出发",
   "move.with": "同伴：{names}",
+  "move.probably": "可能乘坐{line}，由{from}往{to}",
+  "move.probablyOn": "可能乘坐{line}",
 
   "event.when": "{day} {time}",
   "event.tonight": "今晚",
