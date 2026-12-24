@@ -472,9 +472,10 @@ class AggregateWrites:
         new: int,
     ) -> None:
         """Retire what the build `new` no longer has, from whichever older build it is live. What
-        a build still being computed has stays live, for that one's own switch to judge."""
+        a build begun after it has stays live for that one's own switch to judge. An earlier one
+        still marked as being computed may have been killed, and would keep its rows for good."""
         building = set((await conn.execute(sa.select(ROLLUP_BUILD.c.id).where(
-            ROLLUP_BUILD.c.status == "building"))).scalars())
+            ROLLUP_BUILD.c.status == "building", ROLLUP_BUILD.c.id > new))).scalars())
         for name in COMPUTED_TABLES:
             table = METADATA.tables[name]
             newer = table.alias("newer")

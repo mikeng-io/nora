@@ -26,6 +26,7 @@ from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_CORRIDORS,
     PRESENCE_DERIVED_PLACES,
+    PRESENCE_FIXES,
     PRESENCE_STAYS,
 )
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
@@ -273,6 +274,34 @@ async def test_a_switch_leaves_a_build_that_is_still_computed_its_rows(clean_pg_
         assert await live(later) == computed
         await record.store.switch_build(build_id=later)
         assert await live(later) == computed
+    finally:
+        await engine.dispose()
+
+
+async def test_a_killed_rebuild_keeps_nothing_live_that_has_left_the_statistics(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    record = RollupFixture(engine, people=_PEOPLE[:1])
+    try:
+        for i, spot in enumerate((_HOMES[0], _PUB, _HOMES[1])):
+            await _rest(record, _PEOPLE[0], _START + 2 * i * _HOUR, spot, f"Fixture {i}")
+        through = _START + 5 * _HOUR
+        await record.runner.rebuild(through_ms=through)
+        # Killed before its switch, it stays marked as being computed.
+        killed = await record.runner.rebuild(through_ms=through, switch=False)
+        stay = PRESENCE_STAYS.c
+        async with engine.begin() as conn:
+            gone = await conn.scalar(sa.select(stay.graph_id).where(
+                stay.build_id == killed, stay.started_ts == _START))
+            assert gone is not None
+            await conn.execute(sa.delete(PRESENCE_FIXES).where(
+                PRESENCE_FIXES.c.ts < _START + _HOUR))
+        current = await record.runner.rebuild(through_ms=through)
+        async with engine.connect() as conn:
+            kept = (await conn.execute(sa.select(stay.graph_id).where(
+                stay.build_id == current))).scalars().all()
+            assert kept and gone not in kept
+            assert await conn.scalar(sa.select(REGISTRY.c.state).where(
+                REGISTRY.c.id == gone)) == "tombstoned"
     finally:
         await engine.dispose()
 
