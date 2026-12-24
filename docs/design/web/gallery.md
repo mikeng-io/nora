@@ -30,7 +30,7 @@ thing, room, time or words. A picture whose bytes have expired leaves it.
   the line, and the picture itself is opened there.
 - **A room's picture says who is in it where it is opened**, if she [names people there](../media/recognition.md#in-pictures-people-send-in-a-group-room). The
   names have no place in it, and *not me* takes one off. The list and its choice of a person leave them out.
-  Where she never looks, as in a direct room, it says that, so that nobody is told of a fault.
+  Where she never looks, as in a direct room or one open to anyone, it says that, so that nobody is told of a fault.
 - **A shared room's video is a still with its length** and cannot be played here: the file may say
   where it was filmed. What else is held back is in [custody](../media/custody.md#files-people-sent).
 

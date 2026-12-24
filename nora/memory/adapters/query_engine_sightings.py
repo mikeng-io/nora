@@ -9,8 +9,6 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
-from nora.infra.sql.room_pictures import unseen
-from nora.infra.sql.schema import FACE_WEIGHED
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -21,7 +19,7 @@ async def sighted_people(
     read: SqlGraphRead, selected: Mapping[str, GraphRow],
 ) -> dict[str, dict[str, Any]]:
     """Whom the selected posts and rooms' pictures show, by the sightings this audience may open,
-    and which of those pictures could not be looked at."""
+    and which of those pictures were not, or not all, looked at."""
     items = [key for key, row in selected.items()
              if row.source in ("social_item", "media_item") and not row.deleted_source]
     if not items:
@@ -54,9 +52,10 @@ async def sighted_people(
     found: dict[str, dict[str, Any]] = {
         item: {"sighted": tuple(sorted(names))} for item, names in people.items()}
     sent = [item for item in items if selected[item].source == "media_item"]
+    rooms = read.room_sightings
     if sent and not past and ceiling is None:
-        w = FACE_WEIGHED.c
-        for item in await read._conn.scalars(sa.select(w.graph_id).where(
-                w.unit == read.unit, w.graph_id.in_(sent), unseen(w.known))):
-            found.setdefault(item, {})["faces"] = "unavailable"
+        for item, look in (await rooms.looks(sent)).items():
+            found.setdefault(item, {})["faces"] = look
+    for item in {item for claim in rooms.unread & cited.keys() for item in cited[claim]}:
+        found.setdefault(item, {})["faces"] = "unavailable"
     return found

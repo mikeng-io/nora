@@ -12,6 +12,7 @@ import pytest
 from nora.access import IdentityAccess
 from nora.app.composition_recognition import (
     included_members,
+    names_in_rooms,
     recognition,
     room_picture_names,
     ways_in,
@@ -29,6 +30,8 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.people import AuthorityService
+from nora.persons import Persons
+from nora.policy import Conversation, Policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
@@ -160,6 +163,33 @@ async def test_pictures_of_rooms_have_a_switch_of_their_own_that_is_off(on: bool
             item_registration=SimpleNamespace(revisions=None))
     wired = recognition(cfg, engine, access, persons, SimpleNamespace(), None, None)
     assert (wired.loop._rooms is not None) == on, "whether anybody looks at them"
-    assert (room_picture_names(cfg, None, None) is not None) == on, "whether anybody is told"
+    assert (room_picture_names(cfg, None, access) is not None) == on, "whether anybody is told"
+    services = names_in_rooms(cfg, SimpleNamespace(access=access))
+    assert services.access.names_in_rooms is on, "and what every other read asks"
     cfg.media.recognition = RecognitionConfig(enabled=False, group_pictures=True)
-    assert room_picture_names(cfg, None, None) is None
+    assert room_picture_names(cfg, None, access) is None
+    assert names_in_rooms(cfg, services).access.names_in_rooms is False
+
+
+@pytest.mark.parametrize("backend", ["managed", "file"])
+@pytest.mark.parametrize("action", [Action.SPEAK, Action.VIEW])
+async def test_a_closed_room_of_a_unit_names_people_in_its_pictures_and_its_open_one_does_not(
+    backend: str, action: Action,
+) -> None:
+    if backend == "managed":
+        access, grants = await _access(action)
+    else:
+        listed = tuple(Conversation("signal", frozenset({f"room-{n}"}), who, unit="friends",
+                                    primary_id=f"room-{n}")
+                       for n, who in enumerate((frozenset({"ada"}), None)))
+        access = IdentityAccess.for_files(Persons({}, {}), Policy(
+            listed, _by_id={("signal", room.primary_id): room for room in listed}))
+    closed, unknown = ("signal", "room-0"), ("signal", "room-9")
+    rooms = [closed, ("signal", "room-1"), unknown]
+    assert await access.rooms_naming(rooms) == frozenset(), "not switched on"
+    access.names_in_rooms = True
+    assert await access.rooms_naming(rooms) == {closed}
+    if backend == "managed":
+        grants.down = True
+        with pytest.raises(RuntimeError, match="cannot be read"):
+            await access.rooms_naming(rooms)

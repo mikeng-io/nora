@@ -39,7 +39,11 @@ from nora.app.composition_notifications import (
     forget_devices,
     open_portals,
 )
-from nora.app.composition_recognition import included_members, recognition_erasers
+from nora.app.composition_recognition import (
+    included_members,
+    names_in_rooms,
+    recognition_erasers,
+)
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
 from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
@@ -283,8 +287,8 @@ async def _own_shared(
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
-    return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics,
-                       session=session, ory=ory)
+    return SharedParts(managed=names_in_rooms(cfg, managed), doctrine=doctrine, blobs=blobs,
+                       metrics=metrics, session=session, ory=ory)
 
 
 def _beside(

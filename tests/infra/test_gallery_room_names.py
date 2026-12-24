@@ -9,11 +9,17 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.access_contract import ANYONE, Action, Effect, Statement
+from nora.domain.managed import room_scope_id
+from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import EDGE, MEDIA_ITEM
 from nora.infra.sql.schema import FACE_REFUSAL, SOCIAL_ITEM
 from nora.media.adapters.room_pictures import SqlRoomPictures
 from nora.media.app.room_naming import RoomNaming
 from nora.memory import wire
+from nora.people import AuthorityService
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.gallery_rooms_world import DIRECT, ROOM, RoomsWorld
 from tests.infra.gallery_world import FAMILY, FRIENDS, gallery_world, names, scopes
 from tests.infra.test_gallery_names import _Heard
@@ -22,13 +28,28 @@ from tests.infra.test_gallery_rooms import _published
 from tests.infra.test_gallery_rooms import _told as _change
 
 
+def managed_rooms(world: RoomsWorld) -> Any:
+    """The world's managed access, which now answers for the unit's rooms too: closed ones."""
+    access = world.access
+    access._topology.rooms.update(
+        {room_scope_id("signal", f"room-{unit}"): unit for unit in (FRIENDS, FAMILY)})
+    access._topology.units.update({FRIENDS: "home", FAMILY: "home"})
+    access._topology.workspaces.add("home")
+    access._authority = AuthorityService(
+        world.bindings, FakeStatementRecord(), FakeGrantStore(), access._topology)
+    access.names_in_rooms = world.world.access.names_in_rooms = True
+    return access
+
+
 @pytest.fixture
 async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[RoomsWorld]:
     async with gallery_world(clean_pg_url, aiohttp_client, RoomsWorld) as found:
         async def _unused(person: str) -> None:
             raise AssertionError("the gallery names people by its own rule")
 
-        found.faces = wire.SqlRoomPictureNames(found.engine, _unused)
+        access = managed_rooms(found)
+        found.faces = wire.SqlRoomPictureNames(
+            found.engine, _unused, rooms=access.rooms_naming, social_off=access.social_off_ids)
         await found.door()
         await found.world.learned("ada", "bea")
         yield found
@@ -36,8 +57,9 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[RoomsWo
 
 async def _look(world: RoomsWorld) -> None:
     w = world.world
-    await RoomNaming(units=w.items.units, pictures=SqlRoomPictures(w.engine), naming=w.naming,
-                     turns=w.turns, metrics=w.metrics, clock=lambda: w.now).tick()
+    await RoomNaming(
+        units=w.items.units, pictures=SqlRoomPictures(w.engine, world.access.rooms_naming),
+        naming=w.naming, turns=w.turns, metrics=w.metrics, clock=lambda: w.now).tick()
 
 
 async def _sent(world: RoomsWorld, *who: str, **how: Any) -> str:
@@ -85,6 +107,20 @@ async def test_a_look_that_failed_is_not_nobody(world: RoomsWorld) -> None:
     key = await _sent(world, "bea")
     await _look(world)
     assert await _told(world, key) == ([], True, [], False)
+
+
+@pytest.mark.parametrize("action", [Action.VIEW, Action.SPEAK])
+async def test_a_room_that_was_opened_to_anyone_shows_no_names_any_more(
+    world: RoomsWorld, action: Action,
+) -> None:
+    key = await _sent(world, "bea")
+    await _look(world)
+    assert (await _told(world, key))[0] == ["Name of bea"]
+    topology = world.access._topology
+    address = await topology.address_of(Scope(ScopeKind.ROOM, room_scope_id(*ROOM)))
+    await world.access._authority._grants.rebuild(
+        await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
+    assert await _told(world, key) == ([], False, [], False)
 
 
 async def test_not_me_takes_the_name_off_a_rooms_picture_and_tells_the_room(

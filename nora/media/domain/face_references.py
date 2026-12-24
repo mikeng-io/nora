@@ -14,6 +14,8 @@ from nora.media.domain.faces import Face, Reference
 
 FACE_VECTOR_LENGTH = 128
 
+#: Of group rooms, by platform and conversation id, those whose pictures may name people.
+RoomsNaming = Callable[[Collection[tuple[str, str]]], Awaitable[Collection[tuple[str, str]]]]
 #: The canonical id of a person followed by every former id, or None when unknown.
 IdentityIds = Callable[[str], Awaitable[tuple[str, ...] | None]]
 #: The units a person is a member of now.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
@@ -22,8 +22,13 @@ AGAIN_AFTER = timedelta(minutes=10)
 
 
 class SqlRoomPictures:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self, engine: AsyncEngine,
+        rooms: Callable[[Collection[tuple[str, str]]], Awaitable[Collection[tuple[str, str]]]],
+    ) -> None:
+        """`rooms`: which of these, by platform and conversation id, may have people named."""
         self._engine = engine
+        self._rooms = rooms
 
     async def waiting(
         self, units: Mapping[str, str], *, now: datetime, limit: int,
@@ -38,12 +43,21 @@ class SqlRoomPictures:
                 [(unit, PARTLY + known) for unit, known in units.items()])))
         since = int((now - TOO_OLD).timestamp() * 1000)
         async with self._engine.connect() as conn:
-            # Read first and planned for: Postgres then sees that few messages are asked about.
-            await conn.execute(sa.text("SET LOCAL plan_cache_mode = force_custom_plan"))
             after = (await conn.scalar(sa.select(sa.func.max(_M.id))) or 0) - NEWEST_MESSAGES
+            recent = (await conn.execute(sa.select(
+                _M.platform, _M.conversation_id,
+            ).distinct().where(
+                _M.id > after, _M.ts > since, _M.unit.in_(sorted(units)),
+                _M.conversation_type == "group", _M.media_json.is_not(None)))).all()
+        rooms = await self._rooms([(row.platform, row.conversation_id) for row in recent])
+        if not rooms:
+            return ()
+        async with self._engine.connect() as conn:
+            # The bounds are planned for, so that Postgres sees that few messages are asked about.
+            await conn.execute(sa.text("SET LOCAL plan_cache_mode = force_custom_plan"))
             rows = (await conn.execute(named_in_rooms(
                 _I.message_id > after, _M.id > after, _I.unit.in_(sorted(units)), _M.ts > since,
-                ~done,
+                sa.tuple_(_M.platform, _M.conversation_id).in_(sorted(rooms)), ~done,
             ).order_by(_I.message_id.desc(), _I.sha256).limit(limit))).all()
         once = {row.graph_id: row for row in rows}.values()
         return tuple(HeldItem(

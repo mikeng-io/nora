@@ -361,6 +361,9 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.room_pictures", "named_in_rooms"),
     ("nora.media.adapters.room_pictures", "SqlRoomPictures.waiting"),
     ("nora.memory.adapters.room_picture_names", "SqlRoomPictureNames._read"),
+    # Which of a read's own sightings and pictures it may tell of: it only keeps rows back.
+    ("nora.memory.adapters.room_sightings", "RoomSightings.untold"),
+    ("nora.memory.adapters.room_sightings", "RoomSightings.looks"),
 } | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face"),

@@ -285,8 +285,8 @@ enabled = false            # lets members say yes, in the web app, to being reco
 members = "asked"          # "included": every member who could sign in to the web app counts as yes
                            # until they say no, and is learned before they answer. Restart Nora and
                            # the public door together when this changes
-group_pictures = false     # also names them in pictures sent in group rooms, never direct ones;
-                           # nobody is learned from those
+group_pictures = false     # also names them in pictures sent in group rooms, never direct ones nor
+                           # rooms open to anyone; nobody is learned from those
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

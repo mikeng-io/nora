@@ -157,12 +157,20 @@ only a sure match is named, beside its reading.
   somebody only claimed names them in none.
 - **Never a picture from a direct room**, and only what the [gallery](../web/gallery.md) still shows of a room.
   Videos and pictures whose message was edited where an edit can take them off are left out.
+- **Never a picture from a room that just anyone may [see or speak in](../identity/access.md)**, whatever its people
+  answered. Otherwise a stranger could post a photo of somebody there and read from Nora who they are.
+  The room is asked before the look, again when a name is written, and on every read, so a room
+  that is opened later shows none.
+- **A group chat that one person shares with Nora alone is a group like any other.** Its pictures are
+  looked at, and that person alone sees the names.
 - **Whoever may see the picture sees the name, and nobody else.** The name goes with the picture: when its
   message is deleted, hidden, forgotten or expired, and as everywhere by *not me*, turning recognition
-  off or leaving the unit. Who is in a picture wakes nobody.
+  off or leaving the unit. Turning social reading off takes it from every read at once, and so does the
+  operator's switch. Who is in a picture wakes nobody.
 - **She looks once, soon after it was sent.** What she learns later is not compared with it, but a look that
   could not be finished is tried again for a few days. Until then she says that she could not check
-  all of it, also where only one person could not be read, and never that nobody was there.
+  all of it, also where only one person could not be read, and before the first look that she has not
+  looked yet: never that nobody was there.
 
 ## In the graph
 

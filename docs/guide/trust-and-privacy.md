@@ -88,7 +88,8 @@ one browser, the older sign-in's notices can go on until you remove its device o
   where the web app tells you so once, with a way to turn it off. Once she may
   recognise you she learns your face from your own posts, and where she is sure it is
   you, she can name you to people who may see the picture. Where the operator switched
-  it on, that includes pictures sent in group chats, never in private ones; from those
+  it on, that includes pictures sent in group chats, never in private ones nor in
+  a group that just anyone can see or write in; from those
   she learns nobody's face. To find those she may
   recognise she has to measure every face in the
   pictures she holds, yours too, and compare it with theirs, and while learning she

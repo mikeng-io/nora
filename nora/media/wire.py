@@ -311,7 +311,7 @@ def face_finder(cfg):
 
 
 def recognition(
-    cfg, engine, *, references, blobs, metrics, opted_out, sightings, social_off=None,
+    cfg, engine, *, references, blobs, metrics, opted_out, sightings, rooms, social_off=None,
 ):
     """Naming beside social perception, and the loops that learn and that name in rooms: `cfg` is
     `[media.recognition]`."""
@@ -339,13 +339,13 @@ def recognition(
         look=look, items=items, references=references, sightings=sightings, naming=naming,
         learner=LearnApart(timeout_seconds=600), metrics=metrics, turns=turns,
     )
-    rooms = RoomNaming(
-        units=items.units, pictures=SqlRoomPictures(engine), naming=naming, turns=turns,
+    in_rooms = RoomNaming(
+        units=items.units, pictures=SqlRoomPictures(engine, rooms), naming=naming, turns=turns,
         metrics=metrics,
     ) if cfg.group_pictures else None
     return naming, RecognitionLoop(
         items=items, naming=naming, learning=learning, lock=LearningLock(engine),
-        last_learned=references.last_learned, metrics=metrics, turns=turns, rooms=rooms,
+        last_learned=references.last_learned, metrics=metrics, turns=turns, rooms=in_rooms,
     )
 
 

@@ -101,6 +101,8 @@ class IdentityAccess:
         self._alias_map: dict[str, tuple[str, ...]] = {}
         self._alias_canonical: dict[str, str] = {}
         self._account_holders: dict[tuple[str, str], str] = {}
+        #: `[media.recognition] group_pictures`, set by whoever read the config.
+        self.names_in_rooms = False
         self._alias_ts = 0.0
         self._known: tuple[PersonRef, ...] = ()
 
@@ -486,15 +488,34 @@ class IdentityAccess:
                        if unit is None or of == unit}
                  for ids in people
                  if await self.person_lifecycle(ids[0]) is PersonLifecycle.ACTIVE}
-        asked = [(scope, action) for scope in frozenset().union(*lists.values())
-                 for action in (Action.VIEW, Action.SPEAK)]
-        verdicts = await self._authority.check_many(tuple(
-            AccessQuestion(scope, None, action) for scope, action in asked))
-        if any(v.verdict not in (Verdict.ALLOWED, Verdict.DENIED) for v in verdicts):
+        shut = await self._shut(frozenset().union(*lists.values()))
+        if None in shut.values():
             raise RuntimeError("who may see a room cannot be read")
-        open_to_anyone = {scope for (scope, _), v in zip(asked, verdicts, strict=True)
-                          if v.allowed}
-        return frozenset(ids for ids, held in lists.items() if held - open_to_anyone)
+        return frozenset(ids for ids, held in lists.items() if any(shut[scope] for scope in held))
+
+    async def _shut(self, scopes: Collection[Scope]) -> dict[Scope, bool | None]:
+        """Whether just anyone may neither see nor speak in each; None for one nobody knows."""
+        asked = [(scope, action) for scope in scopes for action in (Action.VIEW, Action.SPEAK)]
+        verdicts = [r.verdict for r in (
+            await self._authority.check_many(tuple(
+                AccessQuestion(scope, None, action) for scope, action in asked))
+            if self._policy is None else
+            [check_file_scope(self._policy, scope, None, action.value) for scope, action in asked])]
+        if Verdict.UNAVAILABLE in verdicts:
+            raise RuntimeError("who may see a room cannot be read")
+        both = zip(verdicts[::2], verdicts[1::2], strict=True)
+        return {scope: None if Verdict.UNKNOWN_SCOPE in pair else Verdict.ALLOWED not in pair
+                for scope, pair in zip(scopes, both, strict=True)}
+
+    async def rooms_naming(self, rooms: Collection[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+        """Of these group rooms, by platform and conversation id, those whose pictures may name
+        people: none that just anyone may see or speak in, and none while the operator has not
+        switched it on. Raises when it cannot be read."""
+        if not self.names_in_rooms or not rooms:
+            return frozenset()
+        scopes = {Scope(ScopeKind.ROOM, room_scope_id(*room)): room for room in rooms}
+        return frozenset(scopes[scope] for scope, shut in (await self._shut(tuple(scopes))).items()
+                         if shut)
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         if self._persons is not None:

@@ -54,8 +54,15 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
         engine, choices=people.SqlRecognitionChoice(engine),
         identity_ids=access.identity_ids, member_units=access.member_units,
         sightings=importlib.import_module("nora.memory").wire.SightingErasure(),
-        included=included_members(cfg, access),
+        included=included_members(cfg, access), rooms=access.rooms_naming,
     )
+
+
+def names_in_rooms(cfg: Any, services: Any) -> Any:
+    """`services`, whose access now knows whether pictures of group rooms may name people."""
+    settings = cfg.media.recognition
+    services.access.names_in_rooms = settings.enabled and settings.group_pictures
+    return services
 
 
 def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:
@@ -68,7 +75,8 @@ def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:
         person = await access.person(ids[0]) if ids else None
         return person.display_name if person else None
 
-    return importlib.import_module("nora.memory").wire.SqlRoomPictureNames(engine, name_of)
+    return importlib.import_module("nora.memory").wire.SqlRoomPictureNames(
+        engine, name_of, rooms=access.rooms_naming, social_off=access.social_off_ids)
 
 
 def recognition_off(cfg: Any, engine: Any, access: Any) -> Any:
@@ -107,5 +115,5 @@ def recognition(
     return RecognitionWiring(*media.recognition(
         cfg.media.recognition, engine, references=references, blobs=blobs, metrics=metrics,
         opted_out=LiveSet(persons.social_off_ids), social_off=access.live_social_off,
-        sightings=memory.wire.sightings(engine, admission),
+        sightings=memory.wire.sightings(engine, admission), rooms=access.rooms_naming,
     ))

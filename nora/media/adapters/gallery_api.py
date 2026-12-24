@@ -161,9 +161,9 @@ class MediaDetail(MediaItem):
     caption: str | None = None
     faces_sought: bool = Field(description=(
         "Whether Nora looks for faces in a picture like this one. False for a video, for what was "
-        "sent in a direct room, and for what was sent in another while she names nobody there or "
-        "from before she did: marks that are then not complete are no fault, and never say that "
-        "nobody is there."))
+        "sent in a direct room or in one that just anyone may see or speak in, and for what was "
+        "sent in another while she names nobody there or from before she did: marks that are then "
+        "not complete are no fault, and never say that nobody is there."))
 
 
 def _person(found: Named) -> PersonRef:

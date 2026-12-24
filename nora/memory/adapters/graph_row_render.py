@@ -77,7 +77,8 @@ def render_graph_content(value: object, now: datetime | None = None) -> str:
 
 
 def _said_beside(data: Mapping[str, Any]) -> str:
-    return said_beside(data.get("sighted") or (), looked=data.get("faces") != "unavailable")
+    faces = data.get("faces")
+    return said_beside(data.get("sighted") or (), looked=not faces, waits=faces == "waiting")
 
 
 def _item(row: RetrievedRow, now: datetime) -> str:

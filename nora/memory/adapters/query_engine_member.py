@@ -42,6 +42,7 @@ from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.adapters.retrieval_scope import opted_out_rows
+from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.holdings import Window, is_open_holding, sent_as
 from nora.memory.domain.member_scope import (
@@ -176,6 +177,7 @@ class _MemberSession(SqlGraphRead):
         self._unsent: set[str] = set()
         self._accounts = False
         self._sightings = False
+        self.room_sightings = RoomSightings(conn, scope.unit, access)
 
     def from_direct_room(self, row: GraphRow) -> bool:
         """Whether an admitted row was said in a direct room (its holder's own)."""

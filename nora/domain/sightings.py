@@ -29,10 +29,12 @@ class PictureFaces:
     looked: bool
 
 
-def said_beside(people: Collection[str], *, looked: bool = True) -> str:
-    """What stands beside the reading of a picture; empty where there is nothing to say of it."""
+def said_beside(people: Collection[str], *, looked: bool = True, waits: bool = False) -> str:
+    """What stands beside the reading of a picture; empty where there is nothing to say of it.
+    `waits`: she is still to look, so nobody named says nothing yet."""
     found = f"Nora recognised {' and '.join(sorted(people))} in this picture" if people else ""
-    missed = "" if looked else "Nora could not check all of it for people she knows"
+    missed = ("" if looked else "Nora has not looked for people she knows in it yet" if waits
+              else "Nora could not check all of it for people she knows")
     return ". ".join(filter(None, (found, missed)))
 
 

@@ -82,7 +82,8 @@ class RecognitionItem(BaseModel):
     everywhere: bool = Field(default=True, description="False while they are `included` in some "
                              "of their groups alone: in the others only their own yes counts.")
     group_pictures: bool = Field(default=False, description="Whether people are also named in "
-                                 "pictures that somebody sends in a group room here.")
+                                 "pictures that somebody sends in a group room here, unless just "
+                                 "anyone may see or speak in that room.")
 
 
 class LookItem(BaseModel):

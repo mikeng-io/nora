@@ -5,14 +5,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.app.composition_recognition import recognition_erasers
+from nora.domain.access_contract import ANYONE, Action, Effect, Statement
+from nora.domain.managed import room_scope_id
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.media_join import JoinPath, MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
@@ -27,7 +31,12 @@ from nora.media.app.room_naming import PER_TICK, RoomNaming
 from nora.memory import wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
+from nora.people import AuthorityService
+from nora.policy import Policy
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
 
 JPEG = "image/jpeg"
@@ -66,8 +75,9 @@ class Rooms:
     @property
     def loop(self) -> RoomNaming:
         w = self.world
-        return RoomNaming(units=w.items.units, pictures=SqlRoomPictures(w.engine),
-                          naming=w.naming, turns=w.turns, metrics=w.metrics, clock=lambda: w.now)
+        return RoomNaming(
+            units=w.items.units, pictures=SqlRoomPictures(w.engine, w.access.rooms_naming),
+            naming=w.naming, turns=w.turns, metrics=w.metrics, clock=lambda: w.now)
 
     async def item(self, message: int) -> str:
         async with self.world.engine.connect() as conn:
@@ -82,7 +92,9 @@ class Rooms:
         sha = self.sent[message][1]
         join = MediaJoin(
             store=self.world.media_objects, screen=lambda _: None, metrics=self.world.metrics,
-            names=wire.SqlRoomPictureNames(self.world.engine, name_of))
+            names=wire.SqlRoomPictureNames(
+                self.world.engine, name_of, rooms=self.world.access.rooms_naming,
+                social_off=self.world.access.social_off_ids))
         [row] = await join.enrich([TranscriptRow(
             message, "sender", None, 1, "look", False, DeliveryStatus.SENT, None,
             media_json=json.dumps([{"sha256": sha, "media_type": JPEG, "size": 9}]),
@@ -98,6 +110,14 @@ class Rooms:
                    declaration("wake").bounds(await w.clock()))
         rows = [row for row in found.rows if row.source == "media_item"]
         return dict(rows[0].content) if rows else None
+
+    async def told(self, claim: str) -> tuple[Any, ...]:
+        """What memory gives whoever is in the picture's room and asks for the name itself."""
+        w = self.world
+        return (await wire.retrieval(
+            w.engine, w.access, w.lineage(), FakeQueryEmbedder(), None,
+        ).retrieve(w.reading(), RetrievalAnchors(graph_ids=(claim,)),
+                   declaration("wake").bounds(await w.clock()))).rows
 
     async def claim(self, message: int) -> str:
         async with self.world.engine.connect() as conn:
@@ -117,6 +137,7 @@ async def rooms(clean_pg_url: str) -> AsyncIterator[Rooms]:
     engine = create_sql_engine(clean_pg_url)
     try:
         world = await World.agreed(engine)
+        world.access.names_in_rooms = True
         await world.learned("ada", "bea")
         yield Rooms(world)
     finally:
@@ -130,7 +151,10 @@ async def test_a_picture_sent_in_a_group_room_names_its_sure_members_beside_its_
     before = (await world.held(), len(await world.stimuli()))
     message = await rooms.send(world.picture("ada", "bea", "stranger"), by="cy")
     await rooms.readings(message)
-    assert await rooms.said(message) == "look [image handle: four people around a hotpot]"
+    waits = "Nora has not looked for people she knows in it yet"
+    assert await rooms.said(message) == (
+        f"look [image handle: four people around a hotpot. {waits}]")
+    assert ((await rooms.opened(message)) or {})["faces"] == "waiting"
     raised = len(await world.stimuli())
 
     await rooms.loop.tick()
@@ -401,3 +425,120 @@ async def test_a_face_somebody_only_claimed_names_them_in_no_picture_they_send(
     message = await rooms.send(rooms.world.picture("bea"), by="bea")
     await rooms.loop.tick()
     assert "recognised" not in await rooms.said(message)
+
+
+async def _opened_to_anyone(rooms: Rooms, by: str) -> None:
+    """From now on just anyone may see or speak in the unit's room, as each backend says it."""
+    access = rooms.world.access
+    if by == "file":
+        room = replace(rooms.world.policy.conversations[0], persons=None)
+        access._policy = Policy((room,), _by_id={("signal", room.primary_id): room})
+        return
+    scope = room_scope_id("signal", f"room-{FRIENDS}")
+    topology = FakeTopologySource(
+        rooms={scope: FRIENDS}, units={FRIENDS: "home"}, workspaces={"home"})
+    bindings, grants = FakeBindingStore(), FakeGrantStore()
+    address = await topology.address_of(Scope(ScopeKind.ROOM, scope))
+    assert address is not None
+    await grants.rebuild(await topology.registry(), [
+        Statement(ANYONE, Action(by), address, Effect.ALLOW)] if by in ("view", "speak") else [])
+    grants.down = by == "unread"
+    managed = IdentityAccess(
+        bindings=bindings, topology=topology, registry=FakeIdentityRegistry(),
+        authority=AuthorityService(bindings, FakeStatementRecord(), grants, topology))
+    managed.names_in_rooms = True
+    access.rooms_naming = managed.rooms_naming  # type: ignore[method-assign]
+
+
+OPEN = pytest.mark.parametrize("by", ["file", "view", "speak"])
+
+
+async def _tells(rooms: Rooms, message: int) -> tuple[str, Any, Any]:
+    """What a transcript says of a picture, and what memory does."""
+    row = (await rooms.opened(message)) or {}
+    return await rooms.said(message), row.get("sighted"), row.get("faces")
+
+
+@OPEN
+async def test_a_picture_from_a_room_open_to_anyone_is_never_looked_at(
+    rooms: Rooms, by: str,
+) -> None:
+    """Else a stranger learns who a member is by sending a photo of them."""
+    await _opened_to_anyone(rooms, by)
+    message = await rooms.send(rooms.world.picture("bea"), by="stranger")
+    before = len(rooms.world.finder.calls)
+    await rooms.loop.tick()
+    assert len(rooms.world.finder.calls) == before
+    assert await _tells(rooms, message) == ("look", None, None)
+
+
+@OPEN
+async def test_a_room_opened_during_the_look_gets_no_name_written(rooms: Rooms, by: str) -> None:
+    message = await rooms.send(rooms.world.picture("bea"))
+    [item] = await SqlRoomPictures(
+        rooms.world.engine, rooms.world.access.rooms_naming,
+    ).waiting({FRIENDS: "known"}, now=rooms.world.now, limit=9)
+    await _opened_to_anyone(rooms, by)
+    await rooms.world.naming.name(item)
+    assert await rooms.claim(message) is None
+
+
+@OPEN
+async def test_a_room_opened_later_tells_no_name_in_any_read(rooms: Rooms, by: str) -> None:
+    message = await rooms.send(rooms.world.picture("bea"))
+    await rooms.loop.tick()
+    claim = await rooms.claim(message)
+    assert "Nora recognised Bea" in await rooms.said(message)
+    await _opened_to_anyone(rooms, by)
+    assert await _tells(rooms, message) == ("look", None, None)
+    assert await rooms.told(claim) == ()
+
+
+async def test_who_may_see_a_room_that_cannot_be_read_tells_no_name_and_is_not_nobody(
+    rooms: Rooms,
+) -> None:
+    message = await rooms.send(rooms.world.picture("bea"))
+    nobody = await rooms.send(rooms.world.picture("stranger"))
+    await rooms.readings(message)
+    await rooms.loop.tick()
+    assert await _tells(rooms, nobody) == ("look", None, None)
+    await _opened_to_anyone(rooms, "unread")
+    said, sighted, faces = await _tells(rooms, message)
+    assert "Nora could not check all of it" in said and "Bea" not in said
+    assert (sighted, faces) == (None, "unavailable")
+    assert ((await rooms.opened(nobody)) or {})["faces"] == "unavailable"
+
+
+async def test_switched_off_no_read_tells_the_names_that_were_written(rooms: Rooms) -> None:
+    message = await rooms.send(rooms.world.picture("bea"))
+    await rooms.loop.tick()
+    claim = await rooms.claim(message)
+    rooms.world.access.names_in_rooms = False
+    assert ((await rooms.opened(message)) or {}).get("sighted") is None
+    assert await rooms.told(claim) == ()
+
+
+@pytest.mark.parametrize("unread", [False, True])
+async def test_turning_social_reading_off_takes_the_name_away_at_once(
+    rooms: Rooms, unread: bool,
+) -> None:
+    message = await rooms.send(rooms.world.picture("ada", "bea"))
+    await rooms.loop.tick()
+
+    async def _bea_is_off(among: Any = None) -> frozenset[str]:
+        if unread and "bea" in among:
+            raise ConnectionError
+        return frozenset({"bea"}) & frozenset(among)
+
+    rooms.world.access.social_off_ids = _bea_is_off  # type: ignore[method-assign]
+    said, sighted, faces = await _tells(rooms, message)
+    assert "Nora recognised Ada in" in said and "Bea" not in said
+    assert ("could not check" in said, faces) == (unread, "unavailable" if unread else None)
+    assert sighted == ("ada",)
+
+
+async def test_where_nobody_is_known_a_picture_is_not_said_to_wait_for_a_look(
+    rooms: Rooms,
+) -> None:
+    message = await rooms.send(rooms.world.picture("dee"), by="dee", unit=FAMILY)
+    assert await rooms.said(message) == "look"

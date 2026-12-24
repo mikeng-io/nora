@@ -59,7 +59,8 @@ An operator may decide for a unit's members instead of asking them. The price is
 
 **[Pictures sent in group rooms](recognition.md#in-pictures-people-send-in-a-group-room) come under the same answer.** Where the operator
 switches them on, the question and the notice say so. Whoever had said yes, or was told, before that is
-told once more, with the way to turn it off beside it, and is named there meanwhile.
+told once more, with the way to turn it off beside it, and is named there meanwhile. In a group that
+just anyone may see or speak in nobody is named, not even whoever said yes.
 
 ## What is measured of everybody else
 

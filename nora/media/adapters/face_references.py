@@ -32,6 +32,7 @@ from nora.media.domain.face_references import (
     LearnedFace,
     MemberUnits,
     ReferencesUnavailableError,
+    RoomsNaming,
     SightingsOnConnection,
 )
 from nora.media.domain.recognition import PersonStanding, Standing
@@ -98,9 +99,10 @@ class SqlFaceReferences:
     def __init__(
         self, engine: AsyncEngine, *, choices: ChoiceOnConnection, identity_ids: IdentityIds,
         member_units: MemberUnits, sightings: SightingsOnConnection,
-        included: Included | None = None,
+        included: Included | None = None, rooms: RoomsNaming | None = None,
     ) -> None:
         self._included = included
+        self._rooms = rooms
         self._engine = engine
         self._choices = choices
         self._identity_ids = identity_ids
@@ -291,7 +293,8 @@ class SqlFaceReferences:
             sa.select(i.media_ref, i.person).where(i.unit == unit, i.graph_id == item))).first()
         sent = None if shown else (await conn.execute(named_in_rooms(
             MEDIA_ITEM.c.unit == unit, MEDIA_ITEM.c.graph_id == item))).first()
-        if shown is None and sent is None:
+        if shown is None and (sent is None or not await self._named_in(
+                sent.platform, sent.conversation_id)):
             return None
         pictures = [sent.sha256] if sent else (shown.media_ref or "").split(",")
         # What was only claimed reaches no further here than when the faces were compared.
@@ -302,6 +305,9 @@ class SqlFaceReferences:
         refused = await self._refused_on(conn, ids)
         # They were not compared with what they had refused, so any of it here was refused since.
         return ids if rests and refused.isdisjoint(seen_in or pictures) else None
+
+    async def _named_in(self, *room: str) -> bool:
+        return self._rooms is not None and room in await self._rooms([room])
 
     async def confirm(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], face: LearnedFace,

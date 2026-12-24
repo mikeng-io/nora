@@ -160,6 +160,7 @@ class World:
             self.engine, choices=self.choices,
             identity_ids=self.access.identity_ids, member_units=self.access.member_units,
             sightings=wire.SightingErasure(), included=self.included,
+            rooms=self.access.rooms_naming,
         )
 
     @property

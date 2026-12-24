@@ -45,7 +45,8 @@ Each is a door into the same Nora.
 - Pictures, voice notes and videos people share, which she can look at or listen
   to, and the people in them whom she may recognise: whoever said yes, or, where the
   operator includes members, whoever has not said no. In pictures sent in a group
-  chat she names them only where the operator switched that on as well.
+  chat she names them only where the operator switched that on as well, and never in
+  a group that just anyone can see or write in.
 
 ## Getting around
 
