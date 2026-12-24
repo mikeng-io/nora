@@ -860,6 +860,44 @@
     "title": "CreatedPasskey",
     "type": "object"
    },
+   "DaySeconds": {
+    "additionalProperties": false,
+    "description": "What was observed of one day. The rest of it was not.",
+    "properties": {
+     "away_seconds": {
+      "title": "Away Seconds",
+      "type": "integer"
+     },
+     "date": {
+      "format": "date",
+      "title": "Date",
+      "type": "string"
+     },
+     "home_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Home Seconds"
+     },
+     "travel_seconds": {
+      "title": "Travel Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "date",
+     "home_seconds",
+     "away_seconds",
+     "travel_seconds"
+    ],
+    "title": "DaySeconds",
+    "type": "object"
+   },
    "DirectSource": {
     "description": "A direct room of the caller's own.",
     "properties": {
@@ -2579,6 +2617,39 @@
      "approved"
     ],
     "title": "LinkSideItem",
+    "type": "object"
+   },
+   "LongestStay": {
+    "additionalProperties": false,
+    "description": "The longest time at one place without a break, cut to the window.",
+    "properties": {
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "place",
+     "since",
+     "until"
+    ],
+    "title": "LongestStay",
     "type": "object"
    },
    "LookItem": {
@@ -5633,6 +5704,45 @@
     "title": "PagePayload[StatementItem]",
     "type": "object"
    },
+   "PagePayload_Statistics_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Statistics"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[Statistics]",
+    "type": "object"
+   },
    "PagePayload_Stay_": {
     "properties": {
      "complete": {
@@ -6480,7 +6590,7 @@
    },
    "PlaceRef": {
     "additionalProperties": false,
-    "description": "A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora\nknows only the street.",
+    "description": "A place in words. `id` is a place of `presence` `places`; it is null where Nora knows only\nthe street. `kind` is told of the place of a stay alone.",
     "properties": {
      "id": {
       "anyOf": [
@@ -6598,7 +6708,7 @@
        }
       ],
       "default": null,
-      "description": "The place of the stay that `position` is in, by the rule of `presence` `stays`; null where no name is known or may be told."
+      "description": "The place they are at: the nearest saved one whose radius holds `position`, or else the one of the stay that it is in, by the rule of `presence` `stays`. Null while they drive, and where no name is known or may be told."
      },
      "position": {
       "anyOf": [
@@ -6633,6 +6743,12 @@
       "default": null,
       "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
       "title": "Since"
+     },
+     "since_at_least": {
+      "default": false,
+      "description": "Whether the time right before `since` cannot be told, so that they may have been there already.",
+      "title": "Since At Least",
+      "type": "boolean"
      }
     },
     "required": [
@@ -7605,6 +7721,98 @@
      "revision"
     ],
     "title": "StatementItem",
+    "type": "object"
+   },
+   "Statistics": {
+    "additionalProperties": false,
+    "description": "How one person spent the window, over what was observed of it.",
+    "properties": {
+     "away_seconds": {
+      "description": "At places that are not their home; at every place where no home is known.",
+      "title": "Away Seconds",
+      "type": "integer"
+     },
+     "company": {
+      "description": "At most three people the signed-in person may see, the longest first.",
+      "items": {
+       "$ref": "#/components/schemas/TimeWith"
+      },
+      "title": "Company",
+      "type": "array"
+     },
+     "days": {
+      "items": {
+       "$ref": "#/components/schemas/DaySeconds"
+      },
+      "title": "Days",
+      "type": "array"
+     },
+     "home_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where no home of theirs is known.",
+      "title": "Home Seconds"
+     },
+     "longest": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LongestStay"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "places": {
+      "description": "At most five, the longest first.",
+      "items": {
+       "$ref": "#/components/schemas/TimeAtPlace"
+      },
+      "title": "Places",
+      "type": "array"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "travel_seconds": {
+      "title": "Travel Seconds",
+      "type": "integer"
+     },
+     "trips": {
+      "title": "Trips",
+      "type": "integer"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "person",
+     "since",
+     "until",
+     "places",
+     "home_seconds",
+     "away_seconds",
+     "trips",
+     "travel_seconds",
+     "days",
+     "longest",
+     "company"
+    ],
+    "title": "Statistics",
     "type": "object"
    },
    "Stay": {
@@ -8656,6 +8864,53 @@
     "title": "ThreadRow",
     "type": "object"
    },
+   "TimeAtPlace": {
+    "additionalProperties": false,
+    "description": "How long somebody was at a place.",
+    "properties": {
+     "arrival": {
+      "anyOf": [
+       {
+        "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When they usually come there, by the installation's clock: back for the day at a home, for the first time that day anywhere else. Null until it was seen on three days.",
+      "title": "Arrival"
+     },
+     "departure": {
+      "anyOf": [
+       {
+        "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As `arrival`, when they usually leave.",
+      "title": "Departure"
+     },
+     "place": {
+      "$ref": "#/components/schemas/PlaceRef"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "place",
+     "seconds"
+    ],
+    "title": "TimeAtPlace",
+    "type": "object"
+   },
    "TimeTogether": {
     "additionalProperties": false,
     "description": "A time the people named stayed at one place together. It names only people the signed-in\nperson may see, and does not say that somebody else was there. Moving together is not in it.",
@@ -8700,6 +8955,25 @@
      "until"
     ],
     "title": "TimeTogether",
+    "type": "object"
+   },
+   "TimeWith": {
+    "additionalProperties": false,
+    "description": "How long somebody was at one place with another.",
+    "properties": {
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "person",
+     "seconds"
+    ],
+    "title": "TimeWith",
     "type": "object"
    },
    "Trip": {
@@ -15266,6 +15540,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[StatementItem]]",
+    "type": "object"
+   },
+   "statistics.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_Statistics_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[Statistics]]",
     "type": "object"
    },
    "stays.list": {
@@ -24575,6 +24905,172 @@
     "x-nora-contract": "presence",
     "x-nora-kind": "list",
     "x-nora-name": "positions",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/statistics": {
+   "get": {
+    "description": "How each person spent the window, summed over their stays and trips. Somebody of whom nothing was observed is not in it. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "operationId": "list_statistics",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/statistics.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/statistics.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "statistics",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "statistics",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

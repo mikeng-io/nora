@@ -456,7 +456,8 @@ async def test_states_staleness_driving_and_multi_circle_isolation(aiohttp_clien
     by_id = {item["person"]["id"]: item for item in body["payload"]["items"]}
     assert list(by_id) == sorted(by_id)
     for item in by_id.values():
-        assert set(item) == {"person", "sharing", "position", "place", "since"}
+        assert set(item) == {
+            "person", "sharing", "position", "place", "since", "since_at_least"}
         if item["position"] is not None:
             assert set(item["position"]) == {
                 "coordinate", "taken_at", "age_seconds", "stale", "driving",

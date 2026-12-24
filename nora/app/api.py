@@ -432,6 +432,7 @@ def public_routes(
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=topology, authority=authority),
             current_circles=presence_circles, location_unit=location_unit,
+            grounds=None if places is None else places.reads.grounds,
         ))
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:

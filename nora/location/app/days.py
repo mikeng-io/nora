@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.managed_ports import BindingStore
-from nora.domain.mobility import CHUNK_GAP_MS
+from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS
 from nora.domain.past_days import (
     AudienceSpan,
     EpisodeTarget,
@@ -45,6 +45,7 @@ from nora.location.domain.days import (
 )
 from nora.location.domain.positions import AdmittedPerson, PersonPosition, StayingNow
 from nora.location.domain.rides import RideGuesser
+from nora.location.domain.statistics import Spent, spent
 
 log = logging.getLogger("nora.location.days")
 
@@ -143,6 +144,30 @@ class PastDayReads:
         return await self._page("presence.times-together", viewer, since, until, None, cursor,
                                 limit, met, asked_of=person)
 
+    async def statistics(
+        self, viewer: str, *, since: datetime, until: datetime, person: str | None,
+    ) -> Read[Page[Spent]]:
+        """How everybody the viewer may see spent the window, or `person` alone."""
+        async def work(now: datetime) -> tuple[Page[Spent] | None, bool]:
+            people, unsure = await self._people(viewer)
+            start, end = _ms(since), min(_ms(until), _ms(now))
+            # Everybody's stays are read here too, for whom they were with.
+            days = await self._days(people, viewer, people, start, end, now)
+            met = together(days.stays, radius_m=self._sources.together_radius_m,
+                           min_overlap_ms=self._sources.together_min_ms)
+            asked = [p for k, p in sorted(people.items()) if person is None or k == person]
+            items = tuple(found for one in asked if (found := spent(
+                one, days.stays, days.trips, met, from_ms=start, to_ms=end,
+                timezone=self._sources.timezone)) is not None)
+            partial = any(person in (None, one) for one in (*days.unread, *unsure))
+            if not items and partial:
+                raise _Unsettled
+            await self._recheck(viewer, people, set(people))
+            return Page(items=items, order="person", next_cursor=None,
+                        complete=not partial), partial
+
+        return await self._answer("presence.statistics", work)
+
     async def trip(self, viewer: str, *, trip_id: str) -> Read[ShownTrip]:
         """One trip with its line. One the viewer may not see is not told from none."""
         async def work(now: datetime) -> tuple[ShownTrip | None, bool]:
@@ -193,10 +218,11 @@ class PastDayReads:
             (row for row in found.stays if row.person_id == one),
             (recent[one].latitude, recent[one].longitude), at) for one, at in taken.items()}
         # Each person's positions are read from the beginning of their own stay only.
-        begun = {one: max(min(row.started_ms for row in holding or ended),
-                          _ms(now - _SINCE_WITHIN))
+        earliest = _ms(now - _SINCE_WITHIN)
+        begun = {one: max(min(row.started_ms for row in holding or ended), earliest)
                  for one, (holding, ended) in reached.items() if holding or ended}
-        start = min(*taken.values(), *begun.values(), _ms(now))
+        # A little further, to learn whether the time before a stay could have been told.
+        start = min(*taken.values(), *begun.values(), _ms(now)) - DWELL_CAP_MS
         spans = await self._sources.audiences(
             sorted({room for p in people.values() for room, _ in p.rooms}), start, _ms(now) + 1)
         asker = everyone.get(viewer) or await self._asker(viewer)
@@ -206,7 +232,7 @@ class PastDayReads:
         for person_id in people:
             staying, unknown = staying_now(
                 *reached[person_id], times[person_id], taken[person_id],
-                reached=found.reached.get(person_id))
+                reached=found.reached.get(person_id), from_ms=earliest)
             if staying is not None:
                 out[person_id] = staying
             elif unknown or person_id in unsure:

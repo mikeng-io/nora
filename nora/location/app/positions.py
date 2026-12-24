@@ -24,10 +24,12 @@ from nora.domain.management import ScopeKind as ManagedScopeKind
 from nora.domain.presence import MemberPositionData, PositionTarget, PresencePositionsStore
 from nora.location.domain.positions import (
     AdmittedPerson,
+    NamedGround,
     PersonPosition,
     RoomKey,
     StayingNow,
     admitted_people,
+    place_of,
     resolve_person_position,
 )
 
@@ -36,10 +38,14 @@ log = logging.getLogger("nora.location.positions")
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _POSITIONS_SOURCE = "presence.positions"
 _STAYS_SOURCE = "presence.stays"
+_PLACES_SOURCE = "presence.places"
 
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 CurrentCircles = Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
 LocationUnit = Callable[[str, str], str | None]
+#: The saved places a viewer may see, through who they may see on the map now.
+Grounds = Callable[
+    [str, Mapping[str, AdmittedPerson]], Awaitable[Sequence[NamedGround]]]
 
 
 class Staying(Protocol):
@@ -74,6 +80,7 @@ class PositionReads:
         location_unit: LocationUnit,
         clock: Callable[[], datetime] = _now_utc,
         staying: Staying | None = None,
+        grounds: Grounds | None = None,
     ) -> None:
         self._store = store
         self._bindings = bindings
@@ -82,6 +89,7 @@ class PositionReads:
         self._location_unit = location_unit
         self._clock = clock
         self._staying = staying
+        self._grounds = grounds
 
     async def snapshot_access(self, viewer: str) -> dict[str, AdmittedPerson]:
         """Everyone `viewer` may see on the map now, asked anew on every call."""
@@ -147,6 +155,18 @@ class PositionReads:
             log.error("%s read failed: error=%s", _STAYS_SOURCE, type(exc).__name__)
             return {}, frozenset(names)
 
+    async def _places(
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson],
+    ) -> Sequence[NamedGround] | None:
+        """The places somebody may be at, and None where they could not be read."""
+        if self._grounds is None:
+            return ()
+        try:
+            return await self._grounds(viewer, admitted)
+        except Exception as exc:  # noqa: BLE001 — never log coordinates or ids
+            log.error("%s read failed: error=%s", _PLACES_SOURCE, type(exc).__name__)
+            return None
+
     async def list_positions(self, viewer: str) -> Read[Page[PersonPosition]]:
         """List current positions for every person `viewer` may see now, capped at
         `MAX_PAGE_LIMIT` and revalidated against rooms, circles and rosters before release."""
@@ -176,9 +196,11 @@ class PositionReads:
                     raise _Unsettled
                 if after[person_id].units != before[person_id].units:
                     raise _Unsettled
+            # Asked through the access of the release, so no place is named that was just lost.
+            places = await self._places(viewer, after)
             items = tuple(
                 replace(
-                    resolve_person_position(
+                    found := resolve_person_position(
                         person_id,
                         names[person_id],
                         circles=after[person_id].circles,
@@ -187,9 +209,12 @@ class PositionReads:
                         stale_after_ms=STALE_AFTER_MS,
                     ),
                     staying=staying.get(person_id),
+                    place=place_of(found.position, staying.get(person_id), places or ()),
                 )
                 for person_id in page_ids
             )
+            failed = tuple(source for source, missing in (
+                (_STAYS_SOURCE, bool(unread)), (_PLACES_SOURCE, places is None)) if missing)
             return Read(
                 outcome=ReadOutcome.OK,
                 payload=Page(
@@ -201,8 +226,8 @@ class PositionReads:
                 observed_at=observed_at,
                 source=_POSITIONS_SOURCE,
                 scope=_SELF_SCOPE,
-                failed_sources=(_STAYS_SOURCE,) if unread else (),
-                complete=not unread,
+                failed_sources=failed,
+                complete=not failed,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed; never log coordinates or ids
             log.error("%s read failed: error=%s", _POSITIONS_SOURCE, type(exc).__name__)

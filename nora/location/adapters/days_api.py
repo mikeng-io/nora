@@ -7,12 +7,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date as calendar_date
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from nora.domain.api import (
+    MAX_PAGE_LIMIT,
     CallerKind,
     ContractName,
     InvalidQueryError,
@@ -31,7 +32,13 @@ from nora.location.adapters.api import (
     positions_route,
 )
 from nora.location.app.days import DaySources, PastDayReads
-from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms, PositionReads
+from nora.location.app.positions import (
+    CurrentCircles,
+    Grounds,
+    LocationUnit,
+    NamedRooms,
+    PositionReads,
+)
 from nora.location.domain.days import (
     MAX_WINDOW,
     PastPerson,
@@ -41,6 +48,7 @@ from nora.location.domain.days import (
     day_bounds,
 )
 from nora.location.domain.rides import Guess
+from nora.location.domain.statistics import Spent
 from nora.web.v1 import CollectionRoute, PersonRef
 
 MAX_DAYS_PAGE = 200
@@ -192,6 +200,76 @@ class TimeTogether(BaseModel):
     until: datetime
 
 
+Hour = Annotated[str, Field(pattern=r"^[0-2][0-9]:[0-5][0-9]$")]
+
+
+class TimeAtPlace(BaseModel):
+    """How long somebody was at a place."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place: PlaceRef
+    seconds: int
+    arrival: Hour | None = Field(None, description=(
+        "When they usually come there, by the installation's clock: back for the day at a home, "
+        "for the first time that day anywhere else. Null until it was seen on three days."))
+    departure: Hour | None = Field(None, description="As `arrival`, when they usually leave.")
+
+
+class DaySeconds(BaseModel):
+    """What was observed of one day. The rest of it was not."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date: calendar_date
+    home_seconds: int | None
+    away_seconds: int
+    travel_seconds: int
+
+
+class LongestStay(BaseModel):
+    """The longest time at one place without a break, cut to the window."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place: PlaceRef | None
+    since: datetime
+    until: datetime
+
+
+class TimeWith(BaseModel):
+    """How long somebody was at one place with another."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    person: PersonRef
+    seconds: int
+
+
+class Statistics(BaseModel):
+    """How one person spent the window, over what was observed of it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    person: PersonRef
+    since: datetime
+    until: datetime
+    places: list[TimeAtPlace] = Field(description="At most five, the longest first.")
+    home_seconds: int | None = Field(description="Null where no home of theirs is known.")
+    away_seconds: int = Field(description=(
+        "At places that are not their home; at every place where no home is known."))
+    trips: int
+    travel_seconds: int
+    days: list[DaySeconds]
+    longest: LongestStay | None
+    company: list[TimeWith] = Field(description=(
+        "At most three people the signed-in person may see, the longest first."))
+
+
+def _hour(minute: int | None) -> str | None:
+    return None if minute is None else f"{minute // 60:02d}:{minute % 60:02d}"
+
+
 def _person(person: PastPerson) -> PersonRef:
     return PersonRef(id=person.person_id, name=person.name)
 
@@ -204,16 +282,18 @@ def map_routes(
     named_rooms: NamedRooms,
     current_circles: CurrentCircles,
     location_unit: LocationUnit,
+    grounds: Grounds | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> tuple[CollectionRoute[Any], ...]:
-    """Declare the map read for a signed-in person: where people are now, and past days too,
-    with the stay each position is in, where `past_days` can be read."""
+    """Declare the map read for a signed-in person: where people are now, at which of the places
+    in `grounds`, and past days too, with the stay each position is in, where `past_days` can be
+    read."""
     shared: dict[str, Any] = {
         "store": store, "bindings": bindings, "named_rooms": named_rooms,
         "current_circles": current_circles, "location_unit": location_unit, "clock": clock,
     }
     if past_days is None:
-        return (positions_route(**shared),)
+        return (positions_route(**shared, grounds=grounds),)
     sources = past_days
     reads = PastDayReads(
         sources=sources, store=store, bindings=bindings, location_unit=location_unit, clock=clock,
@@ -258,6 +338,38 @@ def map_routes(
             id=shown.id, people=[_person(p) for p in shown.people], place=place_ref(shown.place),
             since=at(shown.from_ms), until=at(shown.to_ms))
 
+    def spending(shown: Spent) -> Statistics:
+        longest = shown.longest
+        return Statistics(
+            person=_person(shown.person), since=at(shown.from_ms), until=at(shown.to_ms),
+            places=[TimeAtPlace(
+                place=PlaceRef(id=one.place.id, name=one.place.name, kind=one.place.kind),
+                seconds=one.ms // 1000, arrival=_hour(one.arrival), departure=_hour(one.departure),
+            ) for one in shown.places],
+            home_seconds=None if shown.home is None else shown.home // 1000,
+            away_seconds=shown.away // 1000, trips=shown.trips,
+            travel_seconds=shown.travel // 1000,
+            days=[DaySeconds(
+                date=day.date, home_seconds=None if day.home is None else day.home // 1000,
+                away_seconds=day.away // 1000, travel_seconds=day.travel // 1000,
+            ) for day in shown.days],
+            longest=None if longest is None else LongestStay(
+                place=place_ref(longest.place), since=at(longest.from_ms),
+                until=at(longest.to_ms)),
+            company=[TimeWith(person=_person(one), seconds=ms // 1000)
+                     for one, ms in shown.company])
+
+    async def _statistics(request: ReadRequest) -> Read[Page[Statistics]]:
+        params = request.params
+        if not isinstance(params, DayParams):
+            raise TypeError("statistics are read with DayParams")
+        since, until = params.window(clock(), sources.timezone)
+        result = await reads.statistics(
+            _viewer_id(request), since=since, until=until, person=params.person)
+        page = result.payload and replace(
+            cast("Any", result.payload), items=tuple(map(spending, result.payload.items)))
+        return cast("Read[Page[Statistics]]", replace(cast("Any", result), payload=page))
+
     def listed(read: Callable[..., Any], shape: Callable[[Any], BaseModel]) -> Any:
         async def _list(request: ReadRequest) -> Read[Page[Any]]:
             params = request.params
@@ -287,7 +399,7 @@ def map_routes(
         "query_type": DayParams, "paged": True, "max_limit": MAX_DAYS_PAGE,
     }
     return (
-        positions_route(**shared, staying=reads.staying),
+        positions_route(**shared, staying=reads.staying, grounds=grounds),
         CollectionRoute(
             collection="stays", stable_name="stays", item_type=Stay,
             list_handler=listed(reads.stays, stay),
@@ -302,4 +414,10 @@ def map_routes(
             list_handler=listed(reads.times_together, met),
             description="When two or more of the people one may see were at one place, newest "
                         "first. `person` keeps the times they were part of." + _WINDOW, **common),
+        CollectionRoute(
+            collection="statistics", stable_name="statistics", item_type=Statistics,
+            list_handler=_statistics,
+            description="How each person spent the window, summed over their stays and trips. "
+                        "Somebody of whom nothing was observed is not in it." + _WINDOW,
+            **(common | {"paged": False, "max_limit": MAX_PAGE_LIMIT})),
     )

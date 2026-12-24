@@ -13,6 +13,7 @@ from nora.domain.mobility import DWELL_CAP_MS
 from nora.domain.presence import WireState
 from nora.infra.sql import create_sql_engine
 from nora.location.domain.places import place_handle
+from nora.location.domain.saved_places import UnitPlace
 from nora.memory.wire import SqlPastDays
 from tests.web.past_days_world import HEADERS, NOW, ROAD, World, build_world, hour, ms
 
@@ -59,6 +60,7 @@ async def test_a_position_says_where_it_is_and_since_when(
         await world.fixes("bob", NOW - timedelta(minutes=1), NOW - timedelta(minutes=1))
     bob, source = await _bob(aiohttp_client, world)
     assert (bob["place"], _since(bob), source["complete"]) == (HOME, hour(20), True)
+    assert bob["since_at_least"] is False
 
 
 async def _quiet_before(world: World, last: datetime) -> datetime:
@@ -113,7 +115,7 @@ async def test_since_goes_back_only_as_far_as_the_audience_of_that_time(
     await world.record_circles(hour(19), {"c1": ["alice", "carol"]})
     await world.record_circles(hour(30), {"c1": ["alice", "bob", "carol"]})
     bob, _ = await _bob(aiohttp_client, world)
-    assert (bob["place"], _since(bob)) == (HOME, hour(30))
+    assert (bob["place"], _since(bob), bob["since_at_least"]) == (HOME, hour(30), True)
 
 
 @pytest.mark.parametrize("known", ["unread", "denied"])
@@ -185,3 +187,52 @@ async def test_since_begins_after_a_pause(aiohttp_client: Any, engine: Any) -> N
     await world.shares("bob", WireState.LIVE, at=hour(50))
     bob, source = await _bob(aiohttp_client, world)
     assert (bob["place"], _since(bob), source["failed"]) == (HOME, hour(50), [])
+    assert bob["since_at_least"] is True
+
+
+async def test_a_long_stay_is_told_for_seven_days_and_at_least(
+    aiohttp_client: Any, engine: Any,
+) -> None:
+    world = await build_world(engine)
+    await _bob_at_home(world)
+    began = NOW - timedelta(days=9)
+    await world.record_audience(began - timedelta(days=1))
+    await world.shares("bob", at=began - timedelta(days=1))
+    await world.polled(began - timedelta(days=1), NOW)
+    await world.fixes("bob", began, hour(20))
+    await world.staying("bob", began, LAST)
+    bob, _ = await _bob(aiohttp_client, world)
+    assert (_since(bob), bob["since_at_least"]) == (NOW - timedelta(days=7), True)
+
+
+@pytest.mark.parametrize(("off_m", "driving", "place"), [
+    (90, False, "Cafe"), (110, False, None), (90, True, None)])
+async def test_somebody_is_at_the_saved_place_whose_radius_holds_them(
+    aiohttp_client: Any, engine: Any, off_m: int, driving: bool, place: str | None,
+) -> None:
+    async def grounds(viewer: str, _admitted: Any) -> list[UnitPlace]:
+        assert viewer == "alice"
+        return [UnitPlace(id=f"place:{name}", unit="family", name=name, lat=ROAD[0] + away,
+                          lng=ROAD[1], radius_m=100.0, note=None, saved_by="alice", saved_at=NOW,
+                          revision=1)
+                for name, away in (("Far", 0.0016), ("Cafe", off_m / 111_195))]
+
+    world = await build_world(engine, grounds=grounds)
+    await world.record_audience()
+    await world.fixes("bob", LAST, LAST, spot=ROAD)
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("UPDATE presence_fixes SET is_driving = :on"), {"on": driving})
+    bob, source = await _bob(aiohttp_client, world)
+    assert ((bob["place"] or {}).get("name"), source["failed"]) == (place, [])
+
+
+async def test_places_that_cannot_be_read_leave_the_position_and_are_said(
+    aiohttp_client: Any, engine: Any,
+) -> None:
+    async def grounds(_viewer: str, _admitted: Any) -> Any:
+        raise RuntimeError("no places today")
+
+    world = await build_world(engine, grounds=grounds)
+    await _bob_at_home(world)
+    bob, source = await _bob(aiohttp_client, world)
+    assert (bob["place"], source["failed"]) == (HOME, ["presence.places"])

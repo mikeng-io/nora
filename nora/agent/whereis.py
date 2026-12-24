@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
-from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m
+from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m, within_place
 from .room import Room, RoomView, find_by_name
 
 log = logging.getLogger("nora.agent.whereis")
@@ -111,13 +111,6 @@ def movement_view(
     if best_name is not None:
         out["towards"] = best_name
     return out
-
-
-def _within_place(lat: float, lng: float, place: SavedPlace) -> bool:
-    """Use server-side geofence distance and reject places without a radius."""
-    if place.radius_m is None or place.radius_m <= 0:
-        return False
-    return haversine_distance_m(lat, lng, place.lat, place.lng) <= place.radius_m
 
 
 async def resolvable_places(
@@ -402,7 +395,7 @@ class Whereis:
                 circle_id=self._circle.circle_id, unit=self._unit,
             )
             for saved in places:
-                if _within_place(fix.lat, fix.lng, saved):
+                if within_place(fix.lat, fix.lng, saved):
                     place_name = saved.name
                     break
             # The movement read: measured off the recent fix history, and only

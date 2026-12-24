@@ -20,6 +20,7 @@ from nora.domain.managed_ports import BindingStore
 from nora.domain.presence import PresencePositionsStore
 from nora.location.app.positions import (
     CurrentCircles,
+    Grounds,
     LocationUnit,
     NamedRooms,
     PositionReads,
@@ -57,8 +58,8 @@ class PositionReading(BaseModel):
 
 
 class PlaceRef(BaseModel):
-    """A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora
-    knows only the street."""
+    """A place in words. `id` is a place of `presence` `places`; it is null where Nora knows only
+    the street. `kind` is told of the place of a stay alone."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -80,13 +81,17 @@ class PositionItem(BaseModel):
     sharing: SharingState
     position: PositionReading | None = None
     place: PlaceRef | None = Field(None, description=(
-        "The place of the stay that `position` is in, by the rule of `presence` `stays`; null "
-        "where no name is known or may be told."))
+        "The place they are at: the nearest saved one whose radius holds `position`, or else the "
+        "one of the stay that it is in, by the rule of `presence` `stays`. Null while they drive, "
+        "and where no name is known or may be told."))
     since: datetime | None = Field(None, description=(
         "Since when they stay there without a break, as far back as the signed-in person may see "
         "it, seven days at most. Null says that they are in no stay now, as does a position more "
         "than a day old: wherever that could not be known, `from` names `presence.stays` as "
         "failed."))
+    since_at_least: bool = Field(False, description=(
+        "Whether the time right before `since` cannot be told, so that they may have been there "
+        "already."))
 
 
 def _to_item(entry: PersonPosition) -> PositionItem:
@@ -110,8 +115,9 @@ def _to_item(entry: PersonPosition) -> PositionItem:
         person=PersonRef(id=entry.person_id, name=entry.name),
         sharing=entry.sharing,
         position=reading,
-        place=place_ref(entry.staying.place) if entry.staying else None,
+        place=place_ref(entry.place),
         since=entry.staying.since if entry.staying else None,
+        since_at_least=bool(entry.staying and entry.staying.longer),
     )
 
 
@@ -131,6 +137,7 @@ def positions_route(
     location_unit: LocationUnit,
     clock: Callable[[], datetime] = _now_utc,
     staying: Staying | None = None,
+    grounds: Grounds | None = None,
 ) -> CollectionRoute[PositionItem]:
     """Declare the unpaged `presence` `positions` list route for a signed-in person."""
     reads = PositionReads(
@@ -141,6 +148,7 @@ def positions_route(
         location_unit=location_unit,
         clock=clock,
         staying=staying,
+        grounds=grounds,
     )
 
     async def _list_positions(request: ReadRequest) -> Read[Page[PositionItem]]:

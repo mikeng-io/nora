@@ -26,7 +26,7 @@ from nora.domain.api import (
 from nora.domain.managed import PersonLifecycle
 from nora.domain.managed_ports import BindingStore
 from nora.location.app.positions import LocationUnit, PositionReads
-from nora.location.domain.positions import AdmittedPerson
+from nora.location.domain.positions import AdmittedPerson, NamedGround
 from nora.location.domain.saved_places import (
     CircleReach,
     CircleScope,
@@ -111,6 +111,14 @@ class PlaceReads:
     async def _admitted(self, viewer: str) -> tuple[CircleReach, dict[str, AdmittedPerson]]:
         admitted = await self._positions.snapshot_access(viewer)
         return circle_reach(admitted, self._location_unit), admitted
+
+    async def grounds(
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson],
+    ) -> list[NamedGround]:
+        """The places `viewer` may see through `admitted`, for what somebody is at."""
+        circles = circle_reach(admitted, self._location_unit).people
+        return [*await self._store.of_units(await self.units(viewer)),
+                *await self._store.provided(frozenset(circles))]
 
     async def saver(self, saved_by: str) -> Saver | None:
         """Who saved a place, as they are now; None once they are no active person."""
