@@ -83,7 +83,7 @@ async def test_after_a_stop_no_step_at_any_depth_is_sent(world):
     assert await _due(nora) == set()
     history = SqlDeliveryHistory(world.scenario.engine)
     for key, act in zip((step, deep), claimed, strict=True):
-        evidence = await history.read(UNIT, key, f"signal:{ROOM}")
+        evidence = await history.read(UNIT, key, {f"signal:{ROOM}"})
         assert (evidence.current, evidence.stopped) == (False, True)
         assert await nora.send(act) is False
     assert nora.sent == []
