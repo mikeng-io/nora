@@ -18,10 +18,12 @@ import pytest
 import yaml
 
 from scripts.ci_images import image_for_ci
+from scripts.komodo_deploy import Issuer
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "deploy/portal/Caddyfile"
-ISSUER_ROUTES = ROOT / "deploy/portal/issuer.caddy"
+ISSUER_ROUTES = tuple(
+    ROOT / "deploy/portal" / name for name in ("issuer.caddy", "issuer-host.caddy"))
 RECIPE = ROOT / "deploy/portal/Dockerfile"
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -131,9 +133,10 @@ def portal(tmp_path_factory):
 
 
 @contextmanager
-def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
+def serving(folder: Path, issuer: int | None = None,
+            settings: Issuer | None = None) -> Iterator[Portal]:
     """The file server beside a stand-in for the door and, with the port of one on this host,
-    beside an issuer too, as a release adds the way there."""
+    beside an issuer too, as a release adds the way there for those `settings`."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -152,9 +155,9 @@ def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
     caddy = image_for_ci(re.findall(r"^FROM (\S+)$", RECIPE.read_text(), re.M)[-1])
     server.update(image=caddy, container_name=name, environment=[
         f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}",
-        *way.get("portal", {}).get("environment", [])],
+        *(settings.routes() if settings else [])],
         volumes=[f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro",
-                 f"{ISSUER_ROUTES}:/etc/caddy/issuer.caddy:ro"])
+                 *(f"{file}:/etc/caddy/{file.name}:ro" for file in ISSUER_ROUTES)])
     # Only here is the server on `portal-front` too: its door runs on this host, not beside it.
     server.update(networks=["portal", "portal-front"],
                   extra_hosts=["host.docker.internal:host-gateway"])

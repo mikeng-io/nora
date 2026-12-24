@@ -2074,7 +2074,8 @@ x-nora-issuer:
         SECRETS_SYSTEM: ${ORY_HYDRA_SECRET_SYSTEM:-}
         SECRETS_COOKIE: ${ORY_HYDRA_SECRET_COOKIE:-}
         OIDC_SUBJECT_IDENTIFIERS_PAIRWISE_SALT: ${ORY_HYDRA_PAIRWISE_SALT:-}
-        # The wrapper writes the issuer's URL here, from the host's config.toml.
+        # The wrapper writes the issuer's URL here, from the host's config.toml, and URLS_LOGIN,
+        # URLS_CONSENT and URLS_ERROR beside it: the portal's pages by their whole address.
         URLS_SELF_ISSUER: ""
       configs:
         - source: ory-hydra

@@ -161,8 +161,10 @@ what the issuer gave it, and then leaves for where she says.
   so an answer given in another one, by somebody who was lured to the page, signs nobody in.
 - **One person from end to end.** Where somebody else is signed in by the time consent is asked for, it
   is refused, and they begin again as themselves.
-- **They lead only on to the portal's own origin**, where the issuer is; from there the issuer sends the
-  browser back to the app, at the one address the installation names.
+- **They lead only on to the issuer**, on the portal's origin or at
+  [its own address](../api/callers.md#the-issuers-address). Nora checks that before she answers, so the
+  page follows her answer and nothing its address says. From there the issuer sends the browser back to
+  the app, at the one address the installation names.
 - **What is refused or cannot be asked says so in words.** So does a request the issuer itself could send
   back to nobody. Neither page repeats anything its address says, for anybody can write that.
 

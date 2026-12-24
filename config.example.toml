@@ -871,7 +871,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # portal_origin = "https://portal.example"   # the portal's exact origin
 
 # url = "https://nora.example"        # her own public URL; with [identity.managed] hydra_admin_url
-# issuer_url = "https://nora.example"   # as Hydra's metadata states it; unset: the same as url
+# issuer_url = "https://auth.example"  # as Hydra's metadata states it; unset: the same as url. An
+# address of its own is https on another host. Apps know people by it, so it is chosen for good.
 
 # pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
@@ -886,8 +887,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # private_key_env = "NORA_NOTIFICATIONS_KEY"     # names its private half in secret.toml
 
 # [api.apps.<client id>] — an app on a host of its own, such as a game, that learns who somebody is;
-# none by default. Needs [api.public] url, with the issuer at portal_origin, and the same client
-# registered there: "Letting an app know who somebody is" in docs/operations/ory.md.
+# none by default. Needs [api.public] url, the issuer at portal_origin or on an https host of its own,
+# and the same client there: "Letting an app know who somebody is" in docs/operations/ory.md.
 
 # [api.apps.example-game]
 # name = "Example Game"

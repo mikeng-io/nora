@@ -105,7 +105,8 @@ class InstalledOry:
                                                    "networks": {"nora": {}}})
         self.consumers = [*compose(Path(standins), self.env, self.project)]
 
-        self.issuer = [*self.base, *komodo_deploy.ory_overlay(self.base, directory, ISSUER),
+        self.issuer = [*self.base, *komodo_deploy.ory_overlay(
+            self.base, directory, komodo_deploy.Issuer(ISSUER, ISSUER)),
                        "-f", self.publish, "-f", self.write_overlay("publish-issuer", {
                            "services": {"hydra": {"networks": ["test-publish"], "ports": [
                                "127.0.0.1::4444", "127.0.0.1::4445"]}}})]
@@ -414,9 +415,8 @@ async def _enter_an_app(public: str, admin: str) -> dict:
             return login, await follow(onward)
 
         login, consent = await to_consent(asked)
-        # The addresses are the portal's own, wherever it stands.
         assert (login["to"], consent["to"]) == (
-            "/sign-in/issuer/login", "/sign-in/issuer/consent")
+            f"{ISSUER}/sign-in/issuer/login", f"{ISSUER}/sign-in/issuer/consent")
         _, waiting = await issuer.consent_request(challenge=consent["consent_challenge"])
         assert is_app(waiting, App("example-game", "Example Game", "https://game.example/enter",
                                    "https://game.example/enter/back"))
@@ -429,7 +429,7 @@ async def _enter_an_app(public: str, admin: str) -> dict:
         refused = await follow(onward)
         assert (refused["error"], "code" in refused) == ("invalid_request", False)
         lost = await follow(f"{ISSUER}/oauth2/auth?client_id=example-nobody&response_type=code")
-        assert lost["to"] == "/sign-in/issuer/error"
+        assert lost["to"] == f"{ISSUER}/sign-in/issuer/error"
         async with http.post(f"{public}/oauth2/token", data={
                 "grant_type": "authorization_code", "code": back["code"],
                 "redirect_uri": "https://game.example/enter/back", "client_id": "example-game",

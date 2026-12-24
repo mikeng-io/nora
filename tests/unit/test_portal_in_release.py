@@ -219,13 +219,45 @@ def test_with_an_issuer_the_door_reaches_it_and_the_file_server_a_relay_to_its_p
         *komodo_deploy.ISSUER_SERVICES, "db", "nora", "public-door", "portal-issuer"}
     assert joined["portal-issuer"] == {"portal", "ory-issuer"}
     assert joined["portal"] == {"portal"}
-    assert services["portal"]["environment"]["NORA_ISSUER_ROUTES"] == "/etc/caddy/issuer.caddy"
+    assert {name: value for name, value in services["portal"]["environment"].items()
+            if "ISSUER" in name} == {"NORA_ISSUER_ROUTES": "/etc/caddy/issuer.caddy"}
     assert not services["portal-issuer"].get("environment")
     for stage in ("pull", "recreate"):
         [command] = host.stage(stage)
         assert "portal-issuer" in command
     order = [stage for stage, _ in host.calls]
     assert order.index("issuer-ready") < order.index("recreate")
+
+
+@DOCKER_CLI
+def test_an_issuer_on_a_host_of_its_own_is_the_same_but_for_what_the_file_server_and_it_are_told(
+    host: Host,
+):
+    host.answers = INSTALLED
+    host.configure(WITH_ISSUER)
+    beside = host.deploy()["services"]
+    host.configure(WITH_ISSUER.replace(
+        "[identity.managed]", 'issuer_url = "https://auth.example"\n[identity.managed]'))
+    apart = host.deploy()["services"]
+    assert {name: value for name, value in apart["portal"]["environment"].items()
+            if "ISSUER" in name} == {"NORA_ISSUER_ROUTES": "/etc/caddy/issuer-host.caddy",
+                                     "NORA_ISSUER_HOST": "auth.example"}
+    assert apart["hydra"]["environment"]["URLS_SELF_ISSUER"] == "https://auth.example"
+    for name in ("portal", "hydra"):
+        del beside[name]["environment"], apart[name]["environment"]
+    assert apart == beside
+
+
+@pytest.mark.parametrize("public", [
+    'issuer_url = "http://auth.example"', 'issuer_url = "https://auth.example/issuer"',
+    'issuer_url = "https://portal.example:8443"', 'issuer_url = "https://a.example,b.example"'])
+def test_an_issuer_that_is_no_https_host_of_its_own_stops_the_release_before_anything_changes(
+    host: Host, public: str,
+):
+    host.configure(WITH_ISSUER.replace("[identity.managed]", f"{public}\n[identity.managed]"))
+    with pytest.raises(ValueError, match=r"the issuer needs|a host of its own"):
+        host.deploy()
+    assert not host.calls
 
 
 @DOCKER_CLI

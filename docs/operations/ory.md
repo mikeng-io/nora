@@ -107,7 +107,8 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    `ORY_HYDRA_PAIRWISE_SALT`. The apply refuses a missing or short one before it pulls anything.
    **Keep the salt for good and in your backup**: every number an app was told is made with it, so with
    another one everybody is a stranger to every app.
-3. **Name it** in `config.toml`. Its public side is on the portal's origin, over `https`:
+3. **Name it** in `config.toml`. Its public side is on the portal's origin, over `https`, or at
+   [an address of its own](#two-addresses):
 
    ```toml
    [identity.managed]
@@ -124,9 +125,10 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    to ask an issuer that runs elsewhere, and the apply installs none without a word.
 4. **Apply with the wrapper.** It makes the role and the database, migrates, waits until the issuer is
    healthy, and then recreates Nora. While `[api.public]` is enabled it also joins the public door to the
-   issuer and opens [the way to it](../../deploy/portal/README.md#the-way-to-the-issuer) on the portal's
-   origin. A `nora public-door` you run yourself you join to `ory-issuer` yourself.
-5. **Check it** from outside. The first line it prints must be your origin and nothing more:
+   issuer and opens [the way to it](../../deploy/portal/README.md#the-way-to-the-issuer) at its
+   address. A `nora public-door` you run yourself you join to `ory-issuer` yourself.
+5. **Check it** from outside. The first line it prints must be your origin, or the
+   issuer's own, and nothing more:
 
    ```bash
    curl -s https://nora.example/.well-known/openid-configuration | jq -r .issuer
@@ -145,6 +147,34 @@ docker network disconnect nora_ory-issuer <its container>
 Docker keeps a network that something still uses, and the apply would then fail with the issuer's
 containers already gone.
 
+### Two addresses
+
+The web app and the issuer can each have a host. Say both, and leave `url` with the portal:
+
+```toml
+[api.public]
+enabled = true
+portal_origin = "https://portal.example"
+url = "https://portal.example"
+issuer_url = "https://auth.example"
+```
+
+| name | is | send it to |
+|---|---|---|
+| `portal.example` | the web app, its sign-in pages, Nora's API | `127.0.0.1:3401` |
+| `auth.example` | the issuer alone: four addresses, and a 404 for all others | `127.0.0.1:3401` |
+
+- **Both go to the same port**, and the tunnel passes on the host as the browser asked for it: the file
+  server tells the two apart by nothing else. Kratos, Keto and Hydra's admin port get no name.
+- **The wrapper writes the rest**: Hydra's own address, and the portal's pages that it sends people to.
+  It refuses an `issuer_url` that is not `https`, has a path, or is on the host of either other address.
+- **Update the installed wrapper before you set it.** One that knows one address alone sends people to
+  sign-in pages on the issuer's host, where nobody can sign in.
+- **The issuer's address is for good, as the salt is.** An app knows somebody by that address and their
+  number together: change either and everybody is a stranger to every app, and each app has to be told.
+  So choose between one address and two before the first app is named.
+- **What was registered elsewhere stays with the portal**: passkeys and the platforms' callbacks.
+
 ### Letting an app know who somebody is
 
 One command registers the app, and one entry names it. Nora consents only where the two agree and ask for
@@ -162,7 +192,8 @@ docker exec "$(docker ps -q --filter label=com.docker.compose.project=nora --fil
 Then add the same id and address under [`[api.apps]`](configuration.md#apps) in `config.toml` and restart the
 public door. The portal shows its page Game from then on.
 
-Give whoever runs the app three things: the issuer, which is your origin; the client id; and that it is a
+Give whoever runs the app three things: the issuer, which is your origin or
+[its own address](#two-addresses); the client id; and that it is a
 public client with PKCE (`S256`) and the scope `openid`. The app reads `sub` and `name` from the ID token. It
 exchanges the code from its own server, because the issuer answers no other site's page.
 
