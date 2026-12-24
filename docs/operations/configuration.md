@@ -221,7 +221,7 @@ used there. Its container has a read-only disk and none of Nora's folders, so an
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
 | `url` | none | Nora's own public URL, an origin without a final slash; set, it turns on [client sign-ins](#client-sign-ins) |
 | `issuer_url` | the same as `url` | her issuer's URL, exactly as the issuer's own metadata states it |
-| `pool_size` | `4` | the most connections its requests use, with no overflow |
+| `pool_size` | `10` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 | `live_changes` | `true` | `false`: the door serves no change stream, `GET /v1/changes` is not found, and it holds no listening connection. For a door that is paid for by the second, where every open page would hold one |
 
