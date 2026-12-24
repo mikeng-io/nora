@@ -69,7 +69,7 @@ function Believed() {
       <ReadNotice error={error} what={t("read.beliefs")} />
       {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {empty && <Unknown />}
-      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 && !empty ? u.rooms.join(" · ") : null} none={empty ? <></> : <p className="small soft">{t("you.noneHere")}</p>} tell={tell} />)}
+      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 && !empty ? u.name : null} none={empty ? <></> : <p className="small soft">{t("you.noneHere")}</p>} tell={tell} />)}
       {answered && !complete && <p className="small soft">{t("read.partly")}</p>}
     </>
   );

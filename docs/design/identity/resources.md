@@ -141,6 +141,9 @@ A room has two names, for two readers.
   answers for a registered room alone, and a read gives the name to whoever may be told of the
   room, exactly as it did with the label.
 - The name decides nothing: no statement, setting or address rests on it.
+- **A unit is one name for people**, the one the operator gave it, else its key made
+  readable. Nobody is shown a group as the list of its rooms, and whoever is in one group
+  alone is not shown its name.
 
 ## Settings
 

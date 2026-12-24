@@ -6,7 +6,7 @@ owns:
   - API doors: "the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network"
   - service: "a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity"
   - client sign-in: "what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there"
-  - issuer: "Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in"
+  - issuer: "Ory Hydra, run by each Nora at her own public URL or at an address of its own beside it: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in"
   - app: "a site of its own that the installation names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's"
   - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
   - MCP grant: "an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed"
@@ -52,7 +52,8 @@ Both doors serve the same routes from the same code. They differ in who is let t
 
 - **The public door** faces the internet. It accepts a person's session or a
   [client sign-in](#client-sign-in) and nothing else, and serves only the contracts
-  [each may call](contracts.md). Her [issuer](#client-sign-in) is reached at the same URL.
+  [each may call](contracts.md). Her [issuer](#client-sign-in) is reached at the same URL,
+  or at [an address of its own](#the-issuers-address).
   A service or operator credential is refused there, so one that leaks is useless from
   outside.
 - **The public door is a process of its own** beside Nora, from the same image, and exactly
@@ -105,7 +106,7 @@ grant, and [access](../identity/access.md) is never asked about it.
 
 A client other than the browser signs in with standard OAuth, against the Nora it talks
 to: the command line, an MCP client, and in future another agent. The **issuer** is Ory
-Hydra, beside Kratos and Keto. Each Nora runs her own, whose issuer is her own public URL.
+Hydra, beside Kratos and Keto. Each Nora runs her own, at her own public URL or [beside it](#the-issuers-address).
 It holds the clients, the approvals and the tokens, and knows no person: who is asking is
 Nora's to say, from the [session](../web/sign-in.md#the-session).
 
@@ -159,6 +160,21 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   ending takes effect on the next request with the issuer away, and holds for an approval
   the issuer had not yet recorded. Clearing them at the issuer follows, is tried until it is
   done, and nothing waits for it.
+
+### The issuer's address
+
+The issuer is on the portal's origin, or has an `https` origin of its own on another host. The
+portal's address is the web app, Nora's pages and her API; the issuer's own is the issuer alone.
+
+- **Neither answers for the other.** The issuer's host gives what an [app's](#apps) sign-in uses and
+  nothing else, no page and nothing of the API. The portal's host then gives nothing of the issuer's.
+- **A person's session stays at the portal.** Its cookie belongs to the portal's host. So the two never
+  differ by a port alone, because a browser gives a cookie to every port of a host.
+- **Nora says where the issuer is, and only she.** The portal's pages lead on where her answer says, and
+  she gives no answer that leads anywhere but to the issuer her settings name. The page's own address
+  decides nothing.
+- **It is for good.** An app knows a person by the issuer's address and their number together, so at
+  another address everybody is a stranger to every app.
 
 ## Apps
 

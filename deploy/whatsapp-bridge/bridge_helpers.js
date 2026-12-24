@@ -16,6 +16,7 @@ import { createDecipheriv, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import qrcode from 'qrcode-terminal';
+import QRCode from 'qrcode-terminal/vendor/QRCode/index.js';
 import { lidForm, phoneForm } from './wa_jid.js';
 
 // -- JID parsing and LID<->phone resolution --------------------------------
@@ -959,6 +960,14 @@ export function authorizedBridgeRequest(method, pathname, authorization, token) 
   const expected = Buffer.from(`Bearer ${token}`, 'utf8');
   if (got.length !== expected.length) return false;
   return timingSafeEqual(got, expected);
+}
+
+/** The pairing QR as rows of 0 and 1, for a page to draw. */
+export function qrRows(qr) {
+  const code = new QRCode(-1, qrcode.error);
+  code.addData(qr);
+  code.make();
+  return code.modules.map((row) => row.map((dark) => (dark ? '1' : '0')).join(''));
 }
 
 /** The pairing QR as terminal text (half-block cells, about 30 lines tall). */

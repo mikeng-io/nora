@@ -81,7 +81,7 @@ class SetupItem(BaseModel):
 
     id: str = Field(description="Always `setup`: there is one.")
     version: str | None = Field(description="Null where her own start did not record one.")
-    running_since: datetime | None
+    started_at: datetime | None
     connections: list[ConnectionItem]
     models: list[ModelItem]
     parts: list[PartItem]
@@ -176,7 +176,7 @@ class Setup:
         running = await self.reads.running()
         return SetupItem(
             id="setup", version=None if running is None else running[0],
-            running_since=None if running is None else running[1],
+            started_at=None if running is None else running[1],
             connections=[
                 ConnectionItem(
                     id=name, state=_state(None if part is None else states[part.id]),

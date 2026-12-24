@@ -332,9 +332,10 @@ def _free_loopback_port() -> int:
 
 
 @contextmanager
-def hydra_service() -> Iterator[_Hydra]:
+def hydra_service(told: Mapping[str, str] | None = None) -> Iterator[_Hydra]:
     """Disposable pinned Hydra with the committed development config, in memory. Its issuer
-    must be the URL a client reaches, so the public port is chosen before it starts."""
+    must be the URL a client reaches, so the public port is chosen before it starts. `told` is
+    what a release tells it of its own address and the portal's, where a test plays both hosts."""
     name = f"nora-mit-{uuid.uuid4().hex[:10]}-hydra"
     hydra_cfg = Path(__file__).resolve().parents[2] / "deploy/ory/hydra"
     _docker("image", "inspect", HYDRA_IMAGE)
@@ -347,6 +348,8 @@ def hydra_service() -> Iterator[_Hydra]:
                 "-e", ("WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL="
                        f"{public_url}/oauth2/register"),
                 "-e", "SERVE_PUBLIC_HOST=0.0.0.0", "-e", "SERVE_ADMIN_HOST=0.0.0.0",
+                *(part for name, value in (told or {}).items()
+                  for part in ("-e", f"{name}={value}")),
                 "-p", f"127.0.0.1:{public_port}:4444", "-p", "127.0.0.1:0:4445",
                 HYDRA_IMAGE, "serve", "all", "--dev", "-c", "/etc/hydra/hydra.dev.yaml")
         admin_port = _mapped_port(name, 4445)

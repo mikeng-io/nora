@@ -67,6 +67,7 @@ test("where someone is now and since when is told from their newest position, wh
   }
   // An old position counts up no more.
   expect(says({ ...AWAY, stale: true }, 600)).toEqual(both(expect.stringMatching(/^No signal since \d\d:10 · 40 min ago$/)));
+  expect(says({ ...AWAY, stale: true }, 600 - 480 * 60)).toEqual(both(expect.stringMatching(/ · 8 h 40 min ago$/)));
   expect(says({ ...AWAY, driving: true }, 600)).toEqual(both("Driving · 40 min ago"));
 });
 

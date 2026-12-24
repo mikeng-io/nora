@@ -71,6 +71,10 @@ tool-server names for its direct rooms. Changing the effective primary requires
 a restart. Listings and direct-room tools reload live when the primary stays
 the same.
 
+`name` in a unit's table is what the web app calls that group. Without one it shows the
+unit's key made readable: `board-games` is "Board games". The name decides nothing, and
+Nora's own words keep to the key.
+
 Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
 identity's access. The change reloads live. Its accounts still resolve, and
 file access and outbound direct-address allowlists refuse it.
@@ -222,7 +226,7 @@ used there. Its container has a read-only disk and none of Nora's folders, so an
 | `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
 | `url` | none | Nora's own public URL, an origin without a final slash; set, it turns on [client sign-ins](#client-sign-ins) |
-| `issuer_url` | the same as `url` | her issuer's URL, exactly as the issuer's own metadata states it |
+| `issuer_url` | the same as `url` | her issuer's origin, exactly as the issuer's own metadata states it: the portal's, or [one of its own](ory.md#two-addresses) |
 | `pool_size` | `10` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 | `live_changes` | `true` | `false`: the door serves no change stream, `GET /v1/changes` is not found, and it holds no listening connection. For a door that is paid for by the second, where every open page would hold one |
@@ -430,10 +434,10 @@ redirect_url = "https://game.example/enter/back"
 | `url` | where that page leads, in the same tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
 
-- It needs `[api.public] url`, with the issuer at `portal_origin`: the pages that hand somebody on
-  lead nowhere else.
+- It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
+  neither the portal's nor that of `url` on another port. The pages that hand somebody on lead nowhere else.
 - Both addresses are `https`, or `http` on this machine to try one.
-- **Each app has a host of its own**, and never the portal's, on another port either: a browser gives a
+- **Each app has a host of its own**, and never the portal's or the issuer's, on another port either: a browser gives a
   cookie to every port of a host. To try both on one machine, open one at `localhost` and the other at
   `127.0.0.1`. The issuer makes the number an app is
   told out of the host and port of `redirect_url`, so two apps on one would be told the same, and one

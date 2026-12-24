@@ -7,15 +7,16 @@ import { flushSync } from "react-dom";
 import { ANSWERS, demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { LegalLinks } from "../gate/Legal";
-import { language, LANGUAGES, setLanguage, t, type Language } from "../i18n";
+import { language, LANGUAGES, learn, setLanguage, t, type Language } from "../i18n";
 import { NightSwitch, ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
 import { Notify } from "./Notify";
 
-/** The page is said anew at once, and the hand stays on the choice. */
-function speak(next: Language) {
+/** The page is said anew once the words are here, all at once, and the hand stays on the choice. */
+async function speak(next: Language) {
+  await learn(next);
   const change = () => {
     flushSync(() => setLanguage(next));
     document.getElementById("language")?.focus();
@@ -40,7 +41,7 @@ export function SettingsPage() {
           <Row mark={<SunMoon className="i" aria-hidden="true" />} name={t("settings.theme")} line={t("settings.themeNote")}><ThemeSwitch /></Row>
           <Row mark={<Moon className="i" aria-hidden="true" />} name={t("settings.night")} line={t("settings.nightNote")}><NightSwitch /></Row>
           <Row mark={<Languages className="i" aria-hidden="true" />} id="lang" name={t("settings.language")} line={t("settings.languageNote")}>
-            <Select id="language" aria-labelledby="lang" value={language.get()} onChange={(e) => speak(e.target.value as Language)}>
+            <Select id="language" aria-labelledby="lang" value={language.get()} onChange={(e) => void speak(e.target.value as Language)}>
               {Object.entries(LANGUAGES).map(([tag, name]) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
             </Select>
           </Row>

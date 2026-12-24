@@ -103,6 +103,7 @@ class PresenceStore:
             battery=fix.battery,
             address=fix.address,
             speed_kmh=fix.speed_kmh,
+            arrived_ms=fix.arrived_ms,
             wire_state=fix.wire_state.value,
             recorded_at=fix.recorded_at,
         )
@@ -430,6 +431,7 @@ def _select_fix() -> sa.Select[Any]:
         PRESENCE_FIXES.c.battery,
         PRESENCE_FIXES.c.address,
         PRESENCE_FIXES.c.speed_kmh,
+        PRESENCE_FIXES.c.arrived_ms,
         PRESENCE_FIXES.c.wire_state,
         PRESENCE_FIXES.c.recorded_at,
     )
@@ -449,6 +451,7 @@ def _row_to_fix(row: Any) -> PresenceFix:
         battery=row.battery,
         address=row.address,
         speed_kmh=row.speed_kmh,
+        arrived_ms=row.arrived_ms,
     )
 
 
@@ -511,6 +514,7 @@ async def _read_admitted_fixes(
         sa.select(
             f.id, f.circle_id, f.person_id, f.ts,
             f.lat, f.lng, f.accuracy_m, f.is_driving, f.wire_state, f.recorded_at,
+            f.arrived_ms,
         )
         .where(
             f.circle_id == f_in.c.circle_id,
@@ -529,7 +533,7 @@ async def _read_admitted_fixes(
         sa.select(
             f_in.c.canonical, latest.c.circle_id, latest.c.person_id, latest.c.ts,
             latest.c.lat, latest.c.lng, latest.c.accuracy_m, latest.c.is_driving,
-            latest.c.wire_state, latest.c.recorded_at,
+            latest.c.wire_state, latest.c.recorded_at, latest.c.arrived_ms,
         )
         .select_from(f_in.join(latest, sa.true()))
         .ext(distinct_on(f_in.c.canonical, latest.c.circle_id))
@@ -546,4 +550,5 @@ async def _read_admitted_fixes(
             recorded_at=row.recorded_at,
             accuracy_m=row.accuracy_m,
             is_driving=None if row.is_driving is None else bool(row.is_driving),
+            arrived_ms=row.arrived_ms,
         )

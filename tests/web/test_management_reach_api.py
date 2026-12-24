@@ -82,7 +82,7 @@ TWIN = room_address("signal", GUILD)
 
 #: How each resource is named in an answer: ids are read from answers, never computed here.
 NAMES: Mapping[ResourceAddress, tuple[str, str]] = MappingProxyType({
-    HOME: ("workspace", "home"), FAMILY: ("unit", "family"), WORK: ("unit", "work"),
+    HOME: ("workspace", "home"), FAMILY: ("unit", "Family"), WORK: ("unit", "Work"),
     NORTH: ("room", "North"), SOUTH: ("room", "South"), DESK: ("room", "Desk"),
     SPACE: ("space", "Family Guild"), SPACE_B: ("space", "Work Guild"),
     HALL: ("room", "hall"), SIDE: ("room", "side"), DESK_TWO: ("room", "desk-two"),

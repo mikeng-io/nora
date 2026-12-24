@@ -161,10 +161,12 @@ class _World:
 
 
 @asynccontextmanager
-async def _world(tmp_path: Path, apps: tuple[App, ...] = ()) -> AsyncIterator[_World]:
+async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PORTAL,
+                 told: dict[str, str] | None = None) -> AsyncIterator[_World]:
+    """`told` is what a release tells Hydra where a test plays the hosts of its addresses."""
     cfg_dir = tmp_path / "kratos-cfg"
     _write_test_kratos_config(cfg_dir)
-    with kratos_service(config_dir=cfg_dir) as kratos, hydra_service() as hydra:
+    with kratos_service(config_dir=cfg_dir) as kratos, hydra_service(told) as hydra:
         bindings = FakeBindingStore()
         async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as http:
             for person, name in (("person_alpha", "alpha"), ("person_beta", "beta")):
@@ -188,8 +190,9 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = ()) -> AsyncIterator[_W
                         bindings=bindings, sessions=sessions, issuer=issuer,
                         statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
-                    portal_origin=PORTAL, issuer=issuer, apps=apps,
-                    issuer_url=hydra.public_url, resource_url=server,
+                    portal_origin=portal, issuer=issuer, apps=apps,
+                    issuer_url=(told or {}).get("URLS_SELF_ISSUER", hydra.public_url),
+                    resource_url=server,
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
 
             runners = [await serve(door(300), port, host="127.0.0.1"),

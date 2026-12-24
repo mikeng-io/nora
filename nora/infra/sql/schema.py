@@ -378,6 +378,8 @@ PRESENCE_FIXES = sa.Table(
     # parse time; the wire's `-1` "unknown" sentinel is already `None` by the
     # time it reaches here (`nora.infra.life360.members._speed_kmh`).
     sa.Column("speed_kmh", sa.Float),
+    # Epoch MILLISECONDS: when Life360 says the member came to where this position is.
+    sa.Column("arrived_ms", sa.BigInteger),
     sa.Column("wire_state", sa.Text, nullable=False),
     # Epoch MILLISECONDS: when Nora wrote this row, distinct from `ts`. Kept
     # separate because a stationary phone holds one fix for many minutes — `ts`

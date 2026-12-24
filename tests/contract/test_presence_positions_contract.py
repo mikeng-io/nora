@@ -49,6 +49,7 @@ def _fix(
         battery=77.0,
         address="Never Returned St",
         speed_kmh=42.0,
+        arrived_ms=ts - 60_000,
     )
 
 
@@ -91,6 +92,7 @@ async def harness(_pg_engine_scope: Any, request: pytest.FixtureRequest) -> Any:
                         battery=fix.battery,
                         address=fix.address,
                         speed_kmh=fix.speed_kmh,
+                        arrived_ms=fix.arrived_ms,
                         wire_state=fix.wire_state.value,
                         recorded_at=fix.recorded_at,
                     )
@@ -177,6 +179,7 @@ async def test_admission_unit_circle_hidden_and_former_id_rules(harness: _Harnes
     assert bob_fix.ts == 10_000
     assert bob_fix.lat == 22.10
     assert bob_fix.address is None and bob_fix.battery is None and bob_fix.speed_kmh is None
+    assert bob_fix.arrived_ms == bob_fix.ts - 60_000
     assert result["bob"].states == {"c1": WireState.SHARING_OFF}
 
     alice_fix = result["alice"].fixes["c1"]

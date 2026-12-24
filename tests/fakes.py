@@ -454,6 +454,9 @@ class FakeDiscordGuild:
     def get_member(self, member_id: int):
         return self._members.get(member_id)
 
+    def get_channel(self, channel_id: int):
+        return next((c for c in self.channels if c.id == channel_id), None)
+
     def add_member(self, member: FakeDiscordMember) -> FakeDiscordMember:
         self._members[member.id] = member
         return member

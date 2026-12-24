@@ -10,8 +10,8 @@ import { wanted } from "./way";
 const ASKED = { login: "login_challenge", consent: "consent_challenge" } as const;
 /** Leaves for the issuer again. This page is no place to come back to, so it leaves nothing in the history. */
 export const onward = { to: (url: string) => location.replace(url) };
-/** The issuer is on this very origin, so nothing else is ever followed. */
-const ours = (url: unknown): url is string => typeof url === "string" && URL.canParse(url) && new URL(url).origin === location.origin;
+/** Nora gives a way on only to her own issuer, whichever address that has. So this follows her answer, and nothing that is no page at all. */
+const leads = (url: unknown): url is string => typeof url === "string" && URL.canParse(url) && /^https?:$/.test(new URL(url).protocol);
 
 /** A page of the way into an app that somebody enters as who they are here: it hands Nora what the issuer asks, and goes on by itself. Whoever is
     not signed in signs in first and comes back to it. What the address says is never shown, for anybody can write that. */
@@ -24,7 +24,7 @@ export function HandOn({ step, search }: { step: string; search: Record<string, 
     setEnd(null);
     const { status, to } = await handOver(of, challenge);
     if (status === 401) return void router.navigate({ to: "/sign-in", search: { next: wanted(location.href) }, replace: true });
-    if (ours(to)) return onward.to(to);
+    if (leads(to)) return onward.to(to);
     // What she would have to be asked for first, as for a client of theirs, has no page here.
     setEnd(status === 200 || status === 403 || status === 400 ? "refused" : "away");
   }, [of, challenge, router]);

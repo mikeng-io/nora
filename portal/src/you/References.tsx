@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, read, Unserved, type Schemas } from "../api/client";
 import { blobUrl } from "../api/pictures";
 import { submit } from "../api/submit";
-import { listed, t } from "../i18n";
+import { t } from "../i18n";
 import { useUnits } from "../threads/data";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
@@ -23,7 +23,7 @@ export function References({ off }: { off: () => void }) {
       <h3 tabIndex={-1}>{t("faces.learned")}</h3>
       {units.map((u, i) => (
         <div key={u.id}>
-          {units.length > 1 && <p className="small soft">{listed(u.rooms) || t("threads.ownUnit")}</p>}
+          {units.length > 1 && <p className="small soft">{u.name}</p>}
           <Held read={reads[i]!} what={t("faces.learned")} many={1} none={<p className="small soft">{t("faces.notLearned")}</p>}>{({ items }) => <Learned items={items} off={off} />}</Held>
         </div>
       ))}

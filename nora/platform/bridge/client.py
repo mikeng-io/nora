@@ -166,6 +166,14 @@ class BridgeAdapter(DegradeLatch):
         except (TimeoutError, aiohttp.ClientError) as exc:
             raise BridgeUnavailableError(f"{path}: {type(exc).__name__}") from exc
 
+    async def link_again(self, attempt_id: str) -> tuple[str, list[str] | None]:
+        """How an attempt to link the account again stands, which this question begins or keeps
+        going, and the rows of the code to scan while there is one. It is never logged."""
+        said = await self._post("/v1/links", {"id": attempt_id})
+        code = said.get("code")
+        rows = code if isinstance(code, list) and all(isinstance(r, str) for r in code) else None
+        return str(said.get("state") or ""), rows
+
     async def _put_bytes(self, path: str, data: bytes) -> None:
         try:
             session = await self._client()

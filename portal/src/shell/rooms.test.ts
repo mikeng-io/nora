@@ -8,7 +8,7 @@ test("a room of a server is called with it, and any other by its own name alone"
   expect([roomNote({ platform: "discord", server: "Crag club" }), roomNote({ platform: "signal", server: null })]).toEqual(["Crag club, Discord", "Signal"]);
 });
 
-test("a group goes by its rooms, and all the rooms of a server by the server once", () => {
-  const room = (name: string | null, server: string | null = null) => ({ unit: "u", name, server });
-  expect(unitsOf([room("Flat 12"), room("#general", "Crag club"), room("#lifts", "Crag club"), room(null)])).toEqual([{ id: "u", rooms: ["Flat 12", "Crag club"] }]);
+test("a group goes by the one name Nora gives it, whatever rooms it has", () => {
+  const room = (unit: string, unit_name: string) => ({ unit, unit_name });
+  expect(unitsOf([room("friends", "Friends"), room("wedding", "The wedding"), room("friends", "Friends")])).toEqual([{ id: "friends", name: "Friends" }, { id: "wedding", name: "The wedding" }]);
 });

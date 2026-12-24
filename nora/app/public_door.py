@@ -87,6 +87,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
+from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.room_names import SqlRoomNames
@@ -208,6 +209,7 @@ class DoorParts:
     installation: InstallationItem
     #: How she is connected and what is on, for whoever looks after the primary unit.
     setup: Setup
+    relinks: SqlRelinks
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -497,7 +499,7 @@ def _parts(
         installation=installation_item(cfg), apps=cfg.api.named_apps(),
         setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine)),
         database_url=database_url, portal_origin=cfg.api.public.portal_origin,
-        live_changes=cfg.api.public.live_changes,
+        live_changes=cfg.api.public.live_changes, relinks=SqlRelinks(engine),
         fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
@@ -564,6 +566,7 @@ def public_door(parts: DoorParts) -> web.Application:
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
         room_label=label, server_label=label.server, primary_room=own_room,
+        unit_label=parts.policy.unit_name,
         presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
@@ -598,6 +601,7 @@ def public_door(parts: DoorParts) -> web.Application:
         sent_files=parts.uploads and parts.uploads.sent,
         drafts=parts.drafts, cards_on=parts.cards_on,
         offers=offers, picks=parts.picks, gallery=gallery,
+        relinks=parts.relinks,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
