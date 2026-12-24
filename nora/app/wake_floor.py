@@ -2,10 +2,11 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from html import escape
+from typing import TypeVar
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -22,7 +23,7 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, LiveRoom, room_key, split_room
-from nora.domain.managed import Verdict
+from nora.domain.managed import AccessUnreadError, Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
@@ -53,6 +54,7 @@ from nora.policy import Conversation, Policy
 
 log = logging.getLogger(__name__)
 
+_T = TypeVar("_T")
 # lines, rows left out of the window, rows withheld, older rows exist
 TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, bool]
 
@@ -88,6 +90,9 @@ class WakeRoomFloor:
         self._media_join = media_join
 
     async def scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
+        return await _rights(self._scope(claim))
+
+    async def _scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
         scope, direct = await self.scope_for(claim.group.unit, claim.group.room)
         if claim.group.room is not None and not direct:
             raise LookupError("Direct wake room unavailable")
@@ -98,7 +103,7 @@ class WakeRoomFloor:
 
     async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]:
         """Return the canonical room for each known alias, and the direct aliases."""
-        _, keys, direct = await self._authority.unit_room_index(unit)
+        _, keys, direct = await _rights(self._authority.unit_room_index(unit))
         return keys, direct
 
     async def shared_rooms(self, unit: str) -> dict[str, Conversation]:
@@ -142,7 +147,7 @@ class WakeRoomFloor:
             scope=Scope(ScopeKind.UNIT, scope.unit), person_id=holder, permit="direct",
         )
         if Verdict.UNAVAILABLE in (room_verdict.verdict, direct_verdict.verdict):
-            raise LookupError("Private room access could not be checked")
+            raise AccessUnreadError("Private room access could not be checked")
         if not (room_verdict.allowed and direct_verdict.allowed):
             return None, ""
         return room, holder
@@ -190,7 +195,7 @@ class WakeRoomFloor:
                         view.unnamed, view.available, view.degraded)
         if not view.available and (not self._access.is_file_backend or (
                 await self._access.audiences([(platform, id_)]))[0] is None):
-            raise LookupError("Wake reading-room membership unavailable")
+            raise AccessUnreadError("Wake reading-room membership unavailable")
         direct = bool(room.ids & await self._access.direct_addresses(platform))
         return PassScope(
             ReadingRoom(platform, id_, live), unit, nora_name=self._display_name,
@@ -207,7 +212,7 @@ class WakeRoomFloor:
         key = room_key(platform, room.primary_id or id_)
         since = min((s.eligible_at for s in claim.stimuli), default=now)
         now_ms, since_ms = int(now.timestamp() * 1000), int(since.timestamp() * 1000)
-        direct = bool(room.ids & await self._access.direct_addresses(platform))
+        direct = bool(room.ids & await _rights(self._access.direct_addresses(platform)))
         if not direct:
             raise LookupError("Direct wake room unavailable")
         async with asyncio.TaskGroup() as reads:
@@ -245,7 +250,7 @@ class WakeRoomFloor:
                 if presence is None
                 else await self._digital(
                     render_presence(presence.result()), scope.unit, (view,), now,
-                    await self._access.direct_holder(platform, id_) or "",
+                    await _rights(self._access.direct_holder(platform, id_)) or "",
                 )
             ),
             transcript,
@@ -573,6 +578,14 @@ class WakeRoomFloor:
             platform=room.platform, conversation_id=id_, person_id=authority,
         )
         return render_documents(view) or _unavailable("documents")
+
+
+async def _rights(read: Awaitable[_T]) -> _T:
+    """What `read` tells of rights or membership; a store that is down is unread, not a refusal."""
+    try:
+        return await read
+    except (OSError, SQLAlchemyError) as exc:
+        raise AccessUnreadError(type(exc).__name__) from exc
 
 
 def _unavailable(name: str, *, cause: str | None = None) -> ContextBlock:

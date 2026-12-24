@@ -24,7 +24,7 @@ def test_status_ok_refuses_a_nonzero_failing_count():
 def test_status_not_applicable_refuses_a_nonzero_failing_count():
     with pytest.raises(ValueError, match="status=not_applicable"):
         DqCheckResult(
-            check="sections_past_age_horizon", status="not_applicable", failing=1,
+            check="rollup_rebuild_divergence", status="not_applicable", failing=1,
         )
 
 
@@ -61,15 +61,15 @@ def test_report_failing_checks_names_only_the_fails():
         results=(
             DqCheckResult(check="cross_room_duplicate_events", status="ok"),
             DqCheckResult(
-                check="empty_lineage_rows", status="fail", failing=2,
+                check="rollup_rebuild_divergence", status="fail", failing=2,
                 sample=("a", "b"),
             ),
             DqCheckResult(
-                check="sections_past_age_horizon", status="not_applicable",
+                check="rollup_rebuild_divergence", status="not_applicable",
             ),
         ),
     )
-    assert report.failing_checks == ("empty_lineage_rows",)
+    assert report.failing_checks == ("rollup_rebuild_divergence",)
     assert report.total_failing == 2
 
 
@@ -79,14 +79,14 @@ def test_report_errored_checks_names_only_the_errors():
         results=(
             DqCheckResult(check="cross_room_duplicate_events", status="ok"),
             DqCheckResult(
-                check="empty_lineage_rows", status="fail", failing=2,
+                check="rollup_rebuild_divergence", status="fail", failing=2,
                 sample=("a", "b"),
             ),
             DqCheckResult(
-                check="happened_place_mismatch", status="error",
+                check="rollup_rebuild_divergence", status="error",
                 detail="RuntimeError: boom",
             ),
         ),
     )
-    assert report.errored_checks == ("happened_place_mismatch",)
-    assert report.failing_checks == ("empty_lineage_rows",)
+    assert report.errored_checks == ("rollup_rebuild_divergence",)
+    assert report.failing_checks == ("rollup_rebuild_divergence",)

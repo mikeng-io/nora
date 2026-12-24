@@ -6,23 +6,23 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection
 from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol, TypeVar
+from typing import TypeVar
 
 from nora.agent.egress import mask_coordinates, scan_identifiers
 from nora.domain.api import NamedRoom, Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import file_names
-from nora.domain.managed import CheckResult
+from nora.media.app.gallery import NotVisible, Unsettled
+from nora.media.app.room_access import Authority, Named
 from nora.media.domain.attachments import (
     TRACK_BYTES,
     AttachmentStore,
     FilePlace,
     FileScope,
-    Room,
     SentFile,
     decode_blob,
     decode_file,
@@ -43,43 +43,6 @@ _NAME_CHARS = 200
 _AS_SPACES = str.maketrans("_/\\", "   ")
 #: RFC 6838, 4.2: a registered name, and no parameter.
 _MIME = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}")
-
-
-class Named(Protocol):
-    """Somebody who may be named now."""
-
-    @property
-    def id(self) -> str: ...
-
-    @property
-    def name(self) -> str | None: ...
-
-
-class ViewerRooms(Protocol):
-    """One viewer's access, as one question answers it."""
-
-    @property
-    def units(self) -> frozenset[str]: ...
-
-    @property
-    def direct_units(self) -> frozenset[str]: ...
-
-    @property
-    def room_units(self) -> Mapping[tuple[str, str], str]: ...
-
-
-@dataclass(frozen=True)
-class Authority:
-    """Who may see what, asked anew at every call. `ids` is every id of a person, None when unknown;
-    `people` those who may be named; `line_keys` the file keys of the direct lines somebody is
-    shown, by row; `primary_room` and `room_label` what a room is listed under."""
-
-    rooms: Callable[[str], Awaitable[ViewerRooms | CheckResult]]
-    ids: Callable[[str], Awaitable[Collection[str] | None]]
-    people: Callable[[Collection[str]], Awaitable[Mapping[str, Named]]]
-    line_keys: Callable[[str, Collection[int]], Awaitable[Mapping[int, tuple[str, ...]]]]
-    primary_room: Callable[[str, str], str]
-    room_label: Callable[[str, str], str]
 
 
 @dataclass(frozen=True)
@@ -104,14 +67,6 @@ class OpenedFile:
     blob: CheckedBlob
     filename: str
     name: str
-
-
-class _NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not an error
-    """The viewer may not see it, or it does not exist: one answer for both."""
-
-
-class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
-    """Access or the bytes could not be read, or access changed meanwhile."""
 
 
 async def _tracks(blob: CheckedBlob) -> set[bytes]:
@@ -146,7 +101,7 @@ class AttachmentReads:
         at, scope = self._clock(), Scope(kind=ScopeKind.SELF)
         try:
             payload, complete = await work()
-        except _NotVisible:
+        except NotVisible:
             return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=at,
                         source=source, scope=scope)
         except Exception as exc:  # noqa: BLE001 — fail closed; the message may name what was read
@@ -156,55 +111,17 @@ class AttachmentReads:
         return Read(outcome=ReadOutcome.OK, payload=payload, observed_at=at, source=source,
                     scope=scope, complete=complete)
 
-    async def _access(self, viewer: str) -> tuple[FileScope, frozenset[str]]:
-        """What the viewer may see now, and the units they read."""
-        found = await self._authority.rooms(viewer)
-        ids = await self._authority.ids(viewer)
-        if isinstance(found, CheckResult) or ids is None:
-            raise _Unsettled
-        return FileScope(
-            rooms=frozenset(Room(*room, unit) for room, unit in found.room_units.items()
-                            if unit in found.units),
-            direct_units=found.direct_units & found.units, owners=frozenset({viewer, *ids}),
-        ), found.units
-
-    async def _twice(
-        self, viewer: str, load: Callable[[FileScope, frozenset[str]], Awaitable[T]],
-    ) -> T:
-        """`load`, asking for access before it and again after: a change makes it unavailable."""
-        before = await self._access(viewer)
-        loaded = await load(*before)
-        if await self._access(viewer) != before:
-            raise _Unsettled
-        return loaded
-
-    def _within(self, scope: FileScope, unit: str, room: str | None) -> FileScope:
-        """The part of `scope` in one unit, and in one room when it is named."""
-        rooms = frozenset(r for r in scope.rooms if r.unit == unit)
-        if room is None:
-            return FileScope(rooms, scope.direct_units & {unit}, scope.owners)
-        chosen = frozenset(r for r in rooms if self._named(r).id == room)
-        if not chosen:
-            raise _NotVisible
-        return FileScope(chosen, frozenset(), scope.owners)
-
-    def _named(self, room: Room) -> NamedRoom:
-        return NamedRoom.of((room.platform, room.conversation_id), self._authority.room_label,
-                            self._authority.primary_room)
-
     async def _shown(self, viewer: str, files: Collection[SentFile]) -> tuple[ShownFile, ...]:
         """Those of `files` the viewer is shown: of a direct room, what its line shows them."""
-        direct = {file.row for file in files if file.room is None}
-        lines = await self._authority.line_keys(viewer, direct) if direct else {}
-        keys = {file.key: file.key.blob(file.sha256) if file.room is not None else next(
-            iter(lines.get(file.row, ())[file.key.position - 1:]), None) for file in files}
+        keys = {file.key: file.key.blob(file.sha256) for file in files if file.room is not None}
+        keys |= await self._authority.direct_keys(viewer, files)
         senders = {file.sender for file in files if file.sender}
         people = await self._authority.people(sorted(senders)) if senders else {}
         return tuple(ShownFile(
             file, key, self._name(file.name), self._type(file.media_type),
             people.get(file.sender or ""),
-            None if file.room is None else self._named(file.room),
-        ) for file in files if (key := keys[file.key]) is not None)
+            None if file.room is None else self._authority.named(file.room),
+        ) for file in files if (key := keys.get(file.key)) is not None)
 
     def _refused(self, text: str) -> bool:
         """Whether `text` holds what is never shown, also when `_` or `/` stands for a space."""
@@ -235,9 +152,9 @@ class AttachmentReads:
 
         async def _load(scope: FileScope, units: frozenset[str]) -> tuple[Page[ShownFile], bool]:
             if unit not in units:
-                raise _NotVisible
+                raise NotVisible
             page = await self._store.page(
-                self._within(scope, unit, room), after=after, limit=limit)
+                self._authority.within(scope, unit, room), after=after, limit=limit)
             items = await self._shown(viewer, page.files)
             complete = page.complete and len(items) == len(page.files)
             return Page(
@@ -245,7 +162,7 @@ class AttachmentReads:
                 next_cursor=page.after.encode() if page.after is not None else None,
             ), complete
 
-        return await self._answer(_FILES_SOURCE, lambda: self._twice(viewer, _load))
+        return await self._answer(_FILES_SOURCE, lambda: self._authority.twice(viewer, _load))
 
     async def get_file(self, viewer: str, ref: str) -> Read[ShownFile]:
         key = decode_file(ref)
@@ -254,10 +171,10 @@ class AttachmentReads:
             found = await self._store.file(scope, key) if key is not None else None
             shown = await self._shown(viewer, (found,)) if found is not None else ()
             if not shown:
-                raise _NotVisible
+                raise NotVisible
             return shown[0], True
 
-        return await self._answer(_FILES_SOURCE, lambda: self._twice(viewer, _load))
+        return await self._answer(_FILES_SOURCE, lambda: self._authority.twice(viewer, _load))
 
     async def get_blob(self, viewer: str, token: str) -> Read[OpenedFile]:
         """The bytes of one file of a group room. Whether it may still be read is asked again after
@@ -266,21 +183,21 @@ class AttachmentReads:
 
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[OpenedFile, bool]:
             if self._blobs is None:
-                raise _Unsettled
+                raise Unsettled
             found = await self._store.file(scope, named[0]) if named is not None else None
             if (found is None or named is None or found.sha256 != named[1]
                     or found.room is None):  # A direct room's is opened by its line alone.
-                raise _NotVisible
+                raise NotVisible
             blob = await self._blobs.open(key=found.sha256)
             if blob is None or await self._store.file(scope, found.key) != found:
-                raise _NotVisible
+                raise NotVisible
             if blob.sha256 != found.sha256:
-                raise _Unsettled
+                raise Unsettled
             media_type = served_type(
                 blob.head, await _tracks(blob) if holds_tracks(blob.head) else ())
             if media_type is None:
-                raise _NotVisible
+                raise NotVisible
             name = self._name(found.name) or ""
             return OpenedFile(media_type, blob, *file_names(name, name)), True
 
-        return await self._answer(_BLOBS_SOURCE, lambda: self._twice(viewer, _load))
+        return await self._answer(_BLOBS_SOURCE, lambda: self._authority.twice(viewer, _load))

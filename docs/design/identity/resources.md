@@ -112,6 +112,15 @@ channel id.
   room's history stays where it was.
 - In a Discord space, text, announcement and forum channels are rooms. Channels
   with the same display name have independent room ids.
+- **A name never keeps a channel out.** A room is known by its id; its label only has to be
+  its own within the unit. A discovered room is labelled with its channel's name. Where
+  another room of the unit has that name, in the same space or another one, or a network is
+  called so, each discovered one gives way and a declared one keeps its label: the label adds
+  the category the channel stands in, or, where no category tells the rooms apart, the end
+  of the channel's id. The registry keeps the category with the channel, so the label is the
+  same after a restart and in every process that shares the record. When the clash ends the
+  plain name returns, and nothing recorded under the room changes. The settings that
+  select a channel never look at its label.
 - A thread, including a forum post, is never a resource. Its messages belong to the
   parent channel's room and carry the thread's id, so a reply goes back into it.
 - A private thread is never admitted. Its audience is smaller than its channel's, so

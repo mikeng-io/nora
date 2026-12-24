@@ -26,7 +26,8 @@ async def record(clean_pg_url):
         await engine.dispose()
 
 
-async def _silent_span(record, *, first_at_start=None, outage=None):
+async def _silent_span(record, *, first_at_start=None, outage=None, gone=()):
+    """A silent person, every source read each six hours but Discord at the steps in `gone`."""
     await record.message("signal", _START - _SIX_HOURS, person=record.people[0])
     for platform, _ in record.rooms:
         start = _START if first_at_start == platform else _START - 1_000
@@ -35,6 +36,9 @@ async def _silent_span(record, *, first_at_start=None, outage=None):
         await record.health("presence", record.circle, "poll", "ok", _START - 1_000)
     for step in range(5):
         await record.health("presence", record.circle, "poll", "ok", _START + step * _SIX_HOURS)
+        for platform, _ in record.rooms:
+            if not (platform == "discord" and step in gone):
+                await record.health(platform, "", "poll", "up", _START + step * _SIX_HOURS)
     if outage == "adapter":
         await record.health("discord", "", "transition", "down", _START + _SIX_HOURS)
         await record.health("discord", "", "transition", "up", _START + 2 * _SIX_HOURS)
@@ -72,6 +76,13 @@ async def test_one_unhealthy_row_anywhere_in_the_span_prevents_absence(record, o
     await _run(record)
     assert await _absences(record) == ()
     assert (await record.store.current_build()).through_ms == _END
+
+
+@pytest.mark.parametrize("gone", [(1, 2, 3, 4), (1, 2, 3)], ids=["switched off", "back later"])
+async def test_a_platform_that_stopped_reporting_while_up_proves_no_absence(record, gone):
+    await _silent_span(record, gone=gone)
+    await _run(record)
+    assert await _absences(record) == ()
 
 
 @pytest.mark.parametrize("source", ["presence", "discord"])

@@ -23,7 +23,7 @@ BLOB_CUSTODY_SITES = frozenset(Site(_MODULE, "held_elsewhere", digest) for diges
 ))
 
 _PHYSICAL_SINKS = {
-    _READER: "ee008c99de0b3924d2db",
+    _READER: "9c589d8ff7d8d12f697e",
     "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "3be1ac3b05d32f73b84e",
     "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
     "nora.app.social_expiry.StoryMediaExpiry._delete": "bca4de298cfdcd79caa9",

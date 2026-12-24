@@ -90,10 +90,15 @@ or at the host bridge boundary.
   writes.
 - Mutative operations cross a separate authenticated write boundary with its
   own frozen positive write allowlist, independent argument validation and
-  dedicated credential scope where the platform supports it. Where a platform
-  (such as Instagram) shares one authenticated session across messaging, reads
-  and writes, that shared-session limitation is explicit: endpoint isolation
-  restricts the protocol surface, not the underlying session credential.
+  dedicated credential scope where the platform supports it. It is a process of
+  its own, holding its halt and its counts, and runs only where social actions
+  are enabled.
+- Where a platform (such as Instagram) shares one authenticated session across
+  messaging, reads and writes, its bridge serves writes as a separate surface
+  with a bearer of their own: the shared bearer opens no write, and the write
+  bearer nothing else. This restricts the protocol surface, not the underlying
+  session: a checkpoint earned by a write also stops messages and reads, and no
+  halt of writes can undo that.
 - **Confused-deputy protection.** To defend against a compromised co-networked
   caller (A5 in [security](../security/README.md)), the write bridge
   independently verifies a narrowly scoped, short-lived, non-replayable
@@ -101,10 +106,12 @@ or at the host bridge boundary.
   target, occasion and act identity before executing any write — matching the
   public summons writer's independent verification.
 - **Anti-ban controls and durable halt.** Each write boundary enforces hard
-  per-account, per-verb rate limits and spacing jitter. Any platform challenge,
-  checkpoint or rate-limit pushback activates an **account-wide halt state**
-  enforced across all write entry points and persisted across restarts until an
-  operator authorises recovery.
+  per-account, per-verb ceilings by hour and by day, with spacing and jitter,
+  counted durably so that a restart opens no new allowance. An act that would
+  have to wait in line is refused, not queued. Any platform challenge,
+  checkpoint, action block or rate-limit pushback activates an **account-wide
+  halt state** enforced across all write entry points, the public summons reply
+  included, and persisted across restarts until an operator authorises recovery.
 
 ### 2. Occasion permits
 

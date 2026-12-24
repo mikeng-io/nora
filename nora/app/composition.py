@@ -874,7 +874,6 @@ async def _compose_dependencies(
         comprehension=comprehension,
         engine=engine,
         media_objects=media_objects,
-        media_sources=media_sources,
         metrics=metrics, access=access, admission=graph_admission,
         persons=persons_view,
         social_subjects=social_subjects,

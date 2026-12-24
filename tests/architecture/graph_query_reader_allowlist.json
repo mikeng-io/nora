@@ -288,24 +288,6 @@
   },
   {
     "module": "nora.app.assess_dq",
-    "symbol": "happened_place_mismatch",
-    "fingerprint": "17e730e7d3bc5bad68db",
-    "count": 1,
-    "tables": "rollup_outing",
-    "purpose": "Report matching and missing outing labels across declared cohort",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.app.assess_dq",
     "symbol": "rollup_rebuild_divergence",
     "fingerprint": "7d7e2fb2e23665666ff2",
     "count": 1,
@@ -518,12 +500,13 @@
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.retire_missing_build",
-    "fingerprint": "f515fa85836ad5765eaf",
+    "fingerprint": "fabd0cfffb208a9890d6",
     "count": 1,
     "tables": "Dynamic aggregate families",
-    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
+    "purpose": "Live rows of every older build absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
+    "owner": "8f8b6ad391234c8d241b",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
   },
   {
@@ -3922,100 +3905,26 @@
   },
   {
     "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "006baf223aa3642d31e4",
+    "symbol": "SqlSocialStreamStore.social_activity",
+    "fingerprint": "c37dbebdd28690152b29",
     "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
+    "tables": "messages",
+    "purpose": "Subject/activity window and sharing boundaries",
+    "guard": "guarded",
     "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "2bb5e3578233b1ab4c90",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "6e71ba1b894fe8d765b9",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "885e17511bb80090dde7",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "90ec3e10b71a758a87cc",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "90f5ce96b97967d33723",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "c4a8bc7b0fdbdad92aab",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
+    "replaces": "5da9aca3f406744401c6"
   },
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.social_activity",
-    "fingerprint": "5da9aca3f406744401c6",
+    "fingerprint": "2b9d886aec32cdd1f735",
     "count": 1,
-    "tables": "rollup_colocation, rollup_outing",
+    "tables": "messages, rollup_colocation, rollup_outing",
     "purpose": "Subject/activity window and sharing boundaries",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": [],
-    "proof": "Private poller cadence or a background perception worker reads these rows. Composition starts neither in the isolated E6 subject; trial social tools read the separate guarded frame surfaces."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.social_activity",
-    "fingerprint": "c58413c85bf14cbaa078",
-    "count": 1,
-    "tables": "rollup_colocation, rollup_outing",
-    "purpose": "Subject/activity window and sharing boundaries",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Private poller cadence or a background perception worker reads these rows. Composition starts neither in the isolated E6 subject; trial social tools read the separate guarded frame surfaces."
+    "replaces": "c58413c85bf14cbaa078",
+    "replacement_reason": "What is planned for the day comes from open intentions; the frozen events table is read no more."
   },
   {
     "module": "nora.infra.sql.social_stream",
@@ -6114,7 +6023,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "ed69cb655b4231ba5f7d"
+      "owner": "7ab4319210e913b638bc"
     }
   },
   {
@@ -6196,7 +6105,7 @@
     "symbol": "SqlWakeClaims.next_look",
     "fingerprint": "d1c878d9d0ff4538a8d2",
     "count": 1,
-    "owner": "75585e53e8b2e72939d9",
+    "owner": "419c025d9b25fbe58dd0",
     "tables": "graph_stimulus_claim",
     "guard": "excused",
     "excuse": "wake-bookkeeping",
@@ -6208,7 +6117,7 @@
     "symbol": "SqlWakeClaims.next_look",
     "fingerprint": "812d64b77f5241a5dd62",
     "count": 1,
-    "owner": "75585e53e8b2e72939d9",
+    "owner": "419c025d9b25fbe58dd0",
     "tables": "graph_stimulus, graph_stimulus_claim",
     "guard": "guarded",
     "reachable_from": null,
@@ -6217,14 +6126,15 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_available",
-    "fingerprint": "a8ef356e3c9ecba040cd",
+    "fingerprint": "43511d7de338058230d5",
     "count": 1,
     "tables": "graph_stimulus + graph_stimulus_claim",
     "purpose": "Pending join by unit and occurrence; age/attempt policies. **Cross-unit workflow.** Each mechanical wake caller supplies its current unit, including group discovery.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "04839537c98fe1fe7e60"
+    "replacement_reason": "Also reads when a claim was given back and how often an outage of access ended it, for the input's own pause; the scope and visibility guards are unchanged.",
+    "replaces": "a8ef356e3c9ecba040cd"
   },
   {
     "module": "nora.memory.adapters.wake_claims",

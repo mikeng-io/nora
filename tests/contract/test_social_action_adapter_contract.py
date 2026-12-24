@@ -297,7 +297,7 @@ async def test_progress_names_only_an_act_the_bridge_took(harness: _Harness) -> 
 
 @pytest.mark.asyncio
 async def test_checkpoint_activates_account_wide_halt(harness: _Harness) -> None:
-    assert await harness.adapter.is_halted() is False
+    assert await harness.adapter.halt_state() == "clear"
     harness.trigger_halt()
     tok1 = sign_action_token(
         secret=_SECRET,
@@ -314,6 +314,6 @@ async def test_checkpoint_activates_account_wide_halt(harness: _Harness) -> None
     )
     assert res1.ok is False
     assert res1.failure is ActionFailureKind.HALT
-    assert await harness.adapter.is_halted() is True
+    assert await harness.adapter.halt_state() == "halted"
     req_after = await harness.adapter.list_requests()
     assert req_after.status == "unavailable"

@@ -297,6 +297,11 @@ test("the small copy or the back stands in until all of a picture has come, and 
   vi.mocked(mediaItem).mockImplementation((id) => { const one = real(id); return { ...one, payload: { ...one.payload!, full: null } } as never; });
   await open("/pictures?open=photo-1-0");
   expect([all(".look .shown[data-back] .back-of").length, all(".look img").length, box.querySelector(".known")!.textContent]).toEqual([1, 0, expect.stringContaining("The original can't be shown here.")]);
+  // One that may say where it was taken says that this is why.
+  await act(async () => root.unmount());
+  vi.mocked(mediaItem).mockImplementation((id) => { const one = real(id); return { ...one, payload: { ...one.payload!, full: null, withheld: "may_tell_where" } } as never; });
+  await open("/pictures?open=photo-1-0");
+  expect(box.querySelector(".known")!.textContent).toContain("because it may say where it was taken");
   vi.mocked(mediaItem).mockImplementation(real);
 });
 
@@ -361,6 +366,15 @@ test("nothing is said of a source this page does not know", async () => {
   some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, items: (list as List).payload!.items.map((i) => ({ ...i, source: { kind: "elsewhere" } })) } });
   await open("/pictures");
   expect(all(".shot a")[1]!.getAttribute("aria-label")).toBe("Picture, 18 December, with Theo, Mei, and Ravi");
+});
+
+test("a picture sent in a chat says which one, and one sent to Nora that it was theirs", async () => {
+  const sources = [{ kind: "room", room: { id: "room:a", name: "Weekend hikes" } }, { kind: "room", room: { id: "room:b", name: null } }, { kind: "direct" }];
+  some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, items: (list as List).payload!.items.slice(0, 3).map((i, n) => ({ ...i, people: [], small: null, source: sources[n] })) } });
+  await open("/pictures");
+  const said = all(".shot a").map((a) => a.getAttribute("aria-label")!);
+  expect(["Sent in Weekend hikes", "Sent in a chat", "Sent to Nora by you"].map((from, n) => said[n]!.includes(from))).toEqual([true, true, true]);
+  expect(all(".shot .from")[0]!.textContent).toBe("Sent in Weekend hikes");
 });
 
 test("an opened picture is over a page that stands still, and a film has its small copy until it plays", async () => {

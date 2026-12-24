@@ -287,15 +287,14 @@ async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_i
     assert assembled.agenda_stimuli == tuple(stimuli)
 
 
-async def test_a_stimulus_that_cannot_be_shown_does_not_stop_the_rest(scenario):
+async def test_a_stimulus_outside_the_scope_does_not_stop_the_rest(scenario):
     await pointers(scenario)
     await _stored_message(scenario, "readable", "Generated message.", at=AT)
     await scenario.claim("unreadable", lineage=[["unresolved", None, None]])
     lost = replace(observation("unreadable"), kind="verdict", source="verify", room=None)
     model = WakeModel([])
     wake = WakeClaim(GROUP, (observation("readable"), lost), await scenario.now(), "wake-left-out")
-    outcome = await runner(scenario, model).run(wake)
-    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+    assert await runner(scenario, model).run(wake) == WakeClosed(unreadable=(lost,))
     assert "Generated message." in model.prompt()
 
 
@@ -368,8 +367,7 @@ async def test_of_two_stimuli_on_one_row_only_the_one_not_shown_is_given_back(sc
     await pointers(scenario)
     await _stored_message(scenario, "one-row", "Generated message.", at=AT)
     shown = observation("one-row")
-    lost = replace(shown, kind="leftovers", dependents=("gone",))
-    assert lost.item_refs == ("gone",)
+    lost = replace(shown, kind="leftovers", dependents=(await _taken_back_stay(scenario),))
     wake = WakeClaim(GROUP, (lost, shown), await scenario.now(), "wake-one-row")
     outcome = await runner(scenario, WakeModel([])).run(wake)
     assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
@@ -403,7 +401,7 @@ async def test_a_belief_that_cites_a_taken_back_stay_does_not_stop_a_reflection(
     assert stay not in prompt
 
 
-async def test_an_old_row_whose_head_may_not_be_shown_is_given_back_alone(scenario):
+async def test_an_old_row_whose_head_may_not_be_shown_closes_alone(scenario):
     await pointers(scenario)
     await _stored_message(scenario, "readable", "Generated message.", at=AT)
     rows = [f"moved-{index:02d}" for index in range(14)]
@@ -416,6 +414,5 @@ async def test_an_old_row_whose_head_may_not_be_shown_is_given_back_alone(scenar
     readable = replace(observation("readable"), dependents=(rows[1],))
     model = WakeModel([])
     wake = WakeClaim(GROUP, (lost, readable), await scenario.now(), "wake-hidden-head")
-    outcome = await runner(scenario, model).run(wake)
-    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+    assert await runner(scenario, model).run(wake) == WakeClosed(unreadable=(lost,))
     assert "Hidden plan." not in model.prompt()

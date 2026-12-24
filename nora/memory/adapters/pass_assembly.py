@@ -28,6 +28,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
 from nora.memory.domain.retrieval import (
+    ACCESS_UNREAD,
     RETRIEVAL_TIMEOUT_SECONDS,
     ReadingRoom,
     RetrievalAnchors,
@@ -158,6 +159,7 @@ class PassAssembler:
         builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[GraphStimulus, ...] = ()
+        unreadable: tuple[GraphStimulus, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
         if isinstance(data, ProactiveInput) and data.intention is not None:
             due, due_ids = builder.due_intention(
@@ -165,8 +167,8 @@ class PassAssembler:
             )
             floor = (*floor, due)
         elif isinstance(data, WakeInput):
-            agenda, due_ids, agenda_stimuli = wake_blocks(
-                data, result, builder, seeds.wake_anchors, seeds.stimulus_heads,
+            agenda, due_ids, agenda_stimuli, unreadable = wake_blocks(
+                data, result, builder, seeds.wake_anchors, seeds.stimulus_heads, seeds.unreadable,
             )
             floor = (*agenda, *floor)
         elif isinstance(data, ReviewInput) and seeds.review_due:
@@ -192,7 +194,9 @@ class PassAssembler:
             not isinstance(data, ProactiveInput) or data.event is not None
             or (data.intention in due_ids
                 and (data.witness is None or data.witness.graph_id in due_ids)), observed,
-            agenda_stimuli, review_due, seeds.review_next, seeds.witness_gone,
+            agenda_stimuli, unreadable, review_due, seeds.review_next, seeds.witness_gone,
+            seeds.unknown_members
+            or (result.status == "unavailable" and result.cause in ACCESS_UNREAD),
         )
 
     async def _read_pass(

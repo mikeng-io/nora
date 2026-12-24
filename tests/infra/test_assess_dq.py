@@ -14,25 +14,19 @@ import sqlalchemy as sa
 
 import nora.app.assess_dq as assess_dq
 from nora.app.assess_dq import (
-    induced_line_no_aggregate,
     rollup_rebuild_divergence,
     run_deterministic_checks,
-    sections_past_age_horizon,
 )
 from nora.app.assess_run import run_nightly
 from nora.domain.assess import DQ_CHECKS
-from nora.domain.models import NormalizedMessage
 from nora.infra.sql.assess import SqlAssessReportStore
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import ROLLUP_BUILD
+from nora.infra.sql.schema import ASSESS_REPORT, ROLLUP_BUILD
 
 pytestmark = pytest.mark.asyncio
 
 _TRUNCATE = (
-    "note_revision", "note", "event_revision", "events",
-    "rollup_outing", "rollup_build", "presence_stays", "messages",
-    "row_history", "assess_report",
+    "rollup_build", "presence_stays", "row_history", "assess_report",
 )
 
 
@@ -52,22 +46,6 @@ async def engine(_db: str) -> AsyncIterator[Any]:
             for table in _TRUNCATE:
                 await conn.execute(sa.text(f'TRUNCATE "{table}" CASCADE'))
         await eng.dispose()
-
-
-async def _message(engine: Any, *, conversation_id: str = "g1", ts: int = 1000) -> int:
-    store = SqlRecordStore(engine)
-    return await store.append(
-        message=NormalizedMessage(
-            "signal", conversation_id, "group", "+1", "Miles", ts, "hi", {},
-        ),
-        person_id="miles",
-    )
-
-
-# -------------------------------------------------------------------- events
-
-
-# --------------------------------------------------------------------- other
 
 
 async def test_rollup_rebuild_divergence_is_not_applicable_with_no_second_build(engine):
@@ -96,18 +74,6 @@ async def test_rollup_rebuild_divergence_ok_when_two_builds_agree(engine):
     assert result.status == "ok"
 
 
-async def test_sections_past_age_horizon_is_not_applicable_before_step_8(engine):
-    async with engine.connect() as conn:
-        result = await sections_past_age_horizon(conn)
-    assert result.status == "not_applicable"
-
-
-async def test_induced_line_no_aggregate_is_not_applicable_before_step_8(engine):
-    async with engine.connect() as conn:
-        result = await induced_line_no_aggregate(conn)
-    assert result.status == "not_applicable"
-
-
 # ------------------------------------------------------- per-check isolation
 
 
@@ -133,14 +99,7 @@ async def test_a_raising_check_errors_without_dropping_the_others(engine, monkey
     assert "RuntimeError" in errored.detail
     assert "boom: citation query exploded" in errored.detail
 
-    # Every check besides the one patched to raise still ran to its own,
-    # real verdict — none of them silently became "error" or "not run".
     assert by_check["rollup_rebuild_divergence"].status == "not_applicable"
-    assert by_check["happened_place_mismatch"].status == "ok"
-    assert by_check["sections_past_age_horizon"].status == "not_applicable"
-    assert by_check["induced_line_no_aggregate"].status == "not_applicable"
-    # empty_lineage_rows has no events on this fixture, so it is clean too.
-    assert by_check["empty_lineage_rows"].status == "ok"
 
 
 async def test_a_raising_check_still_gets_a_recorded_report(engine, monkeypatch):
@@ -148,23 +107,33 @@ async def test_a_raising_check_still_gets_a_recorded_report(engine, monkeypatch)
     still reaches `--record` with the FULL report — the checks that ran
     clean are not lost because one check blew up."""
 
-    async def _raises(conn):
+    async def _raises(conn, **_):
         raise ValueError("rollup connection dropped")
 
-    monkeypatch.setattr(assess_dq, "happened_place_mismatch", _raises)
+    monkeypatch.setattr(assess_dq, "rollup_rebuild_divergence", _raises)
     outcome = await run_nightly(engine, mode="on", record=True)
 
     assert outcome.recorded is True
     by_check = {r.check: r for r in outcome.report.results}
-    assert by_check["happened_place_mismatch"].status == "error"
-    assert "ValueError" in by_check["happened_place_mismatch"].detail
-    assert outcome.report.errored_checks == ("happened_place_mismatch",)
+    assert by_check["rollup_rebuild_divergence"].status == "error"
+    assert "ValueError" in by_check["rollup_rebuild_divergence"].detail
+    assert outcome.report.errored_checks == ("rollup_rebuild_divergence",)
     assert by_check["cross_room_duplicate_events"].status == "ok"
-    assert by_check["empty_lineage_rows"].status == "ok"
 
     recorded = await SqlAssessReportStore(engine).recent(limit=1)
     assert recorded, "the report was not written despite record=True"
     stored = recorded[0]
     stored_by_check = {r.check: r for r in stored.results}
-    assert stored_by_check["happened_place_mismatch"].status == "error"
+    assert stored_by_check["rollup_rebuild_divergence"].status == "error"
     assert stored_by_check["cross_room_duplicate_events"].status == "ok"
+
+
+async def test_an_old_report_is_read_without_the_checks_that_are_gone(engine):
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(ASSESS_REPORT).values(
+            kind="nightly_dq", run_at_ms=1000, results=[
+                {"check": "empty_lineage_rows", "status": "fail", "failing": 2},
+                {"check": "cross_room_duplicate_events", "status": "ok"},
+            ]))
+    (report,) = await SqlAssessReportStore(engine).recent()
+    assert [r.check for r in report.results] == ["cross_room_duplicate_events"]

@@ -11,9 +11,9 @@ const person = { id: "p", name: "P" };
 const who = (p: { id: string }): Person => ({ id: p.id, name: "P" });
 const coordinate = ([longitude, latitude]: LngLat) => ({ latitude, longitude, accuracy_m: null });
 const named = (name: string) => ({ id: name, name, kind: null });
-const stay = (place: string, point: LngLat, from: number, to: number): Schemas["Stay"] => ({ id: `${place}${from}`, person, place: named(place), point: coordinate(point), since: iso(from), until: iso(to) });
+const stay = (place: string, point: LngLat, from: number, to: number): Schemas["Stay"] => ({ id: `${place}${from}`, person, place: named(place), point: coordinate(point), since: iso(from), until: iso(to), previously_seen_at: null });
 const trip = (from: number, to: number, heard: [number, LngLat][] | null): Schemas["Trip"] => ({
-  id: `trip${from}`, person, from_place: named("home"), to_place: null, since: iso(from), until: iso(to), kind: "unknown", line: heard && heard.map(([s, p]) => ({ ...coordinate(p), taken_at: iso(s) })),
+  id: `trip${from}`, person, from_place: named("home"), to_place: null, since: iso(from), until: iso(to), previously_seen_at: null, guesses: null, kind: "unknown", line: heard && heard.map(([s, p]) => ({ ...coordinate(p), taken_at: iso(s) })),
 });
 const QUIET = SILENCE / 1000;
 /** Home for ten minutes, away from then on, heard of `after` seconds on the way in between. They come newest first, as Nora lists them. */
@@ -44,4 +44,15 @@ test("a trip whose line is not told is drawn nowhere", () => {
     const [day] = tracksOf([], [trip(0, 600, none)], who);
     expect([legAt(day!, at(300))?.kind, placeAt(day!, at(300))]).toEqual(["trip", null]);
   }
+});
+
+test("a guessed ride is kept beside the ways of a trip, so nobody is ever put on it", () => {
+  const path = [line[1]!, line[2]!].map(([longitude, latitude]) => ({ latitude, longitude }));
+  const stop = (name: string, i: number) => ({ ...path[i]!, name: { en: name } });
+  const guess = { kind: "rail" as const, since: iso(600), until: iso(600 + 2 * QUIET), rides: [{ line: { en: "Harbour Line" }, colour: "#112233", stops: [stop("Quay", 0), stop("Hill", 1)], path }] };
+  const plain = trip(600, 600 + 2 * QUIET, [[600, line[0]!], [600 + 2 * QUIET, line[2]!]]);
+  const [without, day] = [plain, { ...plain, guesses: [guess] }].map((t) => tracksOf([], [t], who)[0]!);
+  expect(day!.legs[0]!.ways).toEqual(without!.legs[0]!.ways);
+  expect(day!.legs[0]!.guessed).toMatchObject([{ from: at(600), to: at(600 + 2 * QUIET), line: [line[1], line[2]], names: { line: { en: "Harbour Line" }, from: { en: "Quay" }, to: { en: "Hill" } } }]);
+  expect(placeAt(day!, at(600 + QUIET))).toEqual(line[0]);
 });

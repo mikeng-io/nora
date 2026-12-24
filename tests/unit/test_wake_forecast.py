@@ -167,7 +167,14 @@ def _scenario(rng):
             ) for key in (*rules, "default") if rng.random() < .5
         },
     )
-    return pending, history, policy, rng.choice([None, None, rng.choice(pending)[0].graph_id])
+    target = rng.choice([None, None, rng.choice(pending)[0].graph_id])
+    # Some inputs an outage gave back: each rests by itself, so it can join after younger ones.
+    history = replace(history, deferred={
+        (s.kind, s.graph_id, s.occurrence): (NOW - timedelta(seconds=rng.randint(0, 200)),
+                                             rng.randint(1, 4))
+        for s, _ in pending if rng.random() < .3
+    })
+    return pending, history, policy, target
 
 
 def _instants(pending, history, policy):
@@ -179,6 +186,7 @@ def _instants(pending, history, policy):
         rule.quiet_seconds, rule.max_age_seconds, rule.sweep_seconds,
     ) if wait is not None}
     exact = {s.eligible_at + timedelta(seconds=wait) for s, _ in pending for wait in waits}
+    exact |= {history.ready(s, policy) for s, _ in pending}
     if history.latest_settled is not None:
         exact |= {history.latest_settled + timedelta(seconds=wait) for wait in (
             policy.cooldown_seconds,
@@ -201,7 +209,7 @@ def _instants(pending, history, policy):
 def _first_admission(pending, history, policy, target):
     """The specification: decide the whole waiting set at every instant, in order."""
     def decide(at):
-        batch = [(s, n) for s, n in pending if s.eligible_at <= at]
+        batch = [(s, n) for s, n in pending if history.ready(s, policy) <= at]
         eligible = [s for s, _ in batch]
         return decide_wake(
             eligible, history, at, policy, attempts=policy.attempts(batch),
@@ -232,6 +240,16 @@ def test_a_forecast_is_the_first_instant_the_live_decision_admits():
     # The scenarios reach every answer a forecast can give.
     assert seen == {None, "settled", "strong_cue", "batch", "max_age", "clock", "cooldown",
                     "backoff", "source_cooldown", "daily_wake_cap"}
+
+
+def test_an_older_cue_whose_rest_ends_wakes_at_once_beside_a_younger_one():
+    policy = replace(POLICY, cue_quiet_seconds=60)
+    old, young = (GraphStimulus("unit", "strong_cue", name, NOW + timedelta(seconds=at), "messages")
+                  for name, at in (("old", -600), ("young", 0)))
+    given_back = NOW + timedelta(seconds=5)  # with no cooldown, the pause itself is nothing
+    history = WakeHistory(deferred={("strong_cue", "old", ""): (given_back, 1)})
+    assert next_wake(((old, 0), (young, 0)), history, NOW, policy, target=None) == (
+        given_back, "strong_cue")
 
 
 @pytest.mark.parametrize("uncapped", [False, True])

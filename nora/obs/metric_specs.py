@@ -786,6 +786,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
+    _CounterSpec("nora_wake_stimulus_unreadable_total",
+                 "Reflection stimuli closed because the wake's scope may never read them.", ()),
     _CounterSpec("nora_deed_unanswered_parked_total",
                  "Deeds parked alone after three wakes left them unanswered.", ()),
     # Count only tag turns that reached sending with a reaction picker available.
@@ -888,12 +890,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "`[cognition.wake.sources]` that started it, or `default`.",
         ("reason", "mode", "trigger_rule"),
     ),
-    _CounterSpec(
-        "nora_cognition_wake_outcomes_total",
-        "Completed reflection wakes by outcome "
-        "(closed / error / cancelled / timeout / bound / room_busy).",
-        ("outcome",),
-    ),
+    _CounterSpec("nora_cognition_wake_outcomes_total",
+                 "Completed reflection wakes by outcome (closed / error / cancelled / timeout / "
+                 "bound / room_busy / access_unread).", ("outcome",)),
     _CounterSpec(
         "nora_cognition_wake_brakes_total",
         "Reflection wakes deferred by an active brake "
@@ -1081,9 +1080,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec(
         "nora_social_custody_total",
-        "Media items of newly recorded social items, by network and what became "
-        "of their bytes (" + " / ".join(CUSTODY_OUTCOMES) + "). Only stored "
-        "names bytes in custody.",
+        "Media items of recorded social items, at the recording or the one later "
+        "try, by network and what became of their bytes ("
+        + " / ".join(CUSTODY_OUTCOMES) + "). Only stored names bytes in custody.",
         ("network", "outcome"),
     ),
     # A story frame's bytes deleted at their bound (22 §5,

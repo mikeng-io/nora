@@ -15,6 +15,7 @@ import { Glaze } from "../shell/Glaze";
 import { Avatar, Avatars, hue, list, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
+import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
@@ -27,7 +28,7 @@ import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, to
 import { legAt, metres, type Leg, type Track } from "./movement";
 import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName } from "./parts";
 import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
-import { dayWords, legName, spanOf, useWhereNow, whereabouts } from "./words";
+import { dayWords, guessesOf, legName, spanOf, useWhereNow, whereabouts } from "./words";
 
 const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", CalendarDays], ["places", MapPin]];
 const FAILED = { places: "read.places", events: "read.events", day: "read.theDay", dayPart: "read.partOfDay" } as const;
@@ -183,7 +184,7 @@ function Everyone({ week }: { week: Week }) {
       })}
       {!off.includes("places") && week.places === "partly" && <p className="small soft">{t("read.partly")}</p>}
       {/* The newest pictures are of no day gone by. */}
-      {!away && <Strip />}
+      {galleryOpen && !away && <Strip />}
       <Rooms />
       {!away && <NotYet week={week} />}
     </>
@@ -335,6 +336,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
                 <button className="go" onClick={(e) => (show(), toMap(e.currentTarget))}>
                   <div className={l.kind === "trip" ? "soft" : undefined}>{title}</div>
                   <div className="small soft">{detail}</div>
+                  {guessesOf(l, until).map((guess) => <div key={guess} className="small soft">{guess}</div>)}
                 </button>
                 {refers(place ? "place" : "person") && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
                   <MessageCircle className="i" aria-hidden="true" />

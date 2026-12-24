@@ -17,7 +17,7 @@ build-backend = "setuptools.build_meta"
 include = ["nora_hk*"]
 
 [tool.setuptools.package-data]
-nora_hk = ["evals/*.yaml"]
+nora_hk = ["evals/*.yaml", "transit/*.json"]
 
 [tool.uv.sources]
 nora = { workspace = true }
