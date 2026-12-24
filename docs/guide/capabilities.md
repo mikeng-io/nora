@@ -43,7 +43,11 @@ Each is a door into the same Nora.
   in, what they have posted.
 - What was said in the room before.
 - Pictures, voice notes and videos people share, which she can look at or listen
-  to, and the people in them who said yes to being recognised.
+  to, and the people in them whom she may recognise: whoever said yes, or, where the
+  operator includes members, whoever has not said no. In pictures sent in a group
+  chat she names them only where the operator switched that on as well, and never in
+  a group that just anyone can see or write in. While somebody she does not know is in a
+  chat, she tells nobody there whom she recognises.
 
 ## Getting around
 

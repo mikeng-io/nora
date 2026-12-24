@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 
-#: Where an edit changes the words alone and every file stays, whatever its envelope names: what
-#: Signal's own apps do with one, and all that WhatsApp and Instagram let a sender edit.
-FILES_STAY = frozenset({"signal", "whatsapp", "instagram"})
+from nora.domain.media import FILES_STAY
 
 
 def _ids(raw_json: str | None) -> tuple[str, ...] | None:

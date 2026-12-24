@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from nora.app.composition_attachments import room_rules
-from nora.app.composition_recognition import face_references
+from nora.app.composition_recognition import face_references, room_picture_names
 from nora.conversation import LineFileReads
 from nora.memory import MemberPosts
 
@@ -33,7 +33,8 @@ def door_gallery(
                 engine, registration, policy, access, timezone=cfg.cognition.timezone),
             rooms=media.room_authority(**room_rules(
                 shared, policy, screen, viewer, line_files, source="files.media")),
-            writes=writes, finder=media.face_finder(cfg.media.recognition),
+            faces=room_picture_names(cfg, engine, access), writes=writes,
+            finder=media.face_finder(cfg.media.recognition),
             posts=MemberPosts(
                 graph=thread_graph(viewer), viewer_access=viewer, screen=screen,
                 bindings=shared.managed.bindings,

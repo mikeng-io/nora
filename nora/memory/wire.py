@@ -75,6 +75,7 @@ from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
+from nora.memory.adapters.room_picture_names import SqlRoomPictureNames as SqlRoomPictureNames
 from nora.memory.adapters.sighting_limits import names_person as names_person
 from nora.memory.adapters.sightings import SightingErasure as SightingErasure
 from nora.memory.adapters.sightings import SqlSightings

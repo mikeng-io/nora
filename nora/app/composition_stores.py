@@ -10,7 +10,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
 from nora.app.composition_notifications import forget_devices
-from nora.app.composition_recognition import recognition_erasers
+from nora.app.composition_recognition import names_in_rooms, recognition_erasers
 from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
@@ -395,7 +395,7 @@ async def managed_identity(
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
-            services=_people_wire.file_services(persons, policy)
+            services=names_in_rooms(cfg, _people_wire.file_services(persons, policy))
         )
     import aiohttp
 
@@ -438,7 +438,8 @@ async def managed_identity(
             "managed identity: Keto read listener unreachable — refusing to "
             "run half-wired"
         )
-    return ManagedIdentityWiring(services=services, session=session, ory=ory)
+    return ManagedIdentityWiring(
+        services=names_in_rooms(cfg, services), session=session, ory=ory)
 
 
 def circle_observations(cfg: Any) -> Any:

@@ -116,6 +116,7 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.ingest is not None
     assert deps.engagement is not None
     assert deps.dispatcher is not None
+    assert deps.access.tells_faces.__module__ == "nora.agent.face_names", "else no chat is told"
 
 
 async def test_profile_portal_is_wired_with_its_scope_reader(cfg):

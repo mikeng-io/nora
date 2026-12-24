@@ -141,6 +141,11 @@ class FaceNaming:
         were taken from its posts: a post that lost one is to be compared again."""
         return (await self._against(unit))[2]
 
+    async def known_and_whole(self, unit: str) -> tuple[str, bool]:
+        """`known`, and whether nobody whose face is held there had to be left out unread."""
+        _, people, known = await self._against(unit)
+        return known, all(person.standing != "unreadable" for person in people.values())
+
     async def _against(
         self, unit: str, *posters: str,
     ) -> tuple[list[tuple[FaceReference, PersonStanding]], Mapping[str, PersonStanding], str]:
@@ -152,6 +157,9 @@ class FaceNaming:
             unit, {*posters, *(stored.person_id for stored in held)})
         against = [(stored, person) for stored in held
                    if (person := people[stored.person_id]).standing == "nameable"]
+        if not against and any(people[stored.person_id].standing == "unreadable"
+                               for stored in held):
+            raise RuntimeError("nobody whose face is held can be read")
         return against, people, _standing_for(against, ended)
 
     async def _in_unit(self, unit: str, graph_id: str, item: HeldItem, seen: Seen) -> bool:

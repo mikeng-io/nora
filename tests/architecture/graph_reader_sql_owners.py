@@ -167,6 +167,8 @@ WRITE_SQL_OWNERS = {
     # in code, with withdrawn rows named so that they take none. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_vectors", name)
       for name in ("_finished_rows", "_input", "_unembedded")),
+    # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
+    ("nora.app.recognition_check", "_chats"),
     # The operator's exposure repair: the ids, links and scopes it decides from, and the links it
     # rewrites. Only counts are printed; nothing reaches a model.
     *(("nora.memory.adapters.exposure_repair", name)
@@ -365,6 +367,15 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.attachment_notices", "tell_small_copies"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._shown"),
 } | {
+    # Those of group rooms: which wait for a look, and whom she recognised in one that its
+    # reader is already shown. A name is told beside its message, never as a row of its own.
+    ("nora.infra.sql.room_pictures", "named_in_rooms"),
+    ("nora.media.adapters.room_pictures", "SqlRoomPictures.waiting"),
+    ("nora.memory.adapters.room_picture_names", "SqlRoomPictureNames._read"),
+    # Which of a read's own sightings and pictures it may tell of: it only keeps rows back.
+    ("nora.memory.adapters.room_sightings", "RoomSightings.untold"),
+    ("nora.memory.adapters.room_sightings", "RoomSightings.looks"),
+} | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face._effect"),
@@ -372,7 +383,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.others"),
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.tell"),
     ("nora.memory.adapters.sightings", "_shows"),
-    ("nora.memory.adapters.sightings", "_with_post"),
+    ("nora.memory.adapters.sightings", "_with_pictures"),
+    ("nora.memory.adapters.sightings", "_pictures"),
+    ("nora.memory.adapters.sightings", "tell_names_lost"),
     ("nora.memory.adapters.sightings", "SightingErasure.erase_resting"),
     ("nora.memory.adapters.sightings", "SightingErasure.rested_on"),
     ("nora.memory.adapters.sightings", "SightingErasure.taken_back"),

@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from nora.app.composition_recognition import ways_in
+from nora.app.recognition_check import check, render
 from nora.config import Config
 from nora.infra.sql.engine import create_sql_engine
 from nora.people import OPERATOR, SqlRecognitionChoice, answered
@@ -45,6 +48,24 @@ def add_persons_subcommand(
     )
     yes.add_argument("person_id", help="their id in identity.toml")
     yes.set_defaults(func=recognise)
+    persons_sub.add_parser(
+        "recognition-check", parents=[parent],
+        help="counts only, changes nothing: the rooms that hold an unregistered account, and the "
+             "members that including them would cover",
+    ).set_defaults(func=recognition_check)
+
+
+async def recognition_check(args: argparse.Namespace) -> int:
+    """`nora persons recognition-check`, READ ONLY."""
+    from nora.app.cli import _config
+    from nora.app.composition_readers import graph_read_dependencies
+
+    cfg = _config(args)
+    async with AsyncExitStack() as stack:
+        _policy, _persons, engine, access = await graph_read_dependencies(stack, cfg)
+        found = await check(engine, access, ways_in(cfg))
+    print("\n".join(render(found)))
+    return 0 if found.people is not None else 1
 
 
 async def turn_on_for(cfg: Config, url: str, persons: Persons, person_id: str) -> str:

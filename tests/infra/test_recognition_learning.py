@@ -191,6 +191,22 @@ async def test_linking_someone_who_is_off_to_an_id_already_learned_forgets_both(
     assert await world.sighted("both") == ["ada"]
 
 
+async def test_a_unit_that_fails_does_not_keep_the_next_one_from_erasing(world: World) -> None:
+    await world.learned("ada", units=(FRIENDS, FAMILY))
+    first, last = await world.items.units()
+    world.access = type(world.access)(
+        file_persons=world.persons, file_policy=policy_of({FRIENDS: ("bea",), FAMILY: ("bea",)}))
+
+    class _FirstFails(_NoLearning):
+        async def forget(self, unit: str) -> None:
+            if unit == first:
+                raise ConnectionError
+            await world.learning().forget(unit)
+
+    await _loop(world, _FirstFails()).tick()
+    assert (await world.held(first), await world.held(last)) == ({"ada": 14}, {})
+
+
 async def _forgotten(world: World, item_id: str) -> None:
     await wire.memory_intake(world.engine).forget(
         unit=FRIENDS, author="ada", targets=(await world.graph_id(item_id),),

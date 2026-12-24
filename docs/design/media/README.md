@@ -26,7 +26,7 @@ adds no memory, store or loop of its own: it is one item source of the
 | **custody** | holding the bytes under a content hash, in the room they arrived in, and promising only what it holds | [custody](custody.md) |
 | **reading** | one model pass that says what a held item shows, stored once and shared by every room | [comprehension](comprehension.md) |
 | **read lane** | reading long media in windows, with honest coverage, timeouts and cancellation | [reading](reading.md) |
-| **recognition** | naming the people and things a picture shows, learned from pictures Nora already holds | [recognition](recognition.md) |
+| **recognition** | naming the people and things a picture shows, learned from pictures Nora already holds | [recognition](recognition.md), and [who it may recognise](consent.md) |
 | **presentation** | putting a reading to the model and to people without retelling it as an inventory | [presentation](presentation.md) |
 | **generation** | making an image or a video, and the references it may use | [generation](generation.md) |
 

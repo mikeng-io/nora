@@ -71,6 +71,9 @@ LABELS = frozenset({
 #: `MediaBlob.role` for the still picture a shared item arrived with. The only
 #: role there is; an absent role is an ordinary attachment somebody sent.
 COVER_ROLE = "cover"
+#: Where an edit changes the words alone and every file stays, whatever its envelope names: what
+#: Signal's own apps do with one, and all that WhatsApp and Instagram let a sender edit.
+FILES_STAY = frozenset({"signal", "whatsapp", "instagram"})
 
 
 @dataclass(frozen=True)

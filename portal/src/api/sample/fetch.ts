@@ -64,10 +64,10 @@ function unproven(strong = false): Response {
 const CODE = "246810";
 type S = components["schemas"];
 type Managed = S["management_operations.add_proof"] | S["management_operations.approve_link"] | S["management_operations.end_session"] | S["management_operations.link"] | S["management_operations.link_code"] | S["management_operations.refuse_link"]
-  | S["management_operations.remove_proof"] | S["management_operations.unlink"] | S["management_operations.turn_off_recognition"] | S["management_operations.turn_on_recognition"] | S["management_operations.turn_off_social_reading"] | S["management_operations.turn_on_social_reading"];
+  | S["management_operations.remove_proof"] | S["management_operations.unlink"] | S["management_operations.turn_off_recognition"] | S["management_operations.turn_on_recognition"] | S["management_operations.acknowledge_recognition"] | S["management_operations.turn_off_social_reading"] | S["management_operations.turn_on_social_reading"];
 
 function manage(op: Managed): Response {
-  if (!["end_session", "turn_off_recognition", "turn_off_social_reading"].includes(op.kind) && !sampleState.signedInAgain) return unproven();
+  if (!["end_session", "turn_off_recognition", "acknowledge_recognition", "turn_off_social_reading"].includes(op.kind) && !sampleState.signedInAgain) return unproven();
   const ended = (more: Partial<S["ManagementOperationItem"]> = {}) => {
     const outcome = more.reason ? "rejected" as const : "complete" as const;
     announce("you");
@@ -76,6 +76,9 @@ function manage(op: Managed): Response {
   switch (op.kind) {
     case "turn_on_recognition": case "turn_off_recognition":
       sampleState.recognition = { state: op.kind === "turn_on_recognition" ? "on" : "off", since: new Date().toISOString() };
+      return ended();
+    case "acknowledge_recognition":
+      sampleState.recognition = { ...sampleState.recognition, told: true };
       return ended();
     case "turn_on_social_reading": case "turn_off_social_reading":
       sampleState.socialReading = op.kind === "turn_on_social_reading";

@@ -223,7 +223,8 @@ async def _transcript_read__window(c):
     c.origin = room_key(c.room.platform, c.bound_conversation_id)
     record_requirement(DisclosureRequirement(c.origin, (message_lineage(c.origin),)))
     if c.media_join is not None:
-        c.rows = list(await c.media_join.enrich(c.rows, path="transcript_read"))
+        c.rows = list(await c.media_join.enrich(
+            c.rows, path="transcript_read", chat=(c.room.platform, c.bound_conversation_id)))
         remember_tool_words(*(row.body for row in c.rows))
     c.this_events: tuple[SourceEvent, ...] | None = None
     c.this_events_more = 0

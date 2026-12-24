@@ -34,6 +34,7 @@ EXCEPTIONS: dict[str, str] = {
     "subject management/add_notified_device": "the browser that asks: its device gets its id here",
     "subject management/turn_off_recognition": "it is always about the caller",
     "subject management/turn_on_recognition": "it is always about the caller",
+    "subject management/acknowledge_recognition": "it is always about the caller",
     "subject management/turn_off_social_reading": "it is always about the caller",
     "subject management/turn_on_social_reading": "it is always about the caller",
     "subject music/pause": "it is about the unit's one list, which `unit` names",

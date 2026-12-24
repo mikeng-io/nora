@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from datetime import UTC, datetime
+from typing import Any
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
 from nora.domain.external_files import render_file_links
@@ -11,6 +12,7 @@ from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import PORTAL, RoomFacts, room_key
 from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_summary
 from nora.domain.prompt import escape, evidence_time, one_line
+from nora.domain.sightings import said_beside
 from nora.memory.app.act_scope import (
     graph_handles,
     mark_pass_do_not_share,
@@ -24,7 +26,7 @@ from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow, edge_cause
-from nora.memory.domain.sightings import SIGHTING_PART
+from nora.memory.domain.sightings import NOT_TOLD, SIGHTING_PART
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
 
@@ -74,6 +76,12 @@ def render_graph_content(value: object, now: datetime | None = None) -> str:
     return "" if value is None else str(value)
 
 
+def _said_beside(data: Mapping[str, Any]) -> str:
+    faces = data.get("faces")  # Of a post also what a look found.
+    return said_beside(data.get("sighted") or (), looked=faces not in ("unavailable", "waiting"),
+                       waits=faces == "waiting", told=faces != NOT_TOLD)
+
+
 def _item(row: RetrievedRow, now: datetime) -> str:
     data = row.content if isinstance(row.content, Mapping) else {}
     if row.source == "messages":
@@ -87,7 +95,7 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         title = f" “{data['title']}”" if data.get("title") else ""
         kind = data.get("media_type") or "Media"
         fetch = f"Use media_fetch with {data['handle']}" if data.get("handle") else ""
-        return _sentences([f"{kind}{title}", str(description), fetch])
+        return _sentences([f"{kind}{title}", str(description), _said_beside(data), fetch])
     if row.source == "social_item":
         kind = str(data.get("kind") or "post").replace("_", " ")
         parts = [f"Social {kind}", str(data.get("caption") or "")]
@@ -102,11 +110,7 @@ def _item(row: RetrievedRow, now: datetime) -> str:
                     parts.append(" — ".join(str(word) for word in words if word))
         elif media:
             parts.append(str(media))
-        if sighted := data.get("sighted"):
-            parts.append(f"Nora recognised {' and '.join(sighted)} in this picture")
-        if data.get("faces") == "unavailable":
-            parts.append("Nora could not check all of it for people she knows")
-        return _sentences(parts)
+        return _sentences([*parts, _said_beside(data)])
     if row.source == "fetched_pages":
         return f"Page read at {data.get('url') or 'an unknown address'}"
     if row.source in ("nora_pass_output", "nora_act", "nora_act_outcome"):

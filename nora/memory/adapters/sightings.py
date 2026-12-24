@@ -10,13 +10,20 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.changes import media_changed, media_lost
+from nora.domain.changes import ChangeKind, media_changed, media_lost
 from nora.domain.sightings import TakenBack
-from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, FORGET_REQUEST
+from nora.infra.sql.attachment_notices import tell_files
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    DISPUTE,
+    EDGE,
+    FORGET_REQUEST,
+    MEDIA_ITEM,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
+from nora.infra.sql.gallery_notices import tell_media, text_array
 from nora.infra.sql.graph_revocations import lock_claim_unit
-from nora.infra.sql.schema import SOCIAL_ITEM
+from nora.infra.sql.schema import MESSAGES, SOCIAL_ITEM
 from nora.memory.adapters.sighting_limits import named_by
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionWriteRefusedError
@@ -32,27 +39,38 @@ _C = CLAIM.c
 _STANDING = ("live", "awaiting_weighing")
 
 
+_EDGE = EDGE.alias("sighting_cites")
+
+
 def _of_item(*which: sa.ColumnElement[bool]) -> sa.ColumnElement[bool]:
-    """Whether the claim cites one of the unit's social items that `which` selects."""
-    edge, item = EDGE.alias("sighting_cites"), SOCIAL_ITEM
-    return sa.exists(sa.select(1).select_from(edge.join(item, sa.and_(
-        item.c.unit == edge.c.unit, item.c.graph_id == edge.c.dst_id,
-    ))).where(
-        edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites", *which,
+    """Whether the claim cites an item, by an edge that `which` selects."""
+    return sa.exists(sa.select(1).select_from(_EDGE).where(
+        _EDGE.c.unit == _C.unit, _EDGE.c.src_id == _C.id, _EDGE.c.type == "cites", *which,
     ).correlate(CLAIM))
 
 
+def _pictures() -> sa.ColumnElement[Any]:
+    """The pictures of the item an edge cites: a post's, or the one of a room that it is."""
+    post, sent = SOCIAL_ITEM.alias("cited_post").c, MEDIA_ITEM.alias("cited_picture").c
+    return sa.func.coalesce(
+        sa.select(sa.func.string_to_array(post.media_ref, ",")).where(
+            post.unit == _EDGE.c.unit, post.graph_id == _EDGE.c.dst_id,
+        ).correlate(_EDGE).scalar_subquery(),
+        sa.select(array([sent.sha256])).where(
+            sent.unit == _EDGE.c.unit, sent.graph_id == _EDGE.c.dst_id,
+        ).correlate(_EDGE).scalar_subquery(),
+    )
+
+
 def _shows(picture: str) -> sa.ColumnElement[bool]:
-    return sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture
+    return _pictures().op("@>")(text_array((picture,)))
 
 
-def _with_post(*columns: Any) -> sa.Select[Any]:
-    """`columns` of claims, and the pictures of each social item that a claim cites."""
-    edge = EDGE.alias("sighting_cites")
-    return sa.select(*columns, SOCIAL_ITEM.c.media_ref).select_from(CLAIM.join(edge, sa.and_(
-        edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites",
-    )).join(SOCIAL_ITEM, sa.and_(
-        SOCIAL_ITEM.c.unit == edge.c.unit, SOCIAL_ITEM.c.graph_id == edge.c.dst_id)))
+def _with_pictures(*columns: Any) -> sa.Select[Any]:
+    """`columns` of claims, and the `pictures` of each item that a claim cites."""
+    return sa.select(*columns, _pictures().label("pictures")).select_from(
+        CLAIM.join(_EDGE, sa.and_(
+            _EDGE.c.unit == _C.unit, _EDGE.c.src_id == _C.id, _EDGE.c.type == "cites")))
 
 
 async def hold_nameable(
@@ -77,7 +95,7 @@ async def hold_nameable(
     )
     if await conn.scalar(sa.select(sa.exists().where(
         _C.unit == unit, _C.part == SIGHTING_PART, _C.identities.overlap(list(ids)),
-        _of_item(SOCIAL_ITEM.c.graph_id == item), sa.or_(_C.state.in_(_STANDING), said_no),
+        _of_item(_EDGE.c.dst_id == item), sa.or_(_C.state.in_(_STANDING), said_no),
     ))):
         raise AdmissionWriteRefusedError(Refusal("already_sighted", "citations", item))
     # The `about` edge every claim carries needs the person's own pointer entity.
@@ -90,6 +108,9 @@ async def tell_names_lost(conn: AsyncConnection, *which: sa.ColumnElement[bool])
     """Say so before a write that ends the live sightings that `which` selects."""
     await tell_media(conn, media_lost, named_by(
         SOCIAL_ITEM.c.unit, SOCIAL_ITEM.c.graph_id, *which))
+    await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id.in_(
+        sa.select(MEDIA_ITEM.c.message_id).where(
+            named_by(MEDIA_ITEM.c.unit, MEDIA_ITEM.c.graph_id, *which))))
 
 
 class SightingErasure:
@@ -109,7 +130,7 @@ class SightingErasure:
         stays on that one."""
         await self._hide(conn, person_ids, sa.or_(
             _C.trace == nearest_key(picture), _of_item(_shows(picture))),
-            but=_of_item(holds_any(text_array(said))))
+            but=_of_item(_pictures().op("&&")(text_array(said))))
 
     async def erase_resting(
         self, conn: AsyncConnection, person_ids: tuple[str, ...], unit: str, reference: str,
@@ -122,10 +143,10 @@ class SightingErasure:
     ) -> frozenset[tuple[str, str, frozenset[str]]]:
         """Of each sighting of them in a post that shows `picture`, standing or hidden since: the
         unit, the picture of its nearest reference, and the post's pictures."""
-        rows = await conn.execute(_with_post(_C.unit, _C.trace).where(
+        rows = await conn.execute(_with_pictures(_C.unit, _C.trace).where(
             _C.part == SIGHTING_PART, _C.identities.overlap(list(person_ids)),
             _C.state.in_((*_STANDING, "hidden")), _shows(picture)))
-        return frozenset((row.unit, nearest_picture(row.trace), frozenset(row.media_ref.split(",")))
+        return frozenset((row.unit, nearest_picture(row.trace), frozenset(row.pictures))
                          for row in rows)
 
     async def taken_back(
@@ -134,15 +155,15 @@ class SightingErasure:
         """Every sighting that one of them disputed or forgot, whomever it is about."""
         d, f, ids = DISPUTE.c, FORGET_REQUEST.c, list(person_ids)
         rows = (await conn.execute(sa.union_all(
-            _with_post(d.author, _C.identities, d.asserted_at).join(DISPUTE, sa.and_(
+            _with_pictures(d.author, _C.identities, d.asserted_at).join(DISPUTE, sa.and_(
                 d.unit == _C.unit, d.claim_id == _C.id,
             )).where(_C.part == SIGHTING_PART, d.author.in_(ids)),
-            _with_post(f.author, _C.identities, f.asserted_at).join(FORGET_REQUEST, sa.and_(
+            _with_pictures(f.author, _C.identities, f.asserted_at).join(FORGET_REQUEST, sa.and_(
                 f.unit == _C.unit, f.targets.contains(array([_C.id])),
             )).where(_C.part == SIGHTING_PART, f.author.in_(ids)),
         ))).all()
         return tuple(TakenBack(
-            row.author, tuple(row.identities), tuple((row.media_ref or "").split(",")),
+            row.author, tuple(row.identities), tuple(row.pictures or ()),
             row.asserted_at) for row in rows)
 
     @staticmethod

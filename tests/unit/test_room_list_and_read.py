@@ -137,7 +137,7 @@ async def store():
 
 def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
            conversation_id="SIGNAL-FRIENDS-ID", platform="signal",
-           conversation_type="group", metrics=None, profile_reader=None):
+           conversation_type="group", metrics=None, profile_reader=None, media_join=None):
     if reader is ...:
         reader = PresenceReader(
             policy=policy, adapters=adapters or _adapters(),
@@ -159,7 +159,7 @@ def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
         deliverer=SinkSender(), metrics=metrics or Metrics(),
         room=room, rooms=reader,
         clock=lambda: NOW,
-        profile_reader=profile_reader,
+        profile_reader=profile_reader, media_join=media_join,
     )
     return {t.tool_name: t for t in tools}
 
@@ -615,6 +615,21 @@ async def test_transcript_read_clamps_the_limit(policy, persons, store):
 
 
 # ---- registration (ADR 0015, 0008) ------------------------------------------
+
+
+async def test_a_room_read_from_another_chat_is_told_to_that_chat(policy, persons, store):
+    """Who may hear a name from a face is asked of whoever reads the words now."""
+    asked = []
+
+    class _Join:
+        async def enrich(self, rows, *, path, chat):
+            asked.append((path, chat))
+            return tuple(rows)
+
+    read = _tools(policy, persons, store, media_join=_Join())
+    for room in ({}, {"room": "room:266e75f4ff16"}):
+        await _call(read["transcript_read"], **room)
+    assert asked == [("transcript_read", ("signal", "SIGNAL-FRIENDS-ID"))] * 2
 
 
 @pytest.mark.parametrize("name", ["room_list", "transcript_read"])

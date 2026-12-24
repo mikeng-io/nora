@@ -18,20 +18,24 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.changes import media_changed, references_changed
 from nora.domain.sightings import TakenBack
 from nora.infra.sql.changes import publish
+from nora.infra.sql.cognitive_graph_schema import MEDIA_ITEM
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.recognition_lock import lock_people
+from nora.infra.sql.room_pictures import named_in_rooms
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_recognition import FACE_REFERENCE, FACE_REFUSAL
 from nora.media.domain.face_references import (
     ChoiceOnConnection,
     FaceReference,
     IdentityIds,
+    Included,
     LearnedFace,
     MemberUnits,
     ReferencesUnavailableError,
+    RoomsNaming,
     SightingsOnConnection,
 )
-from nora.media.domain.recognition import PersonStanding
+from nora.media.domain.recognition import PersonStanding, Standing
 
 log = logging.getLogger("nora.media.face_references")
 
@@ -90,12 +94,15 @@ class Removed:
 
 class SqlFaceReferences:
     """Media's store of references. A person is matched or learned in a unit only while they
-    are its member, said yes, and both can be read."""
+    are its member, said yes or are `included` and never said no, and all of it can be read."""
 
     def __init__(
         self, engine: AsyncEngine, *, choices: ChoiceOnConnection, identity_ids: IdentityIds,
         member_units: MemberUnits, sightings: SightingsOnConnection,
+        included: Included | None = None, rooms: RoomsNaming | None = None,
     ) -> None:
+        self._included = included
+        self._rooms = rooms
         self._engine = engine
         self._choices = choices
         self._identity_ids = identity_ids
@@ -129,7 +136,13 @@ class SqlFaceReferences:
         # A leave, an off and a link take this lock too, so what they changed is seen here.
         return (await self._identity_ids(ids[0]) == ids
                 and unit in await self._member_units(ids[0])
-                and ids in await self._choices.agreed(conn, (ids,)))
+                and ids in await self._choices.agreed(
+                    conn, (ids,), included=await self._included_in(unit, (ids,))))
+
+    async def _included_in(
+        self, unit: str, people: Collection[tuple[str, ...]],
+    ) -> Collection[tuple[str, ...]]:
+        return () if self._included is None else await self._included(people, unit)
 
     async def replace_on(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
@@ -176,20 +189,43 @@ class SqlFaceReferences:
                 found[person_id] = PersonStanding((person_id,), "unreadable")
                 continue
             found[person_id] = PersonStanding(ids, "nameable")
+        # Asked before a connection is held, because access opens its own.
+        included, unknown = await self._included_or_unknown(
+            unit, {p.ids for p in found.values() if p.standing == "nameable"})
+        everyone = {person.ids for person in found.values()}
         try:
             async with self._engine.connect() as conn:
-                agreed = await self._choices.agreed(
-                    conn, {person.ids for person in found.values()})
-                refused = await self._refused_by(conn, {person.ids for person in found.values()})
+                agreed = await self._choices.agreed(conn, everyone, included=included)
+                may_have = agreed if not unknown else await self._choices.agreed(
+                    conn, everyone, included=unknown)
+                refused = await self._refused_by(conn, everyone)
         except Exception as exc:
             raise ReferencesUnavailableError("the choice or refusals cannot be read") from exc
-        return {
-            person_id: replace(
-                person, refused=refused[person.ids], standing="off"
-                if person.standing == "nameable" and person.ids not in agreed
-                else person.standing)
-            for person_id, person in found.items()
-        }
+
+        def _standing(person: PersonStanding) -> Standing:
+            if person.standing != "nameable" or person.ids in agreed:
+                return person.standing
+            return "unreadable" if person.ids in may_have else "off"
+
+        return {person_id: replace(person, refused=refused[person.ids], standing=_standing(person))
+                for person_id, person in found.items()}
+
+    async def _included_or_unknown(
+        self, unit: str, people: Collection[tuple[str, ...]],
+    ) -> tuple[Collection[tuple[str, ...]], Collection[tuple[str, ...]]]:
+        """Who of `people` is included, and who cannot be read, which is no reason to erase them."""
+        try:
+            return await self._included_in(unit, people), ()
+        except Exception as exc:  # noqa: BLE001 - its text may name a person
+            log.warning("recognition: who is included was not read: %s", type(exc).__name__)
+        included: set[tuple[str, ...]] = set()
+        unknown = set()
+        for ids in people:
+            try:
+                included.update(await self._included_in(unit, (ids,)))
+            except Exception:  # noqa: BLE001 - said once above
+                unknown.add(ids)
+        return included, unknown
 
     async def held(self, unit: str) -> tuple[FaceReference, ...]:
         """Every reference the unit holds, whoever may be matched now."""
@@ -256,16 +292,25 @@ class SqlFaceReferences:
         shown = (await conn.execute(
             sa.select(i.media_ref, i.person).where(i.unit == unit, i.graph_id == item))).first()
         if shown is None:
-            return None
-        pictures = (shown.media_ref or "").split(",")
+            sent = (await conn.execute(named_in_rooms(
+                MEDIA_ITEM.c.unit == unit, MEDIA_ITEM.c.graph_id == item))).first()
+            if sent is None or not await self._named_in(sent.platform, sent.conversation_id):
+                return None
+            pictures, poster = [sent.sha256], None
+        else:
+            pictures, poster = (shown.media_ref or "").split(","), shown.person
         # What was only claimed reaches no further here than when the faces were compared.
-        near = shown.person in ids or reference in pictures
+        near = poster in ids or reference in pictures
         rests = await conn.scalar(sa.select(sa.exists().where(
             _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference,
             sa.or_(_R.learned, sa.literal(near)))))
         refused = await self._refused_on(conn, ids)
         # They were not compared with what they had refused, so any of it here was refused since.
         return ids if rests and refused.isdisjoint(seen_in or pictures) else None
+
+    async def _named_in(self, platform: str, conversation_id: str) -> bool:
+        room = (platform, conversation_id)
+        return self._rooms is not None and room in await self._rooms([room])
 
     async def confirm(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], face: LearnedFace,

@@ -137,6 +137,9 @@ a room's members.
 - **Only the room's own member list counts.** A server's or a unit's says nothing of one room.
 - **A room open to *anyone*** shows its people only to somebody on its own list: that anyone may
   look opens what is shared there, not who is there.
+- **A face is the one exception.** In one unit everybody knows each other, so a chat of it may be
+  told the name of a member whom Nora recognises in a picture though they are not in that chat, where
+  [everybody in it is registered](../media/consent.md#who-hears-a-name).
 - **Losing the room is losing its people**, at the next read, and open pages are told that
   access changed.
 - **A new name or look** is told to whoever sees the person, and a room's new name to whoever may

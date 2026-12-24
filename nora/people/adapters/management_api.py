@@ -69,12 +69,21 @@ _ALL = {"list": "identities"}
 
 
 class RecognitionItem(BaseModel):
-    """The holder's own answer to being recognised in pictures: on (yes), off (no), or
-    unanswered, which counts as no and is when to ask them. `not_started`: this deployment
-    recognises nobody, so there is nothing to ask. `since` is when they said yes or no."""
+    """The holder's own answer to being recognised in pictures, and `since` when they gave it."""
 
-    state: Literal["off", "on", "unanswered", "not_started"]
+    state: Literal["off", "on", "included", "unanswered", "not_started"] = Field(
+        description="`on` is their yes, `off` their no. `unanswered` counts as no and is when to "
+        "ask them. `included`: they have not answered, and members are recognised here until they "
+        "say no. `not_started`: nobody is recognised here, so there is nothing to ask.")
     since: datetime | None
+    told: bool = Field(default=True, description="False while they are named without having "
+                       "answered to all of it, as `included` or in `group_pictures`, and have not "
+                       "closed the notice that says so: show it, then `acknowledge_recognition`.")
+    everywhere: bool = Field(default=True, description="False while they are `included` in some "
+                             "of their groups alone: in the others only their own yes counts.")
+    group_pictures: bool = Field(default=False, description="Whether people are also named in "
+                                 "pictures that somebody sends in a group room here, unless just "
+                                 "anyone may see or speak in that room.")
 
 
 class LookItem(BaseModel):
@@ -195,7 +204,9 @@ def _project_identity(
     look: Look | None,
 ) -> IdentityItem:
     """The holder's own record, which always says their choices."""
-    shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
+    shown = None if own is None else RecognitionItem(
+        state=own.state, since=own.since, told=own.told, everywhere=own.everywhere,
+        group_pictures=own.group_pictures)
     social = None if social_read is None else SocialReadingItem(
         state="on" if social_read else "off")
     return IdentityItem.model_validate({

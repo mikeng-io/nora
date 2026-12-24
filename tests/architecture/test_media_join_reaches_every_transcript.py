@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from nora.domain.media_join import NAMED_PATHS
+
 ROOT = Path(__file__).resolve().parents[2]
 
 #: The record-store reads that MAKE a module a transcript builder. Any module
@@ -338,6 +340,20 @@ def test_every_transcript_builder_awaits_the_shared_join(rel: str) -> None:
         f"reach the model are the ones the store returned, not the ones the "
         f"join rendered"
     )
+
+
+def test_whoever_may_be_told_a_name_says_in_which_chat() -> None:
+    """Without its chat a transcript names nobody, which nobody would notice."""
+    silent = [
+        f"{path.relative_to(ROOT)}:{node.lineno}"
+        for path in sorted((ROOT / "nora").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "enrich"
+        and (given := {keyword.arg: keyword.value for keyword in node.keywords})
+        and getattr(given.get("path"), "value", None) in NAMED_PATHS and "chat" not in given
+    ]
+    assert not silent
 
 
 def test_the_builder_set_is_not_hand_maintained() -> None:

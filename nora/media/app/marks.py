@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from nora.domain.api import Page, Read
+from nora.domain.api import Page, Read, encode_cursor
 from nora.domain.faces import FaceResult
 from nora.media.app.face_look import measured
 from nora.media.app.gallery import (
@@ -48,9 +48,17 @@ class UnitReferences(Protocol):
     ) -> Mapping[str, PersonStanding]: ...
 
 
+class SentPicture(Protocol):
+    @property
+    def people(self) -> tuple[Named, ...]: ...
+
+    @property
+    def faces_seen(self) -> bool: ...
+
+
 class SentPictures(Protocol):
-    async def may_see(self, viewer: str, ref: str) -> bool | None:
-        """Whether the viewer may see the room's picture `ref` names; None when it names none."""
+    async def opened(self, viewer: str, ref: str) -> SentPicture | None:
+        """The room's picture `ref` names; None when the viewer may not see it, or it names none."""
         ...
 
 
@@ -110,9 +118,13 @@ class MarkReads:
 
         async def _work() -> tuple[Page[ShownMark], bool]:
             if viewer is not None and key is None and self._rooms is not None and (
-                    await self._rooms.may_see(viewer, ref)):
-                # She does not look for faces there, which never says that nobody is in it.
-                return Page(items=(), order=_MARKS_ORDER, complete=False), False
+                    sent := await self._rooms.opened(viewer, ref)) is not None:
+                # No face is looked for again, so nobody has a place, and without a look of her
+                # own it never says that nobody is in it.
+                return Page(items=tuple(
+                    ShownMark(encode_cursor({"v": 1, "r": ref, "n": n}), "recognised", one, None)
+                    for n, one in enumerate(sent.people)), order=_MARKS_ORDER,
+                    complete=sent.faces_seen), sent.faces_seen
             asked = await self._store.medium(key) if key is not None else None
             if viewer is None or key is None or asked is None:
                 raise NotVisible

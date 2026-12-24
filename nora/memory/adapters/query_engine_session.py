@@ -51,6 +51,7 @@ from nora.memory.adapters.query_engine_search import (
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, read_cause, unit_permits
+from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
@@ -109,6 +110,7 @@ class SqlGraphRead:
         self._closed = False
         self._room_key_ready: bool | None = None
         self._social: dict[str, bool] = {}
+        self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
 
     def reuse_retrieval_work(self) -> None:
@@ -632,6 +634,7 @@ class SqlGraphRead:
         versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> _Admitted:
         blocked_social = await self._load_social_preferences(versions)
+        blocked_social |= await self.room_sightings.untold(versions)
         admitted: _Admitted = {}
         for key, route in routes.items():
             version = versions.get(key)
@@ -690,8 +693,7 @@ class SqlGraphRead:
         return rows
 
     async def _load_social_preferences(
-        self,
-        versions: Mapping[str, tuple[Mapping[str, Any], bool]],
+        self, versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> set[str]:
         if self._audience is None:
             return set()

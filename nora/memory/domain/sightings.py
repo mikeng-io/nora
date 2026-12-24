@@ -24,6 +24,8 @@ from nora.memory.domain.admission_proposals import (
 
 SIGHTING_PART = "sighting"
 RECOGNITION: Final = "recognition"
+#: Beside an item, in place of who is in it: whoever hears this read may not be told.
+NOT_TOLD: Final = "not_told"
 #: What a sighting's provenance names in place of a trace: the reference it came nearest to.
 _NEAREST = "face_reference:"
 

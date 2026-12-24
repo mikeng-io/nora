@@ -344,7 +344,8 @@ class FirePath:
         transcript = await self._access.name_transcript(
             transcript, platform=occasion.platform, scope=scope)
         if self._media_join is not None:
-            transcript = await self._media_join.enrich(transcript, path="fire")
+            transcript = await self._media_join.enrich(
+                transcript, path="fire", chat=(occasion.platform, occasion.conversation_id))
 
         presence, members, shared = await asyncio.gather(
             self._read_presence(occasion),

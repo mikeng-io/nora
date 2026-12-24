@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ScanFace, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
+import type { Schemas } from "../api/client";
 import { submit } from "../api/submit";
 import { t } from "../i18n";
 import { useProving, withProof } from "../shell/proof";
@@ -19,7 +20,7 @@ export function useRecognition() {
       return to === "on" ? withProof(say) : say();
     });
     // Nora said it is done, so that stands even when she cannot be read right after.
-    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString() } });
+    if (done) client.setQueryData(q.recognition.queryKey, { outcome: "ok", when: new Date().toISOString(), payload: { state: to, since: new Date().toISOString(), told: true, everywhere: true, group_pictures: client.getQueryData(q.recognition.queryKey)?.payload?.group_pictures ?? false } });
     // With a no her names of them go everywhere, so nothing that was read with them stays.
     if (done) for (const key of ["pictures", "references"]) void client[to === "off" ? "resetQueries" : "invalidateQueries"]({ queryKey: [key] });
     await client.invalidateQueries({ queryKey: q.recognition.queryKey });
@@ -29,10 +30,10 @@ export function useRecognition() {
 }
 
 /** What a yes and a no mean, and both answers, neither of them put first. */
-export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean; onAnswer: (to: "on" | "off") => void }) {
+export function FaceAnswers({ by, busy, chats, onAnswer }: { by: string; busy: boolean; /** Whether she names people in group chats too. */ chats: boolean | undefined; onAnswer: (to: "on" | "off") => void }) {
   return (
     <>
-      <p>{t("faces.would")}</p>
+      <p>{t("faces.would")}{chats && <> {t("faces.chats")}</>}</p>
       <p>{t("faces.without")}</p>
       <p className="small soft">{t("faces.measures")} <Link to="/privacy">{t("faces.more")}</Link></p>
       <div className="yesno">
@@ -44,21 +45,21 @@ export function FaceAnswers({ by, busy, onAnswer }: { by: string; busy: boolean;
 }
 
 /** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, under an open window, and beside anything else that waits for an answer or says what happened. */
-const TAKEN = ".begins, .world, .faceq, .undone, .drafts, .renewed, .leave, .forgets, dialog[open], [role=dialog]";
+const TAKEN = ".world, .faceq, .undone, .drafts, .renewed, .leave, .forgets, dialog[open], [role=dialog]";
 
-/** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. */
-function useRoom() {
+/** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. What somebody is to be `told` comes on an empty page too: on a first day there may be no other. */
+function useRoom(told: boolean) {
   const [room, setRoom] = useState(false);
   useEffect(() => {
     const main = document.querySelector("main")!;
     // A page may keep a side that is not shown, which takes nothing.
     const seen = (what: string) => [...main.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
-    const look = () => setRoom((was) => !seen(TAKEN) && (was || !seen(".tacked")));
+    const look = () => setRoom((was) => !seen(TAKEN) && (told || !seen(".begins")) && (was || !seen(".tacked")));
     const watch = new MutationObserver(look);
     watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden", "open"] });
     look();
     return () => watch.disconnect();
-  }, []);
+  }, [told]);
   return room;
 }
 
@@ -72,9 +73,28 @@ export function facesLed(person: string) {
   put.set({ stay, closed: true });
 }
 
-/** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent. */
+/** What is said once to whoever is recognised without having been asked, or in more pictures than they said yes to, and the way out beside it. */
+function FaceTold({ own, busy, onOff, onYes, onClose }: { own: Schemas["RecognitionItem"]; busy: boolean; onOff: () => void; onYes: () => void; onClose: () => void }) {
+  const partly = own.everywhere === false;
+  return (
+    <>
+      <p>{own.state === "on" ? t("faces.chatsNew") : <>{t("faces.includedHow")}{own.group_pictures && <> {t("faces.chats")}</>}</>}</p>
+      <p>{t("faces.includedOff")}</p>
+      {partly && <p>{t("faces.partly")}</p>}
+      <p className="small soft"><Link to="/privacy">{t("faces.more")}</Link></p>
+      <div className="yesno">
+        <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onOff}>{t("you.recognition.offConfirm")}</button>
+        {partly && <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onYes}>{t("faces.yesThere")}</button>}
+        <button className="b" aria-describedby="faces-title" disabled={busy} onClick={onClose}>{t("faces.understood")}</button>
+      </div>
+    </>
+  );
+}
+
+/** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent.
+ * Where they are recognised without being asked, or in more than they were asked of, it tells them so instead, until they closed it once on any device. */
 export function FacesAsked() {
-  const { person } = session.use(), { data, isError } = useQuery(q.recognition);
+  const { person } = session.use(), { data, isError } = useQuery(q.recognition), client = useQueryClient();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { turn, busy, failure } = useRecognition(), here = put.use();
   /** What they said, told on the page where they said it. */
@@ -87,6 +107,11 @@ export function FacesAsked() {
     setSaid(null);
     requestAnimationFrame(() => settle(document.querySelector<HTMLElement>("main :is(a, button)")));
   };
+  /** Unless Nora took note that they were told, they are told again when they next sign in. */
+  const understood = () => {
+    close();
+    void submit("/v1/management/operations", person, { kind: "acknowledge_recognition" }).catch(() => undefined).then(() => client.invalidateQueries({ queryKey: q.recognition.queryKey }));
+  };
   const answer = async (to: "on" | "off") => {
     if (!(await turn(to))) return;
     setSaid(to);
@@ -94,11 +119,12 @@ export function FacesAsked() {
   };
   if (said) return <Card title={t(said === "on" ? "faces.saidYes" : "faces.saidNo")} close={close} label={t("faces.done")}><p role="status">{t(said === "on" ? "faces.afterYes" : "faces.afterNo")}</p></Card>;
   const open = here?.stay === stay ? !here.closed : !facesAsked.of(stay);
+  const own = data?.payload, told = own?.state === "included" || own?.state === "on";
   // A failed answer is told here, also when she cannot be read right after.
-  return data?.payload?.state === "unanswered" && (!isError || failure) && open ? (
-    <Put stay={stay}>
-      <Card title={t("faces.title")} close={close} label={t("faces.close")}>
-        <FaceAnswers by="faces-title" busy={busy} onAnswer={(to) => void answer(to)} />
+  return (own?.state === "unanswered" || (told && own.told === false)) && (!isError || failure) && open ? (
+    <Put stay={stay} told={told}>
+      <Card title={t(told ? "faces.included" : "faces.title")} close={told ? understood : close} label={t(told ? "faces.done" : "faces.close")}>
+        {told ? <FaceTold own={own} busy={busy} onOff={() => void answer("off")} onYes={() => void answer("on")} onClose={understood} /> : <FaceAnswers by="faces-title" busy={busy} chats={own?.group_pictures} onAnswer={(to) => void answer(to)} />}
         {failure}
       </Card>
     </Put>
@@ -106,8 +132,8 @@ export function FacesAsked() {
 }
 
 /** Shows it where there is room, and keeps that it was shown. */
-function Put({ stay, children }: { stay: string; children: ReactNode }) {
-  const room = useRoom();
+function Put({ stay, told, children }: { stay: string; told: boolean; children: ReactNode }) {
+  const room = useRoom(told);
   useEffect(() => {
     if (!room) return;
     facesAsked.keep(stay);
