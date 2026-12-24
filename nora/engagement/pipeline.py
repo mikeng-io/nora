@@ -23,6 +23,7 @@ from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
 from nora.agent.toolkit.results import send_message_text
 from nora.domain import audience as audience_names
@@ -409,9 +410,13 @@ class EngagementPipeline:
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter, disposition=disposition)
             else:
+                permit = ReplyAccess.of_sender(self._access, request.message, self._metrics)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
-                                     disposition=disposition,
+                                     disposition=disposition, permit=permit,
                                      steps=step_watch.begin(adapter, self._spawn))
+                if disposition is not None and permit.waits:
+                    # However the turn ended, it is owed again: nothing of it left.
+                    disposition["value"] = ACCESS_UNAVAILABLE
 
     async def _run_room_command(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -433,7 +438,7 @@ class EngagementPipeline:
     async def _run_turn(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None, *,
-        steps: tuple[Any, ...] = (),
+        permit: ReplyAccess, steps: tuple[Any, ...] = (),
     ) -> None:
         msg = request.message
         started = time.perf_counter()
@@ -481,7 +486,7 @@ class EngagementPipeline:
             location_trusted = convo.location if convo is not None else False
             handle = deliver.build(
                 store=self._audit, adapter=adapter or self._adapter_for(msg.platform),
-                target=msg.target(),
+                target=msg.target(), send_permitted=permit.allowed,
                 doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
                 # Use this platform's resolved primary ID to identify Nora on outbound records.
                 nora_sender_id=identity.primary,
@@ -721,9 +726,8 @@ class EngagementPipeline:
                 act_scope=act_scope, tag_id=request.tag_id,
             )
             # Settle the indicator on every exit, including timeouts and guard vetoes.
-            indicate.resolve(
-                indicator=indicator, delivered=delivered, spawn=self._spawn,
-            )
+            indicate.resolve(indicator=indicator, delivered=delivered, spawn=self._spawn,
+                             marked=not permit.refused)
             total = time.perf_counter() - started
             if trace is not None and self._tag_trace_store is not None:
                 source = msg.platform + ":" + msg.conversation_id

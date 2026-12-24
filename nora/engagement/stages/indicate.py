@@ -98,7 +98,7 @@ async def _place(indicator: Indicator) -> None:
         indicator.placed.set()
 
 
-async def _resolve(indicator: Indicator, *, delivered: bool) -> None:
+async def _resolve(indicator: Indicator, *, delivered: bool, marked: bool) -> None:
     async with indicator.reaction_lock:
         if indicator.authored_reaction:
             if not indicator.reaction_confirmed:
@@ -109,6 +109,8 @@ async def _resolve(indicator: Indicator, *, delivered: bool) -> None:
         # Retract first because implicit replacement is unverified and two simultaneous indicators
         # would contradict each other.
         await _react(indicator, ACK, phase="clear", remove=True)
+        if not marked:
+            return
         await _react(
             indicator, DONE if delivered else GAVE_UP,
             phase="done" if delivered else "gave_up",
@@ -144,13 +146,15 @@ def resolve(
     indicator: Indicator | None,
     delivered: bool,
     spawn: Callable[[Coroutine[Any, Any, None]], Any],
+    marked: bool = True,
 ) -> None:
     """Resolve once on delivery or cleanup so both paths can safely replace the pending reaction.
-    First call wins: a delivery a later fault cannot undo keeps its success mark."""
+    First call wins: a delivery a later fault cannot undo keeps its success mark. Not `marked`:
+    the progress mark is taken back and none replaces it, for a sender who may not be answered."""
     if indicator is None or indicator.settled.is_set():
         return
     # Spawn before latching because a failed spawn must leave cleanup free to retry.
-    spawn(_resolve(indicator, delivered=delivered))
+    spawn(_resolve(indicator, delivered=delivered, marked=marked))
     indicator.settled.set()
 
 

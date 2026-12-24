@@ -11,7 +11,6 @@ from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
 from nora.domain.lineage import PORTAL
-from nora.domain.managed import AUTHORITY_BLOCKED, CheckResult, Verdict
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
     BlobStore,
@@ -70,11 +69,6 @@ IngestOutcome = Literal[
 ]
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
-
-
-def _must_wait(verdict: CheckResult) -> bool:
-    """Wait only for an answer that will come; a blocked person is refused, so no room waits."""
-    return verdict.verdict is Verdict.UNAVAILABLE and verdict.detail != AUTHORITY_BLOCKED
 
 
 def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
@@ -193,7 +187,7 @@ class IngestPipeline:
             platform=message.platform, conversation_id=message.conversation_id,
             person_id=person.person_id if person else None,
         )
-        return _must_wait(verdict)
+        return verdict.must_wait
 
     async def _run(self, *, message: NormalizedMessage, tx_hook: Any = None,
                    durable: bool = False, waited: bool = False) -> IngestResult:
@@ -332,7 +326,7 @@ class IngestPipeline:
             else None
         )
         if verdict is not None and not verdict.allowed:
-            unavailable = _must_wait(verdict)
+            unavailable = verdict.must_wait
             m.inc("nora_denied_senders_total", platform=message.platform)
             log.warning(
                 "tagged by a sender who is not allowed in this conversation "
@@ -373,7 +367,7 @@ class IngestPipeline:
                     engage=False,
                     reason=(
                         "sender_unavailable"
-                        if _must_wait(verdict)
+                        if verdict.must_wait
                         else "sender_not_allowed"
                     ),
                 )

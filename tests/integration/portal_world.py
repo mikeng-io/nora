@@ -17,7 +17,7 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
-from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.bridge_obligations import enqueue_portal_turn, turn_payload
 from nora.app.bridge_queue import WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.config import Config
@@ -25,6 +25,7 @@ from nora.doctrine.loader import DoctrineStore
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
+from nora.domain.ports import EngageDecision
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -255,6 +256,23 @@ async def owe_on(record: SqlRecordStore, bridge: SqlBridgeStore, text: str, *, p
     await record.append(
         message=line, person_id=person, delivery_status=DeliveryStatus.SENT, tx_hook=turn)
     async with bridge._engine.connect() as conn:
+        return (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
+
+
+async def owe_on_signal(world: World, text: str, *, at_ms: int) -> int:
+    """A tag in the group and its turn, as the bridge's ingest leaves them; the turn row's id."""
+    message = NormalizedMessage("signal", GROUP, "group", PERSON, None, at_ms, text, {},
+                                message_id=uuid.uuid4().hex, admitted_unit=UNIT)
+
+    async def turn(conn: Any, row_id: int) -> None:
+        await world.bridge.enqueue_work(
+            conn, event_id=None, kind="turn", ordinal=1, platform="signal", account_key="generated",
+            conversation_id=GROUP, payload=turn_payload(
+                tag_id=uuid.uuid4().hex[:12], message=message, row_id=row_id, occasion="tag",
+                decision=EngageDecision(engage=True, reason="tag")))
+
+    await world.record_store().append(message=message, person_id=PERSON, tx_hook=turn)
+    async with world.engine.connect() as conn:
         return (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
 
 

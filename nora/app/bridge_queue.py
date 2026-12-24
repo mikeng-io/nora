@@ -18,6 +18,7 @@ import sqlalchemy as sa
 from opentelemetry.trace import Link
 
 from nora.access import IdentityAccess
+from nora.app import turn_access
 from nora.app.bridge_obligations import enqueue_downstream
 from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import (
@@ -36,9 +37,7 @@ from nora.app.bridge_reader import (
 from nora.app.bridge_reader import (
     StreamReader as StreamReader,
 )
-from nora.app.bridge_reader import (
-    set_aside_counts,
-)
+from nora.app.bridge_reader import set_aside_counts
 from nora.app.bridge_reader import (
     stream_name as stream_name,
 )
@@ -68,10 +67,6 @@ SILENT_OUTCOMES = frozenset({
 # Typed failures that consume retry attempts. `sender_unavailable` is handled
 # separately via uncounted repark so an access outage never drops a message.
 FAILURE_OUTCOMES = frozenset({"audit_refused", "extraction_refused"})
-
-
-def _waited_for_access(work: BridgeWork) -> bool:
-    return (work.result or {}).get("waiting_for") == "sender_unavailable"
 
 
 class _LeaseLostError(Exception):
@@ -585,7 +580,7 @@ class WorkRunner:
                 message = message_from_dict(envelope.message)
                 hook = self._make_ingest_hook(work, envelope)
                 result = await self._ingest.run(
-                    message=message, tx_hook=hook, durable=True, waited=_waited_for_access(work))
+                    message=message, tx_hook=hook, durable=True, waited=turn_access.waited(work))
                 if result.outcome == "sender_unavailable":
                     await self._repark(work, seconds=None, waiting_for=result.outcome)
                     return
@@ -934,6 +929,8 @@ class WorkRunner:
             occasion=payload.get("occasion", "tag"),
             message_row_id=payload.get("message_row_id"),
         )
+        if not await turn_access.may_run(self, work, request.message):
+            return
         adapter = self._adapters.get(work.platform)
         bound = (adapter.bind_owner(owner)
                  if adapter is not None and hasattr(adapter, "bind_owner")
@@ -959,6 +956,8 @@ class WorkRunner:
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
             admission_sink=sink, queue_link=queue_link, slot_key=slot_key)
+        if disposition == turn_access.ACCESS_UNAVAILABLE:
+            return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
         if disposition == "vetoed" and hold is not None and hold.lost and not hold.spoke:
             # Refused for the lost hold alone and nothing was heard, so the reply is still owed.
