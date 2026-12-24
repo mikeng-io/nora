@@ -26,4 +26,4 @@ export function useFewNames() {
 }
 
 /** How old what Nora says of it is, and how much was said since. */
-export const aged = ({ asserted_at, items_since }: Pick<ThreadItem, "asserted_at" | "items_since">) => [asserted_at && age(asserted_at), !!items_since && tn("thread.newSince", items_since)].filter(Boolean).join(t("join.list"));
+export const aged = ({ asserted_at, items_since }: Pick<ThreadItem, "asserted_at" | "items_since">) => [asserted_at && t("thread.asOf", { age: age(asserted_at) }), !!items_since && tn("thread.newSince", items_since)].filter(Boolean).join(t("join.list"));

@@ -18,7 +18,7 @@ from nora.agent.egress import LeakGuard
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
 from nora.engagement.slots import ConversationSlots
-from nora.memory import PassContext, Proposal, Refusal, Unavailable
+from nora.memory import PassContext, Proposal, Refusal, Revise, Unavailable
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -46,9 +46,36 @@ def written_lines(path: Path) -> list[dict[str, str]]:
 
 
 def note_written(path: Path, row: dict[str, str]) -> None:
-    """Each as it is written."""
+    """Each before it is written, so that a run cut short in between leaves nothing unknown."""
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as out:
         out.write(json.dumps(row) + "\n")
+
+
+class Written:
+    """What of a plan stands written now, by the id each situation had in it."""
+
+    def __init__(self, path: Path, rows: Iterable[dict[str, str]]) -> None:
+        self._path = path
+        self._last = {row["was"]: row for row in rows}
+
+    @classmethod
+    async def read(cls, engine: AsyncEngine, path: Path) -> Written:
+        rows = written_lines(path)
+        # A change that was noted and then refused or cut short is in no table.
+        stored = await memory.wire.SqlOpenSituations(engine).stored({row["id"] for row in rows})
+        return cls(path, [row for row in rows if row["id"] in stored])
+
+    def stands(self, was: str) -> bool:
+        return was in self._last and "back" not in self._last[was]
+
+    def current(self, was: str) -> str:
+        """The id of the version that the plan's last change of it left."""
+        return self._last[was]["id"] if was in self._last else was
+
+    def note(self, unit: str, was: str, change: Revise, *, back: bool) -> None:
+        id_ = change.replacement.id
+        note_written(self._path, {"unit": unit, "id": id_, "was": was,
+                                  **({"back": "yes"} if back else {})})
 
 
 async def write_change(

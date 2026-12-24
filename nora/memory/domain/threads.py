@@ -86,14 +86,25 @@ def is_anchor(
 
 def is_listed(
     row: GraphRow, behind: Iterable[GraphRow], above: Iterable[GraphRow],
-    resting: Mapping[str, Iterable[GraphRow]], now: datetime,
+    resting: Mapping[str, Iterable[GraphRow]], parts: Mapping[str, Iterable[GraphRow]],
+    now: datetime,
 ) -> bool:
     """Whether an open anchor stands in the list by itself: an intention that rests on a matter is
     its next step, and a matter that hangs under another that goes on is a part of it."""
     if is_open_intention(row):
         return not any(is_open_matter(matter, (row,), now) for matter in behind)
-    return not any(is_open_matter(matter, held := resting.get(matter.graph_id, ()), now)
-                   and not is_past(matter, held, now, row) for matter in above)
+    return not matters_over(row, above, resting, parts, now)
+
+
+def matters_over(
+    row: GraphRow, matters: Iterable[GraphRow], resting: Mapping[str, Iterable[GraphRow]],
+    parts: Mapping[str, Iterable[GraphRow]], now: datetime,
+) -> tuple[GraphRow, ...]:
+    """The matters that go on among those a step rests on or a part hangs under. A word of any
+    of its `parts` keeps one going."""
+    return tuple(matter for matter in matters
+                 if is_open_matter(matter, held := (row, *resting.get(matter.graph_id, ())), now)
+                 and not is_past(matter, held, now, row, *parts.get(matter.graph_id, ())))
 
 
 def is_part(row: GraphRow, now: datetime) -> bool:

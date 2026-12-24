@@ -13,7 +13,7 @@ import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
 import { aimed, instant, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
-import { titleOf } from "./Events";
+import { eventTime, titleOf } from "./Events";
 import { here, lengthAt } from "./here";
 import { EventIcon, PlaceIcon } from "./parts";
 import { placesOf } from "../threads/event";
@@ -192,6 +192,7 @@ function StaysThere({ track }: { track: Track }) {
 
 /** "20:00" today, "Wed 19:30" on another day and "5 Jan 19:30" on one far off, or the day alone while no time is known. */
 function flagTime(c: Coming): string {
+  if (c.day < 0) return eventTime(c);
   const day = !c.day ? "" : Math.abs(c.day) < 7 ? weekdayOf(startOf(c.day)) : dayLabel(startOf(c.day));
   return [day, c.event.from ? hourMinute(beginsAt(c)) : ""].filter(Boolean).join(" ") || t("circle.today");
 }

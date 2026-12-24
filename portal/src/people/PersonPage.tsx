@@ -23,6 +23,7 @@ import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
 import { first, NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
+import { Arches } from "../shell/icons";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
 import { Statistics } from "./Statistics";
@@ -52,6 +53,7 @@ export function PersonPage({ id }: { id: string }) {
       {threads.all && !threads.partly && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
       <ThreadLinks threads={theirs} />
       {threads.partly && <p className="small soft">{t("read.partly")}</p>}
+      {theirs.length > 0 && <Link className="b sm show-all" to="/graph" search={{ who: id }} viewTransition><Arches />{t("graph.inGraph")}</Link>}
     </section>
   );
   return (

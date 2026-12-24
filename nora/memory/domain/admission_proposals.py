@@ -194,6 +194,8 @@ class CreateClaim(ProposalFields):
     sort: str | None = None
     #: The part of the day `valid_from` begins, while no hour is known.
     part_of_day: str | None = None
+    #: When it was told, where the operator only dates it. Any other writer tells it now.
+    told_at: datetime | None = None
     apart: bool = False
 
 

@@ -32,6 +32,9 @@ import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 import { threadTime } from "./when";
 
+/** How long a list that was read waits for what stands above it, in ms. */
+const DRAFTS_WAIT = 700;
+
 export function ThreadsPage({ unit: chosen, who }: { unit?: string; who?: string }) {
   const { units, unit, again, answered, complete, error } = useGroup(chosen);
   // Words that wait stand above the list, so neither is shown before both have been read once: whichever came late would move the other.
@@ -40,7 +43,10 @@ export function ThreadsPage({ unit: chosen, who }: { unit?: string; who?: string
   // What the small maps of the rows are drawn from, beside the list and not once it shows that it is needed.
   useQuery(q.mapPlaces);
   const came = useRef(false);
-  came.current ||= !drafts.isLoading && (unit ? !list.isLoading : answered || !!error);
+  const listed = unit ? !list.isLoading : answered || !!error, [enough, setEnough] = useState(false);
+  // A list that is there does not wait long for the drafts; they may come late and move it once.
+  useEffect(() => { if (!listed) return; const timer = setTimeout(() => setEnough(true), DRAFTS_WAIT); return () => clearTimeout(timer); }, [listed]);
+  came.current ||= listed && (!drafts.isLoading || enough);
   return (
     <div className="in wide">
       <div className="top">
@@ -215,8 +221,9 @@ function ThreadRow({ thread: th, now, rooms, first, last }: { thread: ThreadItem
             {!th.room && !(says || matters || step?.at) && <span>{names(th.people)}</span>}
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
+            <time dateTime={th.changed_at}>{lately(th.changed_at, now)}</time>
+            {!!th.items_since && <span className="since" title={tn("thread.newSince", th.items_since)}>{tn("threads.fresh", th.items_since)}</span>}
           </span>
-          <span className="moved"><time dateTime={th.changed_at}>{lately(th.changed_at, now)}</time>{!!th.items_since && <span className="since">{tn("thread.newSince", th.items_since)}</span>}</span>
         </Link>
         {places.length > 0 ? (
           <Link className="thumb" to="/circle" search={onMap} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>

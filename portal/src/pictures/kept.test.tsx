@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root;
 const SLOW = { timeout: 10_000 };
@@ -44,11 +45,11 @@ async function look(words: string) {
 test.each([["api", false], ["sample", true]] as const)("over %s data the gallery can be come upon: %s", async (data, there) => {
   const { jump, client, go } = await open(data);
   await go("/circle");
-  await vi.waitFor(() => act(async () => expect([client.isFetching(), heads(".panel").length > 1, heads(".panel").includes("Pictures")]).toEqual([0, true, there])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([client.isFetching(), heads(".panel").length > 1, heads(".panel").includes("Pictures")]).toEqual([0, true, there])), SLOW);
   await act(async () => jump.set(true));
   await look("pictures");
-  await vi.waitFor(() => act(async () => expect([found().length > 0, found().includes("Pictures")]).toEqual([true, there])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([found().length > 0, found().includes("Pictures")]).toEqual([true, there])), SLOW);
   await act(async () => jump.set(false));
   await go("/pictures");
-  await vi.waitFor(() => act(async () => expect([box.querySelector("main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([there ? "Pictures" : "There is no page here", 1])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([box.querySelector("main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([there ? "Pictures" : "There is no page here", 1])), SLOW);
 }, 60_000);

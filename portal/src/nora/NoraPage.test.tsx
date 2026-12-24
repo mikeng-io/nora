@@ -11,6 +11,7 @@ import { routes } from "../api/sample/fetch";
 import { askAgain, present } from "../shell/session";
 import { stirred } from "../thread/mood";
 import { NoraPage } from "./NoraPage";
+import { onceDone } from "../testWait";
 
 vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
 const health = vi.hoisted(() => ({ of: undefined as unknown }));
@@ -136,7 +137,7 @@ test("what she can do and her skills fail each for itself, and can be asked for 
   expect([said(".note.bad"), said(".hung button"), said(".knotted p")]).toEqual([["What she can do can't be read right now.Try again"], [], ["When ferry-times."]]);
   const tools = can([{ id: "math_run" }]), before = skills.length;
   await act(async () => box.querySelector<HTMLButtonElement>(".note.bad button")!.click());
-  await vi.waitFor(() => act(async () => expect([said(".note.bad"), said(".hung b")]).toEqual([[], ["Works things out"]])));
+  await vi.waitFor(() => onceDone(() => expect([said(".note.bad"), said(".hung b")]).toEqual([[], ["Works things out"]])));
   expect([tools.length, skills.length - before]).toEqual([1, 0]);
 });
 
@@ -173,7 +174,7 @@ test("what she learns while the page is open comes to it by itself", async () =>
   expect(said(".knotted p")).toEqual([]);
   knows({ a: [skill("ferry-times")], written: [] });
   await act(async () => void vi.advanceTimersByTime(5 * 60_000));
-  await vi.waitFor(() => act(async () => expect(said(".knotted p")).toEqual(["When ferry-times."])));
+  await vi.waitFor(() => onceDone(() => expect(said(".knotted p")).toEqual(["When ferry-times."])));
 });
 
 test("the thread is drawn anew in the very picture in which the page grows, so that it never leaves its knots", async () => {

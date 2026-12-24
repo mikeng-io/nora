@@ -122,6 +122,8 @@ class ShownClaim:
     summary: str | None
     attribute: str | None
     value: str | None
+    #: The matter in the same list that it is a part of.
+    under: str | None = None
 
 
 class SubjectClaimReads:
@@ -244,6 +246,7 @@ class SubjectClaimReads:
             summary=summary,
             attribute=claim.get("attribute") if value else None,
             value=value,
+            under=claim.get("under"),
         )
 
     async def list_claims(
@@ -261,10 +264,13 @@ class SubjectClaimReads:
                 timeout=self._read_timeout,
             )
             eligible = [claim for claim in raw_claims if claim.get("part") in _SHOWN_PARTS]
-            eligible.sort(key=lambda row: str(row["id"]))
-            eligible.sort(key=lambda row: to_utc(row["asserted_at"]), reverse=True)
+            eligible.sort(key=lambda row: (row.get("under") is not None, str(row["id"])))
+            eligible.sort(key=lambda row: to_utc(row.get("last_said") or row["asserted_at"]),
+                          reverse=True)
             complete = len(eligible) <= MAX_PAGE_LIMIT
             selected = eligible[:MAX_PAGE_LIMIT]
+            selected.sort(key=lambda row: str(row["id"]))
+            selected.sort(key=lambda row: to_utc(row["asserted_at"]), reverse=True)
             source_authors = {
                 entry["person_id"]
                 for claim in selected

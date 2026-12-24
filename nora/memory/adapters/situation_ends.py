@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -10,7 +10,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.domain.admission_proposals import CreateClaim, Link, Revise, Scope
@@ -76,6 +76,12 @@ class SqlOpenSituations:
              frozenset(row.identities)),
         ) for row in rows)
 
+    async def stored(self, ids: Collection[str]) -> frozenset[str]:
+        """Which of these changes were written, whatever became of them."""
+        r = REGISTRY.c
+        async with self._engine.connect() as conn:
+            return frozenset(await conn.scalars(sa.select(r.id).where(r.id.in_(ids))))
+
     async def dated(
         self, unit: str, claim_id: str, valid_to: datetime | None,
     ) -> tuple[Revise, tuple[str, ...]] | None:
@@ -126,8 +132,9 @@ class SqlOpenSituations:
                 reasoning=link.reasoning, confidence=link.confidence,
             ) for link in links if link.type != "cites"),
             part=DATED_PART, content=row["content"], title=row["title"], summary=row["summary"],
-            sort=row["sort"], **{"valid_from": row["valid_from"], "valid_to": row["valid_to"],
-                                 "part_of_day": row["part_of_day"], **when},
+            sort=row["sort"], told_at=row["occurred_at"] or row["asserted_at"],
+            **{"valid_from": row["valid_from"], "valid_to": row["valid_to"],
+               "part_of_day": row["part_of_day"], **when},
         )
         return (Revise(base=claim_id, replacement=replacement),
                 (claim_id, *dict.fromkeys(link.dst_id for link in links)))

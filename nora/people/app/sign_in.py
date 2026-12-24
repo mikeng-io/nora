@@ -48,10 +48,12 @@ class CodeSignIn:
         account_sessions: AccountSessions,
         platforms: Collection[str],
         well: Callable[[], Awaitable[Collection[str]]],
+        well_for_seconds: float = 3.0,
         max_in_flight: int = 32,
         requests: SignInCodes | None = None,
     ) -> None:
-        """`platforms` are those this installation has, `well` the ones that work right now."""
+        """`platforms` are those this installation has, `well` the ones that work right now, asked
+        again after `well_for_seconds`: anybody may ask, and that must not load the database."""
         if not (codes.managed and (requests is None or requests.managed)):
             raise ValueError("sign-in with a code requires managed identity")
         if max_in_flight < 1:
@@ -61,7 +63,9 @@ class CodeSignIn:
         self._opener = opener
         self._account_sessions = account_sessions
         self.platforms = tuple(name for name in _PLATFORM_METHODS if name in platforms)
-        self._well = well
+        self._well, self._well_for = well, well_for_seconds
+        self._well_known: tuple[float, tuple[str, ...]] | None = None
+        self._well_asked = asyncio.Lock()
         self._max_in_flight = max_in_flight
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
@@ -69,6 +73,14 @@ class CodeSignIn:
 
     async def sendable(self) -> tuple[str, ...]:
         """The platforms a code can go out on now; none while that cannot be read."""
+        async with self._well_asked:
+            now = asyncio.get_running_loop().time()
+            if self._well_known is None or now >= self._well_known[0]:
+                found = await self._ask_what_works()
+                self._well_known = (now + self._well_for, found)
+            return self._well_known[1]
+
+    async def _ask_what_works(self) -> tuple[str, ...]:
         try:
             well = await self._well()
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row

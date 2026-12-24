@@ -234,6 +234,14 @@ test("a plan says its day in its row, and then nothing says that nothing is plan
   expect(await row({ date: day(3), part_of_day: "evening" })).toEqual([`${name(day(3))}, in the evening`, false]);
   expect(await row({ date: day(3) })).toEqual([name(day(3)), false]);
   expect(await row({ date: day(2), until: new Date(calendar.instant(day(5)) - 1).toISOString() })).toEqual([`${name(day(2))} to ${name(day(4))}`, false]);
+  // What ends at midnight ends with the day before.
+  const at = (date: string, time: string) => new Date(calendar.instant(date, time)).toISOString();
+  expect(await row({ since: at(day(3), "20:00"), until: at(day(4), "00:00") })).toEqual([`${name(day(3))}, 20:00 to 00:00`, false]);
+  expect(await row({ date: day(2), until: at(day(5), "00:00") })).toEqual([`${name(day(2))} to ${name(day(4))}`, false]);
+  expect(await row({ date: day(-4), until: at(day(3), "00:00") })).toEqual([`Until ${name(day(2))}`, false]);
+  // What began days ago is not told as one to come; how long it goes on is.
+  const last = new Date(calendar.instant(day(3)) - 1).toISOString();
+  for (const begun of [{ date: day(-4) }, { since: new Date(calendar.instant(day(-4), "18:11")).toISOString() }]) expect(await row({ ...begun, until: last })).toEqual([`Until ${name(day(2))}`, false]);
   expect((await row({ date: day(-1) }))[1]).toBe(true);
   expect((await row(null))[1]).toBe(true);
   await show(() => null);

@@ -4,6 +4,7 @@ import { acted, api, read, SignedOut, type Schemas } from "../api/client";
 import type { Done } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
+import { useOnlyHere } from "../shell/onlyHere";
 import { withProof } from "../shell/proof";
 import { askAgain } from "../shell/session";
 import { useActHere } from "../you/keyboard";
@@ -48,6 +49,8 @@ export function LinkAgain({ out }: { out: boolean }) {
     return () => { on = false; clearTimeout(next); };
   }, [asked, client]);
 
+  // The key to the code is held by this page alone, so nothing may load it anew meanwhile.
+  useOnlyHere(!!asked && open(seen.state));
   const begin = () => act(async (person) => {
     const id = crypto.randomUUID(), { own, key } = await makeKey(), done = await withProof(() => ask(id, key, person));
     if (done.outcome === "complete") { setSeen({ state: "asked" }); setAsked({ id, own }); }

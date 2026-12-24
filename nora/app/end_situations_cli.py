@@ -14,18 +14,9 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy.ext.asyncio import AsyncEngine
-
 import nora.memory as memory
 from nora.app.operator_asking import add_steps, asking, new_files, tell
-from nora.app.operator_plan import (
-    beside,
-    note_written,
-    spread,
-    write_change,
-    write_private,
-    written_lines,
-)
+from nora.app.operator_plan import Written, beside, spread, write_change, write_private
 from nora.app.revise_cli import more_than_none
 from nora.config import Config
 from nora.infra.sql.engine import create_sql_engine
@@ -80,21 +71,24 @@ async def find(cfg: Config, url: str, plan: Path, *, per_minute: float, limit: i
 async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
     """Write each end of the plan as a revision of its situation, or with `back` one that has no
     end again. A situation that changed since it was looked at is left as it is."""
-    applied = beside(plan, "applied.json")
-    done = {row["was"] for row in written_lines(applied)}
-    todo: list[tuple[str, str, datetime | None]] = [
-        (row["unit"], row["id"], None) for row in written_lines(applied)
-    ] if back else [
-        (row["unit"], row["id"], datetime.fromisoformat(row["valid_to"]))
-        for row in _planned(plan) if row["id"] not in done]
     counts: Counter[str] = Counter()
     engine = create_sql_engine(url)
+    situations = memory.wire.SqlOpenSituations(engine)
     try:
-        for unit, claim_id, valid_to in todo:
-            new, outcome = await _date(engine, policy, unit, claim_id, valid_to)
+        written = await Written.read(engine, beside(plan, "applied.json"))
+        for row in _planned(plan):
+            unit, was = row["unit"], row["id"]
+            if written.stands(was) is not back:
+                continue
+            said = await situations.dated(
+                unit, written.current(was),
+                None if back else datetime.fromisoformat(row["valid_to"]))
+            if said is None:
+                counts["changed since, left as it is"] += 1
+                continue
+            written.note(unit, was, said[0], back=back)
+            _, outcome = await write_change(engine, policy, unit, *said)
             counts[outcome] += 1
-            if new is not None and not back:
-                note_written(applied, {"unit": unit, "id": new, "was": claim_id})
     finally:
         await engine.dispose()
     print(f"memory end-situations ({'UNDONE' if back else 'APPLIED'})")
@@ -107,12 +101,3 @@ def _planned(plan: Path) -> list[dict[str, str]]:
     ends: list[dict[str, str]] = json.loads(plan.read_text())["ends"]
     return ends
 
-
-async def _date(
-    engine: AsyncEngine, policy: Policy, unit: str, claim_id: str, valid_to: datetime | None,
-) -> tuple[str | None, str]:
-    said = await memory.wire.SqlOpenSituations(engine).dated(unit, claim_id, valid_to)
-    if said is None:
-        return None, "changed since, left as it is"
-    revision, shown = said
-    return await write_change(engine, policy, unit, revision, shown)

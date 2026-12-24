@@ -9,6 +9,7 @@ import sqlalchemy as sa
 
 from nora.domain.api import ReadOutcome
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, INTENTION
+from nora.memory.adapters.matters import open_matters
 from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.domain.threads import thread_address
 from tests.infra.test_graph_threads import (
@@ -24,6 +25,7 @@ from tests.infra.test_graph_threads import (
 )
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
+from tests.infra.test_situation_staleness import intention
 
 DINNER = datetime.now(UTC) + timedelta(days=3)
 SHOWN = {"part": "situation", "exposure": "external", "origin_room": GROUP_KEY}
@@ -126,6 +128,41 @@ async def test_what_is_long_past_leaves_the_list_and_what_still_goes_on_under_it
     }
     page = await _opened(world, "claim:old-question")
     assert page is not None, "its address goes on to lead to it"
+
+
+async def test_a_word_about_a_part_takes_up_a_matter_that_was_revised_since_it_was_hung(world):
+    now = datetime.now(UTC)
+    long_ago = {"asserted_at": now - timedelta(days=40)}
+    first = await _note(world, "claim:trip-1", "The trip", "plan", state="superseded", **long_ago)
+    await _note(world, "claim:trip-2", "The trip", "plan", state="superseded", replaces=first,
+                **long_ago)
+    trip = await _note(world, "claim:trip", "The trip", "plan", replaces="claim:trip-2", **long_ago)
+    hotel = await _note(world, "claim:hotel", "Which hotel", "question",
+                        asserted_at=now - timedelta(days=1))
+    await world.edge(hotel, first, "draws_on")
+    move = await _note(world, "claim:luggage", "The luggage", "ongoing", **long_ago)
+    await world.edge(move, trip, "draws_on")
+    [thread] = await _listed(world)
+    assert (thread.anchor, [p.title for p in thread.parts]) == (
+        trip, ["Which hotel", "The luggage"])
+    async with world.scenario.engine.connect() as conn:
+        assert [one.id for one in await open_matters(conn, UNIT, now, 9)] == [trip]
+
+
+async def test_what_another_says_directly_changes_nothing_in_the_list_of_a_member(world, scenario):
+    now = datetime.now(UTC)
+    long_ago = {"asserted_at": now - timedelta(days=40)}
+    direct = {"origin_room": f"signal:{DM_B}", "identities": [B]}
+    for key in ("trip", "move"):
+        await _note(world, f"claim:{key}", key, "plan", **long_ago)
+    await _note(world, "claim:unsorted", "unsorted", None, **long_ago)
+    await _note(world, "claim:hotel", "Which hotel", "question", **direct)
+    await world.edge("claim:hotel", "claim:trip", "draws_on")
+    for key in ("move", "unsorted"):
+        await intention(scenario, f"direct-{key}", exposure="external", owed_to=B, **direct)
+        await world.edge(f"direct-{key}", f"claim:{key}", "rests_on")
+    assert [t.title for t in await _listed(world)] == []
+    assert {"trip", "move"} <= {t.title for t in await _listed(world, B)}
 
 
 async def test_what_was_only_seen_or_said_is_in_no_list_and_has_no_page(world):

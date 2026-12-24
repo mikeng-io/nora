@@ -150,7 +150,13 @@ async def test_a_part_hangs_under_its_matter_stays_there_and_can_be_taken_off(
     assert (new["id"], "dinner") in await _hanging(scenario), "a revision hangs where it hung"
 
     assert await apply(clean_pg_url, scenario.policy, plan, back=True) == 0
-    assert "names" not in {source for source, _ in await _hanging(scenario)}
+    assert await _hanging(scenario) == set(), "also the link its revision took over"
+    plan.write_text(json.dumps({"joins": [
+        {"unit": UNIT, "part": "direct", "main": "dinner"}]}))
+    for back, hanging in ((False, {("direct", "dinner")}), (True, set()),
+                          (False, {("direct", "dinner")})):
+        assert await apply(clean_pg_url, scenario.policy, plan, back=back) == 0
+        assert await _hanging(scenario) == hanging
 
 
 async def test_the_operator_hangs_only_open_situations_under_each_other(

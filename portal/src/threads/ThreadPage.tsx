@@ -199,7 +199,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
         </section>
       )}
       {offer && <OfferBlock key={offer.id} given={offer} />}
-      {(steps.length > 0 || thread.state === "open") && <section className="blk comes">
+      {(steps.length > 0 || (thread.state === "open" && thread.whose === "nora")) && <section className="blk comes">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
           {steps.length === 0 && (

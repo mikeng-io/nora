@@ -6,7 +6,7 @@ import { spanTime } from "../threads/when";
 
 type Claim = Schemas["ClaimItem"];
 /** One belief as a line: the value where a label stands before it, else its name. */
-export type Said = { claim: Claim; glance: string; when: string | null };
+export type Said = { claim: Claim; glance: string; when: string | null; /** What is a part of the same matter. */ parts: Said[] };
 export type Kind = "facts" | "habits" | "now" | "guesses" | "past";
 /** Beliefs under one label; those without a label stand together. */
 export type Part = { kind: Kind; fields: { label: string | null; said: Said[] }[] };
@@ -28,13 +28,19 @@ export function labelOf({ attribute, value, title }: Pick<Claim, "attribute" | "
 }
 
 export function profileOf(claims: Claim[], now: number): Part[] {
+  const going = new Set(claims.filter((c) => kindOf(c, now) === "now").map((c) => c.id));
+  /** The matter it is told inside, while both go on. */
+  const inside = (c: Claim) => (c.under && going.has(c.id) && going.has(c.under) ? c.under : null);
+  const said = (claim: Claim, label: string | null, over = false): Said => ({
+    claim, glance: (label && claim.value) || (called(claim) ?? t("threads.untitled")), when: over ? null : spanTime(claim, now),
+    parts: claims.filter((c) => inside(c) === claim.id).map((c) => said(c, null)),
+  });
   return KINDS.flatMap((kind) => {
-    const held = claims.filter((c) => kindOf(c, now) === kind), fields = new Map<string | null, Said[]>();
+    const held = claims.filter((c) => kindOf(c, now) === kind && !inside(c)), fields = new Map<string | null, Said[]>();
     if (kind === "facts") held.sort((a, b) => place(a) - place(b));
     for (const claim of held) {
       const label = kind === "facts" ? labelOf(claim) : null;
-      const said = { claim, glance: (label && claim.value) || (called(claim) ?? t("threads.untitled")), when: kind === "past" ? null : spanTime(claim, now) };
-      fields.set(label, [...(fields.get(label) ?? []), said]);
+      fields.set(label, [...(fields.get(label) ?? []), said(claim, label, kind === "past")]);
     }
     return held.length ? [{ kind, fields: [...fields].map(([label, said]) => ({ label, said })) }] : [];
   });
