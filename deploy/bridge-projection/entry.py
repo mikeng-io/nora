@@ -34,7 +34,6 @@ import contextlib
 import functools
 import logging
 import os
-import sys
 from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any

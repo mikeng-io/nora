@@ -558,8 +558,8 @@ class TestProducerTelemetry:
         await bridge._capture_message(_message())
         exported_spans.clear()
         metrics = Metrics()
+        caplog.clear()
         with caplog.at_level(logging.INFO):
-            caplog.clear()
             await self._publish(journal, producer, metrics)
         assert metrics.get("nora_bridge_queue_events_total", event="replayed") == 1
         assert metrics.get("nora_bridge_queue_events_total", event="enqueued") == 0
@@ -583,9 +583,8 @@ class TestProducerTelemetry:
         monkeypatch.setattr("nora.platform.bridge.service.REPLAY_RETRY_SECONDS", 0.01)
         with caplog.at_level(logging.WARNING):
             await self._publish(journal, producer, Metrics())
-        told = [s.status.description for s in exported_spans.get_finished_spans()
-                if not s.status.is_ok]
-        assert told == ["ConnectionError"]  # the second try; the first was a plain repeat
+        failed = [s.status for s in exported_spans.get_finished_spans() if not s.status.is_ok]
+        assert [status.description for status in failed] == ["ConnectionError"]
         assert len(caplog.records) == 1 and "secret" not in caplog.text
 
     async def test_lifecycle_lines_and_counters_on_the_capture_path(
@@ -842,8 +841,8 @@ class TestBootstrap:
     @pytest.mark.parametrize("enabled", ["1", ""])
     def test_an_environment_turns_tracing_on_and_its_absence_leaves_it_off(self, enabled):
         """For the bridges that read no `config.toml`, in a process of its own."""
-        code = ("import os; from nora.obs import bootstrap; "
-                "bootstrap.start_tracing_from_environment(os.environ, service_name='signal-bridge')")
+        code = ("import os; from nora.obs.bootstrap import start_tracing_from_environment as go; "
+                "go(os.environ, service_name='signal-bridge')")
         proc = self._run(code, env_over={
             "NORA_TRACING_ENABLED": enabled, "NORA_TRACING_EXPORTER": "console"})
         assert proc.returncode == 0, proc.stderr
