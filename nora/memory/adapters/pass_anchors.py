@@ -78,7 +78,7 @@ class AnchorRead:
     whole_unit: bool = False
     standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
     standing_cut: bool = False  # that read had more rows than it kept
-    witness_gone: bool = False  # what made the intention due was removed, not only hidden here
+    witness_gone: bool = False  # the row that made it due is gone, not only hidden here
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
