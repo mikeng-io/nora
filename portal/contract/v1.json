@@ -7557,7 +7557,7 @@
     "type": "object"
    },
    "RoomItem": {
-    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.",
+    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.\n`unit_name` is what people are shown its unit as.",
     "properties": {
      "id": {
       "title": "Id",
@@ -7594,12 +7594,17 @@
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "platform",
-     "unit"
+     "unit",
+     "unit_name"
     ],
     "title": "RoomItem",
     "type": "object"
@@ -7808,7 +7813,7 @@
       "title": "Plugins",
       "type": "array"
      },
-     "running_since": {
+     "started_at": {
       "anyOf": [
        {
         "format": "date-time",
@@ -7818,7 +7823,7 @@
         "type": "null"
        }
       ],
-      "title": "Running Since"
+      "title": "Started At"
      },
      "version": {
       "anyOf": [
@@ -7836,7 +7841,7 @@
     "required": [
      "id",
      "version",
-     "running_since",
+     "started_at",
      "connections",
      "models",
      "parts",

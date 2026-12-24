@@ -32,10 +32,10 @@ function Told({ setup }: { setup: Setup }) {
         <h2>{t("manage.nora.parts")}</h2>
         <Facts all={[[t("manage.nora.on"), on.length > 0 && named(on)], [t("manage.nora.off"), off.length > 0 && named(off)], [t("manage.nora.plugins"), setup.plugins.length > 0 && listed(setup.plugins)]]} />
       </section>
-      {(setup.version || setup.running_since) && (
+      {(setup.version || setup.started_at) && (
         <section className="blk">
           <h2>{t("manage.nora.version")}</h2>
-          <Facts all={[[t("manage.nora.runs"), setup.version], [t("manage.nora.runsSince"), setup.running_since && clock(setup.running_since)]]} />
+          <Facts all={[[t("manage.nora.runs"), setup.version], [t("manage.nora.runsSince"), setup.started_at && clock(setup.started_at)]]} />
         </section>
       )}
       <p className="infile small soft">{t("manage.inFile")}</p>

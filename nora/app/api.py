@@ -56,6 +56,7 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.resource_registry import readable_key
 from nora.domain.room_hold import RoomHolds
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
@@ -354,13 +355,13 @@ def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
 
 def public_routes(
     *,
-    bindings: BindingStore,
-    sessions: SessionAuthority,
+    bindings: BindingStore, sessions: SessionAuthority,
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
     server_label: Callable[[str, str], str] | None = None,
+    unit_label: Callable[[str], str] = readable_key,
     primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
@@ -461,10 +462,10 @@ def public_routes(
     )
     routes += management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-        server_label=server_label, statement_reads=statement_reads, statements=statements,
-        roster_services=roster_services,
+        server_label=server_label, unit_label=unit_label, statement_reads=statement_reads,
+        statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
-        people=people, recognition=recognition, social=social, setup=setup,
+        recognition=recognition, social=social, setup=setup,
     )
     routes += _music_and_places(music, places, room_label, primary_room)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()

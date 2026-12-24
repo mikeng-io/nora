@@ -168,6 +168,7 @@ persons  = "*"               # Anyone in this chat, including senders Nora canno
 
 [units.family]
 workspace = "default"
+name = "The family"         # Optional: what people are shown. Without it the key is, as "Family".
 primary = true              # Required with several units and a [dm] or [admin] listing.
 direct_tools = []           # Tool servers available to direct rooms in this unit.
 

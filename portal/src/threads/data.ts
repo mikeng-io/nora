@@ -4,27 +4,19 @@ import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
 import { after, q } from "../api/queries";
 import { keepUnits, knownUnits } from "../api/units";
 
-export type Unit = { id: string; rooms: string[] };
+/** A group somebody is in. Its name is empty while the rooms are read again. */
+export type Unit = { id: string; name: string };
 
-/** The units the person may view, each named by its rooms, since a unit has no name of its own. A server's rooms go by the server, once. */
-export function unitsOf(rooms: { unit: string; name: string | null; server?: string | null }[]): Unit[] {
-  const byUnit = new Map<string, string[]>();
-  for (const r of rooms) {
-    const names = byUnit.get(r.unit) ?? [];
-    const name = r.server ?? r.name;
-    if (name && !names.includes(name)) names.push(name);
-    byUnit.set(r.unit, names);
-  }
-  return [...byUnit].map(([id, names]) => ({ id, rooms: names }));
-}
+/** The units the person may view, each once, by the name Nora gives it. */
+export const unitsOf = (rooms: { unit: string; unit_name: string }[]): Unit[] => [...new Map(rooms.map((r) => [r.unit, r.unit_name]))].map(([id, name]) => ({ id, name }));
 
 /** The units a page stands on, and whether they are all of them (`complete`). The rooms are let go of with anything that is lost, so while they are read again (`again`) the units
     stay by their ids and without a name: what somebody is doing on the page goes on, and a unit that is gone goes with the answer. */
 export function useUnits(): { units: Unit[]; again: boolean; answered: boolean; complete: boolean; error: unknown } {
   const { data, error, isPending } = useQuery(q.rooms), last = useRef<{ units: Unit[]; complete: boolean }>(null);
-  last.current ??= { units: knownUnits().map((id) => ({ id, rooms: [] })), complete: true };
+  last.current ??= { units: knownUnits().map((id) => ({ id, name: "" })), complete: true };
   const read = useMemo(() => data && unitsOf(data.payload?.items ?? []), [data]);
-  if (read) last.current = { units: read.map(({ id }) => ({ id, rooms: [] })), complete: data?.payload?.complete !== false };
+  if (read) last.current = { units: read.map(({ id }) => ({ id, name: "" })), complete: data?.payload?.complete !== false };
   useEffect(() => { if (read && data?.payload?.complete !== false) keepUnits(read.map((u) => u.id)); }, [read, data]);
   const units = read ?? (isPending ? last.current.units : []);
   return { units, again: !read && units.length > 0, answered: !!read, complete: last.current.complete, error };

@@ -71,6 +71,10 @@ tool-server names for its direct rooms. Changing the effective primary requires
 a restart. Listings and direct-room tools reload live when the primary stays
 the same.
 
+`name` in a unit's table is what the web app calls that group. Without one it shows the
+unit's key made readable: `board-games` is "Board games". The name decides nothing, and
+Nora's own words keep to the key.
+
 Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
 identity's access. The change reloads live. Its accounts still resolve, and
 file access and outbound direct-address allowlists refuse it.

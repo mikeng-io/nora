@@ -342,7 +342,7 @@ p.danger { color: var(--bad); }
 .skip { position: fixed; z-index: 40; left: 16px; top: 16px; background: var(--raised); box-shadow: var(--shadow); }
 .skip:not(:focus) { opacity: 0; pointer-events: none; transform: translateY(-72px); }
 .rail { position: sticky; z-index: 6; top: 10px; height: calc(100dvh - 20px); margin: 10px 0 10px 10px; border-radius: 24px; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; view-transition-name: rail; }
-.rail > * { flex: none; }
+.rail > * { flex: none; } .mark + .find { margin-top: 10px; }
 .mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font: 650 24px/1 var(--display); letter-spacing: calc(-.02em * var(--tight)); color: var(--mark); }
 .mark img { width: 32px; height: 32px; }
 .unit { min-height: 20px; padding: 0 12px; margin-bottom: 14px; font-size: 13px; line-height: 20px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

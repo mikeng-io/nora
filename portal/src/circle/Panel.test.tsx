@@ -385,7 +385,7 @@ test("who saved a place renames it or removes it for everyone, and nobody else i
   // Somebody changed it meanwhile: what was seen is not what would be removed.
   page.sampleState.places.set("place-coffee", { ...page.sampleState.places.get("place-coffee")!, revision: 9 });
   await press(button("Remove"));
-  expect(words()).toContain("Remove Tide Tea for everybody in your group (Sunday hikers, Flat 12, Crag club)? Nora stops using it too.");
+  expect(words()).toContain("Remove Tide Tea for everybody in your group? Nora stops using it too.");
   await press([...box.querySelectorAll<HTMLButtonElement>(".leave button")].find((b) => b.textContent === "Remove")!);
   await vi.waitFor(() => act(async () => expect(box.querySelector(".leave [role=alert]")?.textContent).toMatch(/^This place was changed meanwhile/)), 3_000);
   await vi.waitFor(() => act(async () => expect(client.getQueryData<{ payload: { items: { id: string; revision: number }[] } }>(["map", "places"])!.payload.items.find((p) => p.id === "place-coffee")!.revision).toBe(9)), 3_000);
@@ -410,7 +410,7 @@ test("a place is saved for everybody in the group, who are told of before; asked
   await show(page);
   await says("Lucky Noodles");
   await pinned(page, "place", [...samplePlace("pitch").at]);
-  await says("Everybody in your group (Sunday hikers, Flat 12, Crag club) will see this place: its name, your note, where it is, and that you saved it.");
+  await says("Everybody in your group will see this place: its name, your note, where it is, and that you saved it.");
   expect([box.querySelector("#add-room"), box.querySelector("#add-day"), button("Tell Nora")]).toEqual([null, null, undefined]);
   await type("#add-name", " Court\u200b two ");
   await press(button("Save the place"));
@@ -457,12 +457,12 @@ test("a place saved by somebody whose name cannot be told is saved by somebody, 
 /** The form for a place with a name typed, over rooms of two groups: `mine` are those that list the viewer, and the open one shows itself to anyone. */
 async function forGroup() {
   const page = await load(), { samplePlace } = await sample(), sent = sending(page);
-  const all = [["hikers", "a"], ["climbers", "b"], ["the open one", "c"]].map(([name, unit]) => ({ id: `room-${unit}`, platform: "signal", unit: `unit-${unit}`, name: name! }));
+  const all = [["hikers", "a"], ["climbers", "b"], ["the open one", "c"]].map(([name, unit]) => ({ id: `room-${unit}`, platform: "signal", unit: `unit-${unit}`, unit_name: `The ${name}`, name: name! }));
   const now = { mine: all.slice(0, 2), held: null as Promise<void> | null };
   answering(page, /\/management\/rooms$/, async (url) => { await now.held; return listOf(url.searchParams.has("person") ? now.mine : all); });
   await show(page);
   await pinned(page, "place", samplePlace("pitch").at);
-  await says("Everybody in your group (hikers) will see this place");
+  await says("Everybody in The hikers will see this place");
   await type("#add-name", "Court two");
   const choice = () => box.querySelector<HTMLSelectElement>("#add-group");
   return { page, sent, all, now, choice, save: () => button("Save the place"), choose: (unit: string) => act(async () => { choice()!.value = unit; choice()!.dispatchEvent(new Event("change", { bubbles: true })); }) };
@@ -470,7 +470,7 @@ async function forGroup() {
 
 test("only groups that list the viewer are offered, and one that goes while the form is open is never changed for another by itself", async () => {
   const { sent, all, now, choice, save, choose } = await forGroup();
-  expect([...choice()!.options].map((o) => o.text)).toEqual(["hikers", "climbers"]);
+  expect([...choice()!.options].map((o) => o.text)).toEqual(["The hikers", "The climbers"]);
   now.mine = all.slice(1, 2);
   await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
   await says("The group you chose is not there for you any more. Choose who this place is for.");
@@ -478,21 +478,21 @@ test("only groups that list the viewer are offered, and one that goes while the 
   await act(async () => box.querySelector<HTMLFormElement>("form.addf")!.requestSubmit());
   expect(sent).toEqual([]);
   await choose("unit-b");
-  await says("Everybody in your group (climbers) will see this place");
+  await says("Everybody in your group will see this place");
   await press(save());
   await vi.waitFor(() => act(async () => expect(sent.map((s) => s.unit)).toEqual(["unit-b"])), 3_000);
 });
 
-test("while the rooms are read again nothing can be saved, and no group is named without its rooms", async () => {
+test("while the rooms are read again nothing can be saved, and no group is named meanwhile", async () => {
   const { now, save, choose } = await forGroup();
   await choose("unit-b");
   let go!: () => void;
   now.held = new Promise((done) => { go = done; });
   await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
   await says("Still loading: Your rooms");
-  expect([save().disabled, words().includes("your group"), box.querySelector<HTMLInputElement>("#add-name")!.value]).toEqual([true, false, "Court two"]);
+  expect([save().disabled, /The (hikers|climbers)|your group/.test(words()), box.querySelector<HTMLInputElement>("#add-name")!.value]).toEqual([true, false, "Court two"]);
   await act(async () => go());
-  await says("Everybody in your group (climbers) will see this place");
+  await says("Everybody in The climbers will see this place");
   expect(save().disabled).toBe(false);
 });
 
@@ -596,12 +596,12 @@ test("rooms of one name are told apart by server, platform or group, in the choi
   const page = await load(), said: string[] = [];
   await hearing(said);
   await roomsAre(page, ([first]) => [["r1", "u1", "Trips", "discord", "Crag club"], ["r2", "u1", "Trips", "discord", "Book club"], ["r3", "u2", "Trips", "signal"], ["r4", "u3", "Trips", "discord"], ["r5", "u3", "Cooks", "discord"], ["r6", "u4", "Trips", "discord"], ["r7", "u4", "Runners", "discord"]]
-    .map(([id, unit, name, platform, server = null]) => ({ ...first!, id: id!, unit: unit!, name: name!, platform, server })));
+    .map(([id, unit, name, platform, server = null]) => ({ ...first!, id: id!, unit: unit!, unit_name: `Group ${unit}`, name: name!, platform, server })));
   await show(page);
   await says("Theo");
   await pinned(page, "event", await nowhere());
   const room = () => box.querySelector<HTMLSelectElement>("#add-room")!;
-  await vi.waitFor(() => act(async () => expect([...room().options].map((o) => o.text)).toEqual(["Trips in Crag club", "Trips in Book club", "Trips in Signal", "Trips, in the group with Cooks", "Cooks", "Trips, in the group with Runners", "Runners"])), 5_000);
+  await vi.waitFor(() => act(async () => expect([...room().options].map((o) => o.text)).toEqual(["Trips in Crag club", "Trips in Book club", "Trips in Signal", "Trips in Group u3", "Cooks", "Trips in Group u4", "Runners"])), 5_000);
   await type("#add-name", "Picnic");
   await act(async () => { room().value = "r2"; room().dispatchEvent(new Event("change", { bubbles: true })); });
   if (box.querySelector("#add-where")) await type("#add-where", "the old reservoir");

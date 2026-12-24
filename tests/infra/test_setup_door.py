@@ -118,7 +118,7 @@ async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wro
     assert ways["whatsapp"] == {"state": "needs_you", "since": at(12), "last_message_at": None}
     assert ways["life360"]["state"] == "not_working"
     assert ways["telegram"] == {"state": "off", "since": None, "last_message_at": None}
-    assert (item["version"], item["running_since"]) == ("8.0.2", at(60))
+    assert (item["version"], item["started_at"]) == ("8.0.2", at(60))
     jobs = {model["job"]: model["name"] for model in item["models"]}
     assert jobs["talking"] and "remembering" in jobs
     assert {part["id"]: part["on"] for part in item["parts"]}["map"] is True

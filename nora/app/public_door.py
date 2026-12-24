@@ -564,6 +564,7 @@ def public_door(parts: DoorParts) -> web.Application:
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
         room_label=label, server_label=label.server, primary_room=own_room,
+        unit_label=parts.policy.unit_name,
         presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,

@@ -32,9 +32,11 @@ from nora.domain.api import (
 )
 from nora.domain.managed import ManagedAccount, ManagedPerson, OutcomeStatus
 from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.resource_registry import readable_key
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reads import (
     RoomLabel,
+    UnitLabel,
     ViewableRoom,
     list_own_accounts,
     list_own_rooms,
@@ -154,12 +156,14 @@ class AccountItem(BaseModel):
 
 class RoomItem(BaseModel):
     """One group room the asking person may view: carries no conversation or guild id. `name` is
-    what its platform shows, as last seen, and `server` the name of the Discord server it is in."""
+    what its platform shows, as last seen, and `server` the name of the Discord server it is in.
+    `unit_name` is what people are shown its unit as."""
 
     id: str
     name: str | None = None
     platform: str
     unit: str
+    unit_name: str
     server: str | None = None
 
     @model_serializer(mode="wrap")
@@ -254,6 +258,7 @@ def _project_room(room: ViewableRoom) -> RoomItem:
         name=room.name,
         platform=room.platform,
         unit=room.unit,
+        unit_name=room.unit_name,
         server=room.server,
     )
 
@@ -576,7 +581,7 @@ def rooms_route(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
-    server_label: RoomLabel | None = None,
+    server_label: RoomLabel | None = None, unit_label: UnitLabel = readable_key,
     people: PeopleInReach | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[RoomItem]:
@@ -602,7 +607,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
-            server_label=server_label,
+            server_label=server_label, unit_label=unit_label,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)
@@ -624,7 +629,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
-            server_label=server_label,
+            server_label=server_label, unit_label=unit_label,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)

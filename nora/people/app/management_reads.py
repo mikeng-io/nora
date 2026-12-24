@@ -25,7 +25,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.resource_registry import PolicyRegistry
+from nora.domain.resource_registry import PolicyRegistry, readable_key
 from nora.domain.rollup import room_key
 from nora.people.app.authentication import active_canonical_person
 from nora.people.app.managed_authority import AuthorityService
@@ -35,6 +35,8 @@ from nora.people.app.portal_access import filter_viewable_scopes
 log = logging.getLogger("nora.people.management_reads")
 
 RoomLabel = Callable[[str, str], str]
+#: What people are shown a unit as, by its key.
+UnitLabel = Callable[[str], str]
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ class ViewableRoom:
     name: str | None
     platform: str
     unit: str
+    unit_name: str
     #: The name of the server the room is in; None for a room in none.
     server: str | None = None
 
@@ -127,7 +130,7 @@ async def list_own_rooms(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
-    server_label: RoomLabel | None = None,
+    server_label: RoomLabel | None = None, unit_label: UnitLabel = readable_key,
 ) -> tuple[Outcome, tuple[ViewableRoom, ...] | None]:
     """List every registered group room the caller may view in one batched authority check."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
@@ -171,7 +174,7 @@ async def list_own_rooms(
                     id=room_handle(room_key(platform, primary_id)),
                     name=name,
                     platform=platform,
-                    unit=unit,
+                    unit=unit, unit_name=unit_label(unit),
                     server=(server_label(platform, primary_id) or None) if server_label else None,
                 )
             )

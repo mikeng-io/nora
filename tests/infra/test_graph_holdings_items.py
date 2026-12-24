@@ -19,7 +19,6 @@ from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, METADATA, ROLLUP_BUILD
 from nora.memory.domain.holdings import FORMS, NOT_SENT
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
-from nora.testing.standings import StandingsOneByOne
 from tests.infra.test_graph_holdings import (
     NOW,
     SENTENCE,
