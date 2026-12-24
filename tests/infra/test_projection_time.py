@@ -7,6 +7,7 @@ from nora.analytics.composition import AnalyticsDependencies
 from nora.app.source_health import STEADY_READING_INTERVAL_MS, AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
 from nora.infra.sql import create_sql_engine
+from nora.infra.sql.projection_time import MAX_HOLD_MS
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from tests.fakes import FakeClock
 from tests.infra.rollup_fixtures import RollupFixture
@@ -82,3 +83,22 @@ async def test_unhealthy_probes_do_not_advance_the_watermark(record):
     assert await _advance(record, clock) == _START
     await record.health("signal", "", "transition", "down", _START + 3 * _STEP)
     assert await _advance(record, clock) == _START
+
+
+@pytest.mark.parametrize("last_state", ["up", "down", "stale", None])
+async def test_a_source_that_stays_silent_stops_holding_the_others(record, last_state):
+    """A platform that is down, quiet or switched off, beside people who go on moving."""
+    p = record.people[0]
+    await record.message("signal", _START, person=p)
+    if last_state is not None:
+        await record.health("signal", "", "transition", last_state, _START)
+    clock = FakeClock(_START / 1000)
+    await record.fix(p, _START + MAX_HOLD_MS)
+    assert await _advance(record, clock) == _START
+    moved = _START + MAX_HOLD_MS + 1
+    await record.fix(p, moved)
+    assert await _advance(record, clock) == moved
+    # Back again, it is waited for like any other.
+    await record.message("signal", moved + _STEP, person=p)
+    await record.fix(p, moved + 2 * _STEP)
+    assert await _advance(record, clock) == moved + _STEP
