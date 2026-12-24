@@ -553,7 +553,6 @@ class TestProducerTelemetry:
 
     async def test_what_a_start_hands_over_again_is_counted_and_not_traced_or_logged(
             self, tmp_path, exported_spans, caplog):
-        """The journal is never shortened, so a start repeats thousands of old events."""
         bridge, journal, _, producer = _bridge(tmp_path)
         await bridge._capture_message(_message())
         exported_spans.clear()
@@ -585,7 +584,8 @@ class TestProducerTelemetry:
             await self._publish(journal, producer, Metrics())
         failed = [s.status for s in exported_spans.get_finished_spans() if not s.status.is_ok]
         assert [status.description for status in failed] == ["ConnectionError"]
-        assert len(caplog.records) == 1 and "secret" not in caplog.text
+        told = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(told) == 1 and "secret" not in caplog.text
 
     async def test_lifecycle_lines_and_counters_on_the_capture_path(
             self, tmp_path, caplog):

@@ -296,6 +296,12 @@ layers = [
     # Pure: see the "document checker imports nothing of ours" contract below.
     "nora.domain | nora.documents.check",
 ]
+# Three processes of their own, each of which starts its own log.
+ignore_imports = [
+    "nora.infra.social.__main__ -> nora.obs.logging",
+    "nora.infra.social.session_probe.__main__ -> nora.obs.logging",
+    "nora.infra.social.write_bridge_server -> nora.obs.logging",
+]
 
 [[tool.importlinter.contracts]]
 name = "the document checker imports nothing of ours"
