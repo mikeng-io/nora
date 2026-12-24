@@ -75,10 +75,7 @@ from nora.app.documents_service import DocumentService, room_label, rooms_named
 from nora.app.draft_send import DraftSender, draft_sender
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
-from nora.app.memory_routing import (
-    profile_scopes_of_person,
-    workspaces_of_person,
-)
+from nora.app.memory_routing import file_lookup, profile_scopes_of_person, workspaces_of_person
 from nora.app.oauth_keepalive import OAuthKeepalive
 from nora.app.otp import OtpService
 from nora.app.plugins import plugin_skill_dirs
@@ -163,8 +160,9 @@ class Dependencies:
     policy: EngagePolicy
     # Resolve guild speech to a recording room or None without exposing policy to the web layer.
     resolve_voice_room: Callable[[str], str | None]
-    # Keep policy behind the portal's workspace membership lookup.
-    workspaces_of: Callable[[str], tuple[str, ...]]
+    # The old portal's lookups of a person's workspaces, scopes and rooms, by the file's listings.
+    # None under managed identity: each request there carries its own.
+    workspaces_of: Callable[[str], tuple[str, ...]] | None
     profile_portal: SubjectClaims | None
     profile_screen: Callable[[str], str | None]
     profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None
@@ -172,7 +170,7 @@ class Dependencies:
     # policy.
     documents: DocumentStore
     document_service: DocumentService
-    rooms_of: Callable[[str], frozenset[RoomKey]]
+    rooms_of: Callable[[str], frozenset[RoomKey]] | None
     # (platform, conversation_id) -> the room's policy label, for the portal's document
     # rows; "" for a room the policy does not name.
     room_label: Callable[[str, str], str]
@@ -342,10 +340,10 @@ async def _compose_dependencies(
     _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics,
                                 strict_boot=boot_config is not None)
     allowlist = _stores_identity.allowlist
-    persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner, loops=loops,
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=_stores_identity.persons,
+        owner=owner, loops=loops,
         semantic_clock=None if clock is wall_clock else clock, record=boot_config is not None)
     engine = _stores_backend.database.engine
     await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
@@ -372,7 +370,7 @@ async def _compose_dependencies(
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
     _computer = await build_computer(
-        allowlist=allowlist, background=lambda: background, cfg=cfg,
+        allowlist=allowlist, access=access, background=lambda: background, cfg=cfg,
         clock=clock, compute_jobs=compute_jobs,
         computer_context=lambda: computer_context, engine=engine,
         metrics=metrics, op_clock=op_clock, owner=owner, eval_computer=eval_computer,
@@ -403,8 +401,7 @@ async def _compose_dependencies(
         access=access, allowlist=allowlist,
         cfg=cfg,
         content_checks=content_checks,
-        doctrine_store=lambda: doctrine_store,
-        persons=persons)
+        doctrine_store=lambda: doctrine_store)
     cognition_context_screen = _documents_ground.cognition_context_screen
     cognition_shared_document_room = _documents_ground.cognition_shared_document_room
     _documents_service = service(
@@ -420,7 +417,7 @@ async def _compose_dependencies(
         engine=engine,
         media_objects=media_objects,
         metrics=metrics,
-        persons=persons,
+        persons=persons_view,
         route_client=route_client)
     document_service = _documents_service.document_service
     documents_context = _documents_service.documents_context
@@ -465,7 +462,7 @@ async def _compose_dependencies(
         discord_box=discord_box,
         discord_token=discord_token,
         music_manager=music_manager,
-        persons=persons,
+        persons=persons_view,
         resolve_music_channel=resolve_music_channel,
         speaker=speaker,
         summons_inbox=summons_inbox,
@@ -604,7 +601,7 @@ async def _compose_dependencies(
     _people_steam = _people_wire.steam(cfg=cfg)
     steam_client = _people_steam.steam_client
     _location_presence = _location_wire.presence(
-        cfg=cfg, engine=engine, metrics=metrics, persons=persons, access=access)
+        cfg=cfg, engine=engine, metrics=metrics, persons=persons_view, access=access)
     presence_circles = _location_presence.presence_circles
     presence_store = _location_presence.presence_store
     _media_images = _media_wire.images(cfg=cfg, metrics=metrics, cloud_credentials=_cloud_creds)
@@ -727,7 +724,7 @@ async def _compose_dependencies(
         computer_scope_for=computer_scope_for,
         metrics=metrics,
         model_client_for=model_client_for,
-        persons=persons,
+        persons=persons_view,
         registry=registry,
         rosters=rosters,
         route_model=route_model,
@@ -747,7 +744,7 @@ async def _compose_dependencies(
         computer_scope_for=computer_scope_for,
         computer_task_backend=computer_task_backend,
         metrics=metrics,
-        persons=persons,
+        persons=persons_view,
         registry=registry,
         rosters=rosters,
         tool_registry=tool_registry,
@@ -758,7 +755,7 @@ async def _compose_dependencies(
         background=background,
         content_checks=content_checks,
         metrics=metrics,
-        persons=persons,
+        persons=persons_view,
         presence_circles=presence_circles,
         presence_store=presence_store,
         registry=registry,
@@ -780,7 +777,7 @@ async def _compose_dependencies(
         limits=limits,
         llm_state=llm_state,
         metrics=metrics,
-        persons=persons,
+        persons=persons_view,
         preview_source=preview_source,
         reasoning_strip_store=reasoning_strip_store,
         registry=registry,
@@ -850,7 +847,7 @@ async def _compose_dependencies(
         fire_path=fire_path,
         media_objects=media_objects,
         metrics=metrics, slots=slots,
-        access=access, persons=persons, nudges=nudges_of(engine),
+        access=access, persons=persons_view, nudges=nudges_of(engine),
     )
     _social_summons = summons(
         background=background,
@@ -901,7 +898,7 @@ async def _compose_dependencies(
         ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
-        persons=persons, loops=loops,
+        persons=persons_view, loops=loops,
         registry=registry, slots=slots,
         owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
@@ -936,7 +933,7 @@ async def _compose_dependencies(
     )
     _stores_otp = build_otp(
         audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
-        persons=persons, registry=registry, identity_services=_stores_managed.services,
+        persons=persons_view, registry=registry, identity_services=_stores_managed.services,
     )
     otp = _stores_otp.otp
     otp_api_token = _stores_otp.otp_api_token
@@ -961,13 +958,13 @@ async def _compose_dependencies(
         ingest=ingest,
         engagement=engagement,
         resolve_voice_room=_voice_room_of(allowlist),
-        workspaces_of=functools.partial(workspaces_of_person, allowlist),
+        workspaces_of=file_lookup(access, workspaces_of_person, allowlist),
         profile_portal=_memory_wire.subject_claims(engine, access=access).read,
         profile_screen=cognition_context_screen,
-        profile_scopes_of=functools.partial(profile_scopes_of_person, allowlist),
+        profile_scopes_of=file_lookup(access, profile_scopes_of_person, allowlist),
         documents=documents_store,
         document_service=document_service,
-        rooms_of=functools.partial(rooms_named, allowlist),
+        rooms_of=file_lookup(access, rooms_named, allowlist),
         room_label=functools.partial(room_label, allowlist),
         blobs=blobs,
         artifacts=computer_exports,

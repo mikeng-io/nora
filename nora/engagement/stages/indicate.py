@@ -21,6 +21,8 @@ log = logging.getLogger("nora.engagement.indicate")
 
 ACK = "\N{EYES}"                       # 👀 — accepted, working
 DONE = "\N{WHITE HEAVY CHECK MARK}"    # ✅ — replied
+#: How long a refused turn waits for its mark to go.
+TAKE_BACK_SECONDS = 5.0
 GAVE_UP = "\N{WARNING SIGN}\N{VARIATION SELECTOR-16}"  # ⚠️ — finished with nothing to say
 
 
@@ -45,6 +47,9 @@ class Indicator:
     reaction_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     authored_reaction: bool = False
     reaction_confirmed: bool = False
+    # The turn ran before, so its mark is asked of the platform's ledger alone, which repeats it
+    # without a second effect and keeps the numbers of the acts after it.
+    again: bool = False
     delivery_acts: Any = None
     ordinal: int = 0
 
@@ -71,7 +76,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
 
         ordinal = indicator.ordinal
         indicator.ordinal += 1
-        acts = indicator.delivery_acts
+        acts = None if indicator.again and phase == "ack" else indicator.delivery_acts
         result = await call() if acts is None else await acts.run(
             "platform.progress", indicator.target, indicator.tag_id, ordinal, call,
             author=indicator.author, from_pass=False,
@@ -115,6 +120,22 @@ async def _resolve(indicator: Indicator, *, delivered: bool) -> None:
         )
 
 
+async def take_back(indicator: Indicator | None) -> None:
+    """Retract the progress mark and leave no other: the sender may not be answered. Awaited,
+    because a turn whose work has ended may act no more."""
+    if indicator is None or indicator.settled.is_set():
+        return
+    indicator.settled.set()
+
+    async def clear() -> None:
+        async with indicator.reaction_lock:
+            await indicator.placed.wait()
+            await _react(indicator, ACK, phase="clear", remove=True)
+
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(clear(), TAKE_BACK_SECONDS)
+
+
 def begin(
     *,
     adapter: Any,
@@ -123,6 +144,7 @@ def begin(
     metrics: Any,
     spawn: Callable[[Coroutine[Any, Any, None]], Any],
     delivery_acts: Any = None,
+    again: bool = False,
 ) -> Indicator | None:
     """Return None without a sender or timestamp to target. Signal accepts a phone number or bare
     ACI, so a sender who hides their number can still receive a reaction."""
@@ -133,7 +155,7 @@ def begin(
         adapter=adapter, target=message.target(), author=message.sender_id,
         timestamp=message.timestamp, tag_id=tag_id, metrics=metrics,
         message_id=message.message_id,
-        delivery_acts=delivery_acts,
+        delivery_acts=delivery_acts, again=again,
     )
     spawn(_place(indicator))
     return indicator

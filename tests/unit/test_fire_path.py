@@ -15,13 +15,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app import fire as fire_module
-from nora.app.fire import (
-    FirePath,
-    compute_occasion,
-    proactive_occasion,
-)
+from nora.app.fire import FirePath, compute_occasion, proactive_occasion
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.events import Event
@@ -337,8 +334,8 @@ def _fire_path(
     extra = {"shared": shared,
              "standing_store_timeout_seconds": standing_store_timeout_seconds,
              "decisions": decisions}
-    if policy is not None:
-        extra["policy"] = policy
+    extra["policy" if policy else "access"] = policy or IdentityAccess.for_files(
+        persons, permissive_policy())
     if event_registry is not None:
         extra["event_registry"] = event_registry
     return FirePath(

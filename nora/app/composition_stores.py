@@ -72,14 +72,8 @@ def identity(
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise StartupError(f"identity/policy error: {exc}") from exc
-    persons, allowlist = reload_files.persons, reload_files.policy
-    if allowlist.dm_persons:
-        log.warning(
-            "policy.toml lists %d DM principal(s), but the Signal parser still "
-            "drops every non-group message — this section does nothing yet",
-            len(allowlist.dm_persons),
-        )
-    return IdentityWiring(allowlist=allowlist, persons=persons, reload_files=reload_files)
+    return IdentityWiring(
+        allowlist=reload_files.policy, persons=reload_files.persons, reload_files=reload_files)
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,21 @@ composed in»).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
+from typing import TypeVar
+
+from nora.access import IdentityAccess
 from nora.policy import DEFAULT_WORKSPACE, Policy
+
+T = TypeVar("T")
+
+
+def file_lookup(
+    access: IdentityAccess, read: Callable[[Policy, str], T], policy: Policy,
+) -> Callable[[str], T] | None:
+    """`read` over the file's listings, only where the file says who may do what."""
+    return partial(read, policy) if access.is_file_backend else None
 
 
 def workspaces_of_person(policy: Policy, person_id: str) -> tuple[str, ...]:

@@ -377,7 +377,7 @@ class App:
             return
         deps = self.deps
         await adoption.backfill(
-            audit=deps.audit, persons=deps.persons, metrics=deps.metrics,
+            audit=deps.audit, access=deps.access, metrics=deps.metrics,
             start_delay_seconds=ADOPTION_START_DELAY_SECONDS,
         )
 

@@ -214,11 +214,8 @@ class TranscriptInjection:
     def _obs_actor_name(
         self, platform: str, actor: str | None, *, known: bool = True
     ) -> str | None:
-        """The name a sync summary renders — file mode only, `None` under managed."""
-        if not (self._access.is_file_backend and actor and known):
-            return None
-        return getattr(
-            self._access.persons_view().resolve(platform, actor), "person_id", None)
+        """The name a sync summary renders."""
+        return self._access.account_person(platform, actor) if actor and known else None
 
     def _shown(
         self, read: Sequence[TranscriptRow], msg: NormalizedMessage,

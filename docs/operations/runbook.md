@@ -827,6 +827,10 @@ every group member does.
 the next startup and resolves their earlier audited messages so those can enter
 memory. Nora never writes `identity.toml` herself (D6).
 
+With `[identity] backend = "managed"`, neither command reads people from the files: `groups` still
+shows which rooms the policy declares and says that the identity service holds who may speak, and
+`pending` refuses, because accounts are [registered without an edit](../design/identity/registration.md).
+
 ```bash
 $ uv run nora groups
 ALLOWED  Example group
