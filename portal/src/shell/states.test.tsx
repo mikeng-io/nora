@@ -341,6 +341,8 @@ test("beside the map it is said that the rooms cannot be read", async () => {
 test("the shape of a whole page and of a document is announced, and that of a part is not", async () => {
   demo.answers.set("late");
   const announced = () => [...box.querySelectorAll("[role=status]")].filter((e) => e.matches(".waiting, .tacked span")).map((e) => e.textContent!.replace("Still loading: ", ""));
+  // The list of rooms has its name, so the whole page is only waited for while that is read as well.
+  held(/\/v1\/management\/rooms$/, []);
   await show(() => <RoomPage id="room-hikers" />);
   expect(announced()).toEqual(["This room"]);
   await act(async () => root.unmount());
