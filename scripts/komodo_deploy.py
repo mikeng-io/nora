@@ -40,6 +40,9 @@ ORY_SERVICES = ('ory-provision', *ORY_MIGRATIONS, *ORY_SERVERS)
 PORTAL_EXTENSION = 'x-nora-portal'
 PORTAL_LABEL = 'io.nora.release.portal=true'
 PORTAL_SERVICES = ('public-door', 'portal', 'portal-relay')
+SOCIAL_WRITE_EXTENSION = 'x-nora-social-write'
+SOCIAL_WRITE_LABEL = 'io.nora.release.social-write=true'
+SOCIAL_WRITE_SERVICE = 'social-write'
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -341,6 +344,46 @@ def teardown_ory(project: str) -> None:
     run(['docker', 'network', 'rm', network], stage='ory-remove-network')
 
 
+def social_write_settings(config: dict) -> dict:
+    """`[social.actions]` while it is enabled, else nothing."""
+    actions = config.get('social', {}).get('actions', {})
+    enabled = actions.get('enabled', False)
+    if not isinstance(enabled, bool):
+        raise ValueError('[social.actions] enabled requires a TOML boolean')
+    return actions if enabled else {}
+
+
+def social_write_overlay(
+        prefix: list[str], actions: dict, nora: str, directory: Path) -> list[str]:
+    """The write bridge from Nora's own pinned image, with the two values she shares with it
+    under the names config.toml gives them. Nothing while it is off or the release has none."""
+    if not actions:
+        return []
+    overlay = release_model(prefix, 'social-write-release-config').get(SOCIAL_WRITE_EXTENSION)
+    if not overlay:
+        print('SOCIAL WRITE: this release carries no write bridge; it is removed', flush=True)
+        return []
+    service = overlay['services'][SOCIAL_WRITE_SERVICE]
+    service['image'] = nora
+    for name, setting in (('NORA_SOCIAL_WRITE_TOKEN', 'auth_token_env'),
+                          ('NORA_SOCIAL_ACTION_SECRET', 'signing_secret_env')):
+        source = actions.get(setting, name)
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', source):
+            raise ValueError(f'[social.actions] {setting} is not a variable name')
+        service['environment'][name] = f'${{{source}:-}}'
+    return overlay_file(overlay, 'social-write', directory)
+
+
+def teardown_social_write(project: str) -> None:
+    # The volume stays: a halt must outlive being switched off and on again.
+    containers = run(['docker', 'ps', '-aq', '--filter',
+                      f'label=com.docker.compose.project={project}', '--filter',
+                      f'label={SOCIAL_WRITE_LABEL}'],
+                     stage='social-write-find-containers', output=True).splitlines()
+    if containers:
+        run(['docker', 'rm', '-f', *containers], stage='social-write-remove-containers')
+
+
 def validate_final_compose(resolved: dict, images: dict, runtime: Path, project: str):
     if resolved['name'] != project:
         raise ValueError('Compose project differs from installed project')
@@ -374,6 +417,13 @@ def validate_credentials(service: dict, config: Path, check: str, stage: str) ->
          '--env-file', str(candidate_env), '-v', f'{config}:/tmp/config.toml:ro',
          '--entrypoint', '/app/.venv/bin/python', service['image'], '-c',
          f'from pathlib import Path; {check}'], stage=stage)
+
+
+def validate_social_write(service: dict, config: Path) -> None:
+    validate_credentials(
+        service, config,
+        'import os; from nora.infra.social.write_bridge_server import build_bridge; '
+        'build_bridge(os.environ)', 'social-write-validation')
 
 
 def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str) -> None:
@@ -413,6 +463,10 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         prefix = [*prefix, *overlay_file(overlay, 'portal', private)]
     elif door:
         print('PORTAL: this release carries no web app; its services are removed', flush=True)
+    writer = social_write_overlay(prefix, social_write_settings(settings), images['nora'], private)
+    if writer:
+        images = {**images, SOCIAL_WRITE_SERVICE: images['nora']}
+        prefix = [*prefix, *writer]
     # Resolve only in this captured host process; never return this config to Komodo.
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
@@ -447,6 +501,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
                 resolved['services']['public-door'], config,
                 'from nora.app.public_door_process import public_door_process; '
                 'public_door_process(Path("/tmp/config.toml"))', 'public-door-validation')
+        if writer:
+            validate_social_write(resolved['services'][SOCIAL_WRITE_SERVICE], config)
         # Derive grants from the exact copied config the candidate validated.
         prefix = [*prefix, *stt_device_overlay(config, Path(__file__).parent)]
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
@@ -466,6 +522,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
                 for row in verifier.containers_for_services(project, set(images))}
     if not portal:
         teardown_portal(project)
+    if not writer:
+        teardown_social_write(project)
     if ory:
         activate_ory(prefix, project)
     else:

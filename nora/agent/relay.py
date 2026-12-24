@@ -126,19 +126,17 @@ class Relay:
     def _find(self, room: str, *, unit: str) -> tuple[Conversation, ...]:
         """Resolve only within this unit, using the room tools' shared resolver."""
         # Local import: tools declares Relay and owns the shared name resolver.
-        from nora.agent.toolkit.rooms import _find_room
+        from nora.agent.toolkit.rooms import _rooms_called
 
         candidates = tuple(c for c in self._policy.rooms() if c.unit == unit)
         known = tuple(KnownRoom(
             platform=c.platform, label=c.label, conversation_id=c.primary_id,
-            here=False, state="unknown",
+            here=False, state="unknown", channel_name=c.channel_name,
         ) for c in candidates)
-        found = _find_room(known, room)
-        if found is not None:
-            return tuple(c for c in candidates if
-                         (c.platform, c.primary_id) == (found.platform, found.conversation_id))
-        # Only a network with several rooms is ambiguous. Unknown names and
-        # another unit's room take the same refusal without consulting it.
+        called = {(r.platform, r.conversation_id) for r in _rooms_called(known, room)}
+        if called:
+            return tuple(c for c in candidates if (c.platform, c.primary_id) in called)
+        # Unknown names and another unit's room take the same refusal without consulting it.
         wanted = _key(room)
         return tuple(c for c in candidates if wanted and wanted in {
             _key(c.platform), _key(platform_name(c.platform)),
@@ -211,7 +209,7 @@ class Relay:
             return Refusal("ambiguous_room", {
                 "status": "ambiguous",
                 "rooms": [room_handle(room_key(c.platform, c.primary_id)) for c in matches],
-                "note": "Several rooms fit that network. Ask which room they mean; "
+                "note": "Several rooms fit that. Ask which room they mean; "
                         "nothing was sent.",
             })
         destination = matches[0]

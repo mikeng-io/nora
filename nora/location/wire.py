@@ -24,6 +24,7 @@ from nora.location.app.places import (
     PlaceReads,
 )
 from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms, PositionReads
+from nora.location.domain.rides import RailLine, RideGuesser
 from nora.location.domain.saved_places import UnitPlace
 
 """Compose this area's tool adapters from shared dependencies."""
@@ -126,9 +127,9 @@ def positions_store(cfg, engine, metrics, access) -> SelectedPresenceStore:
                                  retention_days=cfg.presence.retention_days, metrics=metrics)
 
 
-def past_days(cfg, episodes, audiences) -> DaySources:
-    """What the map's past days are read from: `episodes`, the graph's stays and trips, and
-    `audiences`, the audience as it was recorded."""
+def past_days(cfg, episodes, audiences, rail_lines: Sequence[RailLine] = ()) -> DaySources:
+    """What the map's past days are read from: `episodes`, the graph's stays and trips,
+    `audiences`, the audience as it was recorded, and the region's railway where one is known."""
     analytics = cfg.analytics
     return DaySources(
         episodes=episodes, audiences=audiences, timezone=cfg.cognition.timezone,
@@ -136,6 +137,7 @@ def past_days(cfg, episodes, audiences) -> DaySources:
         poll_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000),
         together_radius_m=analytics.colocation_radius_m,
         together_min_ms=int(analytics.colocation_min_overlap_seconds * 1000),
+        rides=RideGuesser(rail_lines) if rail_lines else None,
     )
 
 

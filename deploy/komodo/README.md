@@ -75,6 +75,16 @@ Kratos is given the portal's origin.
 - **A release from before the web app** still applies, for rollback. The wrapper says so and removes the three.
 - Komodo's own service list does not name them, as with the Ory services.
 
+## The social write bridge
+
+A release also describes the [social write bridge](../../docs/operations/runbook.md#the-social-write-bridge)
+in the extension `x-nora-social-write`, which Compose ignores. While the host's `config.toml` has
+`[social.actions] enabled = true`, the wrapper checks its credentials in the candidate image before
+anything changes, runs it from Nora's own image, verifies it with the cohort, and gives
+`instagram-bridge` its write bearer. Switched off, or in a release without it, the wrapper removes
+the container and keeps its volume. A host whose installed wrapper is older runs no write bridge,
+and every like answers `unavailable`.
+
 ## Manual Deploy master
 
 This entry is **default-off**. Before enabling repository Actions variable
@@ -334,6 +344,35 @@ release images and their baked instructions. Config/identity/policy edits remain
 validate a candidate first, request the scoped file reload above, and run the
 native Stack deployment under the same lock. A host config edit does not create
 a new release.
+
+## Updating Periphery
+
+Releases never recreate Periphery. A new base in `Periphery.Dockerfile` reaches
+the host only when the operator rebuilds the local image and recreates that one
+service.
+
+For 2.4.0, from 2.3.x:
+
+1. Check Periphery's settings before the update:
+   - 2.4.0 ignores `passkey` and `passkeys` and knows Core by `core_public_keys`.
+     A `keys/core.pub` file, if used, must not be empty.
+   - It does not start with a config file it cannot read or parse, with an inline
+     `PERIPHERY_PRIVATE_KEY` that is neither PKCS#8 nor exactly 32 bytes, or, for
+     an inbound Periphery, with a `core_public_keys` file that is set but missing.
+   - With no `core_public_keys` set, it trusts and pins the first Core that
+     connects.
+2. Back up the Periphery keys volume and keep using it. 2.4.0 adds a key to
+   `periphery.key` at first start, so going back means restoring that backup.
+3. Build `Periphery.Dockerfile` as `nora-komodo-periphery:2.4.0-python`, select
+   it in the private Compose config and recreate Periphery only.
+4. Read back that the server is `Ok` at 2.4.0 and run the release Procedure once.
+
+Core may stay at 2.3.4; on a disposable install that pair deployed a Git-backed
+Stack through a command wrapper as the 2.3.4 pair did. Until Core is 2.4,
+Periphery logs that the connection is protected by TLS alone, and Komodo advises
+updating Core first. A Core update is its own step, with a database backup taken
+before it ([2.4.0 notes](https://docs.mogh.tech/komodo/docs/releases/v2.4.0)).
+The 2.4.0 base carries Compose 5.8.1 (2.3.4 carried 5.6.1).
 
 ## Failure and recovery
 

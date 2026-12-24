@@ -452,6 +452,61 @@ func TestStoryVideoWithNoClipDegradesToItsCover(t *testing.T) {
 	}
 }
 
+// markedStory is the measured story with each frame's `audience` as given; "" leaves it out.
+func markedStory(first, second string) *fakeIG {
+	body := fakeig.MeasuredStoryJSON
+	for pk, value := range map[string]string{"1001": first, "1002": second} {
+		if value != "" {
+			body = strings.Replace(body, `{"pk": "`+pk+`"`, `{"audience": `+value+`, "pk": "`+pk+`"`, 1)
+		}
+	}
+	return &fakeIG{StoryBody: []byte(body)}
+}
+
+func TestAStoryForCloseFriendsNeverLeavesTheBridge(t *testing.T) {
+	for _, marked := range []string{`"besties"`, `"MediaAudience.BESTIES"`} {
+		logs := captureLogs(t)
+		rec := getStory(t, newTestBridge(t, markedStory(marked, "")), "246967358")
+		body := decodeStory(t, rec)
+		if rec.Code != http.StatusOK || !body.Found || len(body.Items) != 1 || body.Items[0].ID != "1002" {
+			t.Fatalf("%s: answered %d with %+v, want the unmarked frame alone", marked, rec.Code, body.Items)
+		}
+		if strings.Contains(rec.Body.String(), "synthetic story caption") {
+			t.Errorf("%s: the caption of a close friends frame was handed on", marked)
+		}
+		if !strings.Contains(logs.String(), "story audiences read") ||
+			!strings.Contains(logs.String(), "close_friends=1 unmarked=1 other=0") {
+			t.Errorf("%s: the log does not count the audiences: %s", marked, logs.String())
+		}
+	}
+}
+
+func TestAStoryOfCloseFriendsFramesAloneAnswersAsNoStory(t *testing.T) {
+	none := getStory(t, newTestBridge(t, &fakeIG{StoryBody: []byte(fakeig.NoStoryJSON)}), "246967358")
+	alone := markedStory(`"besties"`, `"besties"`)
+	unusable := &fakeIG{StoryBody: []byte(`{"data":{"xdt_api__v1__feed__reels_media":{"reels_media":[{
+		"id": "246967358", "user": {"pk": "246967358", "username": "nka_bpumvg"}, "items": [
+			{"pk": "1", "audience": "besties", "image_versions2": {"candidates": [{"width": 1, "url": "https://cdn/a.jpg"}]}},
+			{"pk": "2", "media_type": 1}]}]}}}`)}
+	for name, fake := range map[string]*fakeIG{"alone": alone, "beside a frame without a url": unusable} {
+		rec := getStory(t, newTestBridge(t, fake), "246967358")
+		if rec.Code != none.Code || rec.Body.String() != none.Body.String() {
+			t.Errorf("%s: answered %d %s, want what no story answers: %s", name, rec.Code, rec.Body.String(), none.Body.String())
+		}
+	}
+}
+
+// Whether this document marks a frame at all is not confirmed, so nothing but the mark itself
+// may cost a story its frame.
+func TestAFrameNotMarkedForCloseFriendsIsReadAsBefore(t *testing.T) {
+	for _, value := range []string{"", "null", `""`, `"default"`, `"MediaAudience.DEFAULT"`, "7", "{}"} {
+		body := decodeStory(t, getStory(t, newTestBridge(t, markedStory(value, value)), "246967358"))
+		if !body.Found || len(body.Items) != 2 {
+			t.Errorf("audience %q: found=%v with %d frames, want both", value, body.Found, len(body.Items))
+		}
+	}
+}
+
 // The distinction the whole route turns on. "No story up" and "Nora may not
 // see it" BOTH come back as an empty `reels_media`, and reporting the second
 // as the first states something about a person on the strength of a

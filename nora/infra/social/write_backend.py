@@ -1,15 +1,15 @@
 """Write backend that performs admitted acts through the Instagram session bridge.
 
-That bridge holds the only logged-in session, and checks its one shared bearer before it looks
-at the route. Today it serves no `/social` route, so a wrong bearer and a missing route would
-answer differently for the same unbuilt act. `routes_enabled` therefore says whether the routes
-exist: without it every call is `unsupported` and nothing is sent.
+That bridge holds the only logged-in session. It serves its `/social` routes to a bearer of their
+own, performs `like` and `unlike`, and answers every other operation `unsupported`.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 import aiohttp
@@ -20,6 +20,15 @@ from nora.infra.trace_propagation import propagation_headers
 
 log = logging.getLogger("nora.social.write_bridge")
 
+#: The answer's fields that show a verb's effect, and whether the verb wants one of them set. A
+#: private account answers a follow with a pending request, which is the follow's effect.
+_READ_BACK: Mapping[str, tuple[tuple[str, ...], bool]] = MappingProxyType({
+    WriteCap.LIKE.value: (("liked",), True),
+    WriteCap.UNLIKE.value: (("liked",), False),
+    WriteCap.FOLLOW.value: (("following", "requested"), True),
+    WriteCap.UNFOLLOW.value: (("following", "requested"), False),
+})
+
 
 def _code(body: object) -> str | None:
     error = body.get("error") if isinstance(body, dict) else None
@@ -28,7 +37,7 @@ def _code(body: object) -> str | None:
 
 
 def _failure(status: int, body: object) -> str:
-    """Name a failed answer. Only a 4xx proves the act did not happen."""
+    """Name a failed answer; only a 4xx or an `unavailable` 503 proves nothing was done."""
     code = _code(body)
     if status == 429:
         return code if code in HALT_CODES else "http_429"
@@ -40,6 +49,8 @@ def _failure(status: int, body: object) -> str:
         return "not_found" if code == "not_found" else "unsupported"
     if 400 <= status < 500:
         return code if code in ACTION_CODES else "refused"
+    if status == 503 and code == "unavailable":
+        return code
     return "timeout" if status == 504 or code == "timeout" else "uncertain"
 
 
@@ -48,24 +59,19 @@ class InstagramSessionWriteBackend:
     retries."""
 
     def __init__(
-        self, *, base_url: str, auth_token: str, timeout_seconds: float = 20.0,
-        routes_enabled: bool = False,
+        self, *, base_url: str, auth_token: str, timeout_seconds: float = 15.0,
     ) -> None:
         if not base_url.strip() or not auth_token.strip():
             raise ValueError("instagram write backend requires base_url and auth_token")
         self._base_url = base_url.rstrip("/")
         self._auth_token = auth_token
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
-        self._routes_enabled = routes_enabled
-
-    def _serves(self, network: str) -> bool:
-        return self._routes_enabled and network == "instagram"
 
     async def perform(
         self, *, network: str, account: str, operation: str, canonical_target_id: str,
         idempotency_key: str | None = None,
     ) -> UpstreamWriteResult:
-        if not self._serves(network):
+        if network != "instagram":
             return UpstreamWriteResult(ok=False, code="unsupported", http_status=501)
         status, body = await self._call("POST", "/social/actions", payload={
             "account": account, "operation": operation,
@@ -79,25 +85,23 @@ class InstagramSessionWriteBackend:
     async def verify_state(
         self, *, network: str, account: str, verb: str, canonical_target_id: str,
     ) -> UpstreamStateRead:
-        if not self._serves(network) or verb not in (WriteCap.FOLLOW, WriteCap.UNFOLLOW):
+        if network != "instagram" or verb not in _READ_BACK:
             return UpstreamStateRead("unavailable", "unsupported")
         status, body = await self._call("GET", "/social/state", query={
             "account": account, "canonical_target_id": canonical_target_id,
         })
         answer = body if status == 200 and isinstance(body, dict) else {}
-        following, requested = answer.get("following"), answer.get("requested")
-        if not isinstance(following, bool) or not isinstance(requested, bool):
+        fields, wanted = _READ_BACK[verb]
+        held = [answer.get(field) for field in fields]
+        if not all(isinstance(value, bool) for value in held):
             code = body if isinstance(body, str) else _failure(status, body)
             return UpstreamStateRead("pushback" if pushback(code) else "unavailable", code)
-        # A private account answers a follow with a pending request, which is the follow's effect.
-        connected = following or requested
-        return UpstreamStateRead(
-            "present" if connected == (verb == WriteCap.FOLLOW) else "absent")
+        return UpstreamStateRead("present" if any(held) is wanted else "absent")
 
     async def list_requests(
         self, *, network: str, account: str, limit: int
     ) -> tuple[bool, list[dict[str, Any]], str]:
-        if not self._serves(network):
+        if network != "instagram":
             return False, [], "unsupported"
         status, body = await self._call(
             "GET", "/social/requests", query={"account": account, "limit": str(limit)})

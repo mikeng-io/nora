@@ -241,8 +241,8 @@ async def test_a_removed_channel_is_known_as_removed_to_a_process_that_never_saw
 
     assert await _channels(directory) == {HALL: "hall"}
     assert rooms.observed(GUILD) == (
-        ChannelObservation(GUILD, HALL, "hall", registered=True),
-        ChannelObservation(GUILD, SIDE, "side", retired=True, registered=True),
+        ChannelObservation(GUILD, HALL, "hall", registered=True, category=""),
+        ChannelObservation(GUILD, SIDE, "side", retired=True, registered=True, category=""),
     )
 
 
@@ -264,7 +264,29 @@ async def test_a_follower_takes_the_last_name_of_a_room_renamed_and_removed_betw
 
     assert {room.label for room in policy.rooms()} == {"hall"}
     assert ChannelObservation(
-        GUILD, SIDE, "attic", retired=True, registered=True) in rooms.observed(GUILD)
+        GUILD, SIDE, "attic", retired=True, registered=True, category="",
+    ) in rooms.observed(GUILD)
+
+
+async def test_rooms_of_one_name_keep_their_labels_after_a_restart_and_in_a_follower(
+    nora: _Nora, engine: Any,
+) -> None:
+    nora.name(SIDE, "hall")
+    await nora.look()
+    for channel, category in zip(nora.guild.channels, ("Games", "Work"), strict=True):
+        channel.category = FakeDiscordChannel(900, category, nora.guild, 4)
+    await nora.look(after=1)
+    rooms = DiscoveredRooms(live_only=True)
+    directory = StoredChannelDirectory(engine, rooms)
+    follower = load_policy(nora.path, channels=directory, discovery=rooms)
+    await directory.refresh({GUILD})
+
+    nora.client = None
+    nora.start()
+    await nora.store.hydrate()
+
+    for policy in (nora.policy, follower):
+        assert {room.label for room in policy.rooms()} == {"hall (Games)", "hall (Work)"}
 
 
 async def test_a_stamp_is_as_old_as_the_bridges_read_of_that_server(

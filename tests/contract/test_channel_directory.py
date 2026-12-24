@@ -42,6 +42,7 @@ class _Channel:
     name: str
     type: int
     parent_id: int | None = None
+    category: Any = None
 
 
 @dataclass
@@ -75,10 +76,12 @@ def _stub_client() -> _Client:
         int(GUILD): _Guild(
             id=int(GUILD),
             channels=[
-                _Channel(int(TEXT), "general", TYPE_TEXT),
+                _Channel(int(TEXT), "general", TYPE_TEXT,
+                         category=_Channel(900, "Games", 4)),
                 _Channel(int(ANNOUNCE), "announcements", 5),
                 _Channel(int(FORUM), "help-forum", TYPE_FORUM),
-                _Channel(int(VOICE), "hangout", TYPE_VOICE),
+                _Channel(int(VOICE), "hangout", TYPE_VOICE,
+                         category=_Channel(900, "Games", 4)),
                 _Channel(int(THREAD), "a-post", TYPE_THREAD, parent_id=int(FORUM)),
             ],
         ),
@@ -92,7 +95,7 @@ def _static() -> StaticChannelDirectory:
                 TEXT: "general", ANNOUNCE: "announcements", FORUM: "help-forum",
             },
         },
-        threads={THREAD: FORUM},
+        threads={THREAD: FORUM}, categories={GUILD: {TEXT: "Games"}},
     )
 
 
@@ -143,6 +146,14 @@ class TestGuildChannels:
 
     def test_an_unknown_guild_is_unavailable_not_empty(self, listing):
         assert listing.guild_channels(guild_id="999999999999999999") is None
+
+
+class TestGuildCategories:
+    def test_names_the_category_of_a_room_channel_that_stands_in_one(self, directory):
+        assert directory.guild_categories(guild_id=GUILD) == {TEXT: "Games"}
+
+    def test_an_unknown_guild_is_not_known_rather_than_without_categories(self, directory):
+        assert directory.guild_categories(guild_id="999999999999999999") is None
 
 
 class TestParentChannel:

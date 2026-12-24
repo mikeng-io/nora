@@ -45,6 +45,7 @@ from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
+from nora.app.plugins import plugin_rail_lines
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
@@ -59,6 +60,7 @@ from nora.conversation import (
     SqlPortalLines,
     holds_direct,
 )
+from nora.domain.authentication import App
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
 from nora.domain.management import Scope, ScopeKind
@@ -203,10 +205,12 @@ class DoorParts:
     issuer: Issuer | None = None
     url: str | None = None
     issuer_url: str | None = None
+    #: The apps it tells who somebody is.
+    apps: tuple[App, ...] = ()
     #: What people send in (`nora.media`'s `DoorUploads`).
     uploads: Any = None
-    #: The gallery, given the portal's member access.
-    gallery: Callable[[Any], Any] | None = None
+    #: The gallery, given the portal's member access and the reads of a direct line's files.
+    gallery: Callable[[Any, LineFileReads], Any] | None = None
     #: The files people sent, given the same and the reads of a direct line's files.
     attachments: Callable[[Any, LineFileReads], Any] | None = None
     #: Whether the change stream is served.
@@ -418,7 +422,7 @@ def _parts(
         thread_graph=_thread_graph,
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
-            cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
+            cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
         screen=screen,
         transcript=SqlTranscriptHistory(engine),
         owed_turns=SqlOwedTurns(engine),
@@ -451,7 +455,7 @@ def _parts(
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
         looked_at=open_portals(cfg, engine),
-        installation=installation_item(cfg),
+        installation=installation_item(cfg), apps=cfg.api.named_apps(),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         live_changes=cfg.api.public.live_changes,
@@ -507,9 +511,9 @@ def public_door(parts: DoorParts) -> web.Application:
     managed, access = parts.shared.managed, parts.shared.managed.access
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
     viewer_access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-    gallery = None if parts.gallery is None else parts.gallery(viewer_access)
     line_files = LineFileReads(access=access, primary_unit=unit, rows=parts.transcript,
                                screen=parts.screen, blobs=parts.shared.blobs)
+    gallery = None if parts.gallery is None else parts.gallery(viewer_access, line_files)
     attachments = parts.attachments and parts.attachments(viewer_access, line_files)
     label = functools.partial(room_label, parts.policy)
     own_room = functools.partial(primary_room, parts.policy)
@@ -577,7 +581,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
         reports=(page_faults_route(parts.page_faults),),
-        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url,
+        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

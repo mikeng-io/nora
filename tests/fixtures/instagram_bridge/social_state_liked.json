@@ -1,0 +1,8 @@
+{
+  "route": "GET /social/state",
+  "path": "/social/state?account=primary\u0026canonical_target_id=post:CmiJBr2LAAB",
+  "status": 200,
+  "body": {
+    "liked": true
+  }
+}

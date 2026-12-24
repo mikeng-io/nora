@@ -1434,9 +1434,9 @@ class DiscordBridge:
                 channels = self._channels.guild_channels(guild_id=guild_id)
                 if channels is None:
                     return reply(False, None, "cache_unavailable")
-                return reply(True, {
-                    "channels": channels,
-                    "threads": self._channels.guild_threads(guild_id=guild_id)})
+                return reply(True, {"channels": channels,
+                    "threads": self._channels.guild_threads(guild_id=guild_id),
+                    "categories": self._channels.guild_categories(guild_id=guild_id)})
             if op == "channel":
                 # `available` is "the cache could be read"; `value` None is a
                 # real "not found". A dead client is not a missing channel.

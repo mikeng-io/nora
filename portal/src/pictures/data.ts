@@ -1,7 +1,11 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, read, type Schemas } from "../api/client";
+import { sampled } from "../api/demo";
 import { inLanguage } from "../i18n";
 import { now } from "../now";
+
+/** Whether anything leads to the pictures. With real data they are kept back until the operator opens them; the page itself stays whole. */
+export const galleryOpen = sampled;
 
 export type Item = Schemas["MediaItem"];
 /** What the page shows, as its address holds it. The words somebody looks for stay out of it. */
@@ -47,7 +51,7 @@ export const picturesQuery = ({ unit, person = "", month = "", words = "" }: { u
     queryKey: ["pictures", unit, person, month, words],
     queryFn: async ({ pageParam: cursor }) => {
       if (!words) return read(api.GET("/v1/files/media", { params: { query: { ...some, ...(cursor ? { cursor } : {}) } } }));
-      const { payload, ...found } = await read(api.POST("/v1/files/queries", { body: { collection: "media", words, person: null, since: null, until: null, ...some, cursor } }));
+      const { payload, ...found } = await read(api.POST("/v1/files/queries", { body: { collection: "media", words, person: null, room: null, since: null, until: null, ...some, cursor } }));
       return { ...found, payload: payload && { ...payload, items: payload.items.filter((i) => "shared_at" in i) } };
     },
     initialPageParam: null as string | null,

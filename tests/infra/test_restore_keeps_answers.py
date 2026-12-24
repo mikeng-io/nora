@@ -189,7 +189,7 @@ def test_answers_wait_for_their_table_where_the_dump_is_older_than_it(
     engine = sa.create_engine(server.get_connection_url())
     PERSON_CONSENT.create(engine)
     taken_in = importlib.import_module(
-        "nora.infra.sql.migrations.versions.0212_answers_kept_by_a_restore")
+        "nora.infra.sql.migrations.versions.0214_answers_kept_by_a_restore")
     for _ in range(2):  # Where nothing was kept it does nothing.
         with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
             taken_in.upgrade()

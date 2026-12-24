@@ -23,6 +23,18 @@ export const api = createClient<paths>({
   fetch: sampled ? sampleFetch : patient,
 });
 
+/** Hands Nora what the issuer asks through the browser. The contract holds no path for it: it is the issuer's question, and no client's. `to` is where the
+    browser goes next; no status is no answer. */
+export async function handOver(step: "login" | "consent", challenge: string): Promise<{ status?: number; to?: unknown }> {
+  const request = new Request(`${location.origin}/v1/sign-in/issuer/${step}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ challenge }) });
+  try {
+    const answer = await (sampled ? sampleFetch : patient)(request);
+    return { status: answer.status, to: ((await answer.json()) as { redirect_to?: unknown }).redirect_to };
+  } catch {
+    return {};
+  }
+}
+
 /** The person is not signed in, their session ended, or somebody else is signed in by now. */
 export class SignedOut extends Error {}
 

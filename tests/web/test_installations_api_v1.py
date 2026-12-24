@@ -39,7 +39,7 @@ async def test_everyone_signed_in_reads_the_same_one_item_and_nobody_else_does(d
     assert told["spaceadmin"] == told["carol"]
     assert told["carol"]["items"] == [
         {"id": "installation", "timezone": "Asia/Hong_Kong", "map_seconds": 30 * 86_400,
-         "notification_key": None, "uploads": None}]
+         "notification_key": None, "uploads": None, "apps": []}]
     assert told["carol"]["complete"] is True and told["carol"]["next_cursor"] is None
 
     refused = await door.get(PATH)
@@ -77,3 +77,13 @@ def test_it_says_what_may_be_sent_in_only_where_files_are_kept(example_config: A
     assert said is not None and said.model_dump() == {
         "size": 4096, "count": 10, "media_types": None, "voice_seconds": None}
     assert installation_item(override_config(example_config, {"media": off})).uploads is None
+
+
+def test_it_names_each_app_with_its_page_and_not_how_it_is_registered(example_config: Any) -> None:
+    said = installation_item(override_config(example_config, {"api": ApiConfig.model_validate({
+        "public": {"portal_origin": "https://portal.example", "url": "https://portal.example"},
+        "apps": {"example-game": {"name": "Example Game", "url": "https://game.example/enter",
+                                  "redirect_url": "https://game.example/enter/back"}}})}))
+    assert [app.model_dump() for app in said.apps] == [
+        {"name": "Example Game", "url": "https://game.example/enter"}]
+    assert "/back" not in said.model_dump_json() and "example-game" not in said.model_dump_json()

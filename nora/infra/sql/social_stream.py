@@ -9,7 +9,6 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -20,7 +19,6 @@ from nora.domain.live import LiveSet
 from nora.domain.rollup import SocialFact, SocialInput
 from nora.domain.social_stream import (
     HIDING_STATES,
-    SOCIAL_READ_REF,
     BackfillEnd,
     ByteDeletionReason,
     Counts,
@@ -37,7 +35,6 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_media
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
-    EVENTS,
     MEDIA_OBJECTS,
     MESSAGES,
     ROLLUP_BUILD,
@@ -47,7 +44,6 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM_STATE,
     SOCIAL_PERCEPTION,
     SOCIAL_POLL,
-    STIMULUS,
 )
 from nora.infra.sql.social_item_writes import SocialItemWrites, current_place, latest_counts
 
@@ -83,31 +79,6 @@ class Unperceived:
     #: Every one of its media's bytes was deleted after it was recorded (a
     #: tombstone written since names it): there is nothing left to read.
     expired: bool = False
-
-
-@dataclass(frozen=True)
-class ReadItem:
-    """One item of a read, as its stimulus needs it."""
-
-    item_id: str
-    kind: str
-    collab: bool
-    taken_at: datetime
-    caption: str | None
-    media: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class SettledRead:
-    """A read that recorded new polled items and has raised no stimulus yet,
-    with its items in the order they were recorded."""
-
-    read_id: str
-    network: str
-    person: str
-    items: tuple[ReadItem, ...]
-    #: The units its stimulus is already on record in.
-    announced: frozenset[str] = frozenset()
 
 
 def _media(ref: str | None) -> tuple[str, ...]:
@@ -271,35 +242,28 @@ class SqlSocialStreamStore(SocialItemWrites):
 
     async def social_activity(
         self, *, person: str, units: Sequence[str], rooms: Sequence[tuple[str, str]],
-        now: datetime, timezone: str,
+        now: datetime,
     ) -> bool:
         """Return only recent activity signals from visible human messages and the current
         build, excluding content and coordinates.
         """
         if person in self._opted_out:
             return False
-        m, e = MESSAGES, EVENTS
-        tz = ZoneInfo(timezone)
-        start = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
-        event = sa.exists().where(
-            e.c.unit_id.in_(units), e.c.people.any(person),
-            e.c.status.in_(("proposed", "confirmed")), e.c.when >= start,
-            e.c.when < start + timedelta(days=1),
-        )
+        m = MESSAGES
         message = sa.exists().where(
             m.c.person_id == person, m.c.is_nora == 0, m.c.hidden_at.is_(None),
             sa.tuple_(m.c.platform, m.c.conversation_id).in_(rooms),
-            m.c.ts >= _ms(now - timedelta(hours=1)), m.c.ts <= _ms(now),
+            m.c.ts >= _ms(now - timedelta(hours=1)), m.c.ts <= _ms(now), graph_visible(m),
         )
         current = sa.select(ROLLUP_BUILD.c.id).where(ROLLUP_BUILD.c.status == "current")
         episodes = [sa.exists().where(
             table.c.build_id.in_(current), table.c.unit.in_(units),
             table.c.persons.any(person), table.c.open == 1,
-            table.c.valid_from_ms <= _ms(now),
+            table.c.valid_from_ms <= _ms(now), graph_visible(table),
         ) for table in (ROLLUP_OUTING, ROLLUP_COLOCATION)]
         async with self._engine.connect() as conn:
-            return bool((await conn.execute(sa.select(sa.or_(message, event, *episodes))))
-                        .scalar_one())
+            return bool(await conn.scalar(
+                sa.select(sa.true()).where(sa.or_(message, *episodes))))
 
     async def item_state(self, *, network: str, item_id: str) -> ItemState | None:
         """The item's current state, the latest row, or None when it has none."""
@@ -564,82 +528,6 @@ class SqlSocialStreamStore(SocialItemWrites):
             for u, origin, calls in (await conn.execute(stmt)).all():
                 out.setdefault(u, {})[origin] = int(calls or 0)
         return out
-
-    async def settled_reads(
-        self, *, require_perceived: bool, units: Mapping[str, tuple[str, ...]],
-        since: datetime,
-    ) -> list[SettledRead]:
-        """Wait for the poll row because it follows the last item and prevents partial
-        announcements. When required, wait for media attempts too. Skip units already notified.
-        """
-        wanted = {p: u for p, u in units.items() if u}
-        if not wanted:
-            return []
-        i, p, st, poll = SOCIAL_ITEM, SOCIAL_PERCEPTION, STIMULUS, SOCIAL_POLL
-        ref = sa.literal(f"{SOCIAL_READ_REF}:") + sa.cast(i.c.read_id, sa.Text)
-        expected = sa.case(
-            *((i.c.person == person, sa.literal(list(us), type_=pg.ARRAY(sa.Text)))
-              for person, us in wanted.items()),
-            else_=sa.literal([], type_=pg.ARRAY(sa.Text)),
-        )
-        announced = (
-            sa.select(sa.func.coalesce(
-                sa.func.array_agg(sa.distinct(st.c.unit)),
-                sa.literal([], type_=pg.ARRAY(sa.Text)),
-            ))
-            .where(st.c.kind == "social", st.c.ref == ref)
-            .scalar_subquery()
-        )
-        still_due = (
-            sa.select(sa.func.count(sa.distinct(st.c.unit)))
-            .where(st.c.kind == "social", st.c.ref == ref, st.c.unit == sa.any_(expected))
-            .scalar_subquery()
-        ) < sa.func.cardinality(expected)
-        completed = sa.exists().where(
-            poll.c.id == i.c.read_id, poll.c.outcome == "read_ok", poll.c.recorded_at > since,
-        )
-        where = [
-            *self._readable(), i.c.origin == "poll", i.c.read_id.is_not(None),
-            i.c.person.in_(sorted(wanted)), completed, still_due,
-        ]
-        if require_perceived:
-            other = SOCIAL_ITEM.alias("other")
-            attempted = sa.exists().where(
-                p.c.network == other.c.network, p.c.item_id == other.c.item_id,
-            )
-            waiting = sa.exists().where(
-                other.c.read_id == i.c.read_id, other.c.media_ref.is_not(None),
-                other.c.media_ref != "", ~attempted,
-                ~sa.exists().where(
-                    SOCIAL_ITEM_STATE.c.network == other.c.network,
-                    SOCIAL_ITEM_STATE.c.item_id == other.c.item_id,
-                    SOCIAL_ITEM_STATE.c.source_state.in_(HIDING_STATES),
-                ),
-            )
-            where.append(~waiting)
-        stmt = (
-            sa.select(
-                i.c.read_id, i.c.network, i.c.person, i.c.item_id, i.c.source_kind, i.c.collab,
-                i.c.taken_at, i.c.caption, i.c.media_ref, announced.label("announced"),
-            )
-            .where(*where)
-            .order_by(i.c.read_id, i.c.recorded_at, i.c.id)
-        )
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
-        reads: dict[str, SettledRead] = {}
-        for r in rows:
-            item = ReadItem(
-                item_id=r.item_id, kind=r.source_kind, collab=r.collab, taken_at=r.taken_at,
-                caption=r.caption, media=_media(r.media_ref),
-            )
-            got = reads.get(r.read_id)
-            reads[r.read_id] = SettledRead(
-                read_id=r.read_id, network=r.network, person=r.person,
-                items=(*(got.items if got else ()), item),
-                announced=frozenset(r.announced or ()),
-            )
-        return list(reads.values())
 
     # -- the reader: `social_read` (§6) ----------------------------------------
 

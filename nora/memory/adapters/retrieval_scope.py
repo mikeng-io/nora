@@ -6,7 +6,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from nora.access import IdentityAccess
+from sqlalchemy.exc import SQLAlchemyError
+
+from nora.access import IdentityAccess, SocialPreferenceUnavailableError
 from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
 from nora.domain.lineage import (
     MESSAGE,
@@ -22,7 +24,7 @@ from nora.domain.lineage import (
     social_subjects,
     split_room,
 )
-from nora.domain.managed import room_scope_id
+from nora.domain.managed import AccessUnreadError, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
@@ -71,8 +73,8 @@ class RetrievalAccess:
 
     async def _unit_audiences(
         self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,
-    ) -> tuple[frozenset[str], frozenset[str]]:
-        """Who may be told of play in the unit's shared rooms, and which of them share documents."""
+    ) -> tuple[frozenset[str], frozenset[str], bool]:
+        """The unit's shared rooms: who may be told of play, who shares documents, any unknown."""
         shared = tuple(r for r in rooms if room_key(r.platform, r.primary_id) not in dm_rooms)
         if self.access.is_file_backend:
             people = {
@@ -85,9 +87,9 @@ class RetrievalAccess:
             }
             return frozenset(
                 people | {alias for p in people for alias in self.access.former_ids_for(p)}
-            ), self._document_rooms(shared)
+            ), self._document_rooms(shared), False
         if not shared:
-            return frozenset(), frozenset()
+            return frozenset(), frozenset(), False
         scopes = tuple(
             Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared
         )
@@ -103,7 +105,7 @@ class RetrievalAccess:
             | {former for former, canonical in snapshot.aliases.items() if canonical in people}
         ), self._document_rooms(
             replace(r, persons=snapshot.members[scope.id])
-            for r, scope in zip(shared, scopes, strict=True))
+            for r, scope in zip(shared, scopes, strict=True)), snapshot.unknown
 
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
@@ -113,16 +115,19 @@ class RetrievalAccess:
                 if not room.expected_unit or room.conversation_id or room.platform:
                     raise RetrievalUnavailableError("unit_authority_unavailable")
                 unit = room.expected_unit
+                unsettled = self._lineage.unsettled(unit)  # of the same instant as the rooms
                 rooms, keys, dm_rooms = await self.unit_room_index(unit)
                 # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
-                play_audience, documents = await self._unit_audiences(rooms, dm_rooms, target)
+                play_audience, documents, unknown = await self._unit_audiences(
+                    rooms, dm_rooms, target)
+                target = replace(target, unknown_members=unknown)
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
                     whole_unit=True, document_rooms=documents - dm_rooms,
-                    play_audience=play_audience,
+                    play_audience=play_audience, unsettled=unsettled,
                 )
                 return target, scope, dm_rooms
             rendered = await self._lineage.read_room(
@@ -170,12 +175,19 @@ class RetrievalAccess:
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
                 search_rooms=search_rooms,
                 search_dm_rooms=dm_rooms, document_rooms=self._document_rooms((here,)),
+                unsettled=self._lineage.unsettled(here.unit),
             )
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:
             raise
         except Exception as exc:
-            raise RetrievalUnavailableError("access_view_unavailable") from exc
+            raise RetrievalUnavailableError(read_cause(exc)) from exc
+
+
+def read_cause(exc: Exception, outage: str = "access_view_unavailable") -> str:
+    """The cause of a failed access read: `outage`, or a fault that waiting will not mend."""
+    down = (OSError, SQLAlchemyError, AccessUnreadError, SocialPreferenceUnavailableError)
+    return outage if isinstance(exc, down) else "access_view_failed"
 
 
 def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: Any) -> bool:
@@ -215,7 +227,7 @@ async def scoped_names(
             if (person := await access.person_ref(ref, scope=chosen)) is not None:
                 names[person.person_id] = person.name
     except Exception as exc:
-        raise RetrievalUnavailableError("anchor_identity_unavailable") from exc
+        raise RetrievalUnavailableError(read_cause(exc, "anchor_identity_unavailable")) from exc
     return names
 
 

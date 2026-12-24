@@ -15,6 +15,7 @@ from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
 from nora.domain.managed import (
     AccessQuestion,
+    AccessUnreadError,
     CheckResult,
     ManagedMembership,
     ManagedPerson,
@@ -725,7 +726,7 @@ class IdentityAccess:
         views = await self._views(
             [Scope(ScopeKind.ROOM, room_scope_id(*room)) for room in rooms], identities)
         if any(v.verdict is Verdict.UNAVAILABLE for view in views for v in view):
-            raise LookupError("room access could not be checked")
+            raise AccessUnreadError("room access could not be checked")
         return tuple(None if anyone.allowed else frozenset(
             i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             for anyone, *known in views)
@@ -750,6 +751,7 @@ class IdentityAccess:
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
         active = {identity.person_id for identity in identities}
+        unknown = False
         for scope in scopes:
             if scope not in asked:
                 person = split_room_scope_id(scope.id)[1]
@@ -757,12 +759,12 @@ class IdentityAccess:
                 members[scope.id] = present[scope.id] = frozenset({holder} & active)
                 continue
             unresolved, *known = next(views)
-            members[scope.id] = None if unresolved.allowed or any(
-                v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)
-            ) else frozenset(
+            unread = any(v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known))
+            unknown = unknown or unread
+            members[scope.id] = None if unresolved.allowed or unread else frozenset(
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             present[scope.id] = (members[scope.id] or frozenset()) & {
                 aliases.get(row.person_id, row.person_id)
                 for row in await self._bindings.members_of(scope)}
         return LineageSnapshot(
-            members, present, tuple(people for people in circles.values() if people), aliases)
+            members, present, tuple(p for p in circles.values() if p), aliases, unknown)

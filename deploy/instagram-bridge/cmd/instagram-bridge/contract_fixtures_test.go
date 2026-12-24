@@ -347,6 +347,8 @@ type contractCase struct {
 	fake     func() *fakeIG
 	social   func() gateway.GraphQLIssuer // nil: the default issuer resolution
 	opts     []bridgeOpt                  // optional session adjustments
+	// rest is what Instagram's web API answers; set, the case asks the write bearer's surface.
+	rest func() *fakeig.REST
 }
 
 // The request bodies the write fixtures are generated from. The Python
@@ -499,7 +501,48 @@ func contractCases() []contractCase {
 	for i := range writes {
 		writes[i].upstream = true
 	}
-	return append(readContractCases(), writes...)
+	return append(append(readContractCases(), writes...), socialContractCases()...)
+}
+
+// socialContractCases are the write bearer's routes, which the social write bridge calls.
+func socialContractCases() []contractCase {
+	const act, state = "POST /social/actions", "GET /social/state"
+	target := "post:" + fakeig.CarouselShortcode
+	request := func(operation string) map[string]any {
+		return map[string]any{"account": "primary", "operation": operation, "canonical_target_id": target}
+	}
+	answering := func(key string, a fakeig.RESTAnswer) func() *fakeig.REST {
+		return func() *fakeig.REST {
+			rest := likesREST()
+			rest.Answer(key, a)
+			return rest
+		}
+	}
+	checkpoint := fakeig.RESTAnswer{Status: http.StatusBadRequest, Body: `{"message":"checkpoint_required"}`}
+	cases := []contractCase{
+		{file: "social_like_ok.json", request: request("media_like"), rest: likesREST},
+		{file: "social_unlike_ok.json", request: request("media_unlike"), rest: likesREST},
+		{file: "social_save_unsupported_501.json", request: request("media_save"), rest: likesREST},
+		{file: "social_like_checkpoint_409.json", request: request("media_like"), rest: answering("POST "+likesURL, checkpoint)},
+		{file: "social_like_rate_limited_429.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 429})},
+		{file: "social_like_blocked_403.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`})},
+		{file: "social_like_refused_422.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 400, Body: `{}`})},
+		{file: "social_like_uncertain_502.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 500, Body: `{}`})},
+		{file: "social_like_rebuilding_503.json", request: request("media_like"), rest: likesREST, opts: []bridgeOpt{withNoClient()}},
+		{file: "social_state_liked.json", rest: likesREST},
+		{file: "social_state_not_liked.json", rest: answering("GET "+mediaInfoURL, fakeig.RESTAnswer{Body: likedJSON(fakeig.CarouselMediaID, "false")})},
+		{file: "social_state_checkpoint_409.json", rest: answering("GET "+mediaInfoURL, checkpoint)},
+	}
+	for i := range cases {
+		c := &cases[i]
+		c.fake = func() *fakeIG { return &fakeIG{} }
+		if c.request != nil {
+			c.route, c.path, c.method = act, "/social/actions", http.MethodPost
+		} else {
+			c.route, c.path = state, "/social/state?account=primary&canonical_target_id="+target
+		}
+	}
+	return cases
 }
 
 func readContractCases() []contractCase {
@@ -697,6 +740,9 @@ func runContractCase(t *testing.T, tc contractCase) contractFixture {
 	if tc.social != nil {
 		opts = append(opts, withIssuer(tc.social()))
 	}
+	if tc.rest != nil {
+		opts = append(opts, withREST(tc.rest()))
+	}
 	f := tc.fake()
 	b := newTestBridge(t, f, opts...)
 	method := tc.method
@@ -713,7 +759,11 @@ func runContractCase(t *testing.T, tc contractCase) contractFixture {
 	}
 	req := httptest.NewRequest(method, tc.path, bytes.NewReader(reqBody))
 	rec := httptest.NewRecorder()
-	b.routes().ServeHTTP(rec, req)
+	surface := b.routes()
+	if tc.rest != nil {
+		surface = b.social
+	}
+	surface.ServeHTTP(rec, req)
 	var upstream json.RawMessage
 	if tc.upstream {
 		blob, err := json.Marshal(upstreamOf(f))
@@ -814,7 +864,8 @@ func TestNoContractFixtureCarriesOk(t *testing.T) {
 		if err := json.Unmarshal(got.Body, &body); err != nil {
 			t.Fatalf("%s: body is not a JSON object: %s", tc.file, got.Body)
 		}
-		if _, has := body["ok"]; has {
+		// The social write bridge's own contract asks for `ok` on a write that succeeded.
+		if _, has := body["ok"]; has && tc.route != "POST /social/actions" {
 			t.Errorf("%s: the body carries `ok`: %s", tc.file, got.Body)
 		}
 		if got.Status != http.StatusOK {

@@ -1123,17 +1123,11 @@ class LessonsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    #: How far back the correction fast path looks on a unit's first session (the lower edge of its
-    #: window when no session has settled yet). **604800** (7 days): a unit's whole history is not
-    #: handed in as corrections.
+    # Nothing reads the next four any more. They stay while a host's file may still hold one: a key
+    # this model does not name is refused at load, and Nora would not start.
     stale_seconds: int = Field(default=604_800, ge=3600)
-    #: A lesson not re-evidenced (written or reinforced) for this long is retired by code.
-    #: **5184000** (60 days); unmeasured.
     horizon_seconds: int = Field(default=5_184_000, ge=86_400)
-    #: Closed episodes one session is handed, the newest. What is past it is consumed, as a
-    #: Character session's backlog is.
     batch_limit: int = Field(default=100, ge=1)
-    # Let corrections settle before bypassing the episode threshold. Zero disables early delivery.
     correction_quiet_seconds: int = Field(default=600, ge=0)
 
     #: The lesson check uses low effort by default to judge against the law.

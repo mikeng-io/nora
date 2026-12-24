@@ -29,6 +29,7 @@ from nora.app.api import build_public_door, public_operations, public_routes
 from nora.clients import run_get, run_login, run_logout, signed_in_token
 from nora.clients.login import _file_for, _unregister
 from nora.domain.api import SESSION_COOKIE_NAME
+from nora.domain.authentication import App
 from nora.domain.identity import Identifier
 from nora.domain.managed import OutcomeStatus, PersonLifecycle
 from nora.domain.management import (
@@ -160,7 +161,7 @@ class _World:
 
 
 @asynccontextmanager
-async def _world(tmp_path: Path) -> AsyncIterator[_World]:
+async def _world(tmp_path: Path, apps: tuple[App, ...] = ()) -> AsyncIterator[_World]:
     cfg_dir = tmp_path / "kratos-cfg"
     _write_test_kratos_config(cfg_dir)
     with kratos_service(config_dir=cfg_dir) as kratos, hydra_service() as hydra:
@@ -187,7 +188,7 @@ async def _world(tmp_path: Path) -> AsyncIterator[_World]:
                         bindings=bindings, sessions=sessions, issuer=issuer,
                         statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
-                    portal_origin=PORTAL, issuer=issuer,
+                    portal_origin=PORTAL, issuer=issuer, apps=apps,
                     issuer_url=hydra.public_url, resource_url=server,
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
 
