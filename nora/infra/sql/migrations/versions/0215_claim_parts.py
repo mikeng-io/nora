@@ -6,8 +6,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0214_claim_parts"
-down_revision = "0213_channel_category"
+revision = "0215_claim_parts"
+down_revision = "0214_answers_kept_by_a_restore"
 branch_labels = None
 depends_on = None
 

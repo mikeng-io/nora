@@ -5861,9 +5861,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "a33a3f476cd7c19093c0",
+    "fingerprint": "e5a54c3a10908652492a",
     "replaces": "80b874ac4e8ed17fd075",
-    "replacement_reason": "The claim heads also carry the claim's own confidence, span, short name, attribute and value; the rows and predicate are unchanged.",
+    "replacement_reason": "The claim heads also carry the claim's own confidence, span, title, summary, attribute and value; the rows and predicate are unchanged.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",

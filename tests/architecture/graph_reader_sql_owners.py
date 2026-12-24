@@ -8,7 +8,7 @@ ENGINE_SQL_OWNERS = (
     }
     # The naming job's work list, outside every pass: a claim's own note, which the reflection's
     # model wrote, goes back to that model only beside notes the same people may read.
-    | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.due"),
+    | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
        ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),

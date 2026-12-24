@@ -123,8 +123,8 @@ def test_a_stored_claim_stays_and_has_no_parts_yet(clean_pg_url: str) -> None:
                 "INSERT INTO claim (id, unit, kind, basis, reasoning, confidence, exposure, "
                 "writer, state, part, content, title) VALUES ('c', 'u', 'claim', "
                 "'inferred', 'told', 'high', 'external', 'fixture', 'live', 'fact', '\"x\"', 'n')"))
-        command.downgrade(alembic_config(clean_pg_url), "0213_channel_category")
-        command.upgrade(alembic_config(clean_pg_url), "0214_claim_parts")
+        command.downgrade(alembic_config(clean_pg_url), "0214_answers_kept_by_a_restore")
+        command.upgrade(alembic_config(clean_pg_url), "0215_claim_parts")
         with engine.connect() as conn:
             assert conn.execute(parts).all() == [("c", None)]
     finally:
