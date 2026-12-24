@@ -128,7 +128,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
     whole: { late: [["This room"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Events", "Documents", "Files", "The map", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
+    parts: { late: [["Threads", "Documents", "Files", "The map", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
@@ -408,12 +408,22 @@ test("on a narrow room page the people, the papers and the faces that lead to th
   await settles(() => expect(unseen()).toEqual([[false], [false], [false, false]]));
 });
 
-test("while a room's events are first read a shape stands where they will", async () => {
-  const come = held(/\/v1\/graph\/threads$/, []);
+test("while a room's events are first read a shape stands under its threads, and not before they are there to stand under", async () => {
+  // Both are reads of threads: what is coming is asked from a moment on.
+  let events = () => {}, threads = () => {};
+  const late = [new Promise<void>((go) => { events = go; }), new Promise<void>((go) => { threads = go; })] as const;
+  const own: (typeof put)[number] = ["GET", /\/v1\/graph\/threads$/, async (_m, _r, url) => {
+    await late[url.searchParams.has("since") ? 0 : 1];
+    return new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [], complete: true, next_cursor: null, order: "" } }));
+  }];
+  put.push(own);
+  routes.unshift(own);
   await show(() => <RoomPage id="room-hikers" />);
-  await settles(() => expect(seen().late).toContain("Events"));
-  await act(async () => come());
-  await settles(() => expect(seen().late).not.toContain("Events"));
+  await settles(() => expect([seen().late.includes("Threads"), seen().late.includes("Events")]).toEqual([true, false]));
+  await act(async () => threads());
+  await settles(() => expect([seen().late.includes("Threads"), seen().late.includes("Events")]).toEqual([false, true]));
+  await act(async () => events());
+  await settles(() => expect(seen().late.includes("Events")).toBe(false));
 });
 
 test("a read of a room's events, threads or people that failed and is asked again holds nothing back", async () => {

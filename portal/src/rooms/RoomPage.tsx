@@ -80,7 +80,8 @@ export function RoomPage({ id }: { id: string }) {
                 {inRoom.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
               </section>
               <Unread week={week} days={[]} />
-              {first(coming) && <section className="blk"><Waiting what={t("read.events")} /></section>}
+              {/* Under the threads once they are there: drawn before them it would be pushed down by them. */}
+              {first(coming) && !first(inRoom) && <section className="blk"><Waiting what={t("read.events")} /></section>}
               {events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
