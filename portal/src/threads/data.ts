@@ -1,7 +1,8 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
-import { q } from "../api/queries";
+import { after, q } from "../api/queries";
+import { keepUnits, knownUnits } from "../api/units";
 
 export type Unit = { id: string; rooms: string[] };
 
@@ -19,9 +20,11 @@ export function unitsOf(rooms: { unit: string; name: string | null }[]): Unit[] 
 /** The units a page stands on, and whether they are all of them (`complete`). The rooms are let go of with anything that is lost, so while they are read again (`again`) the units
     stay by their ids and without a name: what somebody is doing on the page goes on, and a unit that is gone goes with the answer. */
 export function useUnits(): { units: Unit[]; again: boolean; answered: boolean; complete: boolean; error: unknown } {
-  const { data, error, isPending } = useQuery(q.rooms), last = useRef({ units: [] as Unit[], complete: true });
+  const { data, error, isPending } = useQuery(q.rooms), last = useRef<{ units: Unit[]; complete: boolean }>(null);
+  last.current ??= { units: knownUnits().map((id) => ({ id, rooms: [] })), complete: true };
   const read = useMemo(() => data && unitsOf(data.payload?.items ?? []), [data]);
   if (read) last.current = { units: read.map(({ id }) => ({ id, rooms: [] })), complete: data?.payload?.complete !== false };
+  useEffect(() => { if (read && data?.payload?.complete !== false) keepUnits(read.map((u) => u.id)); }, [read, data]);
   const units = read ?? (isPending ? last.current.units : []);
   return { units, again: !read && units.length > 0, answered: !!read, complete: last.current.complete, error };
 }
@@ -39,10 +42,10 @@ export const threadsQuery = (unit: string) =>
     getNextPageParam: (last) => last.payload?.next_cursor ?? undefined,
   });
 
-const allThreads = (unit: string) =>
+export const allThreads = (unit: string) =>
   queryOptions({
     queryKey: ["threads", unit, "all"],
-    queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...(cursor && { cursor }) } } }))),
+    queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...after(cursor) } } }))),
   });
 
 const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({

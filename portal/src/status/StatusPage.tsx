@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { q } from "../api/queries";
 import { t } from "../i18n";
+import { useManages } from "../shell/session";
 import { Rosette } from "../thread/Rosette";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { Status } from "./Status";
@@ -9,6 +10,8 @@ import { silent } from "./vitals";
 /** How each part of Nora is doing, for everyone signed in (docs/design/web/status.md). */
 export default function StatusPage() {
   const read = useQuery(q.health);
+  // Whoever looks after something finds more in each part, so that is asked for beside it and not after.
+  useManages();
   return (
     <div className="in wide">
       <div className="top">

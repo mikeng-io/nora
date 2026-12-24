@@ -35,7 +35,8 @@ export function PersonPage({ id }: { id: string }) {
   const week = useWeek([0]);
   const track = week.tracks(0).find((tr) => tr.person.id === id);
   const threads = useThreads();
-  const person = read.data?.payload;
+  // Everybody was read with how they are drawn, which is as much as their own read says.
+  const listed = useQuery(q.people).data?.payload?.items.find((p) => p.id === id), person = read.isPending ? listed : read.data?.payload;
   const theirs = threads.items.filter((th) => th.people.some((p) => p.id === id));
   // On another's page a row says what they answered, so it asks the viewer nothing.
   const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
@@ -58,7 +59,7 @@ export function PersonPage({ id }: { id: string }) {
         {t("nav.circle")}
       </Link>
       <ReadNotice error={read.error} what={t("read.people")} />
-      {read.isPending && <Waiting what={t("read.people")} like="page" many={4} />}
+      {read.isPending && !person && <Waiting what={t("read.people")} like="page" many={4} />}
       {read.data?.outcome === "nothing_found" && <NotThere>{t("person.notThere")}</NotThere>}
       {person && (
         <>

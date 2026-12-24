@@ -3,10 +3,14 @@ import { api, every, read, some, Unavailable, type Schemas, type ThreadItem } fr
 import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
+import { knownUnits } from "./units";
 import { t } from "../i18n";
 import { now, nowMs, pace } from "../now";
 import { dayOfDate, onDay } from "../time";
 import type { MapPlace, Me, Read, Whole } from "./proposed";
+
+/** A place in a list that is read to its end: the largest page Nora gives, for each waits for the one before it. */
+export const after = (cursor: string | null) => ({ limit: 50, ...(cursor && { cursor }) });
 
 /** The asker, marked by Nora: they come first, so one is enough and she works out nobody else. */
 async function asker() {
@@ -43,18 +47,25 @@ function lapses(links: Schemas["links.list"] | undefined): number | false {
 }
 
 /** Who is signed in. Nora marks the one who asks; an answer without the mark says nobody. */
-export async function own(): Promise<Read<Me>> {
+export async function own(): Promise<Read<Me> & { asker: Schemas["IdentityItem"] }> {
   const { outcome, when, person } = await asker();
   if (!person) throw new Unavailable(when);
   // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? t("nav.you") }, operator: sampled } };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? t("nav.you") }, operator: sampled }, asker: person };
+}
+
+/** Puts what Nora said of the asker, when she was asked who it is, where a page would else ask the same again. */
+export function saidAlready(client: QueryClient, { outcome, when, asker }: Awaited<ReturnType<typeof own>>) {
+  const { recognition, social_reading } = asker;
+  if (recognition) client.setQueryData(q.recognition.queryKey, { outcome, when, payload: recognition });
+  if (social_reading?.state) client.setQueryData(q.choices.queryKey, { outcome, when, payload: { state: social_reading.state } });
 }
 
 /** Everyone the viewer may see, themselves first and each with how they are drawn. While Nora cannot tell whom they see, it is they alone and not `complete`. */
-const everybody = () => every((cursor) => read(api.GET("/v1/management/identities", { params: { query: { limit: 50, ...(cursor && { cursor }) } } })));
+const everybody = () => every((cursor) => read(api.GET("/v1/management/identities", { params: { query: after(cursor) } })));
 
 async function placesKept() {
-  const got = await every((cursor) => read(api.GET("/v1/presence/places", { params: { query: { limit: 50, ...(cursor && { cursor }) } } })));
+  const got = await every((cursor) => read(api.GET("/v1/presence/places", { params: { query: after(cursor) } })));
   return { ...got, payload: got.payload && { ...got.payload, items: got.payload.items.map((p): MapPlace => ({ ...p, at: [p.coordinate.longitude, p.coordinate.latitude] })) } };
 }
 
@@ -77,8 +88,12 @@ const dayList = <T extends { when: string; payload: { complete: boolean } | null
 
 /** The open threads with an event that is not over, of each group that their rooms are in. */
 async function coming(client: QueryClient): Promise<Read<Whole<ThreadItem>>> {
-  const { when, payload } = await client.fetchQuery(q.rooms), since = now().toISOString();
-  const lists = await Promise.all([...new Set(payload?.items.map((r) => r.unit))].map((unit) => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, since, ...(cursor && { cursor }) } } })))));
+  const since = now().toISOString(), one = (unit: string) => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, since, ...after(cursor) } } })));
+  const rooms = client.fetchQuery(q.rooms), going = new Map(knownUnits().map((unit) => [unit, one(unit)]));
+  // One that is of no use any more, because its unit is gone, may fail as it likes.
+  going.forEach((list) => list.catch(() => {}));
+  const { when, payload } = await rooms;
+  const lists = await Promise.all([...new Set(payload?.items.map((r) => r.unit))].map((unit) => going.get(unit) ?? one(unit)));
   return {
     outcome: "ok", when: lists[0]?.when ?? when,
     payload: { items: lists.flatMap((l) => l.payload?.items ?? []), complete: payload?.complete !== false && lists.every((l) => l.payload?.complete !== false) },
@@ -97,11 +112,11 @@ export const q = {
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")), ...WATCHED }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
-  documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
+  documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: after(cursor) } }))) }),
   /** Those that were put away, which no other list holds. */
-  archived: queryOptions({ queryKey: ["documents", "list", "archived"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { state: "archived", ...(cursor && { cursor }) } } }))) }),
+  archived: queryOptions({ queryKey: ["documents", "list", "archived"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { state: "archived", ...after(cursor) } } }))) }),
   /** Those of one room. */
-  documentsOf: (room: string, state: "active" | "archived" = "active") => queryOptions({ queryKey: ["documents", "list", state, room], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { room, state, ...(cursor && { cursor }) } } }))) }),
+  documentsOf: (room: string, state: "active" | "archived" = "active") => queryOptions({ queryKey: ["documents", "list", state, room], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: { room, state, ...after(cursor) } } }))) }),
   documentSearch: (words: string, state: "active" | "archived", room: string | null = null) =>
     infiniteQueryOptions({
       queryKey: ["documents", "search", state, room, words],
@@ -114,7 +129,7 @@ export const q = {
   revisions: (id: string) =>
     queryOptions({
       queryKey: ["documents", id, "revisions"],
-      queryFn: () => every((cursor) => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id }, query: cursor ? { cursor } : {} } }))),
+      queryFn: () => every((cursor) => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id }, query: after(cursor) } }))),
     }),
   revision: (id: string, n: number) =>
     queryOptions({
@@ -145,8 +160,8 @@ export const q = {
   drafts: queryOptions({ queryKey: ["draft", "newest"], queryFn: () => read(api.GET("/v1/graph/drafts", { params: { query: { limit: 50 } } })) }),
   /** What others pick is told by no notice, so an open question is read again now and then. */
   offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => read(api.GET("/v1/graph/offers/{id}", { params: { path: { id } } })), refetchInterval: ({ state }) => state.data?.payload?.state === "open" && 30_000 }),
-  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => every((cursor) => read(api.GET("/v1/management/rooms/{id}/members", { params: { path: { id: room }, query: { limit: 50, ...(cursor && { cursor }) } } }))) }),
-  roomThreads: (unit: string, room: string) => queryOptions({ queryKey: ["room-threads", unit, room], queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, room, ...(cursor && { cursor }) } } }))) }),
+  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => every((cursor) => read(api.GET("/v1/management/rooms/{id}/members", { params: { path: { id: room }, query: after(cursor) } }))) }),
+  roomThreads: (unit: string, room: string) => queryOptions({ queryKey: ["room-threads", unit, room], queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, room, ...after(cursor) } } }))) }),
   /** The rooms where the viewer sees somebody. */
   roomsWith: (person: string) => queryOptions({ queryKey: ["rooms", "with", person], queryFn: () => read(api.GET("/v1/management/rooms", { params: { query: { person } } })) }),
   room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
@@ -159,8 +174,8 @@ export const q = {
     ...(unit && { refetchInterval: 5 * 60_000 }),
   }),
   /** What Nora made and sent, newest first. */
-  files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: cursor ? { cursor } : {} } }))) }),
-  filesOf: (room: string) => queryOptions({ queryKey: ["files", "room", room], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: { room, ...(cursor && { cursor }) } } }))) }),
+  files: queryOptions({ queryKey: ["files"], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: after(cursor) } }))) }),
+  filesOf: (room: string) => queryOptions({ queryKey: ["files", "room", room], queryFn: () => every((cursor) => read(api.GET("/v1/files/exports", { params: { query: { room, ...after(cursor) } } }))) }),
   /** What people sent in a room as files, newest first, some at a time. */
   attachments: (unit: string, room: string) => infiniteQueryOptions({
     queryKey: ["attachments", unit, room],

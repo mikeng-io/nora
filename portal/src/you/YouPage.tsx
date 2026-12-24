@@ -37,15 +37,19 @@ const BELIEFS = 9;
 
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage({ view, show }: { view: View; show: (view: View) => void }) {
+  // The other side is a dozen reads and as much to draw, so it is there once a hand or the keyboard comes to what leads to it.
+  const [both, setBoth] = useState(false), came = useRef(view).current;
+  if (!both && view !== came) setBoth(true);
+  const is = (side: View) => both || view === side;
   return (
     <div className="in wide">
       <Portrait />
-      <div className="sides">
+      <div className="sides" onPointerEnter={() => setBoth(true)} onFocus={() => setBoth(true)}>
         <SegmentedControl aria-label={t("you.views")} value={view} onValueChange={(v) => show(v as View)} items={VIEWS.map((v) => ({ value: v, label: t(`you.view.${v}`) }))} />
       </div>
       {/* The one that is not shown goes on watching what it holds: what nobody watches is let go of at the first notice of a loss, with what was said about it. */}
-      <div className="believed" hidden={view !== "beliefs"}><Believed /></div>
-      <div hidden={view !== "control"}><Control /></div>
+      <div className="believed" hidden={view !== "beliefs"}>{is("beliefs") && <Believed />}</div>
+      <div hidden={view !== "control"}>{is("control") && <Control />}</div>
       <div className="more">
         <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
       </div>

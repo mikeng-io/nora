@@ -31,6 +31,8 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   // Words that wait stand above the list, so neither is shown before both have been read once: whichever came late would move the other.
   // Both are handed down: a second asker that came after a failure would ask it all over again.
   const drafts = useQuery(q.drafts), list = useThreads(unit?.id);
+  // What the small maps of the rows are drawn from, beside the list and not once it shows that it is needed.
+  useQuery(q.mapPlaces);
   const came = useRef(false);
   came.current ||= !drafts.isLoading && (unit ? !list.isLoading : answered || !!error);
   return (
