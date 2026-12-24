@@ -460,10 +460,16 @@ def test_the_doors_credentials_are_named_from_the_settings_it_reads():
     assert set(given) == set("ABCDEFGH")
 
 
+def test_the_presence_service_is_given_the_key_it_asks_for_under_any_name():
+    config = {"presence": {"directory_key_env": "RENAMED", "password_env": "LOGIN",
+                           "refresh_url": "http://generated.invalid"}}
+    assert secret_delivery.service_references(config)["presence"] == {"RENAMED", "LOGIN"}
+
+
 # The first and the last wrapper that know the web app and no issuer. A host keeps the one it has
 # until somebody replaces it by hand, while each new release's Compose file reaches it by itself.
 OLDER_WRAPPERS = {"older-wrapper": "1a2bfaaf9c5886f987061ed964cfaaf80b9c2580",
-                  "last-wrapper": "923051d6106ffe21b1fb26ff9ed448a327ebe914"}
+                  "last-wrapper": "84df90cc72f3fc86ca86398719847a257d58b601"}
 ISSUER_SECTIONS = ("x-nora-issuer", "x-nora-portal-issuer")
 
 

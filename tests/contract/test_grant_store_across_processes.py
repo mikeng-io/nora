@@ -7,7 +7,7 @@ import asyncio
 import dataclasses
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, ClassVar
 
 import aiohttp
 import pytest
@@ -24,7 +24,7 @@ from nora.domain.access_contract import (
     expand,
 )
 from nora.domain.access_contract import Verdict as ContractVerdict
-from nora.domain.managed import OutcomeStatus, Verdict, allowed
+from nora.domain.managed import OutcomeStatus, Verdict, allowed, check_unavailable
 from nora.infra.ory.keto import KetoClient, RelationTuple
 from nora.people.adapters.keto_grant_store import (
     ANYONE_SUBJECT_ID,
@@ -534,3 +534,155 @@ async def test_stamps_change_no_answer_in_the_conformance_set(
         assert isinstance(stored, frozenset) and planted <= stored
         answer = await store.ask([case.question], case.registry)
     assert [a.verdict for a in answer] == _verdicts([case.question], (case.registry, held))
+
+
+class _Counted(KetoClient):
+    """Counts the checks that reach Keto, and can hold or fail them."""
+
+    asked: ClassVar[list[int]] = []
+    begun: ClassVar[asyncio.Event]
+    gate: ClassVar[asyncio.Event | None] = None
+    failing: ClassVar[bool] = False
+
+    async def batch_check(self, tuples):
+        self.asked.append(len(tuples))
+        self.begun.set()
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.failing:
+            return tuple(check_unavailable("generated outage") for _ in tuples)
+        return await super().batch_check(tuples)
+
+
+@pytest.fixture
+def counted(monkeypatch) -> type[_Counted]:
+    for name, value in (
+        ("asked", []), ("begun", asyncio.Event()), ("gate", None), ("failing", False),
+    ):
+        monkeypatch.setattr(_Counted, name, value, raising=False)
+    return _Counted
+
+
+async def test_an_answer_is_kept_until_another_process_changes_a_right(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        for _ in range(3):
+            assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        assert len(counted.asked) == 1
+        assert (await writer.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+
+
+async def test_a_withdrawal_ends_every_answer_it_reached_not_only_the_one_asked_first(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+    b_speaks = [ask(ID_B, Action.SPEAK, R)]
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        for question in (_SPEAK, b_speaks):
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.ALLOWED]
+        assert (await writer.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        for question in (_SPEAK, b_speaks):
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.DENIED]
+
+
+async def test_a_right_everyone_had_ends_for_the_one_who_asked_before(
+    keto_module: tuple[str, str],
+) -> None:
+    async with _stores(keto_module) as (asker, writer):
+        everyone = (allow(ANYONE, Action.SPEAK, R),)
+        assert (await writer.rebuild(TREE, everyone)).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        assert (await writer.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+
+
+async def test_a_withdrawal_counts_though_another_change_followed_it_unseen(
+    keto_module: tuple[str, str],
+) -> None:
+    both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+    questions = (_SPEAK, [ask(ID_B, Action.SPEAK, R)])
+    async with _stores(keto_module) as (asker, writer):
+        assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        for question in questions:
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.ALLOWED]
+        unrelated = (allow(Identity("id-generated-other"), Action.SPEAK, R),)
+        for held in ((), unrelated):
+            assert (await writer.rebuild(TREE, held)).status is OutcomeStatus.COMPLETE
+        for question in questions:
+            assert [a.verdict for a in await asker.ask(question, TREE)] == [Verdict.DENIED]
+
+
+async def test_a_change_to_somebody_else_leaves_an_answer_kept(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        await asker.ask(_SPEAK, TREE)
+        both = (*_SPEAK_GRANT, allow(ID_B, Action.SPEAK, R))
+        assert (await writer.rebuild(TREE, both)).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        assert len(counted.asked) == 1
+        # What was carried over still ends when a later change does reach it.
+        assert (await writer.rebuild(TREE, both[1:])).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+
+
+async def test_only_what_was_not_answered_yet_is_asked(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        await asker.ask(_SPEAK, TREE)
+        both = await asker.ask([ask(ID_B, Action.SPEAK, R), *_SPEAK], TREE)
+        alone = await asker.ask([ask(ID_B, Action.SPEAK, R)], TREE)
+    assert [a.verdict for a in both] == [Verdict.DENIED, Verdict.ALLOWED]
+    assert [a.verdict for a in alone] == [Verdict.DENIED]
+    # Of the three rows of the second question, the one about anyone was known.
+    assert counted.asked == [3, 2]
+
+
+async def test_those_who_ask_the_same_at_once_share_one_check_and_one_may_leave(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    counted.gate = asyncio.Event()
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        asking = [asyncio.create_task(asker.ask(_SPEAK, TREE)) for _ in range(5)]
+        await counted.begun.wait()
+        await asyncio.sleep(0.2)  # the others arrive meanwhile; one that is late finds it kept
+        asking[0].cancel()
+        counted.gate.set()
+        answers = await asyncio.wait_for(asyncio.gather(*asking[1:]), 5)
+    assert {a.verdict for answer in answers for a in answer} == {Verdict.ALLOWED}
+    assert len(counted.asked) == 1
+
+
+async def test_a_check_that_failed_is_asked_again(
+    keto_module: tuple[str, str], counted: type[_Counted],
+) -> None:
+    async with _stores(keto_module, counted) as (asker, writer):
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        counted.failing = True
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.UNAVAILABLE]
+        counted.failing = False
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+
+
+async def test_an_edit_made_in_keto_by_hand_counts_within_a_minute(
+    keto_module: tuple[str, str],
+) -> None:
+    now = [0.0]
+    async with _stores(keto_module) as (asker, writer):
+        asker = KetoGrantStore(asker._client, clock=lambda: now[0])
+        assert (await writer.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        grant = {row for row in _desired_tuples(TREE, _SPEAK_GRANT)
+                 if row.relation == "grant_speak"}
+        assert (await writer._client.patch_tuples(inserts=(), deletes=tuple(grant))
+                ).status is OutcomeStatus.COMPLETE
+        now[0] = 60.0
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]

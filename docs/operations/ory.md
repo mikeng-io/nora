@@ -78,7 +78,9 @@ operator retires them.
 
 For first activation, enable `deploy_ory` while the identity backend is still
 file, wait for Ory, rehearse and complete the approved handoff, bootstrap the
-first admin, then switch the backend to managed. See the
+first admin, then switch the backend to managed. In the same change name the Life360
+circles in `[presence] managed_circle_ids`, or the presence service refuses to start, and have
+`NORA_PRESENCE_DIRECTORY_KEY` in `secret.toml`, or nobody is told who shares a circle. See the
 [activation runbook](runbook.md#managed-identity-activation-and-recovery).
 
 For rollback to a release that predates the key, switch identity authority back

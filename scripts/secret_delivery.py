@@ -101,7 +101,8 @@ def service_references(config: dict) -> dict[str, set[str]]:
         | ({scoped_redis} if config.get("computer", {}).get("scoped", {}).get(
             "enabled", False) else set()),
         "presence": references({k: config[k] for k in ("store", "obs") if k in config})
-        | references({k: v for k, v in presence.items() if k in login_fields}),
+        | references({k: v for k, v in presence.items()
+                      if k in login_fields | {"directory_key_env"}}),
         "analytics": references({k: config[k] for k in ("store", "obs") if k in config}),
     }
 
