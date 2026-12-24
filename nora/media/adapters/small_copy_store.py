@@ -11,12 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.changes import media_changed
+from nora.domain.social_consent import SocialOff, who_is_off
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.held_media import shown_media
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
-from nora.media.adapters.held_items import SocialOff, who_is_off
 from nora.media.domain.small_copies import MOST_ATTEMPTS, Leaving, MadeCopy, Original
 
 _S = SMALL_COPY.c

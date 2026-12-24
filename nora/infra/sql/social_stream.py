@@ -546,6 +546,10 @@ class SqlSocialStreamStore(SocialItemWrites):
             for r in rows
         ]
 
+    async def still_readable(self, *, network: str, item_id: str, person: str) -> bool:
+        """Whether an item listed a while ago may still be read; raises when nobody can say."""
+        return person not in self._opted_out
+
     async def perception_used(self, *, since: datetime) -> dict[str, dict[str, int]]:
         """Vision calls spent since `since`, per unit and per origin
         (`{unit: {"poll": n, "backfill": m}}`)."""
