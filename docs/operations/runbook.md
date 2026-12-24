@@ -1035,6 +1035,12 @@ dump's. Resume only after the script prints `RESTORED` with the dump's revision.
 The renamed database is the evidence of what was replaced; drop it once the
 restore is verified.
 
+What people answered to being [recognised](../design/media/consent.md#whose-yes-it-takes)
+is carried over from the replaced database, the later answer winning, so a no given after
+the dump stands. In `production` with no database to replace, those answers are lost: everybody
+the dump knows is turned off until they turn it on themselves. Somebody who joined after
+the dump and said no is not in it, so keep `[media.recognition] members = "asked"` then.
+
 Replacing a pre-graph database with a finished backfill copy is not a restore: follow
 [the graph cutover](graph-cutover.md).
 

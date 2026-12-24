@@ -92,7 +92,7 @@ count_nora present
 # The first write follows: production and the target must still be the ones checked above.
 resolve
 [ "$production $target" = "$resolved" ] || refuse "production or the target changed during the run"
-kept="no database was replaced"
+kept="no database was replaced" aside=""
 if [ "$present" = 1 ]; then
   aside="nora_before_restore_$(date +%Y%m%d%H%M%S)"
   # Fails while any session holds `nora`: every writer must be stopped first.
@@ -108,4 +108,38 @@ count_nora left
 capture got "the restored revision" "${DB[@]}" psql -U nora -d nora -XAtc \
   "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM alembic_version"
 [ "$got" = "$want" ] || { echo "FAILED: restored revision $got, dump has $want" >&2; exit 1; }
-echo "RESTORED $want into $mode; $kept"
+
+# Whether somebody may be recognised never goes back to an older answer: a no said after the dump
+# would be lost with it. Where the answers since the dump are gone, every one of them is a no.
+answers_in() {
+  local held
+  capture held "whether $1 holds answers" "${DB[@]}" psql -U nora -d "$1" -XAtc \
+    "SELECT to_regclass('public.person_consent') IS NOT NULL"
+  [ "$held" = t ]
+}
+answers="no answers to being recognised to carry over"
+if ! answers_in nora; then
+  answers="the dump is older than the answers to being recognised: keep [media.recognition] off"
+elif [ -n "$aside" ] && answers_in "$aside"; then
+  said=$("${DB[@]}" psql -U nora -d "$aside" -X -v ON_ERROR_STOP=1 -c \
+    "COPY (SELECT person_id, consent, state, set_by, set_at FROM person_consent) TO STDOUT") ||
+    { echo "FAILED: the answers in $aside cannot be read" >&2; exit 1; }
+  { echo "BEGIN; CREATE TEMP TABLE said (LIKE person_consent) ON COMMIT DROP; COPY said FROM STDIN;"
+    [ -z "$said" ] || printf '%s\n' "$said"
+    printf '%s\n' '\.' "INSERT INTO person_consent (person_id, consent, state, set_by, set_at)
+      SELECT person_id, consent, state, set_by, set_at FROM said
+      ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,
+        set_by = excluded.set_by, set_at = excluded.set_at
+      WHERE person_consent.set_at < excluded.set_at; COMMIT;"
+  } | "${DB[@]}" psql -U nora -d nora -X -q -v ON_ERROR_STOP=1 -f -
+  answers="the answers to being recognised are those of $aside"
+elif [ "$mode" = production ] && [ -z "$aside" ]; then
+  "${DB[@]}" psql -U nora -d nora -X -q -v ON_ERROR_STOP=1 -c "
+    INSERT INTO person_consent (person_id, consent, state, set_by)
+      SELECT person_id, 'recognition', 'off', 'operator' FROM managed_person
+      ON CONFLICT DO NOTHING;
+    UPDATE person_consent SET state = 'off', set_by = 'operator', set_at = clock_timestamp()
+      WHERE state = 'on'"
+  answers="answers given after the dump are lost, so nobody is recognised until they turn it on"
+fi
+echo "RESTORED $want into $mode; $kept; $answers"
