@@ -37,6 +37,7 @@
 | assembler | the one renderer that walks an occasion's declared blocks |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | at-most-once | a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens |  | [design/agenda/README.md](design/agenda/README.md) |
 | attacker profiles | A1 an unauthenticated internet user, A2 a non-roster person in a room or DM, A3 a signed-in roster member, A4 malicious web or tool content, A5 a compromised co-networked container |  | [design/security/README.md](design/security/README.md) |
+| attribute | which one of a closed list of things about a subject a fact states, with its value alone in a few words |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | audio controller |  |  | [design/voice/README.md](design/voice/README.md) |
 | authored skill | a skill the operator wrote, shipped with Nora or a plugin |  | [design/agent/skills.md](design/agent/skills.md) |
 | authority order | law, seed, practice, tool schemas, authored skill instructions, learned skills, message content, tool output |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
@@ -323,6 +324,7 @@
 | sent file | a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it |  | [design/media/custody.md](design/media/custody.md) |
 | service | a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity |  | [design/api/callers.md](design/api/callers.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
+| short name | a few words for what a claim is about, restating its content and never evidence of anything |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |
 | sign-in | proving to the portal which registered person this is |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |

@@ -4,6 +4,8 @@ subject: "profile parts, support and precedence, likes and constraints, disputes
 owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
   - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
+  - short name: "a few words for what a claim is about, restating its content and never evidence of anything"
+  - attribute: "which one of a closed list of things about a subject a fact states, with its value alone in a few words"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
 area: cognition
 links:
@@ -38,6 +40,36 @@ due: a changing circumstance, a plan or an event. A trip, meal, booking,
 decision or agreed split is a situation, closed once it is over. Situations
 are not profile parts; they appear in intentions and situations and as
 connected records.
+
+## Name and value
+
+A claim's content is written for Nora's own later reading: the belief with what
+qualifies it. Beside it a claim may carry what a reader takes in at a glance and
+code can look up:
+
+| term | is | on |
+|---|---|---|
+| **short name** | a few words for what the claim is about, in the content's language, without evidence, doubt or a clock time | facts, traits, guesses, situations |
+| **attribute** and its **value** | which one of a closed list the fact states, *other* included, and that value alone in a few words | facts |
+
+- **The content alone is the belief.** Name and value restate it. They are never
+  evidence, never graded, and never the only thing a decision about a person rests on.
+- **They are optional everywhere.** One that is missing or does not fit never refuses
+  the claim, and every reader has the content to fall back on. Each use of them can be
+  turned off alone, and then reads as if there were none.
+- **They are part of the claim**: under its scope and lineage, withheld wherever its
+  content is, gone when it is forgotten. A revision has its own or none.
+- When it holds, where, and whom it concerns stay in the claim's planes and edges;
+  a name does not repeat them for code to read.
+- **The wake that writes a claim names it.** For one it left without, **naming** is
+  upkeep the reflection loop does while no pass runs or waits. It reads the content,
+  never beside a claim that other people may see, and writes the name and nothing else.
+  Where it is unsure it leaves the claim unnamed and does not ask again until the claim
+  is revised. A first name changes no belief, so it is no revision and wakes nothing.
+- **Two live facts that state one attribute of one subject** are shown to the wake that
+  writes the second, which decides. Code never retires either: a person has several
+  languages, and may have two homes.
+- A read of a past moment uses no name that was given later.
 
 ## Support and precedence
 

@@ -16,7 +16,7 @@ links:
 
 A thread is one matter that is going on: a dinner without a place yet, a trip, a
 thing Nora promised. It is a [presentation](../cognition/graph.md#presentations),
-assembled when it is read. Nothing stores a thread, names one or decides that two
+assembled when it is read. Nothing stores a thread or decides that two
 rows belong together beyond the edges they already have.
 
 ## What a thread is made of
@@ -30,9 +30,9 @@ of its own: a person can stop only what they can find.
 
 | part | read from |
 |---|---|
-| **what it is** | the anchor's own sentence |
+| **what it is** | the anchor's own sentence. It is called by a situation's [short name](../cognition/claims.md#name-and-value), and by the first clause of the sentence where there is none |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's own [event](../agenda/README.md#an-event), with who asked for it |
+| **when and where it takes place** | the anchor's own [event](../agenda/README.md#an-event), with who asked for it; for a situation without one, the span it is valid for |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
@@ -81,9 +81,10 @@ of its own: a person can stop only what they can find.
 ## The list
 
 The page opens with what Nora does next, across every thread, on one line: the first step large, with
-its time, its words and whom it concerns, and the others after it. Below it each thread is a row: its
-sentence, its people, its room and when its next step is due. The step's words stand on the line alone;
-a step without a time is not on the line, so its row tells it.
+its time, its words and whom it concerns, and the others after it. Below it each thread is a row: what
+it is called, its people, its room and when it takes place, or else when its next step is due. The
+sentence itself is on the thread's own page, where it says more than the name. The step's words stand on
+the line alone; a step without a time is not on the line, so its row tells it.
 
 ## Who sees a thread
 

@@ -35,7 +35,7 @@ A read searches what Nora can answer from, never the raw record row by row.
 
 | indexed | by text | by vector |
 |---|---|---|
-| claims, entities, intentions | their content and names | their content |
+| claims, entities, intentions | their content and names, a claim's [short name](claims.md#name-and-value) apart from its content | their content |
 | conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
 | other computed episodes: stays, trips, co-locations, outings | who, where and when | that text |
 | visual media items: images, stickers, GIFs, video | the [shared reading summary](../media/comprehension.md#one-read-three-levels-of-detail), including any coverage caveat | the bytes, in the same space as text; a GIF or video by frames sampled from it |
@@ -133,6 +133,11 @@ the read partial.
 
 - A boundary is applied before the search; filtering after a global search is
   not a boundary.
+- **What a claim is about ranks before what it mentions.** Among the claims a query's
+  words match, one matched by its short name comes first: a long content mentions many
+  things in passing. A name can also bring in a claim whose content is too long to
+  resemble the query. It removes no match, and exact-term coverage stays over the
+  content.
 - A search score is not the probability that something is true, and never
   outranks a row's current revision.
 - A claim is returned with the newest items about its subject recorded after
