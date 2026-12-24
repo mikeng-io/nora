@@ -293,18 +293,19 @@ def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSuppo
 def retrieval(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
-    *, metrics: Metrics | None = None,
+    *, metrics: Metrics | None = None, search_titles: bool = False,
 ) -> RetrievalService:
     """Build the shared scoped graph reader for a pass."""
     return RetrievalService(
-        SqlRetrieval(engine, access, lineage, embedding_model), embedder, metrics=metrics,
+        SqlRetrieval(engine, access, lineage, embedding_model, search_titles=search_titles),
+        embedder, metrics=metrics,
     )
 
 
 def configured_graph_context(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
     embed: bool, embedder_url: str, embedder_model: str,
-    metrics: Metrics | None = None,
+    metrics: Metrics | None = None, search_titles: bool = False,
 ) -> tuple[PassAssembler, GraphReadTools]:
     """Share the configured query embedder between live prefetch and read tools."""
     embedder = LlamaEmbedder(
@@ -313,18 +314,21 @@ def configured_graph_context(
     ) if embed else None
     model = fingerprint(embedder_model) if embed else None
     return (
-        pass_assembler(engine, access, lineage, embedder, model, metrics=metrics),
-        graph_read_tools(engine, access, lineage, embedder, model, metrics=metrics),
+        pass_assembler(engine, access, lineage, embedder, model, metrics=metrics,
+                       search_titles=search_titles),
+        graph_read_tools(engine, access, lineage, embedder, model, metrics=metrics,
+                         search_titles=search_titles),
     )
 
 
 def graph_read_tools(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
-    *, metrics: Metrics | None = None,
+    *, metrics: Metrics | None = None, search_titles: bool = False,
 ) -> GraphReadTools:
     return GraphReadTools(
-        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics),
+        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
+                  search_titles=search_titles),
         graph_query_engine(engine, access, lineage), access, lineage,
     )
 
@@ -338,12 +342,13 @@ def message_graph_ids(
 def pass_assembler(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
-    *, metrics: Metrics | None = None,
+    *, metrics: Metrics | None = None, search_titles: bool = False,
 ) -> PassAssembler:
     """Build the graph context assembler for cognition passes."""
     return PassAssembler(
         SqlPassAnchors(engine, access, lineage),
-        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics),
+        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
+                  search_titles=search_titles),
         metrics=metrics,
     )
 

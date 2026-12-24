@@ -10,6 +10,11 @@ ENGINE_SQL_OWNERS = (
     # model wrote, goes back to that model only beside notes the same people may read.
     | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
        ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
+    # The operator's own command over situations without an end, outside every pass. An open
+    # intention only ever keeps one back, so none is hidden from that check.
+    | {("nora.memory.adapters.situation_ends", "_hung_on"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.without_end"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.dated")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),

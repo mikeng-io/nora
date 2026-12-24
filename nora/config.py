@@ -528,6 +528,8 @@ class MemoryIndexConfig(BaseModel):
     embedder_url: str = "http://embedder:8080"
     embedder_model: str = "Qwen3-VL-Embedding-2B.Q4_K_M.gguf@7812c91cd1e0"
     embed_batch: int = Field(default=64, ge=1, le=1000)
+    #: Match a claim on its title and value too, and rank that before a mention in its note.
+    search_titles: bool = False
 
 
 class AnalyticsConfig(BaseModel):

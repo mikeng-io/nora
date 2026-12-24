@@ -73,6 +73,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
+from nora.memory.domain.operator_changes import DATED_PART
 from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent, is_sighting
 from nora.memory.domain.skill_admission import (
     LEARNED_PARTS,
@@ -371,10 +372,7 @@ class SqlAdmissionStore:
                 await self._support.rebuild(
                     unit=context.unit, claim_id=support_claim, at=at, conn=conn,
                 )
-            # That an old situation is dated changes nothing that was concluded from it.
-            if revisions and not (
-                context.occasion == "operator" and isinstance(decision.proposal, Revise)
-            ):
+            if revisions:
                 await _dependency(conn, stored, row, context, semantic_at)
             if (isinstance(data, CreateClaim) and data.grade == "weakened"
                     and grade_target is not None and row["exposure"] != "operator"):
@@ -515,6 +513,8 @@ async def _dependency(
 ) -> None:
     if context.clock is not None or stored.base is None:
         return
+    if context.occasion == "operator" and row.get("part") == DATED_PART:
+        return  # that an old situation is dated changes nothing that was concluded from it
     dependents = await dependent_claims(conn, row["unit"], stored.base)
     if dependents:
         at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()

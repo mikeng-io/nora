@@ -586,6 +586,23 @@ tokens it comes to and changes nothing, unless `--apply` is given. The counters
 `nora_claim_reviser_claims_total`, `nora_claim_reviser_calls_total` and
 `nora_claim_reviser_tokens_total` tell what the standing one did.
 
+`[memory.index] search_titles` lets a search also read a claim's title, attribute and
+value, and puts a claim matched so before one whose note only mentions the words. It is
+`false` until recall has been measured with it.
+
+## Old situations without an end
+
+`nora memory end-situations` gives situations that are over [their end](../design/cognition/claims.md#situations),
+in two steps. Nothing runs it by itself.
+
+1. `--find PLAN` asks the reflection's model what each open situation tells of, and
+   changes nothing in the memory. It prints counts. It writes the plan, which holds ids and
+   times, and beside it `<plan>.examples.txt` with up to 20 situations in full, both
+   readable by their owner alone. Keep them on the host.
+2. `--apply PLAN` writes the ends once somebody has read the examples. A situation that
+   changed since is left as it is. `--undo PLAN` takes back what was written, from
+   `<plan>.applied.json`.
+
 ## Files in Amazon S3
 
 Files go to a folder beside the record, to an S3 service reached by `endpoint` and a key, or

@@ -43,6 +43,13 @@ decision or agreed split is a situation, closed once it is over. Situations
 are not profile parts; they appear in intentions and situations and as
 connected records.
 
+**One written without an end** is given it later only where that is certain: the note
+names the event's own day and that day has clearly passed, or it was a single exchange
+that left nothing open and is over a month old. One an open intention hangs on is left
+alone. The operator sees which would end before any is written. Each is a revision by the
+operator with everything else as it was, so it can be taken back. It says nothing new, so
+it wakes no pass and what was drawn from the situation is not weighed again.
+
 ## The parts of a claim
 
 A claim's content is the note Nora wrote for her own later reading: the belief with
