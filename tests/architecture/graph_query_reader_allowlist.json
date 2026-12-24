@@ -288,24 +288,6 @@
   },
   {
     "module": "nora.app.assess_dq",
-    "symbol": "happened_place_mismatch",
-    "fingerprint": "17e730e7d3bc5bad68db",
-    "count": 1,
-    "tables": "rollup_outing",
-    "purpose": "Report matching and missing outing labels across declared cohort",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.app.assess_dq",
     "symbol": "rollup_rebuild_divergence",
     "fingerprint": "7d7e2fb2e23665666ff2",
     "count": 1,
@@ -3922,100 +3904,26 @@
   },
   {
     "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "006baf223aa3642d31e4",
+    "symbol": "SqlSocialStreamStore.social_activity",
+    "fingerprint": "c37dbebdd28690152b29",
     "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
+    "tables": "messages",
+    "purpose": "Subject/activity window and sharing boundaries",
+    "guard": "guarded",
     "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "2bb5e3578233b1ab4c90",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "6e71ba1b894fe8d765b9",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "885e17511bb80090dde7",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "90ec3e10b71a758a87cc",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "90f5ce96b97967d33723",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.settled_reads",
-    "fingerprint": "c4a8bc7b0fdbdad92aab",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Settled source observations by subject/window, attach latest state and provenance. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "These legacy row readers have no product caller. The live social tool uses scoped item reads and count projections with current visibility."
+    "replaces": "5da9aca3f406744401c6"
   },
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.social_activity",
-    "fingerprint": "5da9aca3f406744401c6",
+    "fingerprint": "2b9d886aec32cdd1f735",
     "count": 1,
-    "tables": "rollup_colocation, rollup_outing",
+    "tables": "messages, rollup_colocation, rollup_outing",
     "purpose": "Subject/activity window and sharing boundaries",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": [],
-    "proof": "Private poller cadence or a background perception worker reads these rows. Composition starts neither in the isolated E6 subject; trial social tools read the separate guarded frame surfaces."
-  },
-  {
-    "module": "nora.infra.sql.social_stream",
-    "symbol": "SqlSocialStreamStore.social_activity",
-    "fingerprint": "c58413c85bf14cbaa078",
-    "count": 1,
-    "tables": "rollup_colocation, rollup_outing",
-    "purpose": "Subject/activity window and sharing boundaries",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Private poller cadence or a background perception worker reads these rows. Composition starts neither in the isolated E6 subject; trial social tools read the separate guarded frame surfaces."
+    "replaces": "c58413c85bf14cbaa078",
+    "replacement_reason": "What is planned for the day comes from open intentions; the frozen events table is read no more."
   },
   {
     "module": "nora.infra.sql.social_stream",

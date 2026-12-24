@@ -19,6 +19,7 @@ from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_
 from tests.architecture.graph_reader_composed_guards import (
     CHECKPOINT_COMMENT,
     CHECKPOINT_COMMENT_PREDECESSOR,
+    DROPPED_TABLES,
     JOURNEY_ROWS,
     _symbols_at,
     apply_composed_guards,
@@ -524,7 +525,7 @@ def _guarded_replacements(
                 assert old_guard == new_guard == "guarded"
                 assert new_tables == old_tables | {"dispute", "registry"}
             else:
-                assert old_tables == new_tables, (old, new, old_tables, new_tables)
+                assert old_tables == new_tables | DROPPED_TABLES.get(new, set()), (old, new)
             if new_guard == "excused":
                 assert old_guard in {"unguarded", "excused"} and not guarded[new], (old, new)
                 assert _checked_narrowed_projection(old, new, new_columns), (new, new_columns)
