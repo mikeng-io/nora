@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import { t } from "../i18n";
+import { useNow } from "../now";
 import { Avatar, nameOf } from "../shell/people";
 import { useMe } from "../shell/session";
+import { threadTime } from "../threads/when";
 import { clock, minuteOf, writer } from "../time";
 import emblem from "../../../assets/nora-emblem.svg";
 import { dayAt } from "./eye";
@@ -12,6 +14,8 @@ import { firstOf, ticksOf } from "./ticks";
 import { labelOf } from "./words";
 
 const TICKS = 14, TAGS = 22;
+/** How many matters are named over the picture at most: more of them are a list, not a view. And how many relatives of a row under a hand. */
+const FLAGS = 7, KIN = 9;
 /** How often it is worked out anew which rows speak, in ms, and for how many of them words are asked for at a time. */
 const CHOOSES = 160, ASKS = 50;
 /** The height of one flag with the air over it. */
@@ -23,7 +27,7 @@ const put = (el: HTMLElement, x: number, y: number) => { el.style.transform = `t
 const shown = (el: HTMLElement, on: boolean) => { if ((el.dataset.on === "") !== on) (on ? el.setAttribute("data-on", "") : el.removeAttribute("data-on")); };
 
 /** The words in the picture: what is open, whose strip is whose, when it was, and close by what each row says. They are text on the page, moved with what they name. */
-export function Labels({ held, open, onScene }: { held: Held; open: (k: Knot) => void; onScene: (place: ((s: Scene) => void) | null) => void }) {
+export function Labels({ held, open, who, pick, onScene }: { held: Held; open: (k: Knot) => void; /** Whose rows alone are looked at, if anybody's. */ who: string | undefined; pick: (who: string | null) => void; onScene: (place: ((s: Scene) => void) | null) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const said = useRef<(Knot | null)[]>([]);
   const graph = held.graph.use(), me = useMe()?.person;
@@ -34,34 +38,37 @@ export function Labels({ held, open, onScene }: { held: Held; open: (k: Knot) =>
   return (
     <div className="glabels" ref={root}>
       {graph.lanes.map((l) => {
-        const who = l.by === me?.id ? me : l.by ? graph.people.get(l.by) : undefined;
+        const { by } = l, person = by === me?.id ? me : by ? graph.people.get(by) ?? matters.flatMap((k) => k.matter?.people ?? []).find((p) => p.id === by) : undefined;
+        const name = by === NORA ? "Nora" : person ? nameOf(person) : t("graph.elsewhere");
+        if (!by) return <span key={l.z} className="glane" data-lane={l.z}><span>{name}</span></span>;
         return (
-          <span key={l.z} className="glane" data-lane={l.z}>
-            {l.by === NORA ? <img className="nv" src={emblem} alt="" /> : who && <Avatar person={who} />}
-            <span>{l.by === NORA ? "Nora" : who ? nameOf(who) : t("graph.elsewhere")}</span>
-          </span>
+          <button key={l.z} className="glane" data-lane={l.z} aria-pressed={who === by} aria-label={t("graph.only", { name })} title={name} onClick={() => pick(who === by ? null : by)}>
+            {by === NORA ? <img className="nv" src={emblem} alt="" /> : person && <Avatar person={person} />}
+            <span>{name}</span>
+          </button>
         );
       })}
       {Array.from({ length: TICKS }, (_, i) => <span key={i} className="gtick" aria-hidden="true" />)}
       {Array.from({ length: TAGS }, (_, i) => <span key={i} className="gtag" aria-hidden="true" />)}
-      {matters.filter((k) => k.read).map((k) => <Flag key={k.row.id} k={k} graph={graph} open={open} />)}
+      {matters.filter((k) => (k.read || k.matter) && !k.faint).map((k) => <Flag key={k.row.id} k={k} graph={graph} open={open} />)}
     </div>
   );
 }
 
 function Flag({ k, graph, open }: { k: Knot; graph: Graph; open: (k: Knot) => void }) {
-  const due = dueOf(k, graph.present);
+  const due = dueOf(k, graph.present), now = useNow(), when = due === null && k.matter ? threadTime(k.matter, now) : null;
   return (
     <button className={due === null ? "gflag" : "gflag will"} data-flag={k.row.id} onClick={() => open(k)}>
       <b>{labelOf(k)}</b>
       {due !== null && <span className="will-t">{t("room.nextAt", { time: clock(new Date(graph.zero + due * DAY).toISOString()) })}</span>}
+      {when && <span className="soft">{when}</span>}
       <i />
     </button>
   );
 }
 
 function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | null }, said: (Knot | null)[]) {
-  let last = 0, later = 0;
+  let last = 0, later = 0, struck: Knot | undefined;
   const wide = new WeakMap<HTMLElement, number>();
   const widthOf = (el: HTMLElement) => { let w = wide.get(el); if (!w) wide.set(el, (w = el.offsetWidth)); return w; };
   const all = (name: string) => [...(root.current?.querySelectorAll<HTMLElement>(name) ?? [])];
@@ -70,7 +77,9 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
     const { room, whole, eye } = s, [width, height] = s.size;
     const [left, right] = [room.left + 8, width - room.right - 8];
     const near = eye.day / whole.day, edge = s.moment;
-    const quiet = s.wound > 0.12 || s.veil < 0.6;
+    // Under a hand a row and its relatives have the word; while one is read or told nothing in the picture has.
+    const kin = s.struck && s.lit, quiet = s.wound > 0.12 || (s.veil < 0.6 && !kin);
+    if (s.struck !== struck) [struck, last] = [s.struck, 0];
 
     let over = Infinity;
     all(".glane").forEach((el) => {
@@ -85,13 +94,13 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       shown(el, on);
     });
 
-    const step = eye.day > 520 ? 0.25 : eye.day > 84 ? 1 : eye.day > 40 && near > 1.2 ? 7 : 30;
+    const step = eye.day > 520 ? 0.25 : eye.day > 84 ? 1 : eye.day > 14 ? 7 : 30;
     const ticks = all(".gtick");
     let from = left - 60;
     const days = ticksOf(firstOf(g.zero + Math.max(g.first, dayAt(eye, left, 0, 0)) * DAY, step), step, ticks.length, (d) => {
       const day = (d - g.zero) / DAY, [x, y] = s.see(day, 0, -0.16);
       if (x > right - 30 || day > g.last + 3) return "end";
-      if (!(x > left && x - from > 74 && y < height - room.bottom + 30)) return "none";
+      if (!(x > left && x - from > 82 && y < height - room.bottom + 30)) return "none";
       from = x;
       return [x, y];
     });
@@ -106,12 +115,13 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
       const k = g.of(el.dataset.flag!);
       if (!k) return [];
       const [x, y] = s.see(k.t, k.y, k.z);
-      return !quiet && k.t <= s.moment && s.now && x - widthOf(el) > left && x < right ? [{ el, k, due, x, y, level: 0 }] : [];
+      return !quiet && (!kin || kin.has(k)) && k.t <= s.moment && s.now && x - widthOf(el) > left && x < right ? [{ el, k, due, x, y, level: 0 }] : [];
     });
     const sky = Math.min(height, ...flags.map((f) => f.y)) - 0.17 * eye.high;
-    const most = Math.max(1, Math.floor((sky + 26 - room.top) / FLAG));
+    const most = Math.min(5, Math.max(1, Math.floor((sky + 26 - room.top) / FLAG)));
     const up: typeof flags = [];
     for (const f of flags) {
+      if (up.length >= FLAGS) break;
       const trial = [...up, f].sort((a, b) => a.x - b.x).reduce<number[]>((done, o, i, all_) => [...done, Math.max(0, ...all_.slice(0, i).map((e, j) => (e.x > o.x - widthOf(o.el) - 14 ? done[j]! + 1 : 0)))], []);
       if (Math.max(...trial) < most) (up.push(f), up.sort((a, b) => a.x - b.x), up.forEach((o, i) => { o.level = trial[i]!; }));
     }
@@ -128,30 +138,33 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
 
     // Close by, rows speak for themselves, as many as have room.
     const tags = all(".gtag");
-    if (near < 2.2 || quiet) { tags.forEach((el) => shown(el, false)); said.fill(null); return; }
+    if ((near < 2.2 && !kin) || quiet) { tags.forEach((el) => shown(el, false)); said.fill(null); return; }
     const now = performance.now();
     if (now - last < CHOOSES) later ||= window.setTimeout(() => { later = 0; s.ask(); }, CHOOSES);
     else {
       last = now;
       const found: { k: Knot; x: number; y: number; rank: number }[] = [], beside = (right - left) / 2, flagged = new Set(up.map((f) => f.k));
-      for (const k of s.seen(left - beside, right + beside)) {
+      for (const k of kin?.keys() ?? s.seen(left - beside, right + beside)) {
         const { kind, form } = k.row;
-        if (flagged.has(k) || kind === "aggregate" || (kind === "item" && (form !== "message" || eye.day <= 300)) || (k.read && !k.row.text)) continue;
+        if (k === struck || k.faint) continue;
+        if (kin ? flagged.has(k) || kind === "aggregate" || (k.read && !k.row.text) : flagged.has(k) || kind === "aggregate" || (kind === "item" && (form !== "message" || eye.day <= 300)) || (k.read && !k.row.text)) continue;
         const [x, y] = s.see(k.t, k.y, k.z);
         if (y < room.top || y > height - room.bottom || x < left - beside || x > right + beside) continue;
         found.push({ k, x, y, rank: (said.includes(k) ? -0.5 : 0) + (kind === "intention" ? (k.row.lines.some((l) => l.type === "serves") ? 2 : 0) : kind === "claim" ? 1 : 3) });
       }
-      const chosen: Knot[] = [];
+      const chosen: Knot[] = [], many = kin ? KIN : tags.length;
+      // The card beside the row under a hand says that row, so its room is taken.
+      if (struck) { const [x, y] = s.see(struck.t, struck.y, struck.z); taken.push({ x: x + 350 > right && x - 350 > left ? x - 350 : x, y: Math.max(room.top - 6, y - 40), w: 350, h: 170 }); }
       for (const { k, x, y } of found.sort((a, b) => a.rank - b.rank)) {
-        if (chosen.length >= tags.length) break;
+        if (chosen.length >= many) break;
         if (!k.read || x <= left || x >= right - 90) continue;
-        const w = Math.min(190, labelOf(k).length * 7);
+        const w = Math.min(206, labelOf(k).length * 7 + 14);
         if (!free(x + 12, y - 18, w, 38)) continue;
         taken.push({ x: x + 12, y: y - 18, w, h: 38 });
         chosen.push(k);
       }
       // While there is room for more to speak, the words around the middle are read, and those just out of sight.
-      if (chosen.length < tags.length) {
+      if (chosen.length < many) {
         const off = (o: { x: number }) => Math.abs(o.x - (left + right) / 2);
         say(found.filter((o) => !o.k.read).sort((a, b) => off(a) - off(b)).slice(0, ASKS).map((o) => o.k));
       }

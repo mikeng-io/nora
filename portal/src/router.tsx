@@ -114,7 +114,7 @@ const graph = createRoute({
   path: "/graph",
   staticData: { called: "nav.graph" },
   loader: () => GraphPage.preload?.(),
-  validateSearch: texts("row", "tell"),
+  validateSearch: texts("row", "tell", "who", "room"),
   component: function Graph() {
     return <GraphPage search={graph.useSearch()} came={before} />;
   },

@@ -1,3 +1,4 @@
+import { t, type MessageKey } from "../i18n";
 import { LONGEST, type Answered, type Answering, type PortalLine } from "../api/messages";
 
 /** Which of the waiting lines can go: a read shows it, or it was sent and the reads have long moved past it. */
@@ -57,8 +58,31 @@ export function placeOf(address: string): { site: string; page: string | null } 
   const pages = pathname.split("/").map((part) => read(part).replace(/\.\w{2,5}$/, "").replace(/[-_+\s]+/g, " ").trim());
   return { site: hostname.replace(/^www\./, ""), page: pages.findLast((page) => /\p{L}{3}/u.test(page) && !coded(page)) ?? null };
 }
-/** Words with each web address in them told by its site and page, where they stand too small for a link. */
+/** A post somebody passed on, as a room writes it down: "[shared reel by @cook https://… — Noodles at home]". A bot's card without words is "[embed]". */
+const SHARED = /\[shared (\w+)(?: by @([\w.]+))?(?: (https?:\/\/[^\s\]]+))?(?: — ([^\]]*))?\]|\[embed\]/g;
+const SHARES: Record<string, [alone: MessageKey, by: MessageKey]> = { post: ["shared.post", "shared.postBy"], reel: ["shared.reel", "shared.reelBy"], story: ["shared.story", "shared.storyBy"] };
+/** Words, web addresses and what was passed on, one after another. `leads` is where a name that is no address itself leads. */
+export type Piece = { text: string; address?: true; leads?: string | null; caption?: string };
+export function piecesOf(text: string): Piece[] {
+  const all: Piece[] = [];
+  let from = 0;
+  for (const { 0: found, 1: kind, 2: by, 3: address, 4: caption, index } of text.matchAll(SHARED)) {
+    all.push(...addresses(text.slice(from, index)));
+    const [alone, whose] = SHARES[kind ?? ""] ?? SHARES.post!;
+    all.push({ text: !kind ? t("shared.card") : by ? t(whose, { by }) : t(alone), leads: address && URL.canParse(address) ? address : null, ...(caption && { caption }) });
+    from = index + found.length;
+  }
+  return [...all, ...addresses(text.slice(from))];
+}
+/** Whether all of it was passed on, and none of it is in somebody's own words. */
+export const onlyShared = (text: string): boolean => piecesOf(text).every((p) => p.leads !== undefined || !p.text.trim());
+/** Words where they stand too small for a link: each web address by its site and page, what was passed on by what it says and else by whose it is, and none of the marks that only make a word heavy. */
 export const shortly = (text: string): string =>
-  addresses(text).map((part) => { if (!part.address) return part.text; const { site, page } = placeOf(part.text); return page ? `${site} · ${page}` : site; }).join("");
+  piecesOf(text).map((p) => {
+    if (p.leads !== undefined) return p.caption ?? p.text;
+    if (!p.address) return p.text.replace(/(\*\*|``?`?)(?=\S)([^\n]*?\S)\1/g, "$2");
+    const { site, page } = placeOf(p.text);
+    return page ? `${site} · ${page}` : site;
+  }).join("").trim();
 /** Whether nothing was said but a web address. */
 export const onlyLink = (text: string): boolean => addresses(text).every((part) => part.address || !part.text.trim());

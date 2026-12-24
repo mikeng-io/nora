@@ -1,0 +1,60 @@
+// What the row under a hand says, beside it: what it is, by its name and in a sentence, whose it is, how sure she is and what it hangs together with.
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { t, tn } from "../i18n";
+import { Avatars } from "../shell/people";
+import { beyond } from "../threads/called";
+import { Mark } from "./Mark";
+import type { Knot } from "./model";
+import type { Scene } from "./scene";
+import { wayTo } from "./story";
+import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
+
+/** How far from its row the card stands, and how wide it may be, in px. */
+const OFF = 20, WIDE = 320;
+
+/** What a row rests on and what came of it, counted from what is there to be seen: messages under it, notes over it, and the matters it is part of. */
+export function tiesOf(k: Knot) {
+  const under = wayTo(k, "before", 400).knots, over = wayTo(k, "after", 160).knots;
+  return {
+    said: under.filter((o) => o.row.kind === "item").length,
+    notes: over.filter((o) => noted(o.row)).length,
+    matters: over.filter((o) => o.matter),
+  };
+}
+
+/** The same in words, without what is not there. */
+export function useTies(k: Knot, came: number): string[] {
+  const { said, notes, matters } = useMemo(() => tiesOf(k), [k, came, k.before.length, k.after.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [
+    said > 0 && k.row.form !== "exchange" ? tn("graph.restsOn", said) : null,
+    matters.length ? t("graph.partOf", { what: wordsOf(matters[0]!) }) : notes > 0 ? tn("graph.ledTo", notes) : null,
+  ].filter((w) => w !== null);
+}
+
+export function Card({ knot: k, came, scene: s, onScene }: { knot: Knot; came: number; scene: Scene; onScene: (place: ((s: Scene) => void) | null) => void }) {
+  const words = useRowWords(), box = useRef<HTMLDivElement>(null), ties = useTies(k, came), r = k.row;
+  useLayoutEffect(() => {
+    const place = (s: Scene) => {
+      const el = box.current!, [x, y] = s.see(k.t, k.y, k.z), [width, height] = s.size, { left, right, top, bottom } = s.room;
+      const high = el.offsetHeight, flips = x + OFF + WIDE > width - right && x - OFF - WIDE > left;
+      const from = Math.min(Math.max(x + (flips ? -OFF - el.offsetWidth : OFF), left + 8), width - right - el.offsetWidth - 8);
+      el.style.transform = `translate(${from.toFixed(1)}px, ${Math.min(Math.max(top - 6, y - 30), height - bottom - high + 20).toFixed(1)}px)`;
+      // Beside a row that left the free part of the page there is nothing to say.
+      el.style.visibility = x >= left && x <= width - right && y >= 0 && y <= height - bottom + 40 ? "" : "hidden";
+    };
+    place(s);
+    onScene(place);
+    return () => onScene(null);
+  }, [k, s, onScene, came]);
+  const says = noted(r) && k.read && r.text ? beyond(r, wordsOf(k))[0] : null;
+  const how = noted(r) ? words.sure(r) : null, when = [words.when(r), words.ended(r)].filter(Boolean).join(" · ");
+  return (
+    <div className="ghover" ref={box} aria-hidden="true">
+      <p className="ghwhat"><Mark kind={r.kind} row={r} /><span>{words.what(r)}</span>{r.people.length > 0 && <Avatars people={r.people} />}</p>
+      <p className={quoted(k) ? "ghwords quoted" : "ghwords"}><Words k={k} /></p>
+      {says && <p className="ghsays soft">{says}</p>}
+      <p className="small soft">{when}</p>
+      {(how || ties.length > 0) && <ul className="ghties">{[how, ...ties].filter(Boolean).map((w) => <li key={w}>{w}</li>)}</ul>}
+    </div>
+  );
+}

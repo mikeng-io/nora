@@ -1,8 +1,8 @@
-// Reads what Nora holds a part at a time, and keeps it for as long as the person stays: a row whose
-// address was opened before anything else, then the shape of the newest weeks and whatever is still open, then the rest of the last months week by week, words
-// where one looks, and older months once a hand goes there.
+// Reads what Nora holds a part at a time, and keeps it for as long as the person stays: a row whose address was opened
+// before anything else, then the newest rows, which are drawn as they come, and the matters that Threads lists, then the
+// rest of the last months, words where one looks, and older months once a hand goes there.
 import { CancelledError, queryOptions, skipToken, type QueryClient } from "@tanstack/react-query";
-import { SignedOut, Refused, Unavailable } from "../api/client";
+import { SignedOut, Refused, Unavailable, type ThreadItem } from "../api/client";
 import { holding, holdings, holdingWords, LINES, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
 import { q } from "../api/queries";
 import { nowMs } from "../now";
@@ -15,8 +15,8 @@ import { weaver, type Found } from "./weave";
 export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
 /** How near to the end of what was read a hand may come before the next part is asked for, in days. */
 const AHEAD = 30;
-/** Rows of a page, few enough that no page runs out of room for their lines or out of time; and rows whose words are asked for together. */
-const PAGE = 125, BATCH = 50;
+/** Rows of a page, few enough that no page runs out of room for their lines or out of time; those of the very first one, which somebody waits for; and rows whose words are asked for together. */
+const PAGE = 125, FIRST_PAGE = 40, BATCH = 50;
 /** How many questions are out at once, whatever they are for, since each takes Nora longer the more of them there are; and how many of them for words while somebody waits for those. */
 export const OUT = 4;
 const AT_ONCE = 2;
@@ -28,6 +28,8 @@ const SHARE = 20, APART = 60_000, FAR_APART = 600_000;
 const AGAIN = [500, 1_500];
 /** How long the picture waits at most for a row whose address was opened and what that rests on, in ms. */
 const FIRST = 1_500;
+/** How long the first rows wait at most for the list of matters, which says who has a strip, in ms. */
+const GRACE = 500;
 /** What another try may answer. That nobody is signed in, or that it may not be read, it will say again; and what was broken off was not wanted any more. */
 const passing = (error: unknown) => !(error instanceof SignedOut) && !(error instanceof Refused) && !(error instanceof CancelledError);
 
@@ -39,6 +41,12 @@ export type Held = {
   back: Store<boolean>;
   /** Asks for the words of some rows: at once when somebody waits for them, else when there is time. */
   say: (knots: Iterable<Knot>, now?: boolean) => void;
+  /** Hears which matters go on, as Threads lists them: `null` when that cannot be read, and nothing while it is still asked for. */
+  name: (matters?: readonly ThreadItem[] | null) => void;
+  /** Has everything step back but the rows that are meant, or nothing. */
+  only: (is: ((row: Holding) => boolean) | null) => void;
+  /** Reads all of Nora's own sentences, for whoever is about to search in them. */
+  hers: () => void;
   /** A hand is on its way to a day, and what is around it is read before it gets there. */
   earlier: (day: number) => void;
   /** One row as it is now, with its thread, in the picture or beyond it; null when it is not there. */
@@ -134,28 +142,33 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     }
   }
   const page = (asked: HoldingsAsked, first: boolean) => ask(asked, (signal) => holdings(asked, signal), { first });
-  /** Every row of some stretches, and whether that is all. A few pages are read side by side, whichever unit they are of. The stretches come in groups: as
-      soon as all of one is there, and of those before it, it is handed on. */
-  async function rows(groups: Stretch[][], first = false, come?: (found: Found[], n: number, whole: boolean) => Promise<void>): Promise<{ found: Found[]; whole: boolean }> {
+  /** Every row of some stretches, and whether that is all. A few pages are read side by side, whichever unit they are of. The stretches come in groups: once
+      all of those before it are there, what comes of one is handed on page by page, and then that it is `done`. */
+  async function rows(groups: Stretch[][], first = false, come?: (found: Found[], n: number, whole: boolean, done: boolean) => Promise<void>): Promise<{ found: Found[]; whole: boolean }> {
     // The units in turn, so the first pages out are of each of them.
-    const parts = groups.flatMap((stretches, n) => stretches.flatMap((stretch) => units.map((unit) => ({ unit, stretch, n, found: [] as Found[], done: false })))), left = [...parts];
+    const parts = groups.flatMap((stretches, n) => stretches.flatMap((stretch) => units.map((unit) => ({ unit, stretch, n, found: [] as Found[], given: 0, done: false })))), left = [...parts];
     let whole = true, answered = false, why: unknown, next = 0, handed = Promise.resolve();
     const lost: string[] = [];
     const of = (n: number) => parts.filter((p) => p.n === n);
     /** Before anything answered it is not known whether there is a picture at all. */
     const hand = () => {
-      for (; come && answered && next < groups.length && of(next).every((p) => p.done); next++) { const n = next; handed = handed.then(() => come(of(n).flatMap((p) => p.found), n, whole)); }
+      for (; come && answered && next < groups.length; next++) {
+        const n = next, done = of(n).every((p) => p.done), fresh = of(n).flatMap((p) => p.found.slice(p.given, (p.given = p.found.length)));
+        if (fresh.length || done) handed = handed.then(() => come(fresh, n, whole, done));
+        if (!done) return;
+      }
     };
     async function some() {
       for (let one; (one = left.shift());) {
         try {
           for (let cursor: string | null = null; ;) {
-            const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: PAGE }, first);
+            const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: first && !one.n && !cursor ? FIRST_PAGE : PAGE }, first);
             answered = true;
             for (const row of got?.items ?? []) one.found.push(foundIn(got!, row, one.unit));
             if (!all(got) && !cuts(got!)) whole = false;
             if (first) coming.set(coming.get() + (got?.items.length ?? 0));
             if (!(cursor = got?.next_cursor ?? null)) break;
+            hand();
           }
         } catch (error) {
           // The first picture is drawn of what did come, and says that something is missing. Where nothing comes at all there is none.
@@ -163,7 +176,6 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
           whole = false;
           why = error;
         }
-        one.found.reverse();
         one.done = true;
         hand();
       }
@@ -180,7 +192,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     return { since: day(i), ...((i < SLICES - 1 || to < 0) && { until: day(i + 1) }) };
   });
 
-  const { graph, every, stale, enter, weave, drop: take } = weaver(zero, me);
+  const { graph, every, stale, enter, weave, name: named, only, drop: take } = weaver(zero, me);
   const drop = async (ids?: string[]) => { await take(ids); onward(); };
 
   /** Those that a whole answer did not have, so they are not there, or not any more. */
@@ -241,26 +253,49 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       }).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
     }
   }
-  /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
-  const quietly = () => say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false);
+  /** Whether somebody searches in her own sentences: then those of every month that comes are read too. */
+  let searched = false;
+  const quietly = () => { if (searched) say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false); };
+
+  /** Goes on once it is known which matters go on, or that nobody can say. */
+  let known = Promise.resolve(), knows = () => {}, asks = false;
+  let matters: readonly ThreadItem[] | null = null;
+  /** The matters and their next steps are in the picture however old they are. They are few, and read by name. */
+  async function anchor() {
+    if (!matters) return;
+    const there = (id: string) => graph.get().of(id)?.layer !== undefined, away = new Map<string, string[]>();
+    for (const m of matters) for (const id of [m.anchor, ...m.next.map((s) => s.id)]) if (!there(id) && !gone.has(id)) away.set(m.unit, [...(away.get(m.unit) ?? []), id]);
+    for (const [unit, ids] of away) {
+      const lack = ids.filter((id) => !graph.get().of(id));
+      while (lack.length) await words(unit, lack.splice(0, BATCH));
+      const found = ids.flatMap((id): Found[] => { const k = graph.get().of(id); return k ? [{ row: k.row, unit, part: true }] : []; });
+      if (found.length) await weave(found);
+    }
+  }
 
   let reach = 0, rests = 0;
   const reading = store(false);
-  /** The last months in their slices, the newest first and with it whatever is still open, and how many of them are in the picture. */
-  const months = slices(-WINDOW, 0).reverse().map((slice, n): Stretch[] => (n ? [slice] : [slice, { open: true }]));
+  /** The last months in their slices, the newest first, and how many of them are in the picture. */
+  const months = slices(-WINDOW, 0).reverse().map((slice): Stretch[] => [slice]);
   let woven = 0;
   const filled = () => woven > SLICES;
+  /** Whatever is still open, however old. Threads says which matters are, so all of it is only read where that is not to be had. */
+  const alive = (): Stretch[][] => (matters || asks ? [] : [[{ open: true }]]);
   /** Reads what is not in the picture yet of the last months, and shows each part once it and all that is newer came. A place that was left is read on from there. */
   async function fill() {
     const began = performance.now(), done = woven;
     reading.set(true);
     try {
-      const more = await rows(months.slice(done), true, async (found, n, all) => {
+      const more = await rows([...months, ...alive()].slice(done), true, async (found, n, all, ends) => {
         whole &&= all;
-        await weave(found, { since: (-WINDOW * (done + n + 1)) / SLICES, whole: whole && !lacks }, true);
-        woven = done + n + 1;
+        if (!graph.get().knots.length) await Promise.race([known, new Promise((go) => setTimeout(go, GRACE))]);
+        await weave(found, { ...(ends && { since: Math.max(-WINDOW, (-WINDOW * (done + n + 1)) / SLICES) }) }, done + n + 1);
+        tell();
+        if (ends) woven = Math.min(SLICES, done + n + 1);
       });
       whole &&= more.whole;
+      // Whether the matters can be told is known by now, or it came out just then that they cannot.
+      if (asks) { await known; const { whole: all, found } = await rows(alive(), true); whole &&= all; await weave(found); }
       // Whether there is anything to go back to. Where that cannot be asked there may be.
       const older = await Promise.all(units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }, true).then(
         (got) => !!got?.items.length || !all(got),
@@ -307,7 +342,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
 
   /** Reads the shape again as far as it is loaded. What that does not have any more, and what changed, is read by name. */
   async function shape() {
-    const { since } = graph.get(), were = every(), now = await rows([[...slices(since, 0), { open: true }]]);
+    const { since } = graph.get(), were = every(), now = await rows([[...slices(since, 0), ...alive().flat()]]);
     // More may have been loaded meanwhile, which this says nothing about.
     whole = now.whole && (whole || graph.get().since === since);
     const there = new Set(now.found.map((f) => f.row.id));
@@ -346,6 +381,15 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
 
   const held: Held = {
     graph, came, trouble, back: reading, say,
+    name(now) {
+      if (now === undefined) { asks = true; known = new Promise((go) => { knows = go; }); return; }
+      [matters, asks] = [now, false];
+      named(now);
+      knows();
+      anchor().catch(() => {});
+    },
+    only(is) { void only(is); },
+    hers() { searched = true; quietly(); },
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
       let began: number, got: HoldingWhole | null;

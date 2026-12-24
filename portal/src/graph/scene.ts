@@ -226,7 +226,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     }
     if (graph && wound > 0) {
       unwinding += dt;
-      wound = held_ ? 0 : 1 - soft(Math.min(1, unwinding / 2.8));
+      wound = held_ ? 0 : 1 - soft(Math.min(1, unwinding / 1.8));
       fresh = true;
     }
     busy = settle(dt, t);
@@ -260,6 +260,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   function near(x: number, y: number, within: number): { k: Knot; off: number }[] {
     const found: { k: Knot; off: number }[] = [];
     for (const k of seen(x - within, x + within)) {
+      if (k.faint) continue;
       const [px, py, w] = see(eye, k.t, k.y, k.z);
       if (Math.abs(px - x) > within || Math.abs(py - y) > within || w > 4) continue;
       // What she made of it is easier to mean than one stitch among hundreds.
@@ -279,6 +280,8 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   const api = {
     get eye() { return eye; }, get whole() { return whole; }, get room() { return room; }, get size() { return [width, height] as const; },
     get moment() { return moment; }, get now() { return now; }, get wound() { return wound; }, get veil() { return veil; }, get thin() { return thin(); }, get flying() { return !!flight || !!sweep; },
+    /** The rows that are lit, the one a hand is on among them. */
+    get lit() { return show?.knots; }, get struck() { return show?.struck; },
     /** Whether it is being woven by itself. */
     get running() { return !!sweep; },
     see: (t: number, y: number, z: number) => see(eye, t, y, z),
@@ -302,7 +305,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       whole = overview();
       // It opens from above, where the ribbon lies flat, and comes down to where the arches stand.
       eye = { ...whole, tilt: 1.1, yaw: whole.yaw - 0.35, day: whole.day * 0.7 };
-      look(whole, 3_000);
+      look(whole, 1_900);
     },
     /** Nothing of it may be seen any more. The next graph opens like the first. */
     bare() {

@@ -70,6 +70,13 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
 
+/** Every open thread that some list has shown already, each once, for a page that would else have nothing to say until its own read answers. */
+export function listedThreads(client: QueryClient): ThreadItem[] {
+  type Page = { payload: { items: ThreadItem[] } | null };
+  const pages = client.getQueriesData<Page | { pages: Page[] }>({ queryKey: ["threads"] }).flatMap(([, data]) => (!data ? [] : "pages" in data ? data.pages : [data]));
+  return [...new Map(pages.flatMap((page) => page.payload?.items ?? []).map((th) => [th.id, th])).values()];
+}
+
 /** Rows in the order of time, and last those that have none. */
 export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {
   const ms = (row: T) => Date.parse(at(row) ?? "") || Infinity;

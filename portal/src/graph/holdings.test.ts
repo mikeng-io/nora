@@ -70,8 +70,8 @@ test("never more than a few questions are out at once, words and all, and the ne
   held.say(held.graph.get().knots);
   await pass(30_000);
   expect([nora.most, held.graph.get().knots.length, held.graph.get().knots.filter((k) => k.read).length > 0]).toEqual([OUT, 200, true]);
-  const from = nora.shapes.filter((a) => a.limit > 1).map((a) => ("since" in a ? a.since : hours(-day(WINDOW / SLICES))));
-  expect(from.slice(0, 35)).toEqual(from.slice(0, 35).toSorted().reverse());
+  const from = nora.shapes.filter((a) => a.limit > 1).flatMap((a) => ("since" in a ? [a.since] : []));
+  expect(from.slice(0, 30)).toEqual(from.slice(0, 30).toSorted().reverse());
 });
 
 test("who leaves has nothing more asked, and whoever comes back has it read on from there", async () => {
@@ -80,7 +80,7 @@ test("who leaves has nothing more asked, and whoever comes back has it read on f
   const { client, page, leave } = await look();
   await pass(1_100);
   const held = page.getCurrentResult().data!;
-  expect([held.graph.get().since, held.graph.get().of("before")]).toEqual([-45, undefined]);
+  expect([held.graph.get().since, held.graph.get().of("before")]).toEqual([-60, undefined]);
   leave();
   breakOff(client);
   const count = nora.shapes.length;
@@ -91,7 +91,7 @@ test("who leaves has nothing more asked, and whoever comes back has it read on f
   expect(again).toBe(held);
   await pass(1_500);
   // The newest slices are there already, so the first questions are for those before them.
-  expect(nora.shapes[0]).toMatchObject({ until: hours(-day(45)) });
+  expect(nora.shapes[0]).toMatchObject({ until: hours(-day(60)) });
   await pass(10_000);
   expect([held.graph.get().since <= -WINDOW, held.graph.get().of("before") !== undefined, held.graph.get().whole]).toEqual([true, true, true]);
 });
@@ -359,6 +359,7 @@ test("a read that fails is said to, and asked again after a while, but only whil
   nora.begin(matter());
   const { held, leave } = await look();
   nora.silent = "words";
+  held.hers();
   await pass(100);
   expect([held.trouble.get(), nora.words.length]).toEqual([1, 1]);
   nora.silent = null;
@@ -377,7 +378,7 @@ test("a read that fails is said to, and asked again after a while, but only whil
 test("it waits longer after each read that failed, up to a minute, and not at all in a tab nobody sees", async () => {
   nora.begin(matter());
   nora.silent = "words";
-  await look();
+  (await look()).held.hers();
   const at: number[] = [];
   for (let s = 0; s <= 200; s++) { while (at.length < nora.words.length) at.push(s); await pass(1_000); }
   expect(at.slice(1).map((s, i) => s - at[i]!)).toEqual([5, 10, 20, 40, 60, 60]);
