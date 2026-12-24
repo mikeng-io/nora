@@ -4793,7 +4793,7 @@
       "to": "excused",
       "reason": "Expiry scheduling checks whether this exact unit and claim already has an expiry publication.",
       "proof_kind": "structural-columns",
-      "owner": "312fa1b890e309aa31e2"
+      "owner": "b5dd811f342ce1c6f769"
     },
     "excuse": "operational-metadata"
   },
