@@ -588,7 +588,7 @@ changes what a claim says.
 |---|---|---|
 | `enabled` | `false` | whether Nora does this by herself |
 | `pause_seconds` | `60` | the pause between two calls; it doubles with each failed call, to an hour, and is ten minutes when no claim is due |
-| `max_tokens` | `6000` | the longest answer to one call, the model's thinking included |
+| `max_tokens` | `20000` | the longest answer to one call, the thinking of the model included; one that is cut off counts as none |
 
 `nora memory revise-claims` does the same by hand. It prints how many claims, calls and
 tokens it comes to and changes nothing, unless `--apply` is given. Then up to
