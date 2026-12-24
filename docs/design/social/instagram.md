@@ -44,10 +44,11 @@ another source or a different question.
   reason. Handle and link forms check the exact account named and then the same
   roster rule, so a story link cannot be an oracle for membership in another
   room.
-- **A story shared only with close friends is never read**, though Nora's account may be on
-  that list. The bridge leaves its frames out before anything else sees them, for a person
-  who asks and for the recorded stream alike, and a story of nothing else answers as no
-  story does. A frame that Instagram does not mark is read as any other.
+- **A story that Instagram marks as shared only with close friends is left out**, though Nora's
+  account may be on that list. The bridge drops its frames before anything else sees them, for
+  a person who asks and for the recorded stream alike, and where nothing else is left to show it
+  answers as no story does. It goes by that mark alone, which no real story has shown it yet: a
+  frame without one is read as any other.
 - A profile does not inherit that reach rule, but a shared post or reel still
   needs an asked turn.
 - The recorded stream polls only listed members who have not opted out and
