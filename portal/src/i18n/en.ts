@@ -135,7 +135,6 @@ export const en = {
   "threads.noRooms": "You share no room with Nora yet.",
   "threads.noRoomsBrings": "A room is a chat that Nora is in too. Whoever looks after her can let you into one, and what you share there shows here.",
   "threads.untitled": "Something Nora holds",
-  "threads.group": "{rooms} +{more}",
   "span.until": "Until {time}",
   "thread.note": "Her whole note",
   "threads.nextStep": "Nora's next step",

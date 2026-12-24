@@ -136,7 +136,6 @@ export const hans: Catalogue = {
   "threads.noRooms": "你和 Nora 还没有共同的聊天室。",
   "threads.noRoomsBrings": "聊天室就是 Nora 也在里面的群。负责管理她的人可以让你加入，之后你们在那里的事情就会出现在这里。",
   "threads.untitled": "Nora 记着的一件事",
-  "threads.group": "{rooms} +{more}",
   "span.until": "直到{time}",
   "thread.note": "她的完整笔记",
   "threads.nextStep": "Nora 的下一步",

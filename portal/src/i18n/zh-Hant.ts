@@ -136,7 +136,6 @@ export const hant: Catalogue = {
   "threads.noRooms": "你和 Nora 還未有共同的聊天室。",
   "threads.noRoomsBrings": "聊天室就是 Nora 也在其中的群組。負責管理她的人可以讓你加入，之後你們在那裏的事情便會在這裏出現。",
   "threads.untitled": "Nora 記着的一件事",
-  "threads.group": "{rooms} +{more}",
   "span.until": "直至{time}",
   "thread.note": "她的完整筆記",
   "threads.nextStep": "Nora 的下一步",
