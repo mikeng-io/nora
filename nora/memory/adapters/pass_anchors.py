@@ -20,6 +20,7 @@ from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_places import home_work_place_ids
 from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
+from nora.memory.adapters.query_engine_refusals import latest_revisions, refused_for_good
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_names
@@ -81,6 +82,7 @@ class AnchorRead:
     witness_gone: bool = False  # the row that made it due is gone, not only hidden here
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
     unreadable: frozenset[str] = frozenset()  # claimed rows this scope may not read
+    unknown_members: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,7 +275,7 @@ class SqlPassAnchors:
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
             witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads,
-            unreadable=seeds.unreadable,
+            unreadable=seeds.unreadable, unknown_members=audience.target.unknown_members,
         )
 
     async def _removed(self, unit: str, graph_id: str, time: GraphReadTime) -> bool:
@@ -397,6 +399,11 @@ class _AnchorQueries:
         ))
         visible, partial = await self._open_wake_refs(claimed_order, secondary)
         stimulus_heads = await self._resolve_heads(claimed_order, visible)
+        current, unreadable = await self._judge_unopened(tuple(
+            key for key in claimed_order if key not in visible
+            or (key not in stimulus_heads and visible[key].state == "superseded")
+        ), visible)
+        stimulus_heads.update(current)
         claimed_heads = tuple(dict.fromkeys(
             head
             for key in claimed_order
@@ -447,25 +454,33 @@ class _AnchorQueries:
             ),
             gathering_triggers=triggers,
             stimulus_heads=stimulus_heads,
-            unreadable=await self._unreadable(claimed_order, visible, stimulus_heads),
+            unreadable=unreadable,
         )
 
-    async def _unreadable(
-        self, claimed: tuple[str, ...], visible: Mapping[str, GraphRow], heads: Mapping[str, str],
-    ) -> frozenset[str]:
-        """The claimed rows this scope may not read, never one only withheld for now."""
-        audience = self._read._audience
-        live = audience.reading.live if audience is not None else None
-        if live is not None and (not live.available or live.degraded):
-            return frozenset()  # an uncertain roster refuses rows it may allow later
-        unopened = tuple(key for key in claimed if key not in visible)
-        admitted = {row.graph_id for row in await _structure(self._read, unopened)
-                    if not _gone(row)}
-        return frozenset((
-            *(key for key in unopened if key not in admitted),
-            *(key for key in claimed if key in visible and key not in heads
-              and visible[key].state in ("superseded", "merged")),  # its head was refused
-        ))
+    async def _judge_unopened(
+        self, keys: tuple[str, ...], visible: dict[str, GraphRow],
+    ) -> tuple[dict[str, str], frozenset[str]]:
+        """The current revision of each unopened row that opens, and the rows refused for good."""
+        if not keys:
+            return {}, frozenset()
+        try:
+            async with asyncio.timeout_at(self._read._deadline):
+                heads = await latest_revisions(self._read, keys)
+                current = tuple(dict.fromkeys(heads.values()))
+                refused = await refused_for_good(self._read, current)
+        except GraphReadError as exc:
+            raise RetrievalUnavailableError(str(exc)) from exc
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("anchor_read_failed") from exc
+        unopened = tuple(key for key in current if key not in visible and key not in refused)
+        size = _ANCHOR_BUDGET.anchors
+        for start in range(0, len(unopened), size):
+            opened = _opened(await self._read.open_rows(unopened[start:start + size]))
+            visible.update((row.graph_id, row) for row in opened)
+        return (
+            {key: head for key, head in heads.items() if head != key and head in visible},
+            frozenset(key for key, head in heads.items() if head in refused),
+        )
 
     async def _open_wake_refs(
         self, claimed: tuple[str, ...], secondary: tuple[str, ...],

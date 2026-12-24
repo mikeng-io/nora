@@ -113,8 +113,9 @@ def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None,
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
     lookup_source=None, replaying=False, adapters=None, positions=None, acts=None,
+    access=None,
 ):
-    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    access = access or IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
         scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
     )

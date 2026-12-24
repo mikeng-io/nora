@@ -388,3 +388,25 @@ def test_every_identitys_direct_room_answers_but_only_those_allowed_direct_are_r
     assert registry.primary_unit() is None
     assert registry.lookup(listed) is None
     assert registry.direct_room_identity(listed) is None
+
+
+def test_a_channel_is_unsettled_only_while_its_name_or_its_server_keeps_it_out():
+    """Not when the entry excludes it, nor once it is deleted: those are answers."""
+    guild, other = "100000000000000001", "100000000000000002"
+    channels = {guild: {"a": "Lounge", "b": "Lounge", "c": "Quiet", "d": "Workshop"}}
+    spaces = {
+        ("discord", id_): Conversation(
+            "discord", frozenset(), frozenset(PEOPLE), unit="unit", guild=id_,
+            ignore=frozenset({"quiet"}))
+        for id_ in (guild, other)
+    }
+    registry = Policy(tuple(spaces.values()), _by_guild=spaces,
+                      _channels=StaticChannelDirectory(channels)).registry
+
+    assert registry.unsettled("unit") == {f"{guild}/a", f"{guild}/b", f"{other}/"}
+    assert registry.unsettled("another") == frozenset()
+
+    channels[other] = {}
+    del channels[guild]["b"]
+    assert registry.unsettled("unit") == frozenset()
+    assert registry.conversation("discord", f"{guild}/a") is not None

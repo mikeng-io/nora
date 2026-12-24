@@ -71,7 +71,8 @@ class RetrievalAccess:
 
     async def _unit_play_audience(
         self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,
-    ) -> frozenset[str]:
+    ) -> tuple[frozenset[str], bool]:
+        """Who the unit's shared rooms hold, and whether some room's members were unknown."""
         shared = tuple(r for r in rooms if room_key(r.platform, r.primary_id) not in dm_rooms)
         if self.access.is_file_backend:
             people = {
@@ -84,9 +85,9 @@ class RetrievalAccess:
             }
             return frozenset(
                 people | {alias for p in people for alias in self.access.former_ids_for(p)}
-            )
+            ), False
         if not shared:
-            return frozenset()
+            return frozenset(), False
         scopes = tuple(
             Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared
         )
@@ -100,7 +101,7 @@ class RetrievalAccess:
         return frozenset(
             people
             | {former for former, canonical in snapshot.aliases.items() if canonical in people}
-        )
+        ), snapshot.unknown
 
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
@@ -110,16 +111,18 @@ class RetrievalAccess:
                 if not room.expected_unit or room.conversation_id or room.platform:
                     raise RetrievalUnavailableError("unit_authority_unavailable")
                 unit = room.expected_unit
+                unsettled = self._lineage.unsettled(unit)  # of the same instant as the rooms
                 rooms, keys, dm_rooms = await self.unit_room_index(unit)
                 # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
-                play_audience = await self._unit_play_audience(rooms, dm_rooms, target)
+                play_audience, unknown = await self._unit_play_audience(rooms, dm_rooms, target)
+                target = replace(target, unknown_members=unknown)
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
                     whole_unit=True, document_rooms=self._document_rooms(rooms) - dm_rooms,
-                    play_audience=play_audience,
+                    play_audience=play_audience, unsettled=unsettled,
                 )
                 return target, scope, dm_rooms
             rendered = await self._lineage.read_room(
@@ -167,6 +170,7 @@ class RetrievalAccess:
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
                 search_rooms=search_rooms,
                 search_dm_rooms=dm_rooms, document_rooms=self._document_rooms((here,)),
+                unsettled=self._lineage.unsettled(here.unit),
             )
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:

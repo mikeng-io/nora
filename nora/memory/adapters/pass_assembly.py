@@ -28,6 +28,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
 from nora.memory.domain.retrieval import (
+    ACCESS_UNREAD,
     RETRIEVAL_TIMEOUT_SECONDS,
     ReadingRoom,
     RetrievalAnchors,
@@ -194,6 +195,8 @@ class PassAssembler:
             or (data.intention in due_ids
                 and (data.witness is None or data.witness.graph_id in due_ids)), observed,
             agenda_stimuli, unreadable, review_due, seeds.review_next, seeds.witness_gone,
+            seeds.unknown_members
+            or (result.status == "unavailable" and result.cause in ACCESS_UNREAD),
         )
 
     async def _read_pass(

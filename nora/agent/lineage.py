@@ -197,6 +197,10 @@ class LineagePolicy:
     _portal: Callable[[str], RoomFacts | None] = field(
         default=lambda _: None, repr=False, compare=False,
     )
+    #: What a unit's whole-server entries leave out of `rooms` only for now.
+    unsettled: Callable[[str], frozenset[str]] = field(
+        default=lambda _: frozenset(), repr=False, compare=False,
+    )
 
     @classmethod
     def from_policy(
@@ -222,7 +226,7 @@ class LineagePolicy:
             mode=mode,
             content_checks=content_checks, _access=access,
             _by_id=LiveMapping(lambda: {(r.platform, cid): r for r in rooms for cid in r.ids}),
-            _portal=portal,
+            _portal=portal, unsettled=lambda unit: policy.registry.unsettled(unit),
         )
 
     def portal_room(self, person: str) -> RoomFacts | None:
@@ -281,7 +285,8 @@ class LineagePolicy:
         room = next(r for r in selected if r.platform == platform and conversation_id in r.ids)
         result = RenderRoom(room, rooms=selected, circles=snapshot.circles,
                             aliases=snapshot.aliases,
-                            mode=self.mode, content_checks=self.content_checks)
+                            mode=self.mode, content_checks=self.content_checks,
+                            unknown_members=snapshot.unknown)
         return result.with_live(live)
 
 

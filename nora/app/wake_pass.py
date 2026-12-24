@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
 
+from nora.access import AccessUnreadError
 from nora.agent.dreamer import AdaptorBudget, as_strands_tools
 from nora.agent.pass_tools import PassToolRecorder
 from nora.agent.surface import deferred_surface
@@ -59,6 +60,13 @@ _ORDER = {block.name: block.order for block in _BLOCKS} | {
 
 def wake_lane(unit: str) -> str:
     return f"wake:{unit}"
+
+
+def _access_unread(exc: BaseException) -> bool:
+    """Whether every cause is access that could not be read; the floor's reads run in groups."""
+    if isinstance(exc, BaseExceptionGroup):
+        return all(_access_unread(inner) for inner in exc.exceptions)
+    return isinstance(exc, AccessUnreadError)
 
 
 def _not_shown(
@@ -131,7 +139,10 @@ class WakePassRunner:
             return await self._run(claimed)
         except TimeoutError:
             return WakeFailed("timeout")
-        except Exception:
+        except Exception as exc:
+            if _access_unread(exc):
+                log.warning("Wake ended because access could not be read", exc_info=exc)
+                return WakeFailed("access_unread")
             log.exception("Wake agent failed")
             return WakeFailed("error")
 
@@ -168,13 +179,14 @@ class WakePassRunner:
                 assembled = await self._assembler.assemble(
                     "wake", WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
                 )
+                failed = WakeFailed("access_unread" if assembled.access_unread else "error")
                 if assembled.status == "unavailable":
                     log.warning("Wake context unavailable: %s", assembled.cause)
-                    return WakeFailed("error")
+                    return failed
                 left_out, unreadable = _not_shown(claimed, assembled)
                 if not assembled.agenda_stimuli:
                     return (WakeClosed(left_out=left_out, unreadable=unreadable) if unreadable
-                            else WakeFailed("error"))
+                            else failed)
                 seed_pass_shown(assembled.shown)
                 tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
                 lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()
@@ -206,7 +218,8 @@ class WakePassRunner:
                             writes = active.wake_writes
                             if writes is not None and await writes.confirmed():
                                 return WakeClosed(observed=assembled.observed, left_out=left_out,
-                                                  unreadable=unreadable)
+                                                  unreadable=unreadable,
+                                                  access_unread=assembled.access_unread)
                             return WakeFailed("error")
                 except TimeoutError:
                     if busy:

@@ -58,6 +58,8 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("trigger_room", sa.Text),
         # Why it closed without being shown; NULL for every other claim.
         sa.Column("close_reason", sa.Text),
+        # Tries that ended because access could not be read: they lengthen the pause, never park.
+        sa.Column("deferred", sa.Integer, nullable=False, server_default="0"),
         sa.PrimaryKeyConstraint(*key, "claimant", name="pk_graph_stimulus_claim"),
         sa.ForeignKeyConstraint(key, tuple(f"graph_stimulus.{name}" for name in key),
                                 name="fk_graph_stimulus_claim_stimulus"),

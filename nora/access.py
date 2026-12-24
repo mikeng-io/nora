@@ -122,6 +122,10 @@ class SocialPreferenceUnavailableError(RuntimeError):
     set."""
 
 
+class AccessUnreadError(LookupError):
+    """Rights or membership cannot be read just now, which says nothing of what they are."""
+
+
 class IdentityAccess:
     """Use the same canonical grants and lifecycle checks everywhere. Only file mode can answer
     descriptive reads from local files."""
@@ -730,6 +734,7 @@ class IdentityAccess:
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
         active = {identity.person_id for identity in identities}
+        unknown = False
         for scope in scopes:
             if scope not in asked:
                 person = split_room_scope_id(scope.id)[1]
@@ -737,12 +742,13 @@ class IdentityAccess:
                 members[scope.id] = present[scope.id] = frozenset({holder} & active)
                 continue
             unresolved, *known = (next(verdicts) for _ in askers)
-            members[scope.id] = None if unresolved.allowed or any(
-                v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)
-            ) else frozenset(
+            unread = any(v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known))
+            unknown = unknown or unread
+            members[scope.id] = None if unresolved.allowed or unread else frozenset(
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             present[scope.id] = (members[scope.id] or frozenset()) & {
                 aliases.get(row.person_id, row.person_id)
                 for row in await self._bindings.members_of(scope)}
         return LineageSnapshot(
-            members, present, tuple(people for people in circles.values() if people), aliases)
+            members, present, tuple(people for people in circles.values() if people), aliases,
+            unknown)

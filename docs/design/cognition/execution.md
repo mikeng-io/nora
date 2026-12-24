@@ -200,9 +200,13 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - Reaching a round, token or time bound is a failed pass, not a normal end.
   What was admitted stays durable and is safe to meet again on retry.
 - A claimed stimulus that the wake's scope may not read is closed alone with that
-  reason, because no retry would show it; an uncertain roster never decides this.
-  Any other that cannot be shown is given back alone and counted. The wake goes on
-  with the rest.
+  reason, but only when the refusal is certain, judged at the row's current
+  revision. While members, a roster or a room the row rests on are unknown, it is
+  given back, as is any other that cannot be shown: alone and counted. The wake goes
+  on with the rest.
+- A wake that ends because rights or membership cannot be read has tried nothing: it
+  gives its input back uncounted and tries again, with growing pauses, for as long as
+  the outage lasts.
 - A stimulus that names several records is shown with those the scope may read, and
   says how many are withheld.
 - Input that repeatedly cannot be processed is parked for the operator, never

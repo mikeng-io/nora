@@ -1,4 +1,5 @@
-"""A wake closes what its reading scope may not see, and shows the rest of what names it."""
+"""A wake closes what its reading scope will never see, gives back what is refused only for now,
+and spends no attempt on an outage of the access it reads by."""
 
 import logging
 from dataclasses import replace
@@ -7,17 +8,32 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.app.wake_poller import WakePoller
+from nora.access import IdentityAccess
+from nora.app.wake_poller import WakePoller, wake_policy
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import PLAY, ROW, SOCIAL, Lineage, LineageEntry, LiveRoom
+from nora.domain.lineage import (
+    PLAY,
+    PORTAL,
+    ROW,
+    SOCIAL,
+    UNRESOLVED,
+    Lineage,
+    LineageEntry,
+    LineageSnapshot,
+    LiveRoom,
+    room_key,
+)
+from nora.domain.managed import check_unavailable, room_scope_id
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import WakeClaim, WakeClosed, WakeInput, wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
+from nora.platform.discord.channels import StaticChannelDirectory
+from nora.policy import Conversation, Policy
 from tests.infra.test_pass_anchors import SCOPE, pointers, reader
 from tests.infra.test_proactive_claims import DUE, claim_rows
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, write_edge
@@ -34,6 +50,7 @@ _CLOSED_ELSEWHERE = {
     "words in a room the unit left": ({}, {"room": "left-room"}),
     "a player outside the audience": ({"lineage": (PLAY, "former-member")}, {}),
     "an author who opted out": ({"lineage": (SOCIAL, OTHER)}, {}),
+    "a source nobody can name": ({"lineage": (UNRESOLVED,)}, {}),
 }
 
 
@@ -66,11 +83,20 @@ async def _verify(scenario, now):
     ).run_once()
 
 
-def _poller(scenario, model, metrics, now):
+def _poller(scenario, model, metrics, now, *, access=None, **config):
+    """A live poller; `now` is an instant, or a list whose first entry is the time."""
+    clock = (lambda: now[0]) if isinstance(now, list) else (lambda: now)
     return WakePoller(
-        claim_store(scenario), runner(scenario, model), metrics, lambda: now,
-        config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0, batch_min=1),
+        claim_store(scenario, access=access, metrics=metrics),
+        runner(scenario, model, access=access), metrics, clock,
+        config=CognitionConfig(
+            **{"quiet_seconds": 1, "cooldown_seconds": 0, "batch_min": 1, **config}),
     )
+
+
+async def _claimed(scenario):
+    [row] = await claim_rows(scenario)
+    return row["state"], row["attempts"], row["close_reason"]
 
 
 @pytest.mark.parametrize("cause", _CLOSED_ELSEWHERE)
@@ -105,6 +131,7 @@ async def test_a_dropped_verdict_the_unit_may_not_read_closes_with_its_reason(
     assert sorted((r["state"], r["attempts"], r["close_reason"] or "") for r in rows) == [
         ("closed", 0, ""), *[("closed", 0, "outside_reading_scope")] * 2,
     ]
+    assert metrics.get("nora_wake_stimulus_unreadable_total") == 2
     assert len(model.seen) == 1
     prompt = model.prompt()
     assert "Generated plan ordinary." in _block(prompt, "outcomes_and_corrections")
@@ -164,6 +191,7 @@ async def test_an_ended_parent_is_shown_with_the_child_as_it_stands_or_not_at_al
 
 @pytest.mark.parametrize(("live", "unreadable"), [
     (LiveRoom(frozenset({PERSON})), {"with-former"}),
+    (LiveRoom(frozenset({PERSON}), unnamed=1), set()),
     (LiveRoom(frozenset({PERSON}), degraded=True), set()),
     (LiveRoom(frozenset(), available=False), set()),
 ])
@@ -179,3 +207,182 @@ async def test_an_uncertain_roster_never_decides_that_a_row_is_unreadable(
         scope, await scenario.now(),
     )
     assert (seeds.cause, seeds.unreadable) == (None, unreadable)
+
+
+class _Outage(IdentityAccess):
+    """File identities whose answers about rights and membership can stop, as a managed one's."""
+
+    down = True
+
+    async def check(self, **asked):
+        return check_unavailable("fixture") if self.down else await super().check(**asked)
+
+    async def permitted(self, **asked):
+        return check_unavailable("fixture") if self.down else await super().permitted(**asked)
+
+
+class _ManagedOutage(_Outage):
+    @property
+    def is_file_backend(self) -> bool:
+        return False
+
+    async def lineage_snapshot(self, scopes):
+        both = frozenset({PERSON, OTHER})
+        members = {scope.id: None if self.down else both for scope in scopes}
+        present = {scope.id: frozenset() if self.down else both for scope in scopes}
+        assert room_scope_id("signal", ROOM) in members
+        return LineageSnapshot(members, present, (), {}, unknown=self.down)
+
+
+async def test_a_unit_wake_gives_back_what_it_refuses_while_members_are_unknown(scenario):
+    await pointers(scenario)
+    await _dropped(scenario, "played", {"lineage": (PLAY, PERSON)}, {})
+    now = await scenario.now()
+    await _verify(scenario, now)
+    access = _ManagedOutage(file_persons=scenario.persons, file_policy=scenario.policy)
+    model, clock = WakeModel([]), [now + timedelta(seconds=5)]
+    poller = _poller(scenario, model, Metrics(), clock, access=access)
+    for _ in range(4):
+        await tick(poller)
+        assert await _claimed(scenario) == ("released", 0, None)
+        clock[0] += timedelta(hours=7)
+    assert model.seen == []
+    access.down = False
+    await tick(poller)
+    assert await _claimed(scenario) == ("closed", 0, None)
+    assert "Generated plan played." in model.prompt()
+
+
+async def test_an_input_left_out_beside_others_spends_no_attempt_while_members_are_unknown(
+    scenario,
+):
+    await pointers(scenario)
+    await _dropped(scenario, "played", {"lineage": (PLAY, PERSON)}, {})
+    await _dropped(scenario, "ordinary", {}, {})
+    now = await scenario.now()
+    await _verify(scenario, now)
+    access = _ManagedOutage(file_persons=scenario.persons, file_policy=scenario.policy)
+    await tick(_poller(scenario, WakeModel([]), Metrics(), now + timedelta(seconds=5),
+                       access=access))
+    assert sorted((r["state"], r["attempts"]) for r in await claim_rows(scenario)) == [
+        ("closed", 0), ("released", 0)]
+
+
+_GUILD = "100000000000000001"
+
+
+@pytest.mark.parametrize(("plan", "words"), [
+    ({}, {"origin_room": f"discord:{_GUILD}/one"}),  # said in the channel itself
+    ({"lineage": (PLAY, "server-member")}, {}),  # known to the unit only through that channel
+], ids=["said there", "a player from there"])
+async def test_a_unit_wake_gives_back_what_rests_on_a_channel_whose_name_collides(
+    scenario, plan, words,
+):
+    names = {"one": "Generated lounge", "two": "Generated lounge"}
+    space = Conversation("discord", frozenset(), frozenset({"server-member", PERSON}),
+                         unit=UNIT, guild=_GUILD)
+    rooms = scenario.policy.rooms()
+    scenario.policy = Policy(
+        (*rooms, space), _by_id={(r.platform, r.primary_id): r for r in rooms},
+        _by_guild={("discord", _GUILD): space},
+        _channels=StaticChannelDirectory({_GUILD: names}),
+    )
+    await pointers(scenario)
+    await _dropped(scenario, "in-channel", plan, words)
+    now = await scenario.now()
+    await _verify(scenario, now)
+    model, clock = WakeModel([]), [now + timedelta(seconds=5)]
+    poller = _poller(scenario, model, Metrics(), clock)
+    await tick(poller)
+    assert await _claimed(scenario) == ("released", 1, None) and model.seen == []
+
+    names["two"] = "Generated workshop"
+    clock[0] += timedelta(hours=7)
+    await tick(poller)
+    assert await _claimed(scenario) == ("closed", 1, None)
+    assert "Generated plan in-channel." in model.prompt()
+
+
+@pytest.mark.parametrize("hidden", [("old",), ("old", "between")])
+async def test_a_stimulus_naming_a_refused_revision_is_judged_at_the_current_one(scenario, hidden):
+    await pointers(scenario)
+    rows = ("old", "between", "current")
+    for index, row in enumerate(rows):
+        await intention(
+            scenario, row, content=f"Generated {row} wording.",
+            state="open" if row == "current" else "superseded",
+            exposure="operator" if row in hidden else "internal",
+            replaces=rows[index - 1] if index else None)
+    changed = replace(observation("old"), kind="dependency", source="intention")
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (changed,), await scenario.now(), "wake-revised")
+    assert await runner(scenario, model).run(wake) == WakeClosed()
+    changes = _block(model.prompt(), "changes")
+    assert "Generated current wording." in changes and "Generated old" not in model.prompt()
+
+
+async def test_a_row_the_replay_clock_withholds_is_not_refused(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "later", "Generated later words.", at=AT)
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput((observation("later"),)), SCOPE, AT,
+        ceiling=AT - timedelta(hours=1))
+    assert (seeds.cause, seeds.unreadable) == (None, frozenset())
+
+
+async def test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_once(scenario):
+    """The permission service is down over more tries than park an input, then comes back."""
+    rooms = scenario.policy.rooms()
+    scenario.policy = Policy(rooms, dm_persons=frozenset({OTHER}), _primary=UNIT,
+                             _by_id={(r.platform, r.primary_id): r for r in rooms})
+    portal = room_key(PORTAL, OTHER)
+    now = await scenario.now()
+    await scenario.item("said-in-private", "Generated private words.", room=OTHER, dm=True,
+                        person=OTHER, origin_room=portal, direct_owner=OTHER)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).values(platform=PORTAL))
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "said-in-private", now, "messages", portal, OTHER))
+    access = _Outage(file_persons=scenario.persons, file_policy=scenario.policy)
+    model, metrics, clock = WakeModel([]), Metrics(), [now + timedelta(seconds=5)]
+    settings = {"cooldown_seconds": 300, "backoff_max_seconds": 3600}
+    poller = _poller(scenario, model, metrics, clock, access=access, **settings)
+    policy = wake_policy(CognitionConfig(quiet_seconds=1, batch_min=1, **settings))
+    pauses = []
+    for _ in range(6):
+        await tick(poller)
+        assert await _claimed(scenario) == ("released", 0, None)
+        again = await claim_store(scenario).next_look(UNIT, clock[0], policy, timedelta(hours=1))
+        pauses.append(round((again - clock[0]).total_seconds()))
+        clock[0] = again
+    assert pauses == [300, 600, 1200, 2400, 3600, 3600]
+    assert model.seen == []
+
+    access.down = False
+    await tick(poller)
+    clock[0] += timedelta(hours=2)
+    await tick(poller)
+    assert await _claimed(scenario) == ("closed", 0, None)
+    assert len(model.seen) == 1 and "Generated private words." in model.prompt()
+    assert metrics.get("nora_cognition_wake_outcomes_total", outcome="access_unread") == 6
+    assert not metrics.get("nora_wake_stimulus_parked_total")
+
+
+async def test_only_access_that_cannot_be_read_spares_the_attempt(scenario):
+    """A room the holder may not use is an answer, and counts as any other failure does."""
+    rooms = scenario.policy.rooms()
+    scenario.policy = Policy(rooms, _primary=UNIT,
+                             _by_id={(r.platform, r.primary_id): r for r in rooms})
+    portal = room_key(PORTAL, OTHER)
+    now = await scenario.now()
+    await scenario.item("not-allowed", room=OTHER, dm=True, person=OTHER, origin_room=portal)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "not-allowed", now, "messages", portal, OTHER))
+    clock = [now + timedelta(seconds=5)]
+    poller = _poller(scenario, WakeModel([]), Metrics(), clock)
+    states = []
+    for _ in range(3):
+        await tick(poller)
+        states.append((await _claimed(scenario))[:2])
+        clock[0] += timedelta(hours=7)
+    assert states == [("released", 1), ("released", 2), ("parked", 3)]

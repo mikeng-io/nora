@@ -80,7 +80,8 @@ async def _forgotten_keys(conn: AsyncConnection, unit: str) -> set[tuple[str, st
 
 
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
-    available = (sa.select(*S, C.attempts)
+    # Every try that did not close lengthens the pause; only `attempts` parks.
+    available = (sa.select(*S, (C.attempts + C.deferred).label("attempts"))
             .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
             .where(S.kind != "intention_due",
                    ~sa.func.nora_graph_revoked(S.unit, S.graph_id),
@@ -438,24 +439,30 @@ class SqlWakeClaims:
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
         async with self._engine.begin() as conn:
             if outcome.state == "failed":
-                attempts: sa.ColumnElement[int] = C.attempts + int(outcome.cause != "room_busy")
+                counted = outcome.cause not in ("room_busy", "access_unread")
+                attempts: sa.ColumnElement[int] = C.attempts + int(counted)
+                deferred = 0 if counted else C.deferred + int(outcome.cause == "access_unread")
                 state: str | sa.ColumnElement = sa.case(
                     (attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
                 )
                 updated = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
                     C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                     C.state == "claimed",
-                ).values(state=state, attempts=attempts, settled=now).returning(C.state))
+                ).values(
+                    state=state, attempts=attempts, deferred=deferred, settled=now,
+                ).returning(C.state))
                 return sum(value == "parked" for value in updated)
 
             keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
             if outcome.unreadable:
                 # No rule: a wake that showed nothing spends none of its rule's cap.
-                await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                closed = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                     C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                     C.state == "claimed", keys.in_([_key(s) for s in outcome.unreadable]),
                 ).values(state="closed", settled=now, close_reason=OUTSIDE_SCOPE,
                          trigger_rule=None, trigger_room=None))
+                if closed.rowcount and self._metrics is not None:
+                    self._metrics.inc("nora_wake_stimulus_unreadable_total", value=closed.rowcount)
             unanswered = await _unanswered_deed_claims(conn, claim.group.unit, claim.pass_id)
             back = unanswered | {_key(stimulus) for stimulus in outcome.left_out}
             if not back:
@@ -469,7 +476,8 @@ class SqlWakeClaims:
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                 C.state == "claimed", keys.not_in(sorted(back)),
             ).values(state="closed", settled=now))
-            attempts = C.attempts + 1
+            attempts = C.attempts + (
+                sa.case((keys.in_(sorted(unanswered)), 1), else_=0) if outcome.access_unread else 1)
             state = sa.case((attempts >= _ATTEMPT_LIMIT, "parked"), else_="released")
             settled = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
