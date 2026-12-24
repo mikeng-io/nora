@@ -8,6 +8,7 @@ three. What each sees is read through the door too. Generated placeholders."""
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
@@ -387,7 +388,11 @@ async def test_a_matter_out_of_the_persons_reach_reads_as_one_that_does_not_exis
         _read(key), _commit("revise", base=key),
         _read("intention:none"), _commit("revise", base="intention:none")))
 
-    assert SUPPER not in str(read) and read == missing_read
+    # The range that was searched ends now, and the minute may change between the two reads.
+    searched = re.compile(r"\S+T\d\d:\d\d\S* to \S+T\d\d:\d\d\S*")
+    assert len(searched.findall(str(read))) == 1
+    assert SUPPER not in str(read)
+    assert searched.sub("", str(read)) == searched.sub("", str(missing_read))
     assert _refusal(answer) == _refusal(missing)
     assert await web.matters() == before
 
