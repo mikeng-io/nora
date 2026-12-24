@@ -7,7 +7,7 @@ room. Every claim here is about what A is shown: what B's direct room adds chang
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -23,7 +23,7 @@ from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.lineage import LineagePolicy
 from nora.doctrine.loader import Doctrine
 from nora.domain.api import ReadOutcome
-from nora.domain.managed import PersonStanding, check_unavailable
+from nora.domain.managed import check_unavailable
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, INTENTION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
@@ -106,13 +106,6 @@ class _Bindings(StandingsOneByOne):
 
     async def identity_held(self, person: str) -> bool:
         return False
-
-    async def standings_of(self, people: Collection[str]) -> dict[str, PersonStanding]:
-        named = {asked: found for asked in people
-                 if (found := await self.canonical_person(asked)) is not None}
-        return {asked: PersonStanding(await self.person(found), (found,),
-                                      await self.identity_held(found))
-                for asked, found in named.items()}
 
 
 def _reads(graph: _Graph, *, engine: Any = None, bindings: Any = None,

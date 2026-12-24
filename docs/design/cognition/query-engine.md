@@ -63,8 +63,9 @@ chooses or widens its authority.
   audience authority may show the model a claim citing it
   ([boundaries](boundaries.md#scope)). A row drawn from the viewer's direct rooms
   and any room that is not one of them is not shown.
-- A row drawn from several rooms is shown to a member only through a room they may
-  view where all its evidence may show ([boundaries](boundaries.md#scope)). That,
+- A row drawn from several rooms is shown to a member who may view every one of
+  them: each part of its evidence was said to that member already
+  ([boundaries](boundaries.md#scope)). That,
   and any other limit that needs a room's roster, is decided from a roster read
   without waiting on a writer ([cost](../api/conventions.md#what-a-request-may-cost)).
   A room with no recorded roster leaves the row out; a roster that is stale, partial

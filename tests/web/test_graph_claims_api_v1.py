@@ -118,6 +118,7 @@ class _FakeSubjectReader:
 
     async def __call__(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
+        newest: int | None = None,
     ) -> tuple[dict[str, Any], ...]:
         self.calls.append((unit, viewer, frozenset(viewer_rooms)))
         if self.block is not None:

@@ -8,7 +8,7 @@ hold, and the service holds one whom no file names."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -28,7 +28,13 @@ from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import Identifier, room_handle
 from nora.domain.lineage import PORTAL, room_key
-from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    PersonLifecycle,
+    PersonStanding,
+)
 from nora.domain.models import NormalizedMessage
 from nora.memory import PassScope, ReadingRoom
 from nora.testing import FakeRosterSource
@@ -236,13 +242,13 @@ async def test_her_reflection_hears_what_the_people_a_room_names_are_doing(
         return {block.name: str(block.body) for block in blocks}
 
     bindings = managed.deps.managed_services.bindings
-    held, checked = bindings.identity_held, []
+    standings, checked = bindings.standings_of, []
 
-    async def counted(person: str) -> bool:
-        checked.append(person)
-        return await held(person)
+    async def counted(people: Collection[str]) -> dict[str, PersonStanding]:
+        checked.extend(people)
+        return await standings(people)
 
-    monkeypatch.setattr(bindings, "identity_held", counted)
+    monkeypatch.setattr(bindings, "standings_of", counted)
     await floor()
     assert asked == [{HELD: "Generated Held"}]
     assert checked.count(HELD) == 1  # one question serves the room's activity and its documents
