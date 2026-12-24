@@ -226,7 +226,6 @@ async def test_failed_startup_exposes_no_cdp_and_reaps_processes(
 ):
     monkeypatch.setenv("FAKE_BROWSER_MODE", mode)
     if mode == "timeout":
-        # Long enough for the fake to start and note the question on a busy machine.
         monkeypatch.setattr(sys.modules["computerd_under_test"], "CHROME_READY_SECONDS", 3.0)
     async with ClientSession() as session:
         response = await session.get(server.make_url(f"/v1/browser?scope={SCOPE}"), headers=AUTH)

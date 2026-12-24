@@ -8,7 +8,6 @@ three. What each sees is read through the door too. Generated placeholders."""
 from __future__ import annotations
 
 import json
-import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
@@ -65,7 +64,7 @@ from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
-from tests.builders import override_config
+from tests.builders import override_config, without_range
 from tests.infra.test_graph_holdings import claim, intention
 from tests.infra.test_retrieval_scope import Scenario
 from tests.integration.portal_world import (
@@ -388,11 +387,7 @@ async def test_a_matter_out_of_the_persons_reach_reads_as_one_that_does_not_exis
         _read(key), _commit("revise", base=key),
         _read("intention:none"), _commit("revise", base="intention:none")))
 
-    # The range that was searched ends now, and the minute may change between the two reads.
-    searched = re.compile(r"\S+T\d\d:\d\d\S* to \S+T\d\d:\d\d\S*")
-    assert len(searched.findall(str(read))) == 1
-    assert SUPPER not in str(read)
-    assert searched.sub("", str(read)) == searched.sub("", str(missing_read))
+    assert SUPPER not in str(read) and without_range(read) == without_range(missing_read)
     assert _refusal(answer) == _refusal(missing)
     assert await web.matters() == before
 
