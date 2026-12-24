@@ -195,24 +195,24 @@ class MediaJoin:
         self._metrics.observe("nora_media_blobs_joined", len(wanted), path=path)
         self._count(path, "ok" if details else "nothing_found", "")
         held = frozenset(revoked)
-        who = await self._who(rows, objects) if path in NAMED_PATHS else {}
+        who = await self._who(rows) if path in NAMED_PATHS else {}
         return tuple(_with_details(_without_media(row, held), details, who) for row in rows)
 
     async def _who(
-        self, rows: Sequence[Row], objects: Mapping[str, MediaObject],
+        self, rows: Sequence[Row],
     ) -> Mapping[tuple[int, str], str]:
         """What to say of who is in each row's pictures: a failed read is never nobody."""
         if self._names is None:
             return {}
-        sent = {(row.id, sha) for row in rows for sha in shas_in(row.media_json)}
+        sent = {row.id for row in rows if shas_in(row.media_json)}
         try:
             async with asyncio.timeout(self._timeout):
-                said = await self._names.beside(sorted({message for message, _ in sent}))
+                said = await self._names.beside(sorted(sent))
         except Exception as exc:  # noqa: BLE001 - the message may name a person
             log.warning("media join: who is in the pictures was not read: %s", type(exc).__name__)
             self._metrics.inc("nora_errors_total", stage="recognition")
-            return {key: said_beside((), looked=False) for key in sent
-                    if (obj := objects.get(key[1])) and obj.media_type.startswith("image/")}
+            return {(row.id, sha): said_beside((), looked=False) for row in rows
+                    for sha in shas_in(row.media_json, "image/")}
         return {key: sanitize_description(text) for key, text in said.items()}
 
     async def _lookup(self, store: MediaObjectStore, shas: tuple[str, ...]) -> MediaLookup:
@@ -266,9 +266,9 @@ def _without_media(row: Row, withheld: frozenset[str]) -> Row:
     return replace(row, body=body, media_json=kept)
 
 
-def shas_in(media_json: str | None) -> tuple[str, ...]:
+def shas_in(media_json: str | None, kind: str = "") -> tuple[str, ...]:
     """Share attachment parsing with memory indexing. Malformed JSON yields no hashes so bare
-    handles can still render.
+    handles can still render. `kind`: only those whose recorded type begins so.
     """
     if not media_json:
         return ()
@@ -282,7 +282,7 @@ def shas_in(media_json: str | None) -> tuple[str, ...]:
     for blob in blobs:
         if isinstance(blob, dict):
             sha = str(blob.get("sha256", ""))
-            if sha:
+            if sha and str(blob.get("media_type") or "").startswith(kind):
                 out.append(sha)
     return tuple(out)
 

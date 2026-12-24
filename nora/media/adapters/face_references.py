@@ -291,14 +291,16 @@ class SqlFaceReferences:
         i = SOCIAL_ITEM.c
         shown = (await conn.execute(
             sa.select(i.media_ref, i.person).where(i.unit == unit, i.graph_id == item))).first()
-        sent = None if shown else (await conn.execute(named_in_rooms(
-            MEDIA_ITEM.c.unit == unit, MEDIA_ITEM.c.graph_id == item))).first()
-        if shown is None and (sent is None or not await self._named_in(
-                sent.platform, sent.conversation_id)):
-            return None
-        pictures = [sent.sha256] if sent else (shown.media_ref or "").split(",")
+        if shown is None:
+            sent = (await conn.execute(named_in_rooms(
+                MEDIA_ITEM.c.unit == unit, MEDIA_ITEM.c.graph_id == item))).first()
+            if sent is None or not await self._named_in(sent.platform, sent.conversation_id):
+                return None
+            pictures, poster = [sent.sha256], None
+        else:
+            pictures, poster = (shown.media_ref or "").split(","), shown.person
         # What was only claimed reaches no further here than when the faces were compared.
-        near = (shown is not None and shown.person in ids) or reference in pictures
+        near = poster in ids or reference in pictures
         rests = await conn.scalar(sa.select(sa.exists().where(
             _R.unit == unit, _R.person_id.in_(ids), _R.picture_sha256 == reference,
             sa.or_(_R.learned, sa.literal(near)))))
@@ -306,7 +308,8 @@ class SqlFaceReferences:
         # They were not compared with what they had refused, so any of it here was refused since.
         return ids if rests and refused.isdisjoint(seen_in or pictures) else None
 
-    async def _named_in(self, *room: str) -> bool:
+    async def _named_in(self, platform: str, conversation_id: str) -> bool:
+        room = (platform, conversation_id)
         return self._rooms is not None and room in await self._rooms([room])
 
     async def confirm(

@@ -700,6 +700,11 @@ async def test_names_that_could_not_be_read_leave_the_reading_and_say_so():
         "[image a3f2c1: noodles. Nora could not check all of it for people she knows]")
 
 
+async def test_names_that_could_not_be_read_are_said_so_also_before_the_picture_was():
+    [row] = await _naming(_Names(None)).enrich([_row("[image a3f2c1]")], path="tag")
+    assert row.body == "[image a3f2c1: Nora could not check all of it for people she knows]"
+
+
 async def test_what_decides_whether_to_wake_is_not_told_who_is_in_a_picture():
     names = _Names({(1, SHA): "Nora recognised Ada in this picture"})
     [row] = await _naming(names, _obj(description="noodles")).enrich(
