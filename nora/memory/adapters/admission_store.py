@@ -371,7 +371,10 @@ class SqlAdmissionStore:
                 await self._support.rebuild(
                     unit=context.unit, claim_id=support_claim, at=at, conn=conn,
                 )
-            if revisions:
+            # That an old situation is dated changes nothing that was concluded from it.
+            if revisions and not (
+                context.occasion == "operator" and isinstance(decision.proposal, Revise)
+            ):
                 await _dependency(conn, stored, row, context, semantic_at)
             if (isinstance(data, CreateClaim) and data.grade == "weakened"
                     and grade_target is not None and row["exposure"] != "operator"):

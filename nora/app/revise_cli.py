@@ -34,15 +34,15 @@ def add_parser(
         help="ask the reflection's model and write; without it nothing is asked or changed",
     )
     revise.add_argument(
-        "--per-minute", type=_more_than_none(float), default=12.0,
+        "--per-minute", type=more_than_none(float), default=12.0,
         help="at most this many model calls a minute",
     )
     revise.add_argument(
-        "--limit", type=_more_than_none(int), default=5_000, help="at most this many claims")
+        "--limit", type=more_than_none(int), default=5_000, help="at most this many claims")
     revise.set_defaults(func=run)
 
 
-def _more_than_none(number: type[int] | type[float]) -> Callable[[str], float]:
+def more_than_none(number: type[int] | type[float]) -> Callable[[str], float]:
     def read(text: str) -> float:
         value = number(text)
         if value <= 0:

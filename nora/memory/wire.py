@@ -80,6 +80,7 @@ from nora.memory.adapters.room_picture_names import SqlRoomPictureNames as SqlRo
 from nora.memory.adapters.sighting_limits import names_person as names_person
 from nora.memory.adapters.sightings import SightingErasure as SightingErasure
 from nora.memory.adapters.sightings import SqlSightings
+from nora.memory.adapters.situation_ends import SqlOpenSituations as SqlOpenSituations
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.thread_stops import SqlThreadStops
 from nora.memory.adapters.told_sightings import SqlToldSightings
@@ -111,6 +112,8 @@ from nora.memory.app.retrieval import RetrievalService
 from nora.memory.app.reviser import render_revision as render_revision
 from nora.memory.app.reviser import revise_claims as revise_claims
 from nora.memory.app.sightings import AdmittedSightings
+from nora.memory.app.situation_ends import find_ends as find_ends
+from nora.memory.app.situation_ends import render_ends as render_ends
 from nora.memory.app.threads import ThreadReads
 from nora.memory.app.verify import IntentionVerifier
 from nora.memory.app.watches import WatchPoller
