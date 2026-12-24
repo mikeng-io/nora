@@ -45,7 +45,7 @@ async def _ask(scenario, at) -> list[dict]:
 
 
 async def _sendable(scenario, graph_id: str) -> bool:
-    evidence = await SqlDeliveryHistory(scenario.engine).read(UNIT, graph_id, f"signal:{ROOM}")
+    evidence = await SqlDeliveryHistory(scenario.engine).read(UNIT, graph_id, {f"signal:{ROOM}"})
     return evidence is not None and evidence.current
 
 
