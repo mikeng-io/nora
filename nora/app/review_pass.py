@@ -305,6 +305,13 @@ class ReviewPass:
             }):
                 with act_event("review-prefill", ActAuthority(unit)) as prefill:
                     assembled = await self._assembler.assemble("review", data, (), scope, now)
+                if assembled.review_next is not None and (
+                    assembled.status == "unavailable" or not assembled.review_due
+                ):
+                    # Only the row this run chose waits, so it never keeps the others from theirs.
+                    self._cursors[key] = assembled.review_next
+                    chosen = assembled.review_next.target[1]
+                    self._hold(unit, (row for row in due if row[0] == chosen), self._clock())
                 if assembled.status == "unavailable":
                     annotate(**{"nora.outcome": "unavailable"})
                     self._record_review("unavailable")
@@ -314,7 +321,6 @@ class ReviewPass:
                     annotate(**{"nora.outcome": "nothing_found"})
                     return False
                 if not assembled.review_due:
-                    self._cursors[key] = assembled.review_next
                     annotate(**{"nora.outcome": "nothing_found"})
                     return False
                 # Replace only the revisions the judge can see on this page.

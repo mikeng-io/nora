@@ -117,9 +117,16 @@ async def test_review_anchors_past_guesses_and_explicit_lessons(
     await scenario.claim("future-guess", part="guess", prediction="Generated", window_end=later)
     await scenario.claim("named-lesson", part="lesson")
     await scenario.claim("unrequested-lesson", part="lesson")
-    result = await reader(scenario).build(declaration("review"), ReviewInput(lessons), SCOPE, NOW)
-    assert result.anchors == RetrievalAnchors(tuple(sorted(("past-guess", *lessons))))
-    assert result.review_due == result.anchors.graph_ids
+    after, picked = None, []
+    for _ in range(4):
+        result = await reader(scenario).build(
+            declaration("review"), ReviewInput(lessons, after=after), SCOPE, NOW,
+        )
+        assert result.anchors == RetrievalAnchors(result.review_due)
+        after = result.review_next
+        picked.append(result.review_due)
+    turn = [(key,) for key in (*lessons, "past-guess")]
+    assert picked == (turn * 4)[:4]
 
 
 async def test_review_anchors_use_semantic_time_for_claim_expiry(scenario) -> None:

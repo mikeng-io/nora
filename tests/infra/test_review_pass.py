@@ -52,6 +52,8 @@ from tests.infra.test_retrieval_scope import (
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_review_admission import (
+    SKILL,
+    START,
     changed_tally,
     grade_rows,
     guess,
@@ -128,6 +130,20 @@ def _model(target, outcome, citation, *, model=WakeModel):
     return model([ScriptedTurn(tool_calls=[_grade(target, outcome, citation)])])
 
 
+def _runs(*calls) -> WakeModel:
+    """A judge that makes one call in each run, then ends it."""
+    model = WakeModel([])
+    model._script = [step for name, _ in calls for step in (name, None)]
+    model._inputs = [step for _, arguments in calls for step in (json.dumps(arguments), "")]
+    return model
+
+
+def _shown(model) -> list[list[str]]:
+    """The rows each run was asked to grade."""
+    prompts = [messages[0]["content"][0]["text"] for messages in model.seen if len(messages) == 1]
+    return [re.findall(r'role="claim_to_review"[^>]*>\s*\[([\w-]+)\]', text) for text in prompts]
+
+
 def _proposed(model) -> list[dict]:
     """What each `graph_propose` call told the judge about its one operation."""
     answers = [json.loads(block["text"]) for result in _tool_results(model)
@@ -176,23 +192,81 @@ async def test_incomplete_judge_writes_nothing_and_retries_on_its_bound(scenario
     assert anchors.review_due == ("guess",)
 
 
-async def test_a_judge_that_runs_out_of_turns_keeps_the_grades_it_finished(scenario):
+async def test_a_judge_that_runs_out_of_turns_keeps_the_grade_it_finished(scenario):
     await guess(scenario)
-    await scenario.claim("other", part="guess", prediction="Another prediction",
-                         window_end=AT, asserted_at=AT - timedelta(days=1))
-    await _bind_review_subject(scenario, "guess", "other")
+    await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
-    model = WakeModel([
-        ScriptedTurn(tool_calls=[_grade("guess", "refuted", "later")]),
-        ScriptedTurn(tool_calls=[("graph_read", {"id": "other"})]),
-        ScriptedTurn(tool_calls=[_grade("other", "refuted", "later")]),
-    ])
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        _grade("guess", "refuted", "later"), *[("graph_read", {"id": "guess"})] * 2,
+    ])])
     await _review(scenario, model, turns=2)()
     assert model.turn == 2
-    [stored] = await grade_rows(scenario)
-    assert tuple(stored)[1:] == ("refuted", "scripted-judge")
-    anchors = await reader(scenario).build(declaration("review"), ReviewInput(), SCOPE, NOW)
-    assert anchors.review_due == ("other",)
+    assert [row.grade for row in await grade_rows(scenario)] == ["refuted"]
+
+
+@pytest.mark.parametrize("kinds", ["guesses", "one_of_each"])
+async def test_three_due_rows_are_graded_in_three_runs_without_the_retry_pause(scenario, kinds):
+    if kinds == "guesses":
+        rows = ("first", "second", "third")
+        for row in rows:
+            await scenario.claim(row, part="guess", prediction="Generated prediction",
+                                 window_end=AT, asserted_at=START)
+        await _bind_review_subject(scenario, *rows)
+        await scenario.item("later")
+        calls = [_grade(row, "refuted", "later") for row in rows]
+    else:
+        rows = ("lesson", "skill", "guess")
+        await guess(scenario)
+        await _bind_review_subject(scenario, "guess")
+        await scenario.item("later")
+        await scenario.claim("skill", part="skill", asserted_at=START, content=SKILL)
+        await ended(scenario, "skill-leak", "leaked", lesson="skill")
+        await lesson(scenario)
+        tallies = await tally_rows(scenario)
+        calls = [_grade(row, "weakened", tallies[row]["graph_id"]) for row in rows[:2]]
+        calls.append(_grade("guess", "refuted", "later"))
+    model = _runs(*calls)
+    review = _review(scenario, model)
+    now = await scenario.now()
+    for run in range(3):
+        tick = now + timedelta(seconds=run)
+        assert await review.next_admission(UNIT, tick, tick) == (tick, "review_due")
+        await review(tick)
+        assert _shown(model) == [[row] for row in rows[:run + 1]]
+        assert len(await grade_rows(scenario)) == run + 1
+    end = now + timedelta(days=1)
+    assert await review.next_admission(UNIT, now + timedelta(seconds=3), end) is None
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "nothing_due"])
+async def test_a_row_whose_docket_cannot_be_built_keeps_no_other_row_waiting(
+    scenario, monkeypatch, failure,
+):
+    for row in ("broken", "readable"):
+        await scenario.claim(row, part="guess", prediction="Generated prediction",
+                             window_end=AT, asserted_at=START)
+    await _bind_review_subject(scenario, "broken", "readable")
+    await scenario.item("later")
+    model = _runs(_grade("readable", "refuted", "later"))
+    review = _review(scenario, model)
+    assemble = PassAssembler.assemble
+
+    async def broken(self, *args, **kwargs):
+        built = await assemble(self, *args, **kwargs)
+        if built.review_next.target[1] != "broken":
+            return built
+        return (replace(built, status="unavailable") if failure == "unavailable"
+                else replace(built, review_due=()))
+
+    monkeypatch.setattr(PassAssembler, "assemble", broken)
+    await review(NOW)
+    assert model.turn == 0
+    await review(NOW + timedelta(seconds=1))
+    assert _shown(model) == [["readable"]]
+    assert [row.grade for row in await grade_rows(scenario)] == ["refuted"]
+    retry = NOW + timedelta(seconds=REVIEW_RETRY_SECONDS)
+    assert await review.next_admission(UNIT, NOW + timedelta(seconds=2), retry) == (
+        retry, "review_retry")
 
 
 async def test_a_refused_grade_is_repaired_from_the_items_behind_the_claim(scenario):
@@ -321,36 +395,24 @@ async def test_rows_whose_docket_cannot_be_built_wait_and_are_reviewed_later(
     assert model.turn == 1 and "Generated prediction" in model.prompt()
 
 
-async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(scenario):
+async def test_ungraded_rows_take_turns_and_a_lesson_shows_its_tally(scenario):
     tally = await lesson(scenario)
     end = AT + timedelta(seconds=2)
-    for i in range(60):
-        await scenario.claim(f"guess-{i:02}", part="guess", prediction="Generated", window_end=end)
-    await _bind_review_subject(scenario, *(f"guess-{i:02}" for i in range(60)))
+    for row in ("guess-1", "guess-2"):
+        await scenario.claim(row, part="guess", prediction="Generated", window_end=end)
+    await _bind_review_subject(scenario, "guess-1", "guess-2")
     await scenario.item("in-window", at=AT + timedelta(seconds=1))
     now = await scenario.now()
     model = WakeModel([])
     review = _review(scenario, model)
-    for tick in (now, now + timedelta(seconds=REVIEW_RETRY_SECONDS)):
-        await review(tick)
-    assert len(model.seen) == 2
-    dockets = [re.findall(r"<item [^>]+>.*?</item>", call[0]["content"][0]["text"], re.DOTALL)
-               for call in model.seen]
-    assert any('role="claim_to_review"' in item and "[lesson]" in item for item in dockets[0])
-    assert any(
-        re.search(r"\[[0-9a-f]+\]", item) and 'contradiction 1' in item
-        for item in dockets[0]
-    )
-    assert all(tally["graph_id"] not in item for item in dockets[0])
-    pages = []
-    for items in dockets:
-        guesses = {id_ for item in items if 'role="claim_to_review"' in item
-                   for id_ in re.findall(r"\bguess-\d\d\b", item)}
-        assert guesses and any("in-window" in item
-                               and set(re.findall(r"\bguess-\d\d\b", item)) == guesses
-                               for item in items)
-        pages.append(guesses)
-    assert pages[0].isdisjoint(pages[1])
+    for run in range(4):
+        await review(now + timedelta(seconds=REVIEW_RETRY_SECONDS * run))
+    assert _shown(model) == [["lesson"], ["guess-1"], ["guess-2"], ["lesson"]]
+    lesson_docket, *guess_dockets, _ = [call[0]["content"][0]["text"] for call in model.seen]
+    assert re.search(r"\[[0-9a-f]+\][^\n]*contradiction 1", lesson_docket)
+    assert tally["graph_id"] not in lesson_docket and "in-window" not in lesson_docket
+    for row, docket in zip(("guess-1", "guess-2"), guess_dockets, strict=True):
+        assert re.search(rf'evidence_for="{row}">\s*\[in-window\]', docket)
     assert await grade_rows(scenario) == []
 
 
@@ -390,11 +452,11 @@ async def test_one_review_covers_the_unit(scenario, has_home):
     await _tick(scenario.engine, NOW)
     model = WakeModel([])
     review = _review(scenario, model)
-    await review(await scenario.now())
+    now = await scenario.now()
+    for run in range(len(expected)):
+        await review(now + timedelta(seconds=REVIEW_RETRY_SECONDS * run))
 
-    assert model.turn == 1
-    targets = re.findall(r'role="claim_to_review"[^>]*>\s*\[([\w-]+)\]', model.prompt())
-    assert set(targets) == expected
+    assert sorted(_shown(model)) == sorted([row] for row in expected)
 
 
 @pytest.mark.parametrize("direct_origin", [DM, f"signal:{DM}"])
@@ -454,12 +516,11 @@ async def test_review_retry_bound_holds_across_rooms_in_one_unit(scenario):
     model = WakeModel([])
     review = _review(scenario, model)
     await review()
-    assert model.turn == 1 and "Other room prediction" in model.prompt()
-    assert "Generated prediction" in model.prompt()
+    assert _shown(model) == [["guess"]]
     await review(NOW + timedelta(seconds=1))
     assert model.turn == 1
     await review(NOW + timedelta(seconds=REVIEW_RETRY_SECONDS))
-    assert model.turn == 2 and "Generated prediction" in model.seen[1][0]["content"][0]["text"]
+    assert _shown(model) == [["guess"], ["other-guess"]]
 
 
 async def test_unit_review_grants_preserve_the_retry_bound_and_rotate_rooms(scenario):
