@@ -394,6 +394,15 @@ IDX_PRESENCE_MEMBER_TS = sa.Index(
     sa.text("ts DESC"),
 )
 
+# A person's fixes from every circle: beside an instant, and as they were recorded.
+IDX_PRESENCE_PERSON_TS = sa.Index(
+    "idx_presence_person_ts", PRESENCE_FIXES.c.person_id, PRESENCE_FIXES.c.ts,
+)
+IDX_PRESENCE_PERSON_RECORDED = sa.Index(
+    "idx_presence_person_recorded",
+    PRESENCE_FIXES.c.person_id, PRESENCE_FIXES.c.recorded_at, PRESENCE_FIXES.c.id,
+)
+
 # Named household landmarks are independent of inferred stays.
 PRESENCE_PLACES = sa.Table(
     "presence_places",

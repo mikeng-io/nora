@@ -231,6 +231,40 @@ async def test_an_inadmissible_fix_never_shortens_a_departure_proof(engine):
     )
 
 
+async def test_a_persons_fixes_are_found_without_reading_the_persons_history(engine):
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _polls(record)
+    await _stay(record, person, 0, 30)
+    await _stay(record, person, 46, 90, _THERE)
+    sent = {}
+
+    def capture(_conn, _cursor, statement, parameters, *_):
+        for read, index in {
+            "SELECT max(presence_fixes.ts)": "idx_presence_person_ts",
+            "SELECT min(presence_fixes.ts)": "idx_presence_person_ts",
+            "SELECT presence_fixes.id, presence_fixes.ts": "idx_presence_person_recorded",
+        }.items():
+            if statement.startswith(read):
+                sent[read] = statement, parameters, index
+
+    listener = (engine.sync_engine, "before_cursor_execute", capture)
+    sa.event.listen(*listener)
+    try:
+        await _run(record, 100)
+    finally:
+        sa.event.remove(*listener)
+    assert len(sent) == 3
+    async with engine.connect() as conn:
+        # A table this small is read whole; the plans must be the ones a large table gets.
+        await conn.exec_driver_sql("SET enable_seqscan = off")
+        await conn.exec_driver_sql("SET enable_bitmapscan = off")
+        for statement, parameters, index in sent.values():
+            plan = "\n".join((await conn.exec_driver_sql(
+                f"EXPLAIN {statement}", parameters)).scalars())
+            assert index in plan and "Sort" not in plan, plan
+
+
 async def test_a_silent_phone_raises_no_change_however_long_the_collector_polls(engine):
     record = RollupFixture(engine)
     person = record.people[0]
