@@ -28,7 +28,8 @@ else, so either can be down without the other.
 - **It records a change, not a repeat.** A fix is written only when a person's
   position advances; a phone that holds still is one fix, not one per poll. The fix
   keeps both the age of the position and the age of the observation, and what she
-  reports is the position's age.
+  reports is the position's age. It also keeps when the provider says its person came to
+  that place.
 - **Cadence is adaptive.** It reads often while anyone is moving, backs off while
   everyone is still, and backs off exponentially after a failure with a ceiling, so a
   rejected credential is never hammered.

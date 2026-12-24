@@ -45,6 +45,8 @@ class CurrentPosition:
     age_seconds: int
     stale: bool
     driving: bool | None
+    #: When the provider says they came to where this is.
+    arrived_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +189,8 @@ def resolve_person_position(
                 age_seconds=max(0, age_ms // 1000),
                 stale=age_ms > stale_after_ms,
                 driving=best_fix.is_driving,
+                arrived_at=None if best_fix.arrived_ms is None
+                else datetime.fromtimestamp(best_fix.arrived_ms / 1000, tz=UTC),
             ),
         )
     if any(states.get(circle_id) in (None, WireState.UNAVAILABLE) for circle_id in circles):

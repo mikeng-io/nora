@@ -86,9 +86,10 @@ class PositionItem(BaseModel):
         "and where no name is known or may be told."))
     since: datetime | None = Field(None, description=(
         "Since when they stay there without a break, as far back as the signed-in person may see "
-        "it, seven days at most. Null says that they are in no stay now, as does a position more "
-        "than a day old: wherever that could not be known, `from` names `presence.stays` as "
-        "failed."))
+        "it, seven days at most. A gap of up to two hours in Nora's own records is no break, and "
+        "where the provider says that they came earlier it is that. Null says that they are in no "
+        "stay now, as does a position more than a day old: wherever that could not be known, "
+        "`from` names `presence.stays` as failed."))
     since_at_least: bool = Field(False, description=(
         "Whether the time right before `since` cannot be told, so that they may have been there "
         "already."))
