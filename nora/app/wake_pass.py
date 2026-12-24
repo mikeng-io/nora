@@ -7,7 +7,6 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
 
-from nora.access import AccessUnreadError
 from nora.agent.dreamer import AdaptorBudget, as_strands_tools
 from nora.agent.pass_tools import PassToolRecorder
 from nora.agent.surface import deferred_surface
@@ -15,6 +14,7 @@ from nora.app.cognition_agent_runner import CognitionAgentRunner
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import room_key
+from nora.domain.managed import AccessUnreadError
 from nora.domain.stimuli import LIMIT_STOP_REASONS
 from nora.instructions.dreamer import DreamerInstructions
 from nora.language.catalogue_render import render_tool_catalogue

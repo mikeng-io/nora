@@ -20,6 +20,7 @@ from nora.memory import wire as memory_wire
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore, FakeMediaObjectStore
 from tests.builders import override_config
+from tests.fakes import answering
 from tests.integration.portal_world import GROUP, Custody
 from tests.integration.test_portal_turn_writes import (
     LATER,
@@ -44,7 +45,7 @@ async def _carded(web) -> None:
     web.more["cards"] = DocumentService(
         store=SqlDocumentStore(web.world.engine), records=web.world.record_store(),
         media=FakeMediaObjectStore(), media_window=60,
-        room_ids=lambda _platform, cid: frozenset({cid}), is_person=lambda _person: True)
+        room_ids=lambda _platform, cid: frozenset({cid}), is_person=answering(lambda _person: True))
     shows = Acts()
     shows.texts = ({"text": "Fixture two ways", "card": card(
         block("Compare", options=[{"title": "Fixture ferry"}, {"title": PRIVATE}]))},)

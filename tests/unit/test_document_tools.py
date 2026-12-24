@@ -25,7 +25,7 @@ from nora.domain.documents import handle_of
 from nora.domain.models import PersonRef
 from nora.obs.metrics import Metrics
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore, FakeRosterSource
-from tests.fakes import SinkSender
+from tests.fakes import SinkSender, answering
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")
 ROOM = "signal-room-1"
@@ -53,7 +53,7 @@ def _service(
         media=FakeMediaObjectStore((), fail=False),
         media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
-        is_person=lambda person_id: person_id == "miles",
+        is_person=answering(lambda person_id: person_id == "miles"),
         public_url=public_url,
     )
 
@@ -628,7 +628,7 @@ async def test_a_map_is_grounded_on_publish_and_the_model_never_reads_a_coordina
         store=FakeDocumentStore(), records=_Rows(),  # type: ignore[arg-type]
         media=FakeMediaObjectStore((), fail=False), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
-        is_person=lambda person_id: person_id == "miles", place_locator=_Places(),
+        is_person=answering(lambda person_id: person_id == "miles"), place_locator=_Places(),
     )
     tools = _tools(service)
     spec = _doc()
@@ -655,7 +655,7 @@ def _map_service(asked: list[str]) -> DocumentService:
         store=FakeDocumentStore(), records=_Rows(),  # type: ignore[arg-type]
         media=FakeMediaObjectStore((), fail=False), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
-        is_person=lambda person_id: person_id == "miles", place_locator=_Places(),
+        is_person=answering(lambda person_id: person_id == "miles"), place_locator=_Places(),
     )
 
 

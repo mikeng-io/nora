@@ -14,6 +14,7 @@ from nora.domain.lineage import (
     SOCIAL,
     LineageEntry,
 )
+from nora.domain.models import PersonRef
 from nora.social.adapters.tools.shared import (
     _SOCIAL_COLLAB,
     _SOCIAL_ITEM_CUT,
@@ -29,10 +30,33 @@ from nora.social.adapters.tools.shared import (
 log = logging.getLogger("nora.tools")
 
 
+async def _listed(deps, target) -> list[PersonRef]:
+    """The people whose items this room may read, named as they are named here."""
+    access = getattr(deps.room, "access", None)
+    managed = access is not None and not access.is_file_backend
+    people = await access.person_refs() if managed else deps.persons.by_person.values()
+    listed = [
+        ref for ref in people
+        if entry_permits(LineageEntry(SOCIAL, subject=ref.person_id), target, origin=None)
+    ]
+    if not managed:
+        return listed
+    return [await access.person_ref(ref.person_id, scope=deps.room.room_scope) or ref
+            for ref in listed]
+
+
+async def _recorded_ids(deps, person_id: str) -> tuple[str, ...]:
+    """Every id their items may be recorded under: one from before a rename has the retired id."""
+    access = getattr(deps.room, "access", None)
+    if access is not None and not access.is_file_backend:
+        return await access.identity_ids(person_id) or (person_id,)
+    current = deps.persons.subject_id_for(person_id)
+    return tuple(dict.fromkeys((person_id, current, *deps.persons.former_ids_for(current))))
+
+
 def _make_social_read(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
-    persons = deps.persons
     social_items = deps.social_items
     _lineage_target = deps._lineage_target
     by_id = deps.by_id
@@ -66,11 +90,12 @@ def _make_social_read(deps):
         target = bound[0]
         # Resolve names and aliases only among listed members because the room may read only their
         # social items.
-        listed = [
-            ref
-            for pid, ref in persons.by_person.items()
-            if entry_permits(LineageEntry(SOCIAL, subject=pid), target, origin=None)
-        ]
+        try:
+            listed = await _listed(deps, target)
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.error("social_read could not read who is here: %s", type(exc).__name__)
+            _record(metrics, "social_read", "unavailable", reason="people")
+            return {"status": "unavailable", "note": _SOCIAL_OFF}
         matches = find_by_name(listed, str(person))
         if not matches:
             _record(metrics, "social_read", "nothing_found", reason="person")
@@ -79,14 +104,10 @@ def _make_social_read(deps):
             _record(metrics, "social_read", "ambiguous")
             return _ambiguous_person(matches, listed, by_id=by_id)
         who = matches[0]
-        # Every id their items may be recorded under: an item recorded before
-        # a rename carries the retired id.
-        current = persons.subject_id_for(who.person_id)
-        ids = tuple(dict.fromkeys((who.person_id, current, *persons.former_ids_for(current))))
         try:
             # One more than is shown, so a full page says there are more.
             got = await social_items.items_of(
-                persons=ids,
+                persons=await _recorded_ids(deps, who.person_id),
                 start=datetime.fromtimestamp(start_ms / 1000, tz=UTC),
                 end=datetime.fromtimestamp(end_ms / 1000, tz=UTC),
                 limit=SOCIAL_READ_MAX + 1,

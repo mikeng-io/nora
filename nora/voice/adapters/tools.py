@@ -119,7 +119,9 @@ def _make_music_play(deps):
         sender_ids: frozenset[str] = frozenset()
         if on_discord and music is not None and music.voice is not None:
             if room.tagger is not None:
-                sender_ids = deps.persons.platform_ids(room.platform, room.tagger.person_id)
+                asker = (room.platform, room.tagger.person_id)
+                sender_ids = (deps.persons.platform_ids(*asker) if room.access is None
+                              else await room.access.platform_ids(*asker))
             if not sender_ids:
                 _record(metrics, "music_play", "unavailable")
                 return dict(_MUSIC_NO_TAGGER)

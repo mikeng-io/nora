@@ -39,12 +39,12 @@ class RetrievalAccess:
         self._lineage = replace(lineage, mode="on", _access=access)
 
     def _document_rooms(self, rooms: Iterable[RoomFacts]) -> frozenset[str]:
-        if not self.access.is_file_backend:
-            return frozenset()
+        """The rooms whose own people are all known, by who each is for today."""
+        managed = not self.access.is_file_backend  # Its rooms name only identities.
         people = self.access.persons_view().by_person.keys()
         return frozenset(
             room_key(room.platform, cid) for room in rooms
-            if room.persons and room.persons <= people for cid in room.ids
+            if room.persons and (managed or room.persons <= people) for cid in room.ids
         )
 
     async def unit_room_index(
@@ -69,10 +69,10 @@ class RetrievalAccess:
         keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
 
-    async def _unit_play_audience(
+    async def _unit_audiences(
         self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,
-    ) -> tuple[frozenset[str], bool]:
-        """Who the unit's shared rooms hold, and whether some room's members were unknown."""
+    ) -> tuple[frozenset[str], frozenset[str], bool]:
+        """The unit's shared rooms: who may be told of play, who shares documents, any unknown."""
         shared = tuple(r for r in rooms if room_key(r.platform, r.primary_id) not in dm_rooms)
         if self.access.is_file_backend:
             people = {
@@ -85,9 +85,9 @@ class RetrievalAccess:
             }
             return frozenset(
                 people | {alias for p in people for alias in self.access.former_ids_for(p)}
-            ), False
+            ), self._document_rooms(shared), False
         if not shared:
-            return frozenset(), False
+            return frozenset(), frozenset(), False
         scopes = tuple(
             Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared
         )
@@ -101,7 +101,9 @@ class RetrievalAccess:
         return frozenset(
             people
             | {former for former, canonical in snapshot.aliases.items() if canonical in people}
-        ), snapshot.unknown
+        ), self._document_rooms(
+            replace(r, persons=snapshot.members[scope.id])
+            for r, scope in zip(shared, scopes, strict=True)), snapshot.unknown
 
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
@@ -116,12 +118,13 @@ class RetrievalAccess:
                 # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
-                play_audience, unknown = await self._unit_play_audience(rooms, dm_rooms, target)
+                play_audience, documents, unknown = await self._unit_audiences(
+                    rooms, dm_rooms, target)
                 target = replace(target, unknown_members=unknown)
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
-                    whole_unit=True, document_rooms=self._document_rooms(rooms) - dm_rooms,
+                    whole_unit=True, document_rooms=documents - dm_rooms,
                     play_audience=play_audience, unsettled=unsettled,
                 )
                 return target, scope, dm_rooms

@@ -1,7 +1,8 @@
 """Read the wake floor through the room that owns the claimed set."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable
+import logging
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from html import escape
@@ -10,7 +11,7 @@ from typing import TypeVar
 from sqlalchemy.exc import SQLAlchemyError
 
 import nora.memory as memory
-from nora.access import AccessUnreadError, IdentityAccess
+from nora.access import IdentityAccess
 from nora.agent.egress import mask_coordinates
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
@@ -22,7 +23,7 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, LiveRoom, room_key, split_room
-from nora.domain.managed import Verdict
+from nora.domain.managed import AccessUnreadError, Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
@@ -48,7 +49,10 @@ from nora.language.context_render import (
 from nora.language.documents_render import DOCUMENT_LEGEND, render_documents
 from nora.language.presence_render import render_presence, render_unit_presence
 from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
+from nora.people import one_question
 from nora.policy import Conversation, Policy
+
+log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 # lines, rows left out of the window, rows withheld, older rows exist
@@ -93,7 +97,7 @@ class WakeRoomFloor:
         if claim.group.room is not None and not direct:
             raise LookupError("Direct wake room unavailable")
         # A wake reads a portal room only while its holder is allowed `direct`.
-        if scope.room.platform == PORTAL and (await self.direct_rooms(scope))[0] is None:
+        if scope.room.platform == PORTAL and (await self._direct_room(scope))[0] is None:
             raise LookupError("Direct wake room not allowed")
         return scope, direct
 
@@ -113,19 +117,28 @@ class WakeRoomFloor:
                 rooms[room_handle(key)] = room
         return rooms
 
-    async def direct_rooms(
-        self, scope: PassScope,
-    ) -> tuple[Conversation | None, dict[str, Conversation]]:
-        """Return the direct room and the unit rooms whose documents its person may read today."""
+    async def _named(self, rooms: Mapping[str, Conversation]) -> dict[str, frozenset[str]] | None:
+        """The people each room is for by name today, nobody where anyone may look; None untold."""
+        # Told as None, because a pass that fails here could park its messages for good.
+        try:
+            people = await self._access.audiences(
+                [(r.platform, r.primary_id) for r in rooms.values()])
+        except (OSError, LookupError, RuntimeError, SQLAlchemyError) as exc:
+            log.warning("the people of a unit's rooms are unread: %s", type(exc).__name__)
+            return None
+        return {key: named or frozenset() for key, named in zip(rooms, people, strict=True)}
+
+    async def _direct_room(self, scope: PassScope) -> tuple[Conversation | None, str]:
+        """The direct room and its holder, while the holder is allowed it."""
         platform, id_ = scope.room.platform, scope.room.conversation_id
         room = self._policy.conversation(platform, id_)
         if room is None or room.unit != scope.unit or not room.absorbed:
-            return None, {}
+            return None, ""
         if not (room.ids & await self._access.direct_addresses(platform)):
-            return None, {}
+            return None, ""
         holder = await self._access.direct_holder(platform, id_)
         if holder is None:
-            return None, {}
+            return None, ""
         room_verdict = await self._access.permitted(
             platform=platform, conversation_id=id_, person_id=holder,
         )
@@ -136,14 +149,36 @@ class WakeRoomFloor:
         if Verdict.UNAVAILABLE in (room_verdict.verdict, direct_verdict.verdict):
             raise AccessUnreadError("Private room access could not be checked")
         if not (room_verdict.allowed and direct_verdict.allowed):
+            return None, ""
+        return room, holder
+
+    async def direct_rooms(
+        self, scope: PassScope,
+    ) -> tuple[Conversation | None, dict[str, Conversation]]:
+        """Return the direct room and the unit rooms whose documents its person may read today;
+        only the direct room when nobody can say who the others are for."""
+        room, holder = await self._direct_room(scope)
+        if room is None:
             return None, {}
-        readable: dict[str, Conversation] = {
-            room_handle(room_key(room.platform, room.primary_id)): room,
-        }
-        for label, shared in (await self.shared_rooms(scope.unit)).items():
-            if shared.persons is not None and holder in shared.persons:
-                readable[label] = shared
+        readable = {room_handle(room_key(room.platform, room.primary_id)): room}
+        shared = await self.shared_rooms(scope.unit)
+        named = await self._named(shared) or {}
+        readable |= {label: shared[label] for label, people in named.items() if holder in people}
         return room, dict(sorted(readable.items()))
+
+    async def may_read(self, scope: PassScope, label: str | None) -> bool:
+        """Whether the direct room's holder still has it and, with a label, may read that room.
+        Raises when that cannot be told."""
+        room, holder = await self._direct_room(scope)
+        if room is None:
+            return False
+        if label in (None, room_handle(room_key(room.platform, room.primary_id))):
+            return True
+        shared = (await self.shared_rooms(scope.unit)).get(label)
+        if shared is None:
+            return False
+        (people,) = await self._access.audiences([(shared.platform, shared.primary_id)])
+        return holder in (people or ())
 
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
         if reading_room is None:
@@ -158,7 +193,8 @@ class WakeRoomFloor:
         view = await self._room_for(platform, id_).scope()
         live = LiveRoom(frozenset(person.person_id for person in view.people),
                         view.unnamed, view.available, view.degraded)
-        if not view.available and (room.persons is None or not self._access.is_file_backend):
+        if not view.available and (not self._access.is_file_backend or (
+                await self._access.audiences([(platform, id_)]))[0] is None):
             raise AccessUnreadError("Wake reading-room membership unavailable")
         direct = bool(room.ids & await self._access.direct_addresses(platform))
         return PassScope(
@@ -169,7 +205,8 @@ class WakeRoomFloor:
         self, claim: WakeClaim, scope: PassScope, now: datetime,
     ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
         if scope.room.whole_unit:
-            return await self._unit_floor(claim, scope, now)
+            with one_question():  # who each room is for is asked once, not again for each room
+                return await self._unit_floor(claim, scope, now)
         platform, id_ = scope.room.platform, scope.room.conversation_id
         room = self._conversation(platform, id_, scope.unit)
         key = room_key(platform, room.primary_id or id_)
@@ -223,18 +260,20 @@ class WakeRoomFloor:
         ), shown
 
     async def _digital(
-        self, block: ContextBlock, unit: str, views: Iterable[RoomView], now: datetime,
+        self, block: ContextBlock, unit: str, views: Iterable[RoomView] | None, now: datetime,
         holder: str | None = None,
     ) -> ContextBlock:
+        """What the people in view are doing; no views at all is an activity nobody can tell."""
         activity = getattr(self._presence, "activity", None)
         if not activity or self._room_at is not None:
             return block
-        people = {p.person_id: p.name for view in views if view.available and not view.degraded
+        people = {p.person_id: p.name for view in views or ()
+                  if view.available and not view.degraded
                   for p in view.people if holder is None or p.person_id == holder}
-        if not people:
+        if not people and views is not None:
             return block
         try:
-            rows = await activity.live(unit, people, now)
+            rows = await activity.live(unit, people, now) if people else []
         except Exception:  # noqa: BLE001 - retain the rest of the floor on a failed read
             rows = []
         lines = [] if rows else ["Digital activity unavailable."]
@@ -321,6 +360,8 @@ class WakeRoomFloor:
         # Each room's members are read once: the unit's presence and directory reuse them.
         readers = {key: self._room(room.platform, room.primary_id, now)
                    for key, room in rooms.items()}
+        # First and together, so that no room's documents wait behind the questions of the others.
+        named = await self._named(rooms)
         async with asyncio.TaskGroup() as tasks:
             seen = {key: tasks.create_task(room.scope()) for key, room in readers.items()}
         async with asyncio.TaskGroup() as tasks:
@@ -364,9 +405,9 @@ class WakeRoomFloor:
             members,
             ContextBlock("documents", compose_body("\n".join(documents)),
                          attrs=(("legend", DOCUMENT_LEGEND),), when_empty="self_close"),
-            await self._digital(presence, scope.unit, [
+            await self._digital(presence, scope.unit, None if named is None else [
                 replace(task.result(), people=tuple(
-                    p for p in task.result().people if p.person_id in (rooms[key].persons or ())
+                    p for p in task.result().people if p.person_id in named[key]
                 )) for key, task in seen.items()
             ], now),
             transcript,

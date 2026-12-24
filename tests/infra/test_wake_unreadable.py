@@ -12,6 +12,7 @@ from nora.access import IdentityAccess
 from nora.app.wake_poller import WakePoller, wake_policy
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
+from nora.domain.access_contract import Action
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import (
     PLAY,
@@ -25,15 +26,25 @@ from nora.domain.lineage import (
     LiveRoom,
     room_key,
 )
-from nora.domain.managed import check_unavailable, room_scope_id
+from nora.domain.managed import ManagedPerson, PersonLifecycle, room_scope_id
+from nora.domain.resource_registry import unit_address
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import WakeClaim, WakeClosed, WakeInput, wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
+from nora.people.app.managed import ManagedServices
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import (
+    FakeBindingStore,
+    FakeIdentityRegistry,
+    FakeLinkRequests,
+    FakeTopologySource,
+)
+from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_pass_anchors import SCOPE, pointers, reader
 from tests.infra.test_proactive_claims import DUE, claim_rows
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, write_edge
@@ -44,6 +55,7 @@ from tests.infra.test_wake_claims import GROUP, ORIGIN, claim_store
 from tests.infra.test_wake_gatherings import _taken_back_stay
 from tests.infra.test_wake_pass import tick
 from tests.infra.test_wake_runner import WakeModel, _block, _stored_message, observation, runner
+from tests.unit.test_portal_room import allow, grant
 
 _CLOSED_ELSEWHERE = {
     "words in a direct room": ({}, {"room": DM, "dm": True, "person": OTHER}),
@@ -209,19 +221,11 @@ async def test_an_uncertain_roster_never_decides_that_a_row_is_unreadable(
     assert (seeds.cause, seeds.unreadable) == (None, unreadable)
 
 
-class _Outage(IdentityAccess):
-    """File identities whose answers about rights and membership can stop, as a managed one's."""
+class _ManagedOutage(IdentityAccess):
+    """File identities whose answer about a room's members can stop, as a managed one's."""
 
     down = True
 
-    async def check(self, **asked):
-        return check_unavailable("fixture") if self.down else await super().check(**asked)
-
-    async def permitted(self, **asked):
-        return check_unavailable("fixture") if self.down else await super().permitted(**asked)
-
-
-class _ManagedOutage(_Outage):
     @property
     def is_file_backend(self) -> bool:
         return False
@@ -330,8 +334,28 @@ async def test_a_row_the_replay_clock_withholds_is_not_refused(scenario):
     assert (seeds.cause, seeds.unreadable) == (None, frozenset())
 
 
-async def test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_once(scenario):
-    """The permission service is down over more tries than park an input, then comes back."""
+async def _managed(scenario):
+    """The scenario's people and rooms held by the identity service; `OTHER` is allowed `direct`."""
+    services = ManagedServices(
+        FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
+        FakeTopologySource(
+            rooms={room_scope_id(r.platform, r.primary_id): (UNIT, False)
+                   for r in scenario.policy.rooms()},
+            units={UNIT: "generated-ws"}, workspaces={"generated-ws"}, primary_unit=UNIT),
+        FakeIdentityRegistry(), FakeLinkRequests(),
+    )
+    for person in (PERSON, OTHER):
+        services.bindings.people[person] = ManagedPerson(
+            person, PersonLifecycle.ACTIVE, display_name="Generated name")
+    await grant(services, allow(OTHER, Action.DIRECT, unit_address(UNIT)))
+    return services
+
+
+@pytest.mark.parametrize("cause", ["the permission service is down", "the holder is on hold"])
+async def test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_once(
+    scenario, cause,
+):
+    """Rights stay unread over more tries than park an input, then can be read again."""
     rooms = scenario.policy.rooms()
     scenario.policy = Policy(rooms, dm_persons=frozenset({OTHER}), _primary=UNIT,
                              _by_id={(r.platform, r.primary_id): r for r in rooms})
@@ -343,7 +367,12 @@ async def test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_o
         await conn.execute(sa.update(MESSAGES).values(platform=PORTAL))
     await SqlGraphStimuli(scenario.engine).append(
         GraphStimulus(UNIT, "new_item", "said-in-private", now, "messages", portal, OTHER))
-    access = _Outage(file_persons=scenario.persons, file_policy=scenario.policy)
+    services = await _managed(scenario)
+    access, hold = services.access, {"person_id": OTHER, "operation_id": "generated-hold"}
+    if cause == "the holder is on hold":
+        await services.bindings.hold_identity(**hold)
+    else:
+        services.grants.down = True
     model, metrics, clock = WakeModel([]), Metrics(), [now + timedelta(seconds=5)]
     settings = {"cooldown_seconds": 300, "backoff_max_seconds": 3600}
     poller = _poller(scenario, model, metrics, clock, access=access, **settings)
@@ -358,7 +387,8 @@ async def test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_o
     assert pauses == [300, 600, 1200, 2400, 3600, 3600]
     assert model.seen == []
 
-    access.down = False
+    services.grants.down = False
+    await services.bindings.release_identity_hold(**hold)
     await tick(poller)
     clock[0] += timedelta(hours=2)
     await tick(poller)

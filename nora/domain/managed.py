@@ -108,6 +108,10 @@ class Verdict(Enum):
     UNAVAILABLE = "unavailable"
 
 
+class AccessUnreadError(LookupError):
+    """Rights or membership cannot be read just now, which says nothing of what they are."""
+
+
 @dataclass(frozen=True)
 class AccessQuestion:
     """One scoped access check; `person_id` is `None` for an unresolved sender."""

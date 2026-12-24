@@ -241,9 +241,11 @@ def intention_verifier(
 
 
 def recorded_social_items(
-    engine: AsyncEngine, clock: Callable[[], datetime], persons: Persons,
+    engine: AsyncEngine, clock: Callable[[], datetime], access: IdentityAccess,
 ) -> SqlRecordedSocialItems:
-    return SqlRecordedSocialItems(engine, clock, opted_out=LiveSet(persons.social_off_ids))
+    return SqlRecordedSocialItems(
+        engine, clock, opted_out=LiveSet(access.persons_view().social_off_ids),
+        social_off=access.live_social_off)
 
 
 def graph_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> GraphClock:
