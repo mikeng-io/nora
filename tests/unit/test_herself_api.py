@@ -395,7 +395,8 @@ def test_the_door_built_from_its_parts_serves_both_reads(quiet, doctrine, live_c
         "database_url": "postgresql+asyncpg://door@127.0.0.1:9/none",
         "fresh_proof_seconds": 300.0, "roster_services": {}, "music": None, "sign_in": None,
         "issuer": None, "url": None, "issuer_url": None, "live_changes": live_changes,
-        "people": SimpleNamespace(audiences={}, reach=absent, looks=absent), "owned": ()})
+        "people": SimpleNamespace(audiences={}, reach=absent, looks=absent,
+                                 member_lists=absent), "owned": ()})
     served = {route.resource.canonical for route in public_door.public_door(parts).router.routes()
               if route.resource is not None}
     assert {"/v1/system/tools", "/v1/system/skills"} <= served
