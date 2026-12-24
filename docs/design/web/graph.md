@@ -113,14 +113,16 @@ two steps, because only one of them decides what the picture looks like:
 | **the shape** | every row of a stretch of time with the edges that leave it, and no words | before that stretch is drawn |
 | **the words** | the sentence or the words of a few rows that are named | where somebody looks, and what lies beside it |
 
-- **It opens on the newest weeks**, and on whatever is still open, however old that is. The weeks before
-  them, three months in all, join at the far end by themselves, the newer first. An edge may
-  name a row further back; it is drawn once that row has been read.
+- **It opens on the first answer**, the newest rows of the group that is shown elsewhere, and grows by every
+  answer after it: the weeks before, three months in all, join at the far end by themselves, the newer first. An
+  edge may name a row further back; it is drawn once that row has been read.
+- **What goes on is what [Threads](threads.md#the-list) lists**, by the same names, and is there however old it is.
+  Only where that list cannot be read does the place read everything that is still open.
 - **A row whose address was opened goes first**, with what it rests on. It can be read before there is a picture,
   which waits for it a moment at most and then comes in behind it.
 - **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
-- **A stretch appears once all of it came**, since half a graph would show beliefs that rest on
-  nothing. When Nora answers that part of it could not be read, the place draws what came and says
+- **An answer is a stretch without a gap**, so what is drawn of it is all there is of those days, and nothing that
+  stands moves when the next one comes. When Nora answers that part of it could not be read, the place draws what came and says
   that some of it is missing. So does the opening picture when a part of it fails again and again,
   and that part is asked for again; where nothing comes at all, there is no picture.
 - **A row whose words have not come is still a row**: it can be lit and opened, and shows
