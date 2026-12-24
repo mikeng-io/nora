@@ -505,6 +505,7 @@ export const en = {
   "pictures.allOf": "Every picture with {name}",
   "pictures.sees": "What Nora sees in it",
   "pictures.unshown": "The original can't be shown here.",
+  "pictures.mayTell": "The original isn't shown here, because it may say where it was taken.",
   "pictures.partly": "Not every name can be read right now, so some may be missing.",
   "pictures.previous": "Newer picture",
   "pictures.next": "Older picture",

@@ -156,7 +156,7 @@ downloaded in the portal, with its name, who sent it and when.
   what was meant to vanish are left out, because a picture is what is most often sent to be seen once.
   A shared room's picture is given whole only when its bytes hold no notes of a camera's, and a shared
   room's video never: whoever joined later did not have them from the app, and they may say where it was
-  taken. The holder of a direct room has their own as it is stored.
+  taken. Whoever opens such a one is told that this is why. The holder of a direct room has their own as it is stored.
 - A picture or video sent under another type is not handed out: the original may still say where it was taken. Its own bytes tell which it is: a file whose
   tracks are all sound leaves, one that has a picture track does not.
 

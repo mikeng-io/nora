@@ -323,9 +323,11 @@ async def test_a_film_in_a_shared_room_shows_no_bytes_of_its_own(world: RoomsWor
     # Also one its sender's app called a picture.
     for kind in ("video/mp4", "image/jpeg"):
         await world.send(FILM + kind.encode(), kind=kind)
-    items = {i["kind"]: i for i in await world.items()}
-    assert (await world.one(items["video"]["id"]))["payload"]["full"] is None
-    for item in items.values():
+    items = await world.items()
+    assert {item["kind"] for item in items} == {"video", "picture"}
+    for item in items:
+        detail = (await world.one(item["id"]))["payload"]
+        assert (detail["full"], detail["withheld"]) == (None, "may_tell_where")
         built = encode_cursor({**decode_cursor(item["id"]), "s": "full"})
         assert (await world.bytes(built))[0] == 404
 
@@ -355,9 +357,13 @@ async def test_a_picture_that_still_says_where_it_was_taken_is_not_sent_whole(
     await world.send(_noted(kind), kind=media_type, ago=1)
     await world.send(still(kind=kind.split("-")[0]), kind=media_type, ago=2)
     await world.copies()
-    for item, status in zip(await world.items(), (404, 200), strict=True):
-        full = (await world.one(item["id"]))["payload"]["full"]
-        assert (await world.bytes(full["key"]))[0] == status
+    for item, noted in zip(await world.items(), (True, False), strict=True):
+        detail = (await world.one(item["id"]))["payload"]
+        assert (detail["full"] is None, detail["withheld"]) == (
+            noted, "may_tell_where" if noted else None)
+        # The key is not offered, and is refused when somebody builds it.
+        built = encode_cursor({**decode_cursor(item["id"]), "s": "full"})
+        assert (await world.bytes(built))[0] == (404 if noted else 200)
         assert (await world.bytes(item["small"]["key"]))[0] == 200
 
 

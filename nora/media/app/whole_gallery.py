@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Collection
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from nora.domain.api import NamedRoom, Page, Read
@@ -52,12 +52,13 @@ _LOOKED_THROUGH = 300
 class ShownRoomMedium:
     """One picture or video of a room, as whoever may view that room sees it; `room` is None for
     the viewer's own direct room, and `full` the key of its own bytes, or None when they are not
-    given."""
+    given: `may_tell_where` when that is because they may say where it was taken."""
 
     medium: RoomMedium
     room: NamedRoom | None
     full: str | None
     reading: str | None = None
+    may_tell_where: bool = False
 
 
 ShownItem = ShownMedium | ShownRoomMedium
@@ -153,7 +154,8 @@ class WholeGallery:
             found.append(ShownRoomMedium(
                 medium, self._authority.named(room) if room is not None else None,
                 full if medium.media_type in SERVED_TYPES else None,
-                released(medium.reading, self._screen) if texts else None))
+                released(medium.reading, self._screen) if texts else None,
+                may_tell_where=room is not None and medium.is_video))
         return tuple(found)
 
     async def _one(self, viewer: str, scope: FileScope, key: FileKey) -> ShownRoomMedium:
@@ -169,7 +171,13 @@ class WholeGallery:
             return await self._posts.get_medium(viewer, ref)
 
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[ShownItem, bool]:
-            return await self._one(viewer, scope, key), True
+            shown = await self._one(viewer, scope, key)
+            if shown.room is None or shown.full is None or self._blobs is None:
+                return shown, True
+            blob = await self._blobs.open(key=shown.medium.file.sha256)
+            tells = blob is not None and await _tells(blob, sniff_media_type(blob.head))
+            shown = await self._one(viewer, scope, key)  # It may have gone while that was read.
+            return replace(shown, full=None, may_tell_where=True) if tells else shown, True
 
         return await answered(
             MEDIA_SOURCE, self._clock(), lambda: self._authority.twice(viewer, _load))

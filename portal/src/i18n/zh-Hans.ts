@@ -503,6 +503,7 @@ export const hans: Catalogue = {
   "pictures.allOf": "所有有{name}的照片",
   "pictures.sees": "Nora 看到的内容",
   "pictures.unshown": "原文件无法在这里显示。",
+  "pictures.mayTell": "这里不显示原文件，因为其中可能记录了拍摄地点。",
   "pictures.partly": "暂时无法读取所有名字，所以可能有遗漏。",
   "pictures.previous": "较新的照片",
   "pictures.next": "较旧的照片",

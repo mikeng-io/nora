@@ -297,6 +297,11 @@ test("the small copy or the back stands in until all of a picture has come, and 
   vi.mocked(mediaItem).mockImplementation((id) => { const one = real(id); return { ...one, payload: { ...one.payload!, full: null } } as never; });
   await open("/pictures?open=photo-1-0");
   expect([all(".look .shown[data-back] .back-of").length, all(".look img").length, box.querySelector(".known")!.textContent]).toEqual([1, 0, expect.stringContaining("The original can't be shown here.")]);
+  // One that may say where it was taken says that this is why.
+  await act(async () => root.unmount());
+  vi.mocked(mediaItem).mockImplementation((id) => { const one = real(id); return { ...one, payload: { ...one.payload!, full: null, withheld: "may_tell_where" } } as never; });
+  await open("/pictures?open=photo-1-0");
+  expect(box.querySelector(".known")!.textContent).toContain("because it may say where it was taken");
   vi.mocked(mediaItem).mockImplementation(real);
 });
 

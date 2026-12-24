@@ -2909,7 +2909,7 @@
        }
       ],
       "default": null,
-      "description": "Null when it is of a type a browser is not sent, such as HEIC, and for a video sent in a shared room, which may say where it was filmed. A picture sent in one is not found under its key when its bytes still hold such notes."
+      "description": "Null when `withheld` says why."
      },
      "height": {
       "anyOf": [
@@ -3022,6 +3022,23 @@
       "default": null,
       "description": "Of the picture upright; null while nobody has measured it.",
       "title": "Width"
+     },
+     "withheld": {
+      "anyOf": [
+       {
+        "enum": [
+         "type",
+         "may_tell_where"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`type`: a browser is not sent such a file, as with HEIC. `may_tell_where`: it was sent in a shared room and may say where it was taken, as any video there and a picture that still holds its camera's notes. Other reasons may come.",
+      "title": "Withheld"
      }
     },
     "required": [

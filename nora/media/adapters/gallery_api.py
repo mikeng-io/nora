@@ -21,7 +21,7 @@ from nora.domain.api import (
 )
 from nora.media.adapters.attachments_api import DirectSource, RoomSource
 from nora.media.app.gallery import SERVED_TYPES, GalleryReads, Named, ShownMedium
-from nora.media.app.whole_gallery import ShownItem, WholeGallery
+from nora.media.app.whole_gallery import ShownItem, ShownRoomMedium, WholeGallery
 from nora.media.domain import sent_media
 from nora.media.domain.gallery import decode_blob
 from nora.media.domain.sent_media import blob_key
@@ -152,10 +152,11 @@ class MediaItem(BaseModel):
 class MediaDetail(MediaItem):
     """A picture or video with its own bytes, its post's caption and what Nora says it shows."""
 
-    full: MediaFile | None = Field(None, description=(
-        "Null when it is of a type a browser is not sent, such as HEIC, and for a video sent in a "
-        "shared room, which may say where it was filmed. A picture sent in one is not found under "
-        "its key when its bytes still hold such notes."))
+    full: MediaFile | None = Field(None, description="Null when `withheld` says why.")
+    withheld: Literal["type", "may_tell_where"] | None = Field(None, description=(
+        "`type`: a browser is not sent such a file, as with HEIC. `may_tell_where`: it was sent in "
+        "a shared room and may say where it was taken, as any video there and a picture that still "
+        "holds its camera's notes. Other reasons may come."))
     reading: str | None = None
     caption: str | None = None
     faces_sought: bool = Field(description=(
@@ -215,8 +216,12 @@ def _full(shown: ShownItem) -> MediaFile | None:
 
 
 def _to_detail(shown: ShownItem) -> MediaDetail:
+    full = _full(shown)
+    withheld: Literal["type", "may_tell_where"] | None = None if full is not None else (
+        "may_tell_where" if isinstance(shown, ShownRoomMedium) and shown.may_tell_where
+        else "type")
     return MediaDetail(
-        **_fields(shown), reading=shown.reading, full=_full(shown),
+        **_fields(shown), reading=shown.reading, full=full, withheld=withheld,
         caption=shown.caption if isinstance(shown, ShownMedium) else None,
         faces_sought=isinstance(shown, ShownMedium) and not shown.medium.is_video)
 

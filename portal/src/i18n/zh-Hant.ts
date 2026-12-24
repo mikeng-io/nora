@@ -503,6 +503,7 @@ export const hant: Catalogue = {
   "pictures.allOf": "所有有{name}的相片",
   "pictures.sees": "Nora 看到的內容",
   "pictures.unshown": "原檔未能在這裏顯示。",
+  "pictures.mayTell": "這裏不顯示原檔，因為當中可能記錄了拍攝地點。",
   "pictures.partly": "暫時未能讀取所有名字，所以可能有遺漏。",
   "pictures.previous": "較新的相片",
   "pictures.next": "較舊的相片",
