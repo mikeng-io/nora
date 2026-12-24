@@ -286,6 +286,8 @@ class BridgeDiscordRoster:
             member_names={
                 key: tuple(names) for key, names in (value.get("member_names") or {}).items()
             },
+            room_name=str(value.get("room_name") or ""),
+            server_name=str(value.get("server_name") or ""),
         )
 
 

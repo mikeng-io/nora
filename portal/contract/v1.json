@@ -744,6 +744,70 @@
     "title": "ClientSignInItem",
     "type": "object"
    },
+   "ConnectionItem": {
+    "description": "One way in for messages, or for where people are.",
+    "properties": {
+     "id": {
+      "enum": [
+       "signal",
+       "whatsapp",
+       "discord",
+       "instagram",
+       "telegram",
+       "life360"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "last_message_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When anybody but Nora last wrote in a group room there. Null for none, and for Life360.",
+      "title": "Last Message At"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while it is off or unknown, and where it began before the record goes.",
+      "title": "Since"
+     },
+     "state": {
+      "description": "`needs_you` where its account was signed out or turned away, which only a person mends; `unknown` where its last sign of life is too old.",
+      "enum": [
+       "connected",
+       "partly",
+       "needs_you",
+       "not_working",
+       "unknown",
+       "off"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state",
+     "since",
+     "last_message_at"
+    ],
+    "title": "ConnectionItem",
+    "type": "object"
+   },
    "Coordinate": {
     "additionalProperties": false,
     "description": "Geographic coordinate, returned only by the map read.",
@@ -3413,6 +3477,30 @@
     "title": "MediaMark",
     "type": "object"
    },
+   "MemberListItem": {
+    "description": "Whether somebody is on the member list of `resource`, as it was last read: `unknown` where\nit could not be read, or an account on it may be theirs. A Discord room goes by its server's\nlist, which stands under the server where that is within reach.",
+    "properties": {
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "there",
+       "not_there",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "resource",
+     "state"
+    ],
+    "title": "MemberListItem",
+    "type": "object"
+   },
    "MessageAbout": {
     "description": "What a person's portal line was asked about, as it was sent.",
     "properties": {
@@ -3724,6 +3812,36 @@
      "message_id"
     ],
     "title": "MessageReplyTo",
+    "type": "object"
+   },
+   "ModelItem": {
+    "description": "The model that does one job. A job that is switched off is not there.",
+    "properties": {
+     "job": {
+      "enum": [
+       "talking",
+       "remembering",
+       "searching",
+       "looking",
+       "watching",
+       "listening",
+       "speaking",
+       "drawing",
+       "filming"
+      ],
+      "title": "Job",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job",
+     "name"
+    ],
+    "title": "ModelItem",
     "type": "object"
    },
    "MusicEntry": {
@@ -5665,6 +5783,45 @@
     "title": "PagePayload[SessionItem]",
     "type": "object"
    },
+   "PagePayload_SetupItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SetupItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SetupItem]",
+    "type": "object"
+   },
    "PagePayload_StatementItem_": {
     "properties": {
      "complete": {
@@ -6116,6 +6273,40 @@
     "title": "PageVisitRequest",
     "type": "object"
    },
+   "PartItem": {
+    "description": "An optional part, and whether it is on.",
+    "properties": {
+     "id": {
+      "enum": [
+       "documents",
+       "cards",
+       "web",
+       "helpers",
+       "computer",
+       "files",
+       "faces",
+       "map",
+       "routes",
+       "playing",
+       "social",
+       "music",
+       "notices"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "on"
+    ],
+    "title": "PartItem",
+    "type": "object"
+   },
    "PasskeyAssertion": {
     "description": "The passkey's answer, from `navigator.credentials.get`.",
     "properties": {
@@ -6230,6 +6421,13 @@
       "title": "Id",
       "type": "string"
      },
+     "member_lists": {
+      "items": {
+       "$ref": "#/components/schemas/MemberListItem"
+      },
+      "title": "Member Lists",
+      "type": "array"
+     },
      "name": {
       "anyOf": [
        {
@@ -6262,7 +6460,8 @@
      "name",
      "suspended",
      "ready",
-     "accounts"
+     "accounts",
+     "member_lists"
     ],
     "title": "PersonItem",
     "type": "object"
@@ -7358,7 +7557,7 @@
     "type": "object"
    },
    "RoomItem": {
-    "description": "One group room the asking person may view: carries no conversation or guild id.",
+    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.",
     "properties": {
      "id": {
       "title": "Id",
@@ -7379,6 +7578,18 @@
      "platform": {
       "title": "Platform",
       "type": "string"
+     },
+     "server": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Server"
      },
      "unit": {
       "title": "Unit",
@@ -7559,6 +7770,79 @@
      "current"
     ],
     "title": "SessionItem",
+    "type": "object"
+   },
+   "SetupItem": {
+    "description": "This Nora as she runs. Nothing of it is changed here.",
+    "properties": {
+     "connections": {
+      "items": {
+       "$ref": "#/components/schemas/ConnectionItem"
+      },
+      "title": "Connections",
+      "type": "array"
+     },
+     "id": {
+      "description": "Always `setup`: there is one.",
+      "title": "Id",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/PartItem"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
+     "plugins": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Plugins",
+      "type": "array"
+     },
+     "running_since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Running Since"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where her own start did not record one.",
+      "title": "Version"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "running_since",
+     "connections",
+     "models",
+     "parts",
+     "plugins"
+    ],
+    "title": "SetupItem",
     "type": "object"
    },
    "ShownPasskey": {
@@ -15046,6 +15330,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[SessionItem]]",
+    "type": "object"
+   },
+   "setups.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SetupItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SetupItem]]",
     "type": "object"
    },
    "sign_in.code.request": {
@@ -27507,6 +27847,97 @@
     "x-nora-contract": "system",
     "x-nora-kind": "report",
     "x-nora-name": "page_visits"
+   }
+  },
+  "/v1/system/setups": {
+   "get": {
+    "description": "How this Nora is connected, which model does what and which parts are on: one item, for whoever holds a management action on the primary unit, and nothing found for anybody else.",
+    "operationId": "list_setups",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/setups.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/setups.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "setups",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "setups",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
    }
   },
   "/v1/system/skills": {

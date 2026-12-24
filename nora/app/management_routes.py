@@ -1,0 +1,94 @@
+"""The public door's routes for whom a person sees, what they manage and how Nora is."""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from nora.app.installation_api import InstallationItem, installations_route
+from nora.app.setup_api import Setup, setups_route
+from nora.app.status_api import RecordedHealth, recorded_health_route
+from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
+from nora.people import (
+    AuthorityService,
+    DoorPeople,
+    RecognitionOperations,
+    SessionAuthority,
+    SocialChoiceOperations,
+    StatementRecord,
+    identities_route,
+    looks_after_primary,
+    manage_people_routes,
+    read_by_management,
+    resources_route,
+    rooms_route,
+    statements_route,
+    subjects_route,
+)
+from nora.web.v1 import CollectionRoute
+
+
+def management_routes(
+    *,
+    bindings: BindingStore,
+    topology: TopologySource | None,
+    authority: AuthorityService | None,
+    room_label: Callable[[str, str], str] | None,
+    server_label: Callable[[str, str], str] | None,
+    statement_reads: StatementReads | None,
+    statements: StatementRecord | None,
+    roster_services: Mapping[str, frozenset[str]] | None,
+    recorded_health: RecordedHealth | None,
+    sessions: SessionAuthority,
+    installation: InstallationItem | None,
+    people: DoorPeople | None,
+    recognition: RecognitionOperations | None,
+    social: SocialChoiceOperations | None,
+    setup: Setup | None,
+) -> list[CollectionRoute[Any]]:
+    """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
+    reach = None if people is None else people.reach
+    routes: list[CollectionRoute[Any]] = [
+        identities_route(
+            bindings=bindings, recognition=recognition, social=social, people=reach)]
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(rooms_route(
+            bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+            server_label=server_label, people=reach,
+        ))
+    if topology is not None and authority is not None:
+        routes.append(resources_route(
+            topology=topology, authority=authority, room_label=room_label,
+            server_label=server_label))
+    if recorded_health is not None:
+        if topology is None or authority is None:
+            raise ValueError("recorded_health, topology and authority go together")
+        routes.append(recorded_health_route(
+            health=recorded_health, by_management=functools.partial(
+                read_by_management, topology=topology, authority=authority)))
+    if setup is not None:
+        if topology is None or authority is None:
+            raise ValueError("setup, topology and authority go together")
+        routes.append(setups_route(setup, by_management=functools.partial(
+            read_by_management, topology=topology, authority=authority,
+            manages=looks_after_primary)))
+    if installation is not None:
+        routes.append(installations_route(installation))
+    if statement_reads is not None or statements is not None:
+        if statement_reads is None or statements is None or topology is None or authority is None:
+            raise ValueError("statement_reads, statements, topology and authority go together")
+        routes.append(statements_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings, services=roster_services,
+        ))
+        routes.append(subjects_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings, services=roster_services,
+        ))
+        routes += manage_people_routes(
+            topology=topology, authority=authority, reads=statement_reads, sessions=sessions,
+            services=roster_services,
+            member_lists=None if people is None else people.member_lists,
+        )
+    return routes

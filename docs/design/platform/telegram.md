@@ -77,7 +77,7 @@ A room is one audience, so a Telegram chat is one room however it is divided:
 - **A bot cannot list a group's members.** The roster of a Telegram group is
   always unavailable, never the administrators alone, and everything that needs
   the full audience [fails closed](README.md#outbound) there. A private chat's
-  roster is its one person.
+  roster is its one person. The read still tells what the group is called.
 - Other bots' messages are not delivered to a bot. Their absence is no evidence
   that they were silent.
 

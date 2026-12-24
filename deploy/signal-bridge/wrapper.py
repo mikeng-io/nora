@@ -677,10 +677,12 @@ class Bridge:
             # Stamp the completed daemon read, never the caller's receipt time.
             observed_ms = int(time.time() * 1000)
             gid = (body.get("params") or {}).get("conversation_id")
-            members = next((g.get("members") or [] for g in groups or []
-                            if g.get("id") == gid or g.get("groupId") == gid), None)
-            return web.json_response({"available": members is not None, "members": members or [],
-                                      "observed_ms": observed_ms})
+            group = next((g for g in groups or []
+                          if g.get("id") == gid or g.get("groupId") == gid), None)
+            found = group or {}
+            return web.json_response({
+                "available": group is not None, "members": found.get("members") or [],
+                "name": found.get("name") or "", "observed_ms": observed_ms})
         return web.json_response({"error": "unknown read"}, status=404)
 
     async def put_attachment(self, req: web.Request) -> web.Response:

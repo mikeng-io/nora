@@ -429,6 +429,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -806,6 +807,7 @@ ADD CONSTRAINT rollup_tie_pkey PRIMARY KEY (id);
 ADD CONSTRAINT room_exchange_pkey PRIMARY KEY (scope_id, act, participants);
 ADD CONSTRAINT room_hold_pkey PRIMARY KEY (room);
 ADD CONSTRAINT room_lexeme_pkey PRIMARY KEY (scope_id, canonical_form, sense);
+ADD CONSTRAINT room_name_pkey PRIMARY KEY (platform, chat_id);
 ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
@@ -1309,6 +1311,7 @@ ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.room_exchange
 ALTER TABLE ONLY public.room_hold
 ALTER TABLE ONLY public.room_lexeme
+ALTER TABLE ONLY public.room_name
 ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
 ALTER TABLE ONLY public.row_history
@@ -2424,6 +2427,7 @@ CONSTRAINT room_exchange_state_check CHECK ((state = ANY (ARRAY['live'::text, 'f
 CONSTRAINT room_lexeme_instruction_sha256_check CHECK (((instruction_sha256 IS NULL) OR (instruction_sha256 ~ '^[0-9a-f]{64}$'::text))),
 CONSTRAINT room_lexeme_model_check CHECK (((model IS NULL) OR (length(btrim(model)) > 0))),
 CONSTRAINT room_lexeme_state_check CHECK ((state = ANY (ARRAY['live'::text, 'fading'::text, 'stale'::text])))
+CONSTRAINT room_name_said_check CHECK ((btrim(name) <> ''::text))
 CONSTRAINT room_roster_member_names_check CHECK (((status = 'ok'::text) OR (member_names IS NULL))),
 CONSTRAINT room_roster_members_check CHECK (((status = 'ok'::text) = (members IS NOT NULL))),
 CONSTRAINT room_roster_status_check CHECK ((status = ANY (ARRAY['ok'::text, 'unreadable'::text])))
@@ -3008,6 +3012,7 @@ CREATE TABLE public.rollup_tie (
 CREATE TABLE public.room_exchange (
 CREATE TABLE public.room_hold (
 CREATE TABLE public.room_lexeme (
+CREATE TABLE public.room_name (
 CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
@@ -4746,6 +4751,7 @@ challenge_id uuid NOT NULL,
 challenge_id uuid NOT NULL,
 challenge_id uuid NOT NULL,
 channel_id text NOT NULL,
+chat_id text NOT NULL,
 check_model text,
 checkpoint jsonb,
 checkpoint_at timestamp with time zone,
@@ -5975,6 +5981,7 @@ mouth text,
 name text CONSTRAINT entity_name_not_null NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
+name text NOT NULL,
 name text,
 name text,
 name_key text NOT NULL,
@@ -6437,6 +6444,7 @@ place_label text,
 place_label text,
 platform text DEFAULT ''::text NOT NULL,
 platform text DEFAULT ''::text NOT NULL,
+platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
@@ -7162,6 +7170,7 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 seconds double precision,
 seconds integer NOT NULL,
+seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
 seen_at timestamp with time zone NOT NULL,
 sender_id text NOT NULL,

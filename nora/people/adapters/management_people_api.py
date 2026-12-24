@@ -44,6 +44,7 @@ from nora.people.adapters.management_reach_api import (
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_changes import ShownChange, list_changes
 from nora.people.app.management_people import ShownPerson, list_people
+from nora.people.domain.member_lists import MemberListReads
 from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import CollectionRoute, PersonRef
 
@@ -51,6 +52,7 @@ log = logging.getLogger("nora.people.management_people")
 
 _PEOPLE_SOURCE = "people.people"
 _PROOFS_SOURCE = "people.proofs"
+_LISTS_SOURCE = "people.member_lists"
 _CHANGES_SOURCE = "people.changes"
 
 
@@ -63,6 +65,15 @@ class PersonAccountItem(BaseModel):
     phone_ends: str | None
 
 
+class MemberListItem(BaseModel):
+    """Whether somebody is on the member list of `resource`, as it was last read: `unknown` where
+    it could not be read, or an account on it may be theirs. A Discord room goes by its server's
+    list, which stands under the server where that is within reach."""
+
+    resource: str
+    state: Literal["there", "not_there", "unknown"]
+
+
 class PersonItem(BaseModel):
     """Somebody within the asked resource. `ready`: whether they have the passkey or second factor
     a management action needs; told of oneself, and of all to who holds `delegate` within; else
@@ -73,6 +84,7 @@ class PersonItem(BaseModel):
     suspended: bool
     ready: bool | None
     accounts: list[PersonAccountItem]
+    member_lists: list[MemberListItem]
 
 
 class ChangeItem(BaseModel):
@@ -162,6 +174,10 @@ def _project_person(item: ShownPerson) -> PersonItem:
             PersonAccountItem(platform=a.platform, label=a.label, phone_ends=a.phone_ends)
             for a in item.accounts
         ],
+        member_lists=[
+            MemberListItem(resource=resource, state=state)
+            for resource, state in item.member_lists
+        ],
     )
 
 
@@ -181,6 +197,7 @@ def _project_change(item: ShownChange) -> ChangeItem:
 def people_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     sessions: SessionAuthority, services: Mapping[str, frozenset[str]] | None = None,
+    member_lists: MemberListReads | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[PersonItem]:
     """Declare the `management` `people` collection. `services` gives each sync service's
@@ -197,6 +214,7 @@ def people_route(
                 request.caller, within, text=text, after=after,
                 limit=request.limit or DEFAULT_PAGE_LIMIT, topology=topology,
                 authority=authority, reads=reads, sessions=sessions, services=services or {},
+                member_lists=member_lists,
             )
         except InvalidCursorError:
             raise
@@ -210,6 +228,7 @@ def people_route(
         failed = (
             *((_DISCOVERY_SOURCE,) if page.partial else ()),
             *((_PROOFS_SOURCE,) if page.proofs_failed else ()),
+            *((_LISTS_SOURCE,) if page.lists_failed else ()),
         )
         payload = Page(
             items=tuple(_project_person(item) for item in page.people), order="name,id",

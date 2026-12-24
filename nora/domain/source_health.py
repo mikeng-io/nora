@@ -17,6 +17,7 @@ FaultReason = Literal["signed_out", "reconnecting", "not_answering", "behind", "
 OUTCOME_STATES: Mapping[str, PartState] = MappingProxyType({
     # A bridge. A quiet one (`stale`) is well: nobody wrote.
     "up": "ok", "stale": "ok", "degraded": "degraded", "down": "unavailable",
+    "signed_out": "unavailable",
     # A location circle; `unavailable` is any source's own word for a read that failed.
     "ok": "ok", "unavailable": "unavailable", "empty_circle": "unavailable",
     "challenge": "unavailable", "banned": "unavailable",
@@ -25,7 +26,7 @@ OUTCOME_STATES: Mapping[str, PartState] = MappingProxyType({
 })
 #: The outcomes that also say why. No other recorded outcome tells one reason from another.
 OUTCOME_REASONS: Mapping[str, FaultReason] = MappingProxyType(
-    {"banned": "refused", "refused": "refused"})
+    {"banned": "refused", "refused": "refused", "signed_out": "signed_out"})
 
 
 @dataclass(frozen=True, slots=True)

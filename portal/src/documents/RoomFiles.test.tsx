@@ -171,7 +171,7 @@ test("the newest few lead to all of them", async () => {
 test("the papers are narrowed to a room and back, and a search stays within it", async () => {
   const router = await open("/documents"), all = merged.documents().payload!.items.length, titles = () => [...box.querySelectorAll(".leaf > a")].map((a) => a.textContent);
   const choose = (value: string) => act(async () => { const s = box.querySelector("select")!; s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); });
-  await shows(() => expect([titles().length, box.querySelectorAll("option").length]).toEqual([all, 3]));
+  await shows(() => expect([titles().length, box.querySelectorAll("option").length]).toEqual([all, 4]));
   await choose(HIKERS);
   await shows(() => expect(titles()).toEqual(["The Peak on Sunday"]));
   const search = vi.spyOn(merged, "documentSearch"), field = box.querySelector<HTMLInputElement>("#doc-search")!;

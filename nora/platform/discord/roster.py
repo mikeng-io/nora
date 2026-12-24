@@ -104,12 +104,17 @@ def held_roster(client: Any, listener: DiscordListener | None, conversation_id: 
     """`RosterSource.roster` over the held list: the guild of `conversation_id`."""
     guild_id = _guild_half(conversation_id)
     rows = None if guild_id is None else held_member_rows(client, listener, guild_id)
-    if rows is None:
+    if rows is None or guild_id is None:
         return Roster(available=False)
+    guild = client.get_guild(int(guild_id))
+    channel_id = conversation_id.partition("/")[2]
+    channel = guild.get_channel(int(channel_id)) if guild and channel_id.isdecimal() else None
     return Roster(
         available=True,
         members=tuple(frozenset({row["user"]["id"]}) for row in rows),
         member_names={row["user"]["id"]: member_names(row) for row in rows},
+        room_name=str(getattr(channel, "name", "") or ""),
+        server_name=str(getattr(guild, "name", "") or ""),
     )
 
 

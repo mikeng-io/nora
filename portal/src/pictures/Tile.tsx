@@ -6,6 +6,7 @@ import { blobUrl } from "../api/pictures";
 import { Brand } from "../gate/Brand";
 import { listed, t } from "../i18n";
 import { Avatars, platformName, useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { clock, writtenDay } from "../time";
 import { ratioOf, type Choosing, type Item } from "./data";
 
@@ -13,23 +14,23 @@ export const lasts = (seconds: number) => { const all = Math.max(1, Math.round(s
 /** The post a picture came with. Of any other kind of source this page knows nothing to say. */
 export const postOf = ({ source }: Item) => (source.kind === "post" ? source : null);
 /** Where a picture came from, in a few words. Somebody who can no longer be named is left out of them. */
-export const cameFrom = (i: Item, names: ReturnType<typeof useNames>) => { const post = postOf(i), { source } = i; if (source.kind === "direct") return t("pictures.direct"); if (source.kind === "room") return source.room.name ? t("pictures.room", { room: source.room.name }) : t("pictures.someRoom"); return post && (post.posted_by ? t("pictures.from", { name: names([post.posted_by]), network: platformName(post.network) }) : t("pictures.on", { network: platformName(post.network) })); };
+export const cameFrom = (i: Item, names: ReturnType<typeof useNames>, roomName: ReturnType<typeof useRoomName>) => { const post = postOf(i), { source } = i; if (source.kind === "direct") return t("pictures.direct"); if (source.kind === "room") return source.room.name ? t("pictures.room", { room: roomName(source.room) }) : t("pictures.someRoom"); return post && (post.posted_by ? t("pictures.from", { name: names([post.posted_by]), network: platformName(post.network) }) : t("pictures.on", { network: platformName(post.network) })); };
 const dayOf = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 /** Everything a picture is known by, for whoever does not see it. */
 export function useDescribed(): (i: Item) => string {
-  const names = useNames();
-  return (i) => listed([t(i.kind === "video" ? "pictures.video" : "pictures.picture"), cameFrom(i, names), writtenDay(dayOf(i.shared_at)), i.people.length > 0 && t("pictures.with", { names: names(i.people, true) })].filter((s) => s !== null && s !== false));
+  const names = useNames(), roomName = useRoomName();
+  return (i) => listed([t(i.kind === "video" ? "pictures.video" : "pictures.picture"), cameFrom(i, names, roomName), writtenDay(dayOf(i.shared_at)), i.people.length > 0 && t("pictures.with", { names: names(i.people, true) })].filter((s) => s !== null && s !== false));
 }
 
 const Film = ({ item: { kind, seconds: long } }: { item: Item }) => (kind === "video" ? <span className="film mono" aria-hidden="true"><Play />{long !== null && lasts(long)}</span> : null);
 
 /** Without a small copy a picture lies face down: on its back stands what is known of it. */
 export function Back({ item: i }: { item: Item }) {
-  const names = useNames(), post = postOf(i);
+  const names = useNames(), roomName = useRoomName(), post = postOf(i);
   return (
     <span className="back-of" aria-hidden="true">
-      <span className="from">{post && <Brand of={post.network} />}{post ? post.posted_by && names([post.posted_by]) : cameFrom(i, names)}</span>
+      <span className="from">{post && <Brand of={post.network} />}{post ? post.posted_by && names([post.posted_by]) : cameFrom(i, names, roomName)}</span>
       <span><b>{clock(i.shared_at)}</b><Film item={i} /></span>
       <Avatars people={i.people} />
     </span>

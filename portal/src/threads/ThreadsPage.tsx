@@ -15,6 +15,7 @@ import { useNow } from "../now";
 import { First, NoRooms } from "../shell/First";
 import { jump } from "../shell/Jump";
 import { Avatars, useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
@@ -139,7 +140,7 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
 
 function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: number; first: boolean; last: boolean }) {
   const offer = useAsked(th.offer), waits = useWaits(offer);
-  const names = useNames();
+  const names = useNames(), roomName = useRoomName();
   const { places, toCome } = useThreadPlaces(th), onMap = useOnMap(th.id, places);
   const [step] = stepsOf(th, now);
   return (
@@ -152,7 +153,7 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
           {step?.text && !step.at && <span className="next soft">{step.text}</span>}
           <span className="meta">
             <Avatars people={th.people} />
-            <span>{th.room ? th.room.name ?? t("room.unnamed") : names(th.people)}</span>
+            <span>{th.room ? roomName(th.room) : names(th.people)}</span>
             {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}

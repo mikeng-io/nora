@@ -9,7 +9,7 @@ import { approve, draftItem, draftList } from "./drafts";
 import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { access, changeList, holderList, peopleList, resourceList, statementList } from "./manage";
+import { access, changeList, holderList, peopleList, resourceList, setupList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { offerItem, pickOffer } from "./offers";
@@ -150,6 +150,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null }, apps: [{ name: "Lantern Hall", url: `${location.origin}/` }] }], "id")))],
   ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["GET", /^\/v1\/system\/setups$/, () => json(setupList())],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],

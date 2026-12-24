@@ -16,6 +16,7 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
+import { roomNote } from "../shell/rooms";
 import { first, NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
@@ -54,7 +55,7 @@ export function RoomPage({ id }: { id: string }) {
           <div className="top">
             <div>
               <h1>{r.name ?? t("room.unnamed")}</h1>
-              <p className="soft">{t("room.on", { platform: platformName(r.platform) })}</p>
+              <p className="soft">{r.server ? roomNote(r) : t("room.on", { platform: platformName(r.platform) })}</p>
               {/* A list that is not whole is not read out as who is here. */}
               {/* Room for the faces, so that the page under them stays where it is when they come. */}
               {first(people) && <span className="who-here waits" aria-hidden="true"><span className="avs"><span className="av" /></span></span>}

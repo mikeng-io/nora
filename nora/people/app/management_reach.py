@@ -164,7 +164,8 @@ def revision_of(statements: Iterable[Statement]) -> str:
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:32] if lines else NOTHING_STANDS
 
 
-def _parts(address: ResourceAddress) -> tuple[str, str]:
+def address_parts(address: ResourceAddress) -> tuple[str, str]:
+    """A room's or space's platform, and the platform's own id for it."""
     platform, _, rest = address.key.partition("/")
     return unquote(platform), unquote(rest)
 
@@ -172,7 +173,7 @@ def _parts(address: ResourceAddress) -> tuple[str, str]:
 def resource_id(address: ResourceAddress) -> str:
     """A room's id is the one the rooms list uses; every other kind is digested the same way."""
     if address.kind is ResourceKind.GROUP_ROOM:
-        return room_handle(room_key(*_parts(address)))
+        return room_handle(room_key(*address_parts(address)))
     return object_handle(_KIND_NAMES[address.kind], address.key)
 
 
@@ -182,7 +183,7 @@ def scope_of(address: ResourceAddress) -> Scope | None:
             return Scope(ScopeKind.WORKSPACE, unquote(address.key))
         if address.kind is ResourceKind.UNIT:
             return Scope(ScopeKind.UNIT, "" if address.key == "/" else unquote(address.key))
-        platform, rest = _parts(address)
+        platform, rest = address_parts(address)
         if address.kind is ResourceKind.SPACE:
             return Scope(ScopeKind.SPACE, f"{platform}/{rest}")
         return Scope(ScopeKind.ROOM, room_scope_id(platform, rest))
@@ -227,7 +228,7 @@ def _describe(
     primary: ResourceAddress | None,
 ) -> ReachedResource:
     kind = held.address.kind
-    platform, _ = _parts(held.address)
+    platform, _ = address_parts(held.address)
     if kind in (ResourceKind.WORKSPACE, ResourceKind.UNIT):
         name: str | None = None if held.address.key == "/" else unquote(held.address.key)
     else:
@@ -309,7 +310,7 @@ async def read_reach(
     lists: dict[tuple[str, str], list[ResourceAddress]] = {}
     for held, _ in described:
         if held.address.kind in (ResourceKind.SPACE, ResourceKind.GROUP_ROOM):
-            lists.setdefault(_parts(held.address), []).append(held.address)
+            lists.setdefault(address_parts(held.address), []).append(held.address)
     primary_held = registry.lookup(primary) if primary is not None else None
     places = frozenset(
         place for place in (primary, primary_held.parent if primary_held is not None else None)
@@ -334,19 +335,24 @@ async def still_held(reach: Reach, *, authority: AuthorityService) -> bool:
     return tuple(result.verdict for result in results) == reach.verdicts
 
 
+def looks_after_primary(reach: Reach) -> bool:
+    """Whether they hold a management action on the primary unit, where Nora is looked after."""
+    return any(item.primary and item.actions for item in reach.resources)
+
+
 async def read_by_management(
     caller: Caller, read: Callable[[bool], Awaitable[T]], *, topology: TopologySource,
-    authority: AuthorityService,
+    authority: AuthorityService, manages: Callable[[Reach], bool] = lambda r: bool(r.resources),
 ) -> tuple[Outcome, T | None]:
-    """What `read` finds, told whether the caller holds a management action anywhere. What it finds
-    for one who does is released only if they still hold it; when nobody can tell, nothing is
-    read."""
+    """What `read` finds, told whether the caller manages: by default, whether they hold a
+    management action anywhere. What it finds for one who does is released only if they still
+    hold it; when nobody can tell, nothing is read."""
     outcome, reach = await read_reach(caller, topology=topology, authority=authority)
     if reach is None:
         return outcome, None
-    manages = bool(reach.resources)
-    found = await read(manages)
-    if manages and not await still_held(reach, authority=authority):
+    theirs = manages(reach)
+    found = await read(theirs)
+    if theirs and not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     return complete(), found
 
