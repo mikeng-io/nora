@@ -116,6 +116,11 @@ class GraphReadResult(Generic[_Row]):
         if (self.status == "unavailable") != (self.cause is not None):
             raise ValueError("an unavailable graph read names its cause")
 
+    @property
+    def rows_withheld(self) -> bool:
+        """Unavailable for single rows only: its other values are the rest of the answer."""
+        return self.status == "unavailable" and self.cause in ROW_UNAVAILABLE
+
 
 @dataclass(frozen=True, slots=True)
 class GraphRow:

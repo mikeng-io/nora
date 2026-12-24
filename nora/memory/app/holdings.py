@@ -203,14 +203,10 @@ class HoldingReads:
         seen is nothing found, whether absent, malformed or not theirs."""
 
         async def _work(read: MemberRead) -> _Found:
-            opened = await read.open_rows(ids)
-            if opened.status == "unavailable":
-                raise Unsettled
-            rows = _sendable(opened.values)
-            if not rows and len(ids) == 1:
-                raise NotVisible
-            return await self._found(read, GraphReadResult(opened.status, rows, opened.stop),
-                                     len(ids))
+            opened = _sendable(await read.open_rows(ids))
+            if not opened.values and len(ids) == 1:
+                raise Unsettled if opened.rows_withheld else NotVisible
+            return await self._found(read, opened, len(ids))
 
         async def _answer() -> Page[ShownHolding]:
             found, people = await self._read(viewer, unit, _work)
@@ -233,13 +229,10 @@ class HoldingReads:
             if reached.status == "unavailable":
                 raise Unsettled
             heads.update((key, row.graph_id) for key, row in reached.values)
-            opened = await read.open_rows(tuple(dict.fromkeys(heads.values())))
-            if opened.status == "unavailable":
-                raise Unsettled
-            return await self._found(read, GraphReadResult(
-                "ok", _sendable(opened.values)) if reached.status == opened.status == "ok"
-                else GraphReadResult("partial", _sendable(opened.values),
-                                     reached.stop or opened.stop), len(ids))
+            opened = _sendable(await read.open_rows(tuple(dict.fromkeys(heads.values()))))
+            if opened.status == "ok" and reached.status == "partial":
+                opened = replace(opened, status="partial", stop=reached.stop)
+            return await self._found(read, opened, len(ids))
 
         async def _answer() -> Mapping[str, ShownHolding]:
             found, people = await self._read(viewer, unit, _work)
@@ -257,13 +250,12 @@ class HoldingReads:
         shown: list[_Found] = []
 
         async def _work(read: MemberRead) -> _Found:
-            opened = await read.open_rows((holding_id,))
+            opened = _sendable(await read.open_rows((holding_id,)))
             if opened.status != "ok":
                 raise Unsettled
-            rows = _sendable(opened.values)
-            if not rows:
+            if not (rows := opened.values):
                 raise NotVisible
-            found = await self._found(read, GraphReadResult("ok", rows), 1)
+            found = await self._found(read, opened, 1)
             # Only a claim or an intention anchors a thread.
             thread = (await thread_of(read, rows[0])
                       if rows[0].kind in ("claim", "intention") else None)
@@ -318,11 +310,11 @@ class HoldingReads:
         self, read: MemberRead, result: GraphReadResult[GraphRow], limit: int,
     ) -> _Found:
         """The page's rows, the lines leaving them and the rooms they name, in one snapshot."""
-        if result.status == "unavailable":
+        if result.status == "unavailable" and not result.rows_withheld:
             raise Unsettled
         rows = result.values[:limit]
         lines = await read.holding_lines(tuple(row.graph_id for row in rows))
-        if lines.status == "unavailable":
+        if lines.status == "unavailable" and not lines.rows_withheld:
             raise Unsettled
         by_row: dict[str, list[GraphEdge]] = {}
         for edge in lines.values:
@@ -335,7 +327,7 @@ class HoldingReads:
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
-            complete=lines.status == "ok",
+            complete=lines.status == "ok" and not result.rows_withheld,
             more=len(result.values) > limit, stopped=result.status != "ok",
             messages={key: (nora, gone) for key, nora, gone in
                       (messages.values if messages else ())},
@@ -469,5 +461,13 @@ def _people(
     return tuple({person.id: person for person in found}.values())
 
 
-def _sendable(rows: Iterable[GraphRow]) -> tuple[GraphRow, ...]:
-    return tuple(row for row in rows if sent_as(row) is not None)
+def _sendable(opened: GraphReadResult[GraphRow]) -> GraphReadResult[GraphRow]:
+    """`opened` with the rows a member may be sent, less any whose content is withheld."""
+    if opened.status == "unavailable" and not opened.rows_withheld:
+        raise Unsettled
+    sent = tuple(row for row in opened.values if sent_as(row) is not None)
+    kept = tuple(row for row in sent if row.unavailable is None)
+    # Only a row that would be sent marks the answer: one never sent says nothing of itself.
+    if opened.rows_withheld and kept == sent:
+        return GraphReadResult("ok", kept)
+    return replace(opened, values=kept)
