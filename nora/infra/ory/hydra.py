@@ -6,6 +6,7 @@ accepts a used challenge again: single use holds where the browser redeems the v
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -30,8 +31,12 @@ _ALL_KINDS = "all"
 _APP_LISTED_SECONDS = 1
 # One person's approvals, a page at a time; more pages than this is an issuer gone wrong.
 _PAGE_SIZE, _MOST_PAGES = "250", 20
-_REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 404: HttpStatus.DENIED,
-            410: HttpStatus.DENIED}
+# A 401 is Hydra's word on a request that has expired: its admin side asks no caller who they are.
+_REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 401: HttpStatus.DENIED,
+            404: HttpStatus.DENIED, 410: HttpStatus.DENIED}
+# An S256 challenge as RFC 7636 has it. Hydra drops a parameter that holds a ";", which is kept
+# here, so one that is anything else may be one the issuer never saw.
+_S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 def _redirect(body: Any) -> str | None:
@@ -112,9 +117,9 @@ def _asked_of(request_url: Any) -> tuple[str | None, bool]:
     asked = parse_qs(urlsplit(request_url).query, keep_blank_values=True)
     if "request" in asked or "request_uri" in asked:  # an object of its own may say otherwise
         return None, False
-    back = asked.get("redirect_uri", [])
+    back, challenge = asked.get("redirect_uri", []), asked.get("code_challenge", [])
     return (back[0] if len(back) == 1 else None,
-            len(asked.get("code_challenge", [])) == 1
+            len(challenge) == 1 and _S256_CHALLENGE.fullmatch(challenge[0]) is not None
             and asked.get("code_challenge_method") == ["S256"])
 
 

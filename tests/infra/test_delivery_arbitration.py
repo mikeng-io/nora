@@ -470,6 +470,39 @@ async def test_recheck_withholds_when_the_destination_moves_to_another_unit(engi
     assert (moved.status, moved.reason) == ("withhold", "not_current")
 
 
+def _renamed():
+    """The rooms after `room-1` was given a new id and kept its former one."""
+    rooms = tuple(
+        replace(room, primary_id="room-1-new", ids=room.ids | {"room-1-new"})
+        if room.primary_id == "room-1" else room for room in _policy().conversations
+    )
+    return Policy(rooms, _by_id={(room.platform, key): room for room in rooms for key in room.ids})
+
+
+@pytest.mark.parametrize(("stored", "expected"), [
+    (_A, ("deliver", None)), (_B, ("withhold", "wrong_destination")),
+])
+async def test_only_a_reminder_stored_under_an_id_of_its_room_may_go_there(
+    engine, stored, expected,
+):
+    tool = _tool(engine)
+    parent = await _opened(tool)
+    scheduled = await _opened(tool, _scheduled(parent), room=stored, shown=(parent,))
+    result = await _recheck(engine, scheduled, "signal:room-1-new", policy=_renamed())
+    assert (result.status, result.reason) == expected
+
+
+async def test_a_delivery_made_under_the_rooms_former_id_is_not_said_again(engine):
+    tool = _tool(engine)
+    parent = await _opened(tool)
+    previous = await _opened(tool, _scheduled(parent), shown=(parent,))
+    await _drop(tool, previous)
+    current = await _opened(tool, _scheduled(parent), shown=(parent,))
+    await _act(engine, previous, "done")
+    result = await _recheck(engine, current, "signal:room-1-new", policy=_renamed())
+    assert (result.status, result.reason) == ("withhold", "already_delivered")
+
+
 async def test_recheck_reports_a_failed_read_as_unavailable(engine):
     tool = _tool(engine)
     parent = await _opened(tool)

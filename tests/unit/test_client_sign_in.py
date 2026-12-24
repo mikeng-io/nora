@@ -33,7 +33,7 @@ from nora.domain.managed import (
     PersonLifecycle,
     complete,
 )
-from nora.infra.ory.hydra import _asked_of
+from nora.infra.ory.hydra import HydraClient, _asked_of
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, register_issuer_hand_offs
 from nora.people.app.client_sign_in import (
@@ -306,18 +306,45 @@ def test_only_a_request_that_is_the_entry_exactly_is_the_app(change: dict[str, o
     "redirect_uri={back}&redirect_uri=https%3A%2F%2Fevil.example&{key}",
     "redirect_uri={back}&{key}&request=eyJhbGciOiJub25lIn0.e30.",
     "redirect_uri={back}&{key}&request_uri=https%3A%2F%2Fgame.example%2Fr",
-    "redirect_uri={back}&code_challenge=c&code_challenge_method=plain",
+    "redirect_uri={back}&code_challenge={proof}&code_challenge_method=plain",
+    "redirect_uri={back}&code_challenge={proof};x&code_challenge_method=S256",  # Hydra drops it
+    "redirect_uri={back}&code_challenge={proof}x&code_challenge_method=S256",
+    "redirect_uri={back}&code_challenge=&code_challenge_method=S256",
     "redirect_uri={back}&{key}&code_challenge_method=plain",
     "{key}",
 ])
 def test_a_request_that_says_two_things_or_hides_one_has_not_said_it(query: str) -> None:
-    back, key = quote(APP.redirect_url, safe=""), "code_challenge=c&code_challenge_method=S256"
+    back, proof = quote(APP.redirect_url, safe=""), "generated-challenge_0123456789-0123456789ab"
+    key = f"code_challenge={proof}&code_challenge_method=S256"
 
     def said(asked: str) -> tuple[str | None, bool]:
-        return _asked_of("https://nora.example/oauth2/auth?" + asked.format(back=back, key=key))
+        return _asked_of("https://nora.example/oauth2/auth?" + asked.format(
+            back=back, key=key, proof=proof))
 
     assert said("redirect_uri={back}&{key}") == (APP.redirect_url, True)
     assert said(query) != (APP.redirect_url, True)
+
+
+@pytest.mark.parametrize(("status", "read_as"), [
+    (401, OutcomeStatus.DENIED), (503, OutcomeStatus.UNAVAILABLE)])
+async def test_a_request_that_expired_is_refused_and_not_an_issuer_that_is_away(
+    status: int, read_as: OutcomeStatus,
+) -> None:
+    async def answer(_request: web.Request) -> web.Response:
+        return web.json_response({"error": "request_unauthorized"}, status=status)
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", answer)
+    async with TestClient(TestServer(app)) as hydra:
+        issuer = HydraClient(hydra.session, str(hydra.make_url("")).rstrip("/"))
+        for outcome, _ in (await issuer.accept_login(challenge="c", subject="person_alpha"),
+                           await issuer.consent_request(challenge="c"),
+                           await issuer.accept_app(challenge="c", name="Alpha")):
+            assert outcome.status is read_as
+        # Elsewhere a 401 says nothing of a person's sign-ins.
+        assert (await issuer.introspect("token"))[0].status is OutcomeStatus.UNAVAILABLE
+        assert (await issuer.client_sign_ins(subject="person_alpha"))[0].status is (
+            OutcomeStatus.UNAVAILABLE)
 
 
 async def test_an_app_is_told_no_name_where_nora_has_none_and_nothing_where_she_cannot_read(
