@@ -37,6 +37,8 @@ test("where no page is kept, the server is waited for and its own words are show
 test("what the API gives to be opened is never answered with the app", async () => {
   vi.useFakeTimers();
   expect(await answers(says(502), { path: "/v1/files/blobs/a" })).toBeUndefined();
+  // Nor does it stand between the browser and the issuer, whose answers lead on to an app.
+  expect(await answers(says(502), { path: "/oauth2/auth?client_id=example-game" })).toBeUndefined();
   // Nor is the way back from a platform's sign-in, whose address holds what it answered.
   expect(await answers(says(502), { path: "/self-service/methods/oidc/callback?code=c&state=s" })).toBeUndefined();
 });
