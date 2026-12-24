@@ -251,8 +251,7 @@ what to leave out, so a later version of it could send more.
 Of each **page visit** the portal tells Nora afterwards how long the page took and what it asked for. It is told
 and let in like a page fault, in patterns, routes, numbers and ids made up for the visit, and is a part of her
 [traces](../obs/README.md#what-a-trace-carries) only where that is switched on. The page marks which of its
-requests belong together; she alone decides which trace that is, so no page can join another. It loads no
-tracing package, and what is asked for after the page came to rest is not followed.
+requests belong together; she alone decides which trace that is, so no page can join another. It loads no tracing package, and what is asked for after the page came to rest is not followed.
 
 ## Invariants
 
