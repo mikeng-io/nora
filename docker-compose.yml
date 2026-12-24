@@ -757,8 +757,8 @@ services:
       - LIFE360_USERNAME=${LIFE360_USERNAME:-}
       - LIFE360_PASSWORD=${LIFE360_PASSWORD:-}
       - LIFE360_AUTH_TOKEN=${LIFE360_AUTH_TOKEN:-}
-      # Who shares a circle is told only to a caller with this key: Nora, the public door and
-      # this service itself. Without it nobody is answered under managed identity.
+      # Who shares a circle is told only to a caller that sends this key: Nora or the public
+      # door. Without it here nobody is answered under managed identity.
       - NORA_PRESENCE_DIRECTORY_KEY=${NORA_PRESENCE_DIRECTORY_KEY:-}
       # No Google Maps key here (2026-08-14) — the collector talks to Life360
       # ONLY. Reverse-geocoding moved to Nora's own process (`location_read`,
