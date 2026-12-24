@@ -13,7 +13,8 @@ from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
 
 CoverageState = Literal["covered", "outage", "unknown"]
 #: `presence_event`: the circle polled around a boundary. `silence`: every source over a
-#: person's silent days. `deadline`: `silence`, with a reading inside the window as well.
+#: person's silent days, a platform reporting throughout. `deadline`: every source healthy, with a
+#: reading inside the window.
 CoverageRule = Literal["presence_event", "silence", "deadline", "activity"]
 Source = tuple[str, str]
 
@@ -81,24 +82,35 @@ def _source_covered(
     ):
         return False
     if reference.rule == "activity":
-        mine = [r for r in rows if (r.source, r.scope) == source and r.at_ms <= end]
-        entering = [r for r in mine if r.at_ms <= start]
-        if not entering or entering[-1].outcome not in HEALTHY_OUTCOMES:
-            return False
-        last = entering[-1].at_ms
-        for row in mine:
-            if row.at_ms < start:
-                continue
-            if row.outcome not in HEALTHY_OUTCOMES or row.at_ms - last > reference.max_gap_ms:
-                return False
-            last = row.at_ms
-        return end - last <= reference.max_gap_ms
+        return _read_throughout(reference, rows, source)
     if name == "presence":
         return polls_healthy(
             rows, scope=scope, start_ms=start, end_ms=end,
             max_gap_ms=reference.max_gap_ms, require_preceding=True,
         )
-    return adapter_up(rows, platform=name, start_ms=start, end_ms=end, require_preceding=True)
+    if not adapter_up(rows, platform=name, start_ms=start, end_ms=end, require_preceding=True):
+        return False
+    # An absence rests on what a platform did not report, so it must have reported throughout.
+    return reference.rule != "silence" or _read_throughout(reference, rows, source)
+
+
+def _read_throughout(
+    reference: CoverageReference, rows: Sequence[HealthRow], source: Source,
+) -> bool:
+    """Healthy readings from the start to the end, with no gap over the limit."""
+    start, end = reference.from_ms, reference.to_ms
+    mine = [r for r in rows if (r.source, r.scope) == source and r.at_ms <= end]
+    entering = [r for r in mine if r.at_ms <= start]
+    if not entering or entering[-1].outcome not in HEALTHY_OUTCOMES:
+        return False
+    last = entering[-1].at_ms
+    for row in mine:
+        if row.at_ms < start:
+            continue
+        if row.outcome not in HEALTHY_OUTCOMES or row.at_ms - last > reference.max_gap_ms:
+            return False
+        last = row.at_ms
+    return end - last <= reference.max_gap_ms
 
 
 def _recorded_outage(

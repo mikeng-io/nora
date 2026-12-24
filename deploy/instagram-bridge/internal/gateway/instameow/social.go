@@ -300,6 +300,39 @@ type storyItemWire struct {
 	Usertags      json.RawMessage `json:"usertags"`
 	ReelMentions  json.RawMessage `json:"reel_mentions"`
 	BloksStickers json.RawMessage `json:"story_bloks_stickers"`
+	// Audience is whom the author shared the frame with, read leniently
+	// (audienceOf): whether this document carries it is not confirmed.
+	Audience json.RawMessage `json:"audience"`
+}
+
+// frameAudience is what a frame's `audience` said.
+type frameAudience int
+
+const (
+	// audienceUnmarked is an absent or null field: the frame is read as any other.
+	audienceUnmarked frameAudience = iota
+	audienceCloseFriends
+	// audienceOther is every other value, also one of another type.
+	audienceOther
+)
+
+// audienceOf reads whom a frame is shared with. Instagram's other clients document "besties" for
+// the close friends list, and "MediaAudience.BESTIES" on the older web documents.
+func audienceOf(raw json.RawMessage) frameAudience {
+	if !carried(raw) {
+		return audienceUnmarked
+	}
+	var value string
+	if json.Unmarshal(raw, &value) != nil {
+		return audienceOther
+	}
+	switch strings.TrimPrefix(strings.ToLower(value), "mediaaudience.") {
+	case "besties":
+		return audienceCloseFriends
+	case "":
+		return audienceUnmarked
+	}
+	return audienceOther
 }
 
 // placeOf is a tagged place out of Instagram's location object
@@ -441,9 +474,15 @@ func parseStory(ctx context.Context, raw []byte, canonical string) (domain.Story
 	if reel.User != nil {
 		out.Username = reel.User.Username
 	}
+	audiences := map[frameAudience]int{}
 	for _, item := range reel.Items {
 		if item == nil {
 			continue
+		}
+		audience := audienceOf(item.Audience)
+		audiences[audience]++
+		if audience == audienceCloseFriends {
+			continue // Shared with a chosen few: never handed on, whoever asks.
 		}
 		frame := storyFrame(item)
 		if frame.URL == "" {
@@ -456,6 +495,16 @@ func parseStory(ctx context.Context, raw []byte, canonical string) (domain.Story
 			continue
 		}
 		out.Items = append(out.Items, frame)
+	}
+	closeFriends := audiences[audienceCloseFriends]
+	// Counts alone, and no account: which of these a real close friends story
+	// lands in is what shows whether this document marks one at all.
+	slog.InfoContext(ctx, "story audiences read", "close_friends", closeFriends,
+		"unmarked", audiences[audienceUnmarked], "other", audiences[audienceOther])
+	if closeFriends > 0 && len(out.Items) == 0 {
+		// Nothing left to show, also beside a frame without a url, answers as no
+		// visible story does: "found, but unusable" would tell that there is one.
+		return domain.Story{IGID: canonical, Items: []domain.StoryItem{}}, nil
 	}
 	// The reel's own expiry when it sent one; otherwise the latest frame's.
 	// S0 measured the reel's as null and each frame's as its taken_at +

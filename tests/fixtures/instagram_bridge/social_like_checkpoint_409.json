@@ -1,0 +1,16 @@
+{
+  "route": "POST /social/actions",
+  "path": "/social/actions",
+  "request": {
+    "account": "primary",
+    "canonical_target_id": "post:CmiJBr2LAAB",
+    "operation": "media_like"
+  },
+  "status": 409,
+  "body": {
+    "error": {
+      "code": "needs_human",
+      "message": "media_like: checkpoint required"
+    }
+  }
+}

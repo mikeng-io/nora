@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestRequireTokenProtectsHealthToo(t *testing.T) {
@@ -60,27 +61,56 @@ func TestRequireTokenFailsClosedWithoutConfiguration(t *testing.T) {
 	}
 }
 
-// The social write bridge (nora/infra/social/write_backend.py) depends on this order: a
-// wrong bearer is a 401 whether or not a route exists, and no /social route exists yet.
-// When one is added, set NORA_INSTAGRAM_WRITE_ROUTES=1 for that bridge and change this test.
-func TestRequireTokenAnswersBeforeRoutingAndNoSocialRouteExists(t *testing.T) {
-	h := RequireToken("s3cret")((&Server{}).Routes())
-	for _, route := range [][2]string{
-		{http.MethodPost, "/social/actions"},
-		{http.MethodGet, "/social/state"},
-		{http.MethodGet, "/social/requests"},
+// Each bearer opens its own surface and nothing of the other's. The social write bridge
+// (nora/infra/social/write_backend.py) reads 401 as a wrong bearer and 404 as a missing route.
+func TestEachBearerOpensOnlyItsOwnRoutes(t *testing.T) {
+	const shared, write = "shared-bearer", "write-bearer"
+	surface := func(name string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Surface", name) })
+	}
+	for name, tc := range map[string]struct {
+		write, header, surface string
+		status                 int
+	}{
+		"shared":                           {write, "Bearer " + shared, "all", http.StatusOK},
+		"write":                            {write, "Bearer " + write, "social", http.StatusOK},
+		"neither":                          {write, "Bearer wrong", "", http.StatusUnauthorized},
+		"none":                             {write, "", "", http.StatusUnauthorized},
+		"empty, no write bearer":           {"", "Bearer ", "", http.StatusUnauthorized},
+		"shared, no write bearer":          {"", "Bearer " + shared, "all", http.StatusOK},
+		"shared given as the write bearer": {shared, "Bearer " + shared, "all", http.StatusOK},
 	} {
-		for header, want := range map[string]int{
-			"Bearer wrong":  http.StatusUnauthorized,
-			"Bearer s3cret": http.StatusNotFound,
-		} {
-			req := httptest.NewRequest(route[0], route[1], nil)
-			req.Header.Set("Authorization", header)
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-			if rec.Code != want {
-				t.Fatalf("%s %s with %q = %d, want %d", route[0], route[1], header, rec.Code, want)
-			}
+		h := RequireTokens(shared, tc.write, surface("all"), surface("social"))
+		req := httptest.NewRequest(http.MethodPost, "/social/actions", nil)
+		req.Header.Set("Authorization", tc.header)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.status || rec.Header().Get("Surface") != tc.surface {
+			t.Errorf("%s: %d on %q, want %d on %q", name, rec.Code, rec.Header().Get("Surface"), tc.status, tc.surface)
+		}
+	}
+}
+
+func TestTheTwoSurfacesShareNoRoute(t *testing.T) {
+	srv := New(nil, noEvents{}, time.Now())
+	for _, route := range [][2]string{
+		{http.MethodPost, "/social/actions"}, {http.MethodGet, "/social/state"}, {http.MethodGet, "/social/requests"},
+	} {
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, httptest.NewRequest(route[0], route[1], nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("the shared surface answers %s %s with %d", route[0], route[1], rec.Code)
+		}
+	}
+	for _, route := range [][2]string{
+		{http.MethodGet, "/health"}, {http.MethodGet, "/events"}, {http.MethodGet, "/mentions"},
+		{http.MethodPost, "/threads/1/messages"}, {http.MethodGet, "/posts/ABC/comments"},
+		{http.MethodPost, "/v1/reads"}, {http.MethodGet, "/social/requests"},
+	} {
+		rec := httptest.NewRecorder()
+		srv.WriteRoutes().ServeHTTP(rec, httptest.NewRequest(route[0], route[1], nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("the write surface answers %s %s with %d", route[0], route[1], rec.Code)
 		}
 	}
 }

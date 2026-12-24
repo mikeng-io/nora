@@ -69,6 +69,12 @@ _FAILURES: Mapping[ActionFailureKind, tuple[ActionStatus, str]] = {
 }
 
 
+async def _stopped(adapter: SocialActionAdapter) -> str | None:
+    """Why this account may not act now: a halt, or that nobody could say. None lets it act."""
+    state = await adapter.halt_state()
+    return {"clear": None, "halted": "account_halted"}.get(state, "unavailable")
+
+
 class _BudgetSpent(Exception):  # noqa: N818
     """The proactive allowance for today is used."""
 
@@ -176,9 +182,9 @@ class SocialActionExecutor:
         if denied := self._check_common_permits(network=network, tier=2, verb=verb, ctx=ctx):
             return denied
         adapter = self._adapters[network]
-        if await adapter.is_halted():
+        if stopped := await _stopped(adapter):
             return self._finish(
-                SocialActionResult("unavailable", "account_halted", network, verb.value), ctx
+                SocialActionResult("unavailable", stopped, network, verb.value), ctx
             )
         read = await adapter.list_requests(limit=max(1, min(limit, 50)))
         if read.status == "unavailable":
@@ -410,9 +416,9 @@ class SocialActionExecutor:
         )
         if isinstance(authority, SocialActionResult):
             return self._finish(authority, ctx)
-        if await adapter.is_halted():
+        if stopped := await _stopped(adapter):
             return self._finish(
-                SocialActionResult("unavailable", "account_halted", network, verb.value), ctx
+                SocialActionResult("unavailable", stopped, network, verb.value), ctx
             )
         if authority.confirmation_id and not self._confirmations.spend(authority):
             return self._finish(

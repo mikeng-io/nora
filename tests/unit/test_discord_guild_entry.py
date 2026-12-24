@@ -187,34 +187,6 @@ def test_an_explicit_per_channel_entry_supplies_its_own_label_and_settings(tmp_p
     assert matching == [room]
 
 
-def test_two_channels_with_the_same_name_fail_closed(tmp_path):
-    channels = {GUILD: {CHANNEL_A: "general", CHANNEL_B: "General"}}
-    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), channels)
-
-    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_A}") is None
-    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_B}") is None
-
-
-def test_a_channel_name_clashing_with_a_room_label_fails_closed(tmp_path):
-    body = (
-        'default = "deny"\n' + _entry()
-        + '[[conversations]]\nplatform = "signal"\n'
-        'id = "sig-room-1"\nlabel = "General"\npersons = "*"\n'
-    )
-    policy = _policy(tmp_path, body, DISCOVERED)
-
-    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_A}") is None
-    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_B}") is not None
-
-
-def test_a_channel_named_for_a_network_is_refused(tmp_path):
-    channels = {GUILD: {CHANNEL_A: "discord", CHANNEL_B: "general"}}
-    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), channels)
-
-    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_A}") is None
-    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_B}") is not None
-
-
 def test_an_unguilded_channel_or_a_guild_the_bot_cannot_see_is_denied(tmp_path):
     policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
 

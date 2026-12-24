@@ -67,9 +67,9 @@ tools    = []                # MCP servers this room may use, by configured serv
 # `ignore` excludes channels. Each expanded room inherits this entry's
 # `persons`, `tools`, `location`, `unit` and `description`. Edits hot-reload.
 
-# Channel labels must be unique within the guild and distinct from static room
-# labels in the unit. Same-named channels across guilds can both be admitted.
-# Nora asks which room when the address matches both channels.
+# A channel whose name another room of the unit has is admitted too: its label
+# adds its category, "general (Games)", or the end of its id, "general (0204)".
+# Labels written here stay as they are. Nora asks which room a shared name means.
 [[conversations]]
 platform  = "discord"
 guild     = "100000000000000203"

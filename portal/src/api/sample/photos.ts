@@ -122,7 +122,7 @@ export function markList(id: string) {
   return ok(page(items, "face"));
 }
 /** The pictures Nora learned the signed-in person's face from: their own posts, and those they said show them. */
-const learnedFrom = () => (sampleState.recognition.state !== "on" ? [] : all.filter((h) => !sampleState.unlearned.has(h.item.id) && sampleState.faces.get(h.item.id) !== "no" && (typeof sampleState.faces.get(h.item.id) === "number" || (h.who.includes("you") && h.item.source.posted_by?.id === people.you.id && h.item.id !== MAYBE))));
+const learnedFrom = () => (sampleState.recognition.state !== "on" ? [] : all.filter((h) => !sampleState.unlearned.has(h.item.id) && sampleState.faces.get(h.item.id) !== "no" && (typeof sampleState.faces.get(h.item.id) === "number" || (h.who.includes("you") && h.item.source.kind === "post" && h.item.source.posted_by?.id === people.you.id && h.item.id !== MAYBE))));
 export const referenceList = () => ok(page(learnedFrom().map(({ item: i }): Schemas["FaceReferenceItem"] => ({ id: `ref-${i.id}`, unit: UNIT, learned_from_at: i.shared_at, confirmed: typeof sampleState.faces.get(i.id) === "number", small: shown(i).small })), "learned_from_at desc,id"));
 /** What the signed-in person says of their own face. */
 export function sayOfFace({ kind, subject }: { kind: Schemas["FaceOperationItem"]["kind"]; subject: string }): Pick<Schemas["FaceOperationItem"], "outcome" | "reason" | "turned_off"> {
@@ -153,5 +153,5 @@ export function sayOfFace({ kind, subject }: { kind: Schemas["FaceOperationItem"
 }
 export function mediaItem(id: string) {
   const found = all.find((h) => h.item.id === id), one = found && inWords(found);
-  return one ? ok({ ...shown(one.item), caption: one.caption, reading: one.reading, /** The sample has no film to play. */ full: one.item.kind === "video" ? null : { key: `${id}/whole`, hash: "b".repeat(64), media_type: "image/svg+xml", size: 240_000, width: one.size[0], height: one.size[1] } }) : nothing();
+  return one ? ok({ ...shown(one.item), caption: one.caption, reading: one.reading, faces_sought: one.item.kind === "picture", withheld: one.item.kind === "video" ? "type" : null, /** The sample has no film to play. */ full: one.item.kind === "video" ? null : { key: `${id}/whole`, hash: "b".repeat(64), media_type: "image/svg+xml", size: 240_000, width: one.size[0], height: one.size[1] } }) : nothing();
 }

@@ -20,3 +20,11 @@ def vanishes(raw_json: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
         sa.func.pg_input_is_valid(raw_json, "jsonb"),
         sa.func.jsonb_path_exists(sa.cast(raw_json, JSONB), sa.text(f"'{_SAID}'::jsonpath")),
     ))
+
+
+def says_whether_it_opens_once(
+    platform: sa.ColumnElement[Any], raw_json: sa.ColumnElement[Any],
+) -> sa.ColumnElement[bool]:
+    """False for a message of WhatsApp's from before its bridge said so: a picture that was meant
+    to open a single time cannot be told from the others there."""
+    return sa.or_(platform != "whatsapp", sa.func.coalesce(raw_json, "").contains('"view_once"'))

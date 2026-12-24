@@ -30,7 +30,7 @@ from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.gallery_notices import tell_media
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.held_media import social_item_hidden
+from nora.infra.sql.held_media import readable, social_item_hidden
 from nora.infra.sql.item_registration import DEFAULT_EMISSION_POLICY, SqlItemRegistration
 from nora.infra.sql.schema import (
     SOCIAL_ITEM,
@@ -70,6 +70,9 @@ def held_place(item: sa.FromClause) -> sa.ColumnElement[bool]:
             sa.func.coalesce(st.c.place, "") != "",
         ).correlate_except(st),
     )
+
+
+_NO_FILE = sa.func.coalesce(SOCIAL_ITEM.c.media_ref, "") == ""
 
 
 def _the_item(network: str, item_id: str) -> tuple[sa.ColumnElement[bool], ...]:
@@ -128,6 +131,25 @@ class SocialItemWrites:
                     conn, media_changed, *_the_item(item.network, item.item_id),
                     SOCIAL_ITEM.c.unit.in_(added))
         return wrote
+
+    async def without_file(self, *, network: str, item_ids: Sequence[str]) -> frozenset[str]:
+        """The recorded items among `item_ids` that a unit may read and that hold no file."""
+        async with self._engine.connect() as conn:
+            return frozenset(await conn.scalars(sa.select(SOCIAL_ITEM.c.item_id).where(
+                SOCIAL_ITEM.c.network == network, SOCIAL_ITEM.c.item_id.in_(item_ids),
+                _NO_FILE, *readable(self._opted_out),
+            )))
+
+    async def fill_media(self, *, network: str, item_id: str, media_ref: str) -> None:
+        """Give an item recorded without a file the one that has arrived; none is ever replaced.
+        A withdrawn copy lost its media on purpose and stays without."""
+        async with self._engine.begin() as conn:
+            filled = (await conn.scalars(
+                sa.update(SOCIAL_ITEM)
+                .where(*_the_item(network, item_id), _NO_FILE, *readable(()))
+                .values(media_ref=media_ref).returning(SOCIAL_ITEM.c.id),
+            )).all()
+            await tell_media(conn, media_changed, SOCIAL_ITEM.c.id.in_(filled))
 
     async def record_poll(
         self, *, network: str, person: str, stage: PollStage, outcome: str,

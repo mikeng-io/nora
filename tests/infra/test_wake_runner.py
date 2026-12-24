@@ -113,8 +113,9 @@ def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None,
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
     lookup_source=None, replaying=False, adapters=None, positions=None, acts=None,
+    access=None,
 ):
-    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    access = access or IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
         scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
     )
@@ -365,7 +366,7 @@ async def test_claimed_items_and_touched_intentions_and_situations_are_in_the_wa
     assert {"claimed-row", "touched-open"} <= shown
 
 
-async def test_an_unreadable_claim_releases_then_parks_alone_in_a_live_wake(scenario):
+async def test_an_unreadable_claim_closes_alone_with_its_reason_in_a_live_wake(scenario):
     await stimulus(scenario, "visible")
     await scenario.item("operator-only", exposure="operator")
     hidden = replace(observation("operator-only"), room=ORIGIN)
@@ -379,16 +380,15 @@ async def test_an_unreadable_claim_releases_then_parks_alone_in_a_live_wake(scen
         config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0, batch_min=1),
     )
 
-    for attempts in range(1, 4):
+    for _ in range(2):
         await tick(poller)
-        state = "released" if attempts < 3 else "parked"
         rows = await claim_rows(scenario)
-        assert {(row["graph_id"], row["state"], row["attempts"]) for row in rows} == {
-            ("visible", "closed", 0), ("operator-only", state, attempts),
+        assert {(row["graph_id"], row["state"], row["close_reason"]) for row in rows} == {
+            ("visible", "closed", None), ("operator-only", "closed", "outside_reading_scope"),
         }
 
     assert len(model.seen) == 1 and "operator-only" not in str(model.seen)
-    assert metrics.get("nora_wake_stimulus_parked_total") == 1
+    assert not metrics.get("nora_wake_stimulus_parked_total")
 
 
 async def _two_room_inputs(scenario):

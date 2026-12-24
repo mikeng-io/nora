@@ -51,12 +51,6 @@ class ProjectingRecordStore(SqlRecordStore):
         await super().append_delete(message_id=message_id, **kwargs)
         await _project(self, "message", message_id)
 
-    async def hide_message(self, *, message_id: int, **kwargs: Any) -> bool:
-        hid = await super().hide_message(message_id=message_id, **kwargs)
-        if hid:
-            await _project(self, "message", message_id)
-        return hid
-
     async def set_delivery_outcome(
         self, *, row_id: int, ts: int | None = None, **kwargs: Any,
     ) -> None:

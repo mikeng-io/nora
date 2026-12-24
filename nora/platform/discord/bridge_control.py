@@ -304,8 +304,10 @@ class BridgeChannelDirectory:
         self._guild_ids = guild_ids
         self._ttl = ttl_seconds
         self._clock = clock
-        #: Each server's read time, taken before the read, with its channels and threads.
-        self._held: dict[str, tuple[float, dict[str, str], dict[str, str]]] = {}
+        #: Each server's read time, taken before the read, with its channels, threads and the
+        #: channels' categories, None from a bridge that does not tell them.
+        self._held: dict[
+            str, tuple[float, dict[str, str], dict[str, str], dict[str, str] | None]] = {}
 
     async def refresh(self) -> None:
         """Read every server at once, each on its own, so one that hangs holds up no other. A
@@ -323,15 +325,17 @@ class BridgeChannelDirectory:
         except TimeoutError:
             data = None
         value = data.get("value") if data and data.get("available") else None
-        channels, threads = (
-            (value.get("channels"), value.get("threads")) if isinstance(value, dict)
-            else (None, None))
+        channels, threads, categories = (
+            (value.get(key) for key in ("channels", "threads", "categories"))
+            if isinstance(value, dict) else (None, None, None))
         if not isinstance(channels, dict):
             self._held.pop(guild_id, None)
             return
         self._held[guild_id] = (
             asked, {str(k): str(v) for k, v in channels.items()},
-            {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {})
+            {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {},
+            {str(k): str(v) for k, v in categories.items()}
+            if isinstance(categories, dict) else None)
 
     async def run(self, *, interval_seconds: float = 5.0) -> None:
         """The refresh loop the composition spawns as a background task —
@@ -350,11 +354,14 @@ class BridgeChannelDirectory:
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         return self._held[guild_id][1] if self._fresh(guild_id) else None
 
+    def guild_categories(self, *, guild_id: str) -> Mapping[str, str] | None:
+        return self._held[guild_id][3] if self._fresh(guild_id) else None
+
     def listing_age(self, *, guild_id: str) -> float:
         return self._clock() - self._held[guild_id][0]
 
     def parent_channel(self, *, channel_id: str) -> str | None:
-        return next((threads[channel_id] for guild_id, (_, _, threads) in self._held.items()
+        return next((threads[channel_id] for guild_id, (_, _, threads, _) in self._held.items()
                      if channel_id in threads and self._fresh(guild_id)), None)
 
 

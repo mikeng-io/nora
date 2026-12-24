@@ -84,9 +84,11 @@ class AssembledPass:
     intention_visible: bool = True
     observed: tuple[tuple[str, str], ...] = ()
     agenda_stimuli: tuple[GraphStimulus, ...] = ()
+    unreadable_stimuli: tuple[GraphStimulus, ...] = ()  # a wake's, outside its reading scope
     review_due: tuple[tuple[str, datetime], ...] = ()
     review_next: ReviewCursor | None = None
     witness_gone: bool = False
+    access_unread: bool = False  # rights or membership could not be read, in whole or in part
 
     def render(self) -> str:
         return render_blocks(tuple(replace(block, order=i) for i, block in enumerate(self.blocks)))

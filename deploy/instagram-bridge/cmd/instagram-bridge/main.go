@@ -51,6 +51,7 @@ import (
 	"syscall"
 	"time"
 
+	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/domain"
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/observability"
@@ -70,6 +71,8 @@ func main() {
 		// stays honoured until the root secret projection migrates every
 		// deployed name over (coordinated with lead/root, not unilateral).
 		token = envStr("NORA_BRIDGE_API_TOKEN", envStr("NORA_BRIDGE_TOKEN", ""))
+		// The social write bridge's own bearer. Unset, the /social routes are served to nobody.
+		writeToken = envStr("NORA_INSTAGRAM_WRITE_TOKEN", "")
 	)
 	flag.Parse()
 	observability.SetupLogging(*verbose)
@@ -94,6 +97,10 @@ func main() {
 	}
 	slog.Info("comment writes", "enabled", commentPolicy.WritesEnabled,
 		"daily_cap", commentPolicy.DailyCap, "min_interval", commentPolicy.MinInterval.String())
+	if writeToken != "" && writeToken == token {
+		slog.Error("social writes disabled: NORA_INSTAGRAM_WRITE_TOKEN must differ from the shared bridge token")
+	}
+	slog.Info("social writes", "enabled", writeToken != "" && writeToken != token)
 	docs, docProblems := queryDocsFromEnv(os.Getenv)
 	for _, p := range docProblems {
 		slog.Error("graphql read disabled: invalid configuration", "problem", p)
@@ -125,10 +132,10 @@ func main() {
 	if d == nil {
 		slog.Warn("no durable bridge config: running compatibility SSE mode only")
 	}
-	gw, handler, sink := wire(gateway.Options{
+	gw, server, sink := wire(gateway.Options{
 		Store:  store,
 		State:  domain.StateLoggedOut,
-		Detail: "starting",
+		Detail: app.DetailStarting,
 		Self:   self,
 		Docs:   docs,
 	}, stream.NewHub(), time.Now(), commentPolicy, d)
@@ -156,7 +163,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%d", *port),
-		Handler: httptransport.RequireToken(token)(handler),
+		Handler: httptransport.RequireTokens(token, writeToken, server.Routes(), server.WriteRoutes()),
 		// No write timeout: /events is a long-lived SSE stream and any write
 		// deadline would sever it on a quiet room. Writes are bounded per frame
 		// (transport/http's streamWriteTimeout), and each request body has its own

@@ -44,6 +44,7 @@ from nora.location.domain.days import (
     told,
 )
 from nora.location.domain.positions import AdmittedPerson, PersonPosition, StayingNow
+from nora.location.domain.rides import RideGuesser
 
 log = logging.getLogger("nora.location.days")
 
@@ -72,6 +73,8 @@ class DaySources:
     poll_gap_ms: int
     together_radius_m: float
     together_min_ms: int
+    #: What finds a ride in a silent stretch, where an installed plugin knows the railway.
+    rides: RideGuesser | None = None
 
 
 class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
@@ -218,7 +221,10 @@ class PastDayReads:
             for t in trips for g in t.grants])
         if any(not lines.get(t.id) for t in trips):
             raise _Unsettled
-        return [replace(t, line=lines[t.id]) for t in trips]
+        rides = self._sources.rides
+        return [replace(t, line=lines[t.id],
+                        guesses=() if rides is None else rides.guesses(lines[t.id]))
+                for t in trips]
 
     async def _page(
         self, source: str, viewer: str, since: datetime, until: datetime, person: str | None,

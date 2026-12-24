@@ -62,6 +62,7 @@ async def _tell_of_its_pictures(conn: AsyncConnection, message_id: int) -> None:
 async def hide_message_in(
     conn: AsyncConnection, message_id: int, now_ms: int, *,
     exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked | None,
+    metrics: Any = None,
 ) -> bool:
     """Withdraw a registered message and refresh derived reads in the same transaction."""
     c = MESSAGES.c
@@ -82,6 +83,8 @@ async def hide_message_in(
     ).values(hidden_at=now_ms).returning(c.id))
     if hidden is None:
         return False
+    # Not strict: a fault in the old index must not leave the message in sight.
+    await memory_index.drop(conn, "message", [message_id], metrics=metrics)
     if exchanges is not None:
         await exchanges.refresh_message(conn, message_id)
     if on_evidence_revoked is not None and scope is not None:
