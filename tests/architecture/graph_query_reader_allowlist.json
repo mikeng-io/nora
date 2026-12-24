@@ -2371,6 +2371,15 @@
   },
   {
     "module": "nora.infra.sql.mobility",
+    "symbol": "SqlMobilityStore.saved_homes",
+    "fingerprint": "8f25375667fe613eb9c1",
+    "count": 1,
+    "tables": "presence_derived_places",
+    "purpose": "Which saved places are homes, for every resident a unit may read",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.stays_for_subject",
     "fingerprint": "fcafcf6eedb2dad0cbd8",
     "count": 1,

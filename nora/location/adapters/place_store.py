@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.presence import WireState
 from nora.domain.rollup import NoRollupBuildError
 from nora.infra.sql.changes import publish
+from nora.infra.sql.engine import reading
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore, read_member_states
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION, UNIT_PLACE
@@ -114,7 +115,7 @@ class SqlPlaceStore:
     """Satisfies `nora.location.domain.saved_places.PlaceStore`."""
 
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._engine, self._reads = engine, reading(engine)
         # Without a registration a read is the unit's own rows alone and asks nobody's access,
         # which could wait for a writer.
         self._presence = PresenceStore(engine)
@@ -145,7 +146,7 @@ class SqlPlaceStore:
     async def of_units(self, units: frozenset[str]) -> tuple[UnitPlace, ...]:
         if not units:
             return ()
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = await conn.execute(
                 sa.select(UNIT_PLACE).where(_U.unit.in_(sorted(units))).order_by(_U.id))
         return tuple(_place(row) for row in rows)
@@ -153,12 +154,13 @@ class SqlPlaceStore:
     async def homes_of(
         self, residents: Mapping[CircleScope, tuple[Resident, ...]],
     ) -> Mapping[tuple[CircleScope, str], frozenset[str]]:
-        learned: dict[tuple[str, str], frozenset[str]] = {}
         homes: dict[tuple[CircleScope, str], set[str]] = {}
+        known: dict[str, set[str]] = {}
+        for scope, people in residents.items():
+            known.setdefault(scope[1], set()).update(
+                subject for person in people for subject in person.identity_ids)
         try:
-            for unit, person in {(scope[1], person) for scope, people in residents.items()
-                                 for person in people}:
-                learned[(unit, person.person_id)] = await self._homes_of(unit, person)
+            learned = await self._mobility.saved_homes(known)
         except NoRollupBuildError:
             return {}  # Nothing is learned yet, so no place is anybody's home.
         # Asked last: somebody who stopped sharing while homes were read is told of by nobody.
@@ -166,21 +168,15 @@ class SqlPlaceStore:
         for scope, people in residents.items():
             for person in people:
                 if (person.person_id, scope[0]) in sharing:
-                    for place_id in learned[(scope[1], person.person_id)]:
-                        homes.setdefault((scope, place_id), set()).add(person.person_id)
+                    for subject in person.identity_ids:
+                        for place_id in learned.get((scope[1], subject), ()):
+                            homes.setdefault((scope, place_id), set()).add(person.person_id)
         return {key: frozenset(people) for key, people in homes.items()}
 
     async def lived_at(self, subjects: Collection[str]) -> frozenset[str]:
         return frozenset([
             place.saved_place_id for known in subjects
             for place in await self._mobility.places_for_subject(subject_id=known)
-            if place.kind == "home" and place.saved_place_id is not None])
-
-    async def _homes_of(self, unit: str, person: Resident) -> frozenset[str]:
-        mobility = self._mobility.for_audience(unit)
-        return frozenset([
-            place.saved_place_id for known in person.identity_ids
-            for place in await mobility.places_for_subject(subject_id=known)
             if place.kind == "home" and place.saved_place_id is not None])
 
     async def _sharing(
@@ -192,13 +188,13 @@ class SqlPlaceStore:
                        for person in people for known in person.identity_ids})
         states: dict[str, dict[str, WireState]] = {person: {} for person, _, _ in keys}
         if keys:
-            async with self._engine.connect() as conn:
+            async with self._reads.connect() as conn:
                 await read_member_states(conn, keys, states)
         return frozenset((person, circle) for person, by_circle in states.items()
                          for circle, state in by_circle.items() if state in SHARING_STATES)
 
     async def recorded(self, actor: str, operation_id: str) -> PlaceRecord | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             return await _recorded(conn, actor, operation_id)
 
     async def reject(self, record: PlaceRecord) -> PlaceRecord:

@@ -15,7 +15,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from nora.domain.managed import OutcomeStatus
+from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.ory.kratos import KratosClient
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.testing.managed import FakeIdentityRegistry
@@ -48,6 +48,9 @@ async def registry(request, aiohttp_server):
                 "traits": dict(supplied["traits"]),
             }
             return web.json_response(identities[external], status=201)
+        if request.method == "GET" and request.path == "/admin/identities":
+            asked = request.query.getall("ids")
+            return web.json_response([i for i in identities.values() if i["id"] in asked])
         prefix = "/admin/identities/by/external/"
         if request.method == "GET" and request.path.startswith(prefix):
             ident = identities.get(unquote(request.path[len(prefix):]))
@@ -111,6 +114,28 @@ async def test_a_retired_identity_still_answers_its_recorded_traits(registry):
     outcome, traits = await reg.identity_traits(external_id="generated-former")
     assert outcome.status is OutcomeStatus.COMPLETE
     assert traits is not None and traits["social"] is False
+
+
+async def test_the_states_of_many_are_what_each_answers_alone(registry):
+    reg, down = registry
+    asked: dict[str, str | None] = {"generated-absent": "no-such-id", "generated-unknown": None}
+    for person in ("generated-a", "generated-b", "generated-retired", "generated-moved"):
+        _, asked[person] = await reg.ensure_identity(external_id=person, traits={"social": True})
+    await reg.set_state(external_id="generated-retired", active=False)
+    asked["generated-moved"] = asked["generated-a"]  # an id that is another person's now
+
+    async def alone() -> dict[str, Verdict]:
+        return {p: (await reg.identity_state(external_id=p)).verdict for p in asked}
+
+    async def together() -> dict[str, Verdict]:
+        return {p: found.verdict for p, found in (await reg.identity_states(asked)).items()}
+
+    assert await together() == await alone() == {
+        "generated-absent": Verdict.UNKNOWN_SCOPE, "generated-unknown": Verdict.UNKNOWN_SCOPE,
+        "generated-a": Verdict.ALLOWED, "generated-b": Verdict.ALLOWED,
+        "generated-retired": Verdict.DENIED, "generated-moved": Verdict.ALLOWED}
+    down(True)
+    assert await together() == await alone() == dict.fromkeys(asked, Verdict.UNAVAILABLE)
 
 
 async def test_identity_traits_is_unavailable_when_the_service_cannot_answer(registry):

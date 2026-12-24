@@ -27,6 +27,7 @@ from nora.domain.past_days import (
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_from_json
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable, build_needs_rebuild
+from nora.infra.sql.engine import reading
 from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible, visible_unregistered_row
 from nora.infra.sql.mobility import current_build_id
@@ -54,14 +55,14 @@ class SqlPastDays:
     """`PastDayStore` over the current build."""
 
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._reads = reading(engine)
 
     async def episodes(
         self, targets: Sequence[EpisodeTarget], from_ms: int, to_ms: int, *, trips: bool = True,
     ) -> Episodes:
         if not targets:
             return Episodes((), (), {})
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             folds = await _folds(conn, targets)
             reached: dict[str, int] = {}
             for fold in folds:
@@ -94,7 +95,7 @@ class SqlPastDays:
         polled: dict[str, list[Interval]] = {}
         seen: dict[tuple[str, str, str], list[Interval]] = {}
         if targets:
-            async with self._engine.connect() as conn:
+            async with self._reads.connect() as conn:
                 rows = (await conn.execute(_recorded(
                     targets, from_ms, to_ms, poll_gap_ms, {
                         t.person_id: from_ms - DWELL_CAP_MS for t in targets
@@ -118,14 +119,14 @@ class SqlPastDays:
         )
 
     async def trip(self, trip_id: str) -> tuple[str, int, int] | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             row = (await conn.execute(_trip(trip_id))).first()
         return None if row is None else (row.subject_id, row.started_ts, row.ended_ts)
 
     async def lines(self, trips: Sequence[TripTime]) -> dict[str, tuple[PresenceFix, ...]]:
         if not trips:
             return {}
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(_lines(trips))).all()
         if len(rows) > _MOST_POINTS:
             raise RuntimeError("too many positions in one answer")

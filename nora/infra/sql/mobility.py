@@ -5,7 +5,7 @@ switches all derived reads together.
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -32,6 +32,7 @@ from nora.domain.rollup import (
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_overlap
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.engine import reading
 from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
@@ -115,7 +116,7 @@ class SqlMobilityStore(MobilityWrites):
         presence_gap_ms: int = 900_000,
         raise_stimuli: bool = True,
     ) -> None:
-        self._engine = engine
+        self._engine, self._reads = engine, reading(engine)
         self._metrics = metrics
         self._build_id = build_id
         self._audience_unit = audience_unit
@@ -206,7 +207,7 @@ class SqlMobilityStore(MobilityWrites):
         """Raise when no build exists because an empty result would imply a completed fold."""
         if self._build_id is not None:
             return self._build_id
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             build = (await conn.execute(sa.select(current_build_id()))).scalar_one_or_none()
         if build is None:
             raise NoRollupBuildError("no Rollup build is current yet")
@@ -251,7 +252,7 @@ class SqlMobilityStore(MobilityWrites):
             )
             .group_by(PRESENCE_STAYS.c.place_id)
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             places = (await conn.execute(places_stmt)).all()
             aggs = {r.place_id: r for r in (await conn.execute(agg_stmt)).all()}
 
@@ -296,7 +297,7 @@ class SqlMobilityStore(MobilityWrites):
             .order_by(PRESENCE_STAYS.c.started_ts.desc())
             .limit(_MAX_ANALYTICS_POINTS)
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
 
         bins: dict[int, dict[str, int]] = {}
@@ -356,7 +357,7 @@ class SqlMobilityStore(MobilityWrites):
             .order_by(PRESENCE_STAYS.c.started_ts.desc())
             .limit(_MAX_ANALYTICS_POINTS)
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [
             {
@@ -416,7 +417,7 @@ class SqlMobilityStore(MobilityWrites):
             .order_by(PRESENCE_TRIPS.c.started_ts.desc())
             .limit(_MAX_ANALYTICS_POINTS)
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
 
         trips: list[dict[str, Any]] = []
@@ -457,7 +458,7 @@ class SqlMobilityStore(MobilityWrites):
             )
             .order_by(PRESENCE_STAYS.c.started_ts.asc(), PRESENCE_STAYS.c.id.asc())
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [
             Stay(
@@ -481,7 +482,7 @@ class SqlMobilityStore(MobilityWrites):
             )
             .order_by(PRESENCE_TRIPS.c.started_ts.asc(), PRESENCE_TRIPS.c.id.asc())
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [_trip_from_row(r) for r in rows]
 
@@ -496,9 +497,37 @@ class SqlMobilityStore(MobilityWrites):
             )
             .order_by(PRESENCE_DERIVED_PLACES.c.id.asc())
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [_place_from_row(r) for r in rows]
+
+    async def saved_homes(
+        self, subjects: Mapping[str, Collection[str]],
+    ) -> dict[tuple[str, str], frozenset[str]]:
+        """The saved places that are homes, by unit and subject, as each unit of `subjects` may
+        read them: `places_for_subject` for everybody in one statement."""
+        table, asked = PRESENCE_DERIVED_PLACES, []
+        if any(subjects.values()):
+            build = await self._read_build()
+            for unit, people in sorted(subjects.items()):
+                own = self.for_audience(unit)
+                alike: dict[bool, list[str]] = {}
+                for subject in sorted(set(people)):
+                    alike.setdefault(await own._legacy_allowed(subject), []).append(subject)
+                asked += [
+                    sa.select(sa.literal(unit).label("asked_unit"), table.c.subject_id,
+                              table.c.saved_place_id)
+                    .where(table.c.subject_id.in_(ids), table.c.source_kind == "home",
+                           table.c.saved_place_id.is_not(None),
+                           own._in_build((build, legacy), table))
+                    for legacy, ids in alike.items()]
+        found: dict[tuple[str, str], set[str]] = {}
+        if asked:
+            async with self._reads.connect() as conn:
+                for row in await conn.execute(sa.union_all(*asked)):
+                    found.setdefault((row.asked_unit, row.subject_id), set()).add(
+                        row.saved_place_id)
+        return {key: frozenset(places) for key, places in found.items()}
 
     async def place_by_id(self, *, place_id: int) -> DerivedPlace | None:
         """Resolve the exact place named this turn, including across a build switch."""
@@ -509,7 +538,7 @@ class SqlMobilityStore(MobilityWrites):
         unit = self._audience_unit
         visibility = (graph_visible(table) if unit is None
                       else self._build_scope((table.c.build_id, True), table))
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             row = (await conn.execute(stmt.where(visibility))).first()
         if row is None or (unit is not None and row.unit is None
                            and not await self._legacy_allowed(row.subject_id)):
@@ -525,7 +554,7 @@ class SqlMobilityStore(MobilityWrites):
             .where(places.state == "live", graph_visible(PRESENCE_PLACES))
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [
             TaggedPlace(
@@ -545,7 +574,7 @@ class SqlMobilityStore(MobilityWrites):
             )
             .order_by(PRESENCE_CORRIDORS.c.id.asc())
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [
             StoredCorridor(
@@ -563,7 +592,7 @@ class SqlMobilityStore(MobilityWrites):
             ROLLUP_FOLD_STATE.c.build_id == self._bound(),
             ROLLUP_FOLD_STATE.c.subject_id == subject_id,
         )
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             r = (await conn.execute(stmt)).first()
         return None if r is None else _state_from_row(r)
 
@@ -592,7 +621,7 @@ class SqlMobilityStore(MobilityWrites):
         # A page for each id: the index is in order within one person, so one read of several ids
         # would sort all that remains of their history.
         rows: list[Any] = []
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             for person in set(person_ids):
                 rows += (await conn.execute(stmt.where(fix.person_id == person))).all()
         rows = sorted(rows, key=lambda r: (r.recorded_at, r.id))[:limit]
@@ -613,7 +642,7 @@ class SqlMobilityStore(MobilityWrites):
         """When one of these circles was last read with success, as recorded by `through_ms`."""
         poll = SOURCE_HEALTH.c
         newest: list[int] = []
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             for circle in circle_ids:
                 at = await conn.scalar(
                     sa.select(poll.at_ms).where(
@@ -635,7 +664,7 @@ class SqlMobilityStore(MobilityWrites):
             PRESENCE_FIXES.c.id, PRESENCE_FIXES.c.ts, PRESENCE_FIXES.c.lat,
             PRESENCE_FIXES.c.lng, PRESENCE_FIXES.c.address, PRESENCE_FIXES.c.is_driving,
         ).where(PRESENCE_FIXES.c.id.in_(list(ids)), graph_visible(PRESENCE_FIXES))
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = {r.id: r for r in (await conn.execute(stmt)).all()}
         return [
             RawFix(
