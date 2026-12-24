@@ -248,6 +248,22 @@ def test_an_issuer_on_a_host_of_its_own_is_the_same_but_for_what_the_file_server
     assert apart == beside
 
 
+@DOCKER_CLI
+def test_a_release_whose_file_server_has_no_way_to_a_separate_issuer_is_refused_before_a_pull(
+    host: Host,
+):
+    # Such a one came before, and a rollback deploys it again.
+    host.answers = INSTALLED
+    del host.tree["x-nora-issuer-host"]
+    host.configure(WITH_ISSUER)
+    assert host.deploy()["services"]["portal"]["environment"]["NORA_ISSUER_ROUTES"]
+    host.configure(WITH_ISSUER.replace(
+        "[identity.managed]", 'issuer_url = "https://auth.example"\n[identity.managed]'))
+    with pytest.raises(ValueError, match="cannot serve the issuer on a host of its own"):
+        host.deploy()
+    assert not host.stage("pull") and not host.stage("recreate")
+
+
 @pytest.mark.parametrize("public", [
     'issuer_url = "http://auth.example"', 'issuer_url = "https://auth.example/issuer"',
     'issuer_url = "https://portal.example:8443"', 'issuer_url = "https://a.example,b.example"'])

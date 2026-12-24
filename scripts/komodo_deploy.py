@@ -46,6 +46,7 @@ PORTAL_LABEL = 'io.nora.release.portal=true'
 PORTAL_SERVICES = ('public-door', 'portal', 'portal-relay')
 PORTAL_ISSUER_EXTENSION = 'x-nora-portal-issuer'  # added while both are installed
 PORTAL_ISSUER = 'portal-issuer'
+ISSUER_HOST_EXTENSION = 'x-nora-issuer-host'  # the release's file server can keep it apart
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -351,6 +352,9 @@ def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[s
     options = overlay_file(overlay, 'portal', directory)
     if issuer is None:
         return images, options
+    if issuer.host and not release.get(ISSUER_HOST_EXTENSION):
+        raise ValueError('this release cannot serve the issuer on a host of its own, as '
+                         '[api.public] issuer_url asks; deploy one that can')
     way = release[PORTAL_ISSUER_EXTENSION]
     way['services']['portal']['environment'] = issuer.routes()
     relay = way['services'][PORTAL_ISSUER]['image']
