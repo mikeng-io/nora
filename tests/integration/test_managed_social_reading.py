@@ -93,7 +93,7 @@ class Managed:
         return {"collector": self.deps.social_poller._store,
                 "social_read": self.deps.engagement._tool_registry._social_items}
 
-    async def read(self, store: Any, *people: str) -> set[str]:
+    async def captions(self, store: Any, *people: str) -> set[str]:
         items = await store.items_of(
             persons=people, start=SEEN - timedelta(days=1), end=SEEN + timedelta(days=1), limit=10)
         return {item.caption for item in items}
@@ -140,7 +140,7 @@ async def test_the_collector_sees_the_people_the_identity_service_holds(managed:
     # Their pictures are looked at on their unit's budget; a person of no unit is never looked at.
     assert await managed.deps.social_perception._units_of(READER) == ("generated-unit",)
     for name, store in managed.stores().items():
-        assert await managed.read(store, READER) == {f"by {READER}"}, name
+        assert await managed.captions(store, READER) == {f"by {READER}"}, name
 
 
 async def test_somebody_who_turned_reading_off_is_neither_collected_nor_read(
@@ -149,7 +149,7 @@ async def test_somebody_who_turned_reading_off_is_neither_collected_nor_read(
     managed.choices.social[READER] = False
     assert await managed.collected() == (_member(OTHER),)
     for name, store in managed.stores().items():
-        assert await managed.read(store, READER, OTHER) == {f"by {OTHER}"}, name
+        assert await managed.captions(store, READER, OTHER) == {f"by {OTHER}"}, name
         waiting = await store.unperceived(since=SEEN, limit=10)
         assert [item.person for item in waiting] == [OTHER], name
 
@@ -161,7 +161,7 @@ async def test_an_identity_service_that_cannot_answer_reads_nobody_and_says_so(
     assert await managed.collected() is None  # unreadable, never «nobody»
     for store in managed.stores().values():
         with pytest.raises(RuntimeError, match="no poster's choice could be read"):
-            await managed.read(store, READER)
+            await managed.captions(store, READER)
 
 
 async def test_a_reading_of_somebody_who_is_off_wakes_nobody(managed: Managed) -> None:
