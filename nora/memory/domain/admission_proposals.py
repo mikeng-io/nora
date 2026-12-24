@@ -134,6 +134,12 @@ class RowFacts:
     event: Event | None = None
 
 
+def restricting_inputs(inputs: tuple[RowFacts, ...]) -> tuple[RowFacts, ...]:
+    """The inputs a row takes its exposure from. A pointer entity names what the row is about; it
+    is no evidence, so it restricts nothing, unless the row has nothing else."""
+    return tuple(row for row in inputs if row.pointer_kind is None) or inputs
+
+
 @dataclass(frozen=True, slots=True)
 class Scope:
     unit: str
