@@ -32,7 +32,11 @@ from nora.testing.managed import (
 )
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
-from nora.testing.sign_in_codes import FakeSignInCodes
+from nora.testing.sign_in_codes import (
+    CODE_PLATFORMS,
+    FakeSignInCodes,
+    every_platform_well,
+)
 from nora.testing.statement_record import FakeStatementRecord
 
 ORIGIN = "https://portal.example"
@@ -100,7 +104,8 @@ async def world(aiohttp_client: Any) -> _World:
                                      fresh_proof_seconds=300),
         metrics=Metrics(), bindings=made.bindings, sessions=made.sessions,
         sign_in=CodeSignIn(codes=made.codes, opener=FakeSessionOpener(made.sessions),
-                           account_sessions=AccountSessions(made.bindings, made.registry)),
+                           account_sessions=AccountSessions(made.bindings, made.registry),
+                           platforms=CODE_PLATFORMS, well=every_platform_well),
         proofs=OwnProofs(
             bindings=made.bindings, proofs=nobody_asks, statements=made.statements,
             sessions=made.sessions,

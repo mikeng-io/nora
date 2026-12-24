@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   localStorage.clear();
+  localStorage.setItem("nora/country", "HK");
   sessionStorage.clear();
   document.body.append((box = document.createElement("div")));
 });
@@ -23,7 +24,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 8_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 8_000 });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name)!;
 const press = (name: string) => act(async () => button(name).click());
 const field = (id: string) => box.querySelector<HTMLInputElement>(`#${id}`)!;
@@ -31,6 +32,8 @@ const write = (id: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(id), value);
   field(id).dispatchEvent(new Event("input", { bubbles: true }));
 });
+/** A number kept for examples, once the field for it has come. */
+const account = async (number = "+12025550123") => { await sees(() => expect(field("acct")).not.toBeNull()); await write("acct", number); };
 const send = () => act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 const at = () => location.pathname + location.search;
 
@@ -45,7 +48,7 @@ async function open(to: string, signedIn = false) {
 async function signIn() {
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
-  await write("acct", "+85200000000");
+  await account();
   await send();
   await sees(() => expect(field("code")).not.toBeNull());
   await write("code", "246 810");
@@ -58,7 +61,7 @@ test("the form says how long one stays signed in, at the choice and again where 
   await sees(() => expect(box.textContent).toContain(stays));
   await press("Nora sends me a code");
   expect(box.textContent).not.toContain(stays);
-  await write("acct", "+85200000000");
+  await account();
   await send();
   await sees(() => expect(field("code").closest("form")!.textContent).toContain(stays));
 });
@@ -145,6 +148,7 @@ test("the privacy text leads back to where it was opened, and to the first page 
   await sees(() => expect(box.querySelector("a[href='/privacy']")).not.toBeNull());
   await act(async () => box.querySelector<HTMLElement>("a[href='/privacy']")!.click());
   await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Privacy"));
+  expect(box.textContent).toContain("Last changed on 25 December 2026.");
   await act(async () => box.querySelector<HTMLElement>("a.back")!.click());
   await sees(() => expect(at()).toBe("/sign-in?next=%2Fyou"));
   await act(async () => root!.unmount());
@@ -159,27 +163,28 @@ test("a right number is taken however it is written, and Nora is sent one form o
   const { api } = await open("/sign-in"), post = vi.spyOn(api, "POST");
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
-  const written = ["+852 0000 0000", "(+852) 0000-0000", "（＋８５２）0000 0000", "\u202a+852 0000 0000\u202c", "00852 0000 0000", "(00852) 0000.0000"];
+  const written = ["+1 202 555 0123", "(+1) 202-555-0123", "（＋１）202 555 0123", "001 202 555 0123", "(202) 555-0123"];
   for (const number of written) {
-    await write("acct", number);
+    await account(number);
     await send();
     await sees(() => expect(field("code")).not.toBeNull());
     await press("Use another number or try again");
   }
-  expect(post.mock.calls.map(([, init]) => (init as { body: { account: string } }).body.account)).toEqual(written.map(() => "+85200000000"));
+  expect(post.mock.calls.filter(([to]) => to === "/v1/sign-in/code").map(([, init]) => (init as { body: { account: string } }).body.account)).toEqual(written.map(() => "+12025550123"));
 });
 
-test("a number without its country is refused before anything is sent, and each step takes the focus", async () => {
+test("a number that its country cannot have is refused before anything is sent, and each step takes the focus", async () => {
   const { api } = await open("/sign-in"), post = vi.spyOn(api, "POST");
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
-  await write("acct", "1000 0000");
+  await account("0000 0000");
   await send();
-  expect([box.querySelector("[role=alert]")?.textContent, post.mock.calls.length, document.activeElement?.id]).toEqual(["Begin with + and the country code.", 0, "acct"]);
-  await write("acct", "＋852 0000 0000 ");
+  expect([box.querySelector("[role=alert]")?.textContent, post.mock.calls.filter(([to]) => to === "/v1/sign-in/code").length, document.activeElement?.id]).toEqual(["This can't be a number of the country or region chosen: Hong Kong (+852). Check both.", 0, "acct"]);
+  await account("＋1 202 555 0123 ");
+  expect(box.querySelector("[role=alert]")).toBeNull();
   await send();
   await sees(() => expect(document.activeElement?.id).toBe("code"));
-  expect(post.mock.calls[0]![1]).toMatchObject({ body: { account: "+85200000000" } });
+  expect(post.mock.calls.find(([to]) => to === "/v1/sign-in/code")![1]).toMatchObject({ body: { account: "+12025550123" } });
   expect(document.getElementById(document.activeElement!.getAttribute("aria-describedby")!)?.textContent).toContain("a code is on its way on Signal");
 
   await write("code", "１１ 11-11");
@@ -195,7 +200,7 @@ test("only a refusal is a word about the code: any other failure says that it co
   const { api } = await open("/sign-in");
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
-  await write("acct", "+85200000000");
+  await account();
   await send();
   await sees(() => expect(field("code")).not.toBeNull());
   await write("code", "111111");
@@ -217,10 +222,10 @@ test("a page that the phone threw away still waits for its code, for as long as 
   await again();
   await sees(() => expect(button("Nora sends me a code")).toBeDefined());
   await press("Nora sends me a code");
-  await write("acct", "+85200000000");
+  await account();
   await send();
   await sees(() => expect(field("code")).not.toBeNull());
-  expect(JSON.stringify({ ...sessionStorage })).not.toContain("85200000000");
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain("2025550123");
   await again();
   await sees(() => expect(field("code")).not.toBeNull());
   const late = Date.now() + 11 * 60_000;

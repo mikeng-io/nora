@@ -35,7 +35,7 @@ class SignInCodeRequest(BaseModel):
 
 
 class SignInCodeResponse(BaseModel):
-    """Response body for `POST /v1/sign-in/code` (always 202)."""
+    """Response body for `POST /v1/sign-in/code` (202, whoever holds the account)."""
 
     challenge_id: str
 
@@ -66,7 +66,9 @@ def sign_in_steps(sign_in: CodeSignIn) -> tuple[SignInStep[Any, Any], ...]:
     """Declare the two closed sign-in steps for a managed public door."""
 
     async def _request_code(req: SignInCodeRequest) -> SignInStepResult:
-        challenge_id = sign_in.request_code(platform=req.platform, account=req.account)
+        challenge_id = await sign_in.request_code(platform=req.platform, account=req.account)
+        if challenge_id is None:
+            return SignInStepResult(status=503)
         return SignInStepResult(
             status=202,
             payload=SignInCodeResponse(challenge_id=challenge_id),

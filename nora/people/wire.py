@@ -375,7 +375,6 @@ def own_proofs(
     from nora.infra.sql.changes import publish_alone
     from nora.people.app.fresh_proof import FreshProof
     from nora.people.app.proofs import OwnProofs
-    from nora.persons import DIRECT_PLATFORMS
 
     if services.proofs is None:
         raise ValueError("a person's proofs need the service that holds them")
@@ -387,9 +386,6 @@ def own_proofs(
         proofs=services.proofs, sessions=sessions,
         fresh_proof=fresh_proof, portal_origin=cfg.api.public.portal_origin,
         tell=None if engine is None else functools.partial(publish_alone, engine),
-        code_platforms=tuple(
-            name for name, platform in cfg.platforms
-            if platform.enabled and name in DIRECT_PLATFORMS) if codes else (),
         providers=tuple(cfg.identity.managed.sign_in_providers),
     )
 

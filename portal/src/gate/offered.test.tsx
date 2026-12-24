@@ -1,9 +1,12 @@
 // What the portal offers: over the sample all that is drawn, and with Nora herself only what has something behind it.
+import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-let box: HTMLElement, root: Root | undefined;
+let box: HTMLElement, root: Root | undefined, cache: QueryClient | undefined;
+/** What answers before the sample does. */
+let door: { answer: (request: Request) => Promise<Response | undefined> } | undefined;
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -15,6 +18,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.replaceChildren();
+  door = undefined;
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -24,13 +29,13 @@ async function open(to: string, real: boolean, search = {}, ways: object | null 
   if (real) {
     vi.stubEnv("VITE_NORA_DATA", "api");
     vi.stubGlobal("EventSource", class { close() {} });
-    vi.stubGlobal("fetch", async (request: Request) => ways !== undefined && request.url.endsWith("/ways") ? new Response(JSON.stringify(ways ?? { error: "unavailable" }), { status: ways ? 200 : 503, headers: { "Content-Type": "application/json" } }) : (await import("../api/sample/fetch")).sampleFetch(request));
+    vi.stubGlobal("fetch", async (request: Request) => (await door?.answer(request)) ?? (ways !== undefined && request.url.endsWith("/ways") ? new Response(JSON.stringify(ways ?? { error: "unavailable" }), { status: ways ? 200 : 503, headers: { "Content-Type": "application/json" } }) : (await import("../api/sample/fetch")).sampleFetch(request)));
   }
   const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router")]);
-  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={(cache = newCache())}><RouterProvider router={router} /></QueryClientProvider>));
   await act(async () => void (await router.navigate({ to: to as never, search: search as never })));
 }
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
 const buttons = () => [...box.querySelectorAll("button")].map((b) => b.textContent);
 
 const WAYS = ["Use a passkey", "Continue with Discord"];
@@ -41,7 +46,7 @@ test("the sample's sign-in asks which way", async () => {
   expect(box.querySelector("#acct")).toBeNull();
 });
 
-const BY_CODE = { code_platforms: ["signal"], passkey: false, providers: ["elsewhere"] };
+const BY_CODE = { code_platforms: ["signal"], codes_unavailable: false, passkey: false, providers: ["elsewhere"] };
 /** A browser that can be asked for a passkey, and what comes of it. */
 function browser(get: () => Promise<unknown>) {
   vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: (o: object) => o });
@@ -108,6 +113,78 @@ test("where the ways cannot be read, or there is none, it says so and offers no 
   await open("/sign-in", true, {}, null);
   await vi.waitFor(() => act(async () => expect(box.textContent).toContain("The ways to sign in can't be read right now.")), { timeout: 8_000 });
   expect([box.querySelector("form"), buttons()]).toEqual([null, ["Try again"]]);
+});
+
+const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+/** The sign-in page of a Nora whose answers about the ways, and to a request for a code, can change while it is open. */
+async function atDoor(ways: object) {
+  localStorage.setItem("nora/country", "US");
+  const now = {
+    ways, sends: true, asked: [] as object[],
+    async answer(request: Request): Promise<Response | undefined> {
+      if (request.url.endsWith("/sign-in/ways")) return json(now.ways);
+      if (!request.url.endsWith("/sign-in/code")) return undefined;
+      now.asked.push((await request.clone().json()) as object);
+      return now.sends ? json({ challenge_id: "c-1" }, 202) : json({ error: "unavailable" }, 503);
+    },
+  };
+  door = now;
+  await open("/sign-in", true);
+  return now;
+}
+const ask = async () => {
+  await sees(() => expect(box.querySelector("#acct")).not.toBeNull());
+  await act(async () => {
+    const field = box.querySelector<HTMLInputElement>("#acct")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "2025550123");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+};
+const NONE = { ...BY_CODE, code_platforms: [], codes_unavailable: true };
+
+test("an app that stops working while the page is open is told, and the number is still there for the one that works", async () => {
+  const door = await atDoor({ ...BY_CODE, code_platforms: ["signal", "whatsapp"] });
+  door.ways = { ...BY_CODE, code_platforms: ["whatsapp"] };
+  door.sends = false;
+  await ask();
+  await sees(() => expect([box.querySelector("[role=alert]")?.textContent, box.querySelector("label[for=acct]")?.textContent]).toEqual(["Nora can't send a code on Signal right now. Try again in a moment.", "Your WhatsApp number"]));
+  expect(box.querySelector<HTMLInputElement>("#acct")!.value).toBe("(202) 555-0123");
+  door.sends = true;
+  await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await sees(() => expect(box.querySelector("#code")).not.toBeNull());
+  expect(door.asked).toEqual(["signal", "whatsapp"].map((platform) => ({ platform, account: "+12025550123" })));
+  // The same for everybody, for nobody is told whether Nora knows the number.
+  expect(box.textContent).toContain("It also has to be an account that Nora knows.");
+});
+
+test("while no app can send a code and there is no other way, the page says so, and goes on by itself once one can", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"], shouldAdvanceTime: true });
+  try {
+    const door = await atDoor(NONE);
+    await sees(() => expect(box.textContent).toContain("Nora can't send codes right now"));
+    expect([box.querySelector("form"), box.textContent!.includes("There is no way to sign in here yet.")]).toEqual([null, false]);
+    door.ways = BY_CODE;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(21_000)));
+    await sees(() => expect(box.querySelector("#acct")).not.toBeNull());
+    expect(box.textContent).not.toContain("Nora can't send codes right now");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a code that was sent is still asked for after the app that brought it has stopped", async () => {
+  const door = await atDoor(BY_CODE);
+  await ask();
+  await sees(() => expect(box.querySelector("#code")).not.toBeNull());
+  door.ways = NONE;
+  const [{ q }, client] = [await import("../api/queries"), cache];
+  await act(async () => void (await client!.refetchQueries({ queryKey: q.ways.queryKey })));
+  // The page is told of an answer a moment after it came.
+  await act(async () => void (await new Promise((told) => setTimeout(told, 50))));
+  expect([client!.getQueryData(q.ways.queryKey), !!box.querySelector("#code")]).toEqual([NONE, true]);
+  await press("Use another number or try again");
+  expect([box.textContent!.includes("Nora can't send codes right now"), box.querySelector("form")]).toEqual([true, null]);
 });
 
 test("notices to a device are offered only over the sample, and what one proves oneself with in both", async () => {

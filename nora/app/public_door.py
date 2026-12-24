@@ -306,7 +306,7 @@ def _beside(
 
 def _sign_in(
     cfg: Config, engine: AsyncEngine, shared: SharedParts, opener: KratosSessionOpener,
-    database_url: str, owned: list[Close],
+    health: RecordedHealth, database_url: str, owned: list[Close],
 ) -> CodeSignIn | None:
     """The sign-in steps while `[otp]` is on; the Nora that holds the platform makes the code."""
     if not cfg.otp.enabled:
@@ -327,6 +327,8 @@ def _sign_in(
     # Requests past a full queue are dropped: one connection loses real ones in a flood.
     beside = _beside(cfg, database_url, "nora_public_door_codes", 4, owned)
     return CodeSignIn(codes=_codes(engine, managed.bindings), opener=opener,
+                      platforms=[name for name, on in cfg.platforms if on.enabled],
+                      well=health.platforms_well,
                       requests=_codes(beside, SqlBindingStore(beside)),
                       account_sessions=AccountSessions(managed.bindings, managed.registry))
 
@@ -383,7 +385,8 @@ def _parts(
     sessions = KratosSessionAuthority(public=kratos_public, admin=kratos_admin,
                                       sessions_ended=forget_devices(engine))
     opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
-    sign_in = _sign_in(cfg, engine, shared, opener, database_url, owned)
+    recorded_health = RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine))
+    sign_in = _sign_in(cfg, engine, shared, opener, recorded_health, database_url, owned)
     registration = SqlItemRegistration(
         RegistrationScope(policy, None, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, None),
@@ -448,9 +451,8 @@ def _parts(
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
         social=wires["people"].own_choices(shared.managed),
         proofs=wires["people"].own_proofs(
-            shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None,
-            engine=engine),
-        recorded_health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)),
+            shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None, engine=engine),
+        recorded_health=recorded_health,
         herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
