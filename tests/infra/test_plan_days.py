@@ -86,10 +86,14 @@ async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(wor
                 valid_from=_start(NEXT) + timedelta(hours=10), valid_to=_end(NEXT))
     await _plan(world, "claim:past", "Lunch", valid_from=_start(TODAY - timedelta(days=1)),
                 valid_to=_end(TODAY - timedelta(days=1)))
+    # Without an end it is past once its day is, unless it was spoken of since.
+    await _plan(world, "claim:begun", "Quiz", valid_from=_start(TODAY - timedelta(days=1)),
+                asserted_at=datetime.now(UTC) - timedelta(days=3))
+    await _plan(world, "claim:goes-on", "Repair", valid_from=_start(TODAY - timedelta(days=1)))
     await _plan(world, "claim:someday", "Hike")
     await _plan(world, "claim:move", "The move", sort="ongoing", valid_from=_start(DAY))
     told = {thread.title: thread.event for thread in await _threads(world)}
-    assert set(told) == {"Dinner", "Release 8.0.3", "Hike", "The move"}
+    assert set(told) == {"Dinner", "Release 8.0.3", "Repair", "Hike", "The move"}
     assert (told["Dinner"].date, told["Dinner"].part_of_day, told["Dinner"].since,
             told["Dinner"].until) == (DAY, "evening", None, None)
     assert told["Release 8.0.3"].since == _start(NEXT) + timedelta(hours=10)
