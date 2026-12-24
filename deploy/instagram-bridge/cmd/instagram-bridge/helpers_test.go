@@ -42,6 +42,8 @@ type testBridge struct {
 	gw  *gateway.Bridge
 	hub *stream.Hub
 	h   http.Handler
+	// social is what only the write bearer reaches.
+	social http.Handler
 }
 
 func (b *testBridge) routes() http.Handler { return b.h }
@@ -104,8 +106,8 @@ func newTestBridgeWithComments(t *testing.T, f *fakeIG, commentPolicy app.Commen
 		opt(&o)
 	}
 	hub := stream.NewHub()
-	gw, h, _ := wire(o, hub, time.Now(), commentPolicy, nil)
-	return &testBridge{gw: gw, hub: hub, h: h}
+	gw, srv, _ := wire(o, hub, time.Now(), commentPolicy, nil)
+	return &testBridge{gw: gw, hub: hub, h: srv.Routes(), social: srv.WriteRoutes()}
 }
 
 // request sends one request. A nil body sends none; a string is sent raw

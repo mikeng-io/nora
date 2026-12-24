@@ -1498,6 +1498,57 @@ x-nora-portal:
     portal-front:
       labels: *portal-label
 
+# The social write bridge (docs/operations/runbook.md). The release wrapper adds it only with
+# `[social.actions] enabled`, from Nora's own image; instagram-bridge then learns the write bearer.
+x-nora-social-write:
+  services:
+    social-write:
+      image: nora:latest
+      container_name: nora-social-write
+      labels:
+        io.nora.release.social-write: "true"
+      restart: unless-stopped
+      networks: [nora]
+      entrypoint: ["/app/.venv/bin/python", "-m", "nora.infra.social.write_bridge_server"]
+      command: []
+      environment:
+        NORA_SOCIAL_WRITE_TOKEN: ${NORA_SOCIAL_WRITE_TOKEN:-}
+        NORA_SOCIAL_ACTION_SECRET: ${NORA_SOCIAL_ACTION_SECRET:-}
+        NORA_SOCIAL_RECOVERY_TOKEN: ${NORA_SOCIAL_RECOVERY_TOKEN:-}
+        NORA_INSTAGRAM_WRITE_TOKEN: ${NORA_INSTAGRAM_WRITE_TOKEN:-}
+        NORA_INSTAGRAM_BRIDGE_URL: http://instagram-bridge:18082
+        NORA_SOCIAL_WRITE_STATE_DIR: /app/data
+        NORA_SOCIAL_WRITE_BRIDGE_HOST: 0.0.0.0
+        TZ: Asia/Hong_Kong
+      # Halts, spent tokens and today's count. The image owns /app/data, so a new volume is writable.
+      volumes: ["social-write-state:/app/data"]
+      read_only: true
+      tmpfs: ["/tmp:size=16m"]
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 128
+      mem_limit: 512m
+      # A like in flight may need 29 s; killed before it ends, it halts every later one.
+      stop_grace_period: 40s
+      healthcheck:
+        # Whether it serves. A halt answers too: it waits for a person, and a restart lifts none.
+        test: ["CMD", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:19827/v1/health"]
+        interval: 30s
+        timeout: 5s
+        start_period: 30s
+        start_interval: 2s
+        retries: 3
+      logging:
+        driver: json-file
+        options: {max-size: "10m", max-file: "3"}
+
+    instagram-bridge:
+      environment:
+        NORA_INSTAGRAM_WRITE_TOKEN: ${NORA_INSTAGRAM_WRITE_TOKEN:-}
+
+  volumes:
+    social-write-state: {}
+
 # The release wrapper materialises this extension only with deploy_ory enabled.
 # Compose interpolates extensions too. Escape literal dollars for both readers.
 x-nora-ory:

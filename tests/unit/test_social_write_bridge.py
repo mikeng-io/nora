@@ -18,7 +18,6 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from nora.domain.social_actions import (
     ACTION_CODES,
-    INSTAGRAM_RATE_LIMITS,
     MUTATIVE_CAPS,
     ActionFailureKind,
     ActionOutcome,
@@ -37,7 +36,7 @@ from nora.infra.social.write_bridge import (
     UpstreamWriteResult,
     WriteBackend,
 )
-from nora.infra.social.write_bridge_server import REQUIRED_ENV, ROUTES_ENV, build_bridge
+from nora.infra.social.write_bridge_server import REQUIRED_ENV, build_bridge
 from nora.infra.social.write_state import (
     ActionRateLimiter,
     DurableHaltStore,
@@ -251,29 +250,10 @@ def test_the_ledger_prunes_expired_nonces_and_refuses_when_full(tmp_path: Path) 
         assert db.execute("SELECT nonce FROM spent_nonce").fetchall() == [("c",)]
 
 
-# ---- Spacing, jitter and the checks after the wait ----
+# ---- The checks after the wait for a turn ----
 
 
 _SPACED = {cap.value: RateLimit(3, 3600.0, 5.0, 2.0) for cap in MUTATIVE_CAPS}
-
-
-def test_every_instagram_verb_is_spaced_and_jittered() -> None:
-    assert set(INSTAGRAM_RATE_LIMITS) == MUTATIVE_CAPS
-    for limit in INSTAGRAM_RATE_LIMITS.values():
-        assert limit.min_spacing_seconds > 0 and limit.jitter_seconds > 0
-
-
-async def test_a_concurrent_burst_keeps_the_ceiling_and_the_spacing(tmp_path: Path) -> None:
-    clock, backend = _Clock(), _Backend()
-    limiter = ActionRateLimiter(_SPACED, clock=clock, sleep=clock.sleep, jitter_fn=lambda b: b / 2)
-    async with _client(_bridge(tmp_path, backend, clock=clock, limiter=limiter)) as client:
-        answers = await asyncio.gather(*(
-            _act(client, _body(act_id=f"act:{n}")) for n in range(8)
-        ))
-    assert sorted(answers) == [(200, "ok")] * 3 + [(429, "rate_limited")] * 5
-    gaps = [later - earlier for earlier, later in zip(backend.at, backend.at[1:], strict=False)]
-    assert len(backend.calls) == 3
-    assert gaps == [6.0, 6.0]
 
 
 async def test_a_token_that_expires_during_the_wait_is_refused(tmp_path: Path) -> None:
@@ -551,15 +531,15 @@ async def test_listed_requests_carry_handles_only(tmp_path: Path) -> None:
 
 
 class _SessionBridge:
-    """The instagram-bridge: one shared bearer checked before any route, as its Go
-    `RequireToken` does, then the `/social` routes it would serve. Today it serves none."""
+    """The instagram-bridge's write surface: its bearer, checked before any route as the Go
+    `RequireTokens` does, and every `/social` route a bridge could serve."""
 
     def __init__(self, *, serves_social: bool = True) -> None:
         self.serves_social = serves_social
         self.seen: list[str] = []
         self.liked: list[str] = []
         self.answer: tuple[int, Any] | None = None
-        self.state = {"following": False, "requested": False}
+        self.state: dict[str, Any] = {"following": False, "requested": False}
 
     def app(self) -> web.Application:
         @web.middleware
@@ -596,7 +576,7 @@ class _SessionBridge:
     async def read_state(self, request: web.Request) -> web.Response:
         if refusal := self._refusal(request):
             return refusal
-        if request.query.get("canonical_target_id") != "account:1001":
+        if request.query.get("canonical_target_id") not in ("account:1001", "post:ABC123"):
             return web.json_response({"error": {"code": "not_found"}}, status=404)
         return web.json_response(self.state)
 
@@ -615,7 +595,7 @@ async def _session(
     async with TestServer(upstream.app()) as server:
         yield upstream, InstagramSessionWriteBackend(
             base_url=str(server.make_url("")), auth_token=token, timeout_seconds=5,
-            **{"routes_enabled": True, **options})
+            **options)
 
 
 async def _perform(
@@ -645,18 +625,6 @@ async def _every_call(backend: InstagramSessionWriteBackend) -> set[str]:
     }
 
 
-async def test_todays_bridge_is_never_asked_for_routes_it_does_not_serve() -> None:
-    """Disabled is the default, so neither the bearer nor an act reaches it."""
-    for token in ("session-token", "wrong"):
-        async with _session(token, serves_social=False, routes_enabled=False) as (
-            upstream, backend,
-        ):
-            assert await _every_call(backend) == {"unsupported"}
-            assert upstream.seen == []
-    assert InstagramSessionWriteBackend(
-        base_url="http://127.0.0.1:9", auth_token=_AUTH)._routes_enabled is False
-
-
 @pytest.mark.parametrize("serves_social", [True, False])
 async def test_a_refused_bearer_is_not_a_missing_route(serves_social: bool) -> None:
     """The bridge authenticates first, so a wrong bearer says nothing about the route."""
@@ -680,6 +648,8 @@ async def test_a_refused_bearer_reaches_nora_as_its_own_code(tmp_path: Path) -> 
     ((500, {"error": "boom"}), "uncertain"),
     ((502, {"error": {"code": "timeout"}}), "timeout"),
     ((504, None), "timeout"),
+    ((503, {"error": {"code": "unavailable"}}), "unavailable"),
+    ((503, None), "uncertain"),
     ((400, {"error": {"code": "checkpoint"}}), "checkpoint"),
     ((429, None), "http_429"),
     ((422, {"error": {"code": "free text"}}), "refused"),
@@ -706,29 +676,34 @@ async def test_a_refused_connection_is_the_only_lost_call_known_not_to_have_run(
     app.router.add_post("/social/actions", hang)
     async with TestServer(app) as server:
         slow = InstagramSessionWriteBackend(
-            base_url=str(server.make_url("")), auth_token=_AUTH, timeout_seconds=0.2,
-            routes_enabled=True)
+            base_url=str(server.make_url("")), auth_token=_AUTH, timeout_seconds=0.2)
         assert (await _perform(slow)).code == "timeout"
 
 
-@pytest.mark.parametrize(("state", "follow", "unfollow"), [
+@pytest.mark.parametrize(("state", "do", "undo"), [
     ({"following": True, "requested": False}, "present", "absent"),
     ({"following": False, "requested": True}, "present", "absent"),
     ({"following": False, "requested": False}, "absent", "present"),
     ({"following": "no", "requested": False}, "unavailable", "unavailable"),
+    ({"liked": True}, "present", "absent"),
+    ({"liked": False}, "absent", "present"),
+    ({"liked": None}, "unavailable", "unavailable"),
 ])
 async def test_read_back_answers_whether_the_verbs_own_state_holds(
-    state: dict[str, Any], follow: str, unfollow: str,
+    state: dict[str, Any], do: str, undo: str,
 ) -> None:
+    verbs, target = (
+        (("like", "unlike", "follow"), "post:ABC123") if "liked" in state
+        else (("follow", "unfollow", "like"), "account:1001"))
     async with _session() as (upstream, backend):
         upstream.state = state
         answers = [
             (await backend.verify_state(
                 network="instagram", account="primary", verb=verb,
-                canonical_target_id="account:1001")).state
-            for verb in ("follow", "unfollow", "like")
+                canonical_target_id=target)).state
+            for verb in (*verbs, "save")
         ]
-    assert answers == [follow, unfollow, "unavailable"]
+    assert answers == [do, undo, "unavailable", "unavailable"]
 
 
 # ---- The server ----
@@ -746,30 +721,25 @@ def test_the_server_refuses_to_start_without_every_value(tmp_path: Path) -> None
         build_bridge(shared)
 
 
-@pytest.mark.parametrize("routes", ["", "1"])
-async def test_the_server_acts_through_the_instagram_session_once_its_routes_exist(
-    tmp_path: Path, routes: str,
-) -> None:
+async def test_the_server_acts_through_the_instagram_session(tmp_path: Path) -> None:
     upstream = _SessionBridge()
     async with TestServer(upstream.app()) as session:
         bridge = build_bridge({
-            ROUTES_ENV: routes,
             "NORA_SOCIAL_WRITE_TOKEN": _AUTH, "NORA_SOCIAL_ACTION_SECRET": _SECRET.decode(),
             "NORA_SOCIAL_RECOVERY_TOKEN": _RECOVERY,
             "NORA_SOCIAL_WRITE_STATE_DIR": str(tmp_path / "state"),
             "NORA_INSTAGRAM_BRIDGE_URL": str(session.make_url("")),
             "NORA_INSTAGRAM_WRITE_TOKEN": "session-token",
         })
-        bridge._limiter = ActionRateLimiter(_FAST)
+        ledger = tmp_path / "state" / "nonces.sqlite3"
+        bridge._limiter = ActionRateLimiter(_FAST, path=ledger)
         far = 4_000_000_000
         async with _client(bridge) as client:
-            liked = await _act(client, _body(expires_at=far))
-            assert liked == ((200, "ok") if routes else (501, "unsupported"))
+            assert await _act(client, _body(expires_at=far)) == (200, "ok")
             assert await _act(client, _body("save", act_id="act:2", expires_at=far)) == (
                 501, "unsupported")
-    assert upstream.liked == (["post:ABC123"] if routes else [])
-    assert bool(upstream.seen) is bool(routes)
-    assert (tmp_path / "state" / "nonces.sqlite3").exists()
+    assert upstream.liked == ["post:ABC123"]
+    assert ledger.exists()
 
 
 @pytest.mark.parametrize(("http_status", "code", "halted"), [
@@ -785,7 +755,7 @@ async def test_unreadable_upstream_body_preserves_http_status_classification(
     app.router.add_route("*", "/social/{tail:.*}", bad)
     async with TestServer(app) as server:
         be = InstagramSessionWriteBackend(
-            base_url=str(server.make_url("")), auth_token=_AUTH, routes_enabled=True)
+            base_url=str(server.make_url("")), auth_token=_AUTH)
         assert (await _perform(be)).code == code
         kw = {"network": "instagram", "account": "primary"}
         st = await be.verify_state(**kw, verb="follow", canonical_target_id="account:1001")

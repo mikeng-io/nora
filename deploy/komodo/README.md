@@ -75,6 +75,16 @@ Kratos is given the portal's origin.
 - **A release from before the web app** still applies, for rollback. The wrapper says so and removes the three.
 - Komodo's own service list does not name them, as with the Ory services.
 
+## The social write bridge
+
+A release also describes the [social write bridge](../../docs/operations/runbook.md#the-social-write-bridge)
+in the extension `x-nora-social-write`, which Compose ignores. While the host's `config.toml` has
+`[social.actions] enabled = true`, the wrapper checks its credentials in the candidate image before
+anything changes, runs it from Nora's own image, verifies it with the cohort, and gives
+`instagram-bridge` its write bearer. Switched off, or in a release without it, the wrapper removes
+the container and keeps its volume. A host whose installed wrapper is older runs no write bridge,
+and every like answers `unavailable`.
+
 ## Manual Deploy master
 
 This entry is **default-off**. Before enabling repository Actions variable
