@@ -1,7 +1,7 @@
 """Build a pass's context from its floor and one scoped graph retrieval."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from time import monotonic
@@ -112,6 +112,12 @@ class PassAssembler:
             ), renderer)
             for key, anchor in anchors.items()
         }
+
+    async def still_visible(
+        self, ids: Iterable[str], scope: PassScope, now: datetime,
+    ) -> bool:
+        """Whether the room of `scope` may be shown each of these rows, or nobody may any more."""
+        return await self._anchors.still_visible(tuple(sorted(ids)), scope.unit, scope.room, now)
 
     async def assemble(
         self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],

@@ -136,6 +136,23 @@ class SqlPassAnchors:
             anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical, kind)
         return room, dm_rooms, anchors
 
+    async def still_visible(
+        self, ids: tuple[str, ...], unit: str, room: ReadingRoom, now: datetime,
+    ) -> bool:
+        """Whether `room` may be shown each of these rows, or nobody may any more."""
+        time, reading = GraphReadTime(now), replace(room, expected_unit=unit)
+        async with self._engine.request_snapshot():
+            async with self._engine.open_audience(
+                reading, frozenset(), time, _ANCHOR_BUDGET,
+            ) as read:
+                shown = {row.graph_id for row in await _structure(read, ids)}
+            if not (hidden := tuple(key for key in ids if key not in shown)):
+                return True
+            async with self._engine.open_mechanical(unit, time, _ANCHOR_BUDGET) as read:
+                rows = await _structure(read, hidden)
+        # A row that is not found is not known to be gone.
+        return len(rows) == len(hidden) and all(_gone(row) for row in rows)
+
     async def build(
         self,
         declaration: PassDeclaration,
@@ -260,7 +277,7 @@ class SqlPassAnchors:
         """Whether nobody may read the row any more, whoever is in the room."""
         async with self._engine.open_mechanical(unit, time, _ANCHOR_BUDGET) as read:
             rows = _records(await read.open_rows((graph_id,), projection="structure"))
-        return all(row.revoked or row.deleted_source for row in rows)
+        return all(_gone(row) for row in rows)
 
     async def _gathering_seeds(
         self, queries: _AnchorQueries, triggers: tuple[tuple[str, int], ...],
@@ -599,6 +616,17 @@ class _AnchorQueries:
 
 
 _Row = TypeVar("_Row")
+
+
+def _gone(row: GraphRow) -> bool:
+    return row.revoked or row.deleted_source
+
+
+async def _structure(read: SqlGraphRead, ids: tuple[str, ...]) -> tuple[GraphRow, ...]:
+    size = _ANCHOR_BUDGET.anchors
+    pages = (ids[at:at + size] for at in range(0, len(ids), size))
+    return tuple([row for page in pages
+                  for row in _records(await read.open_rows(page, projection="structure"))])
 
 
 def _opened(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
