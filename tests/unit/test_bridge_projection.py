@@ -451,7 +451,7 @@ async def test_account_key_mismatch_with_enabled_config_denies(
 
     class _Cfg:
         """Stand-in for the merged schema's `platforms.<p>.account_key`."""
-
+        identity = type("I", (), {"backend": "file"})()
         policy_file = cfg_dir / "policy.toml"
         identity_file = cfg_dir / "identity.toml"
         platforms = type("P", (), {
@@ -475,7 +475,7 @@ async def test_account_key_mismatch_with_enabled_config_denies(
     assert proj["enabled"] is False
     assert proj["rooms"] == []
     assert proj["room_receipt_senders"] == {}
-    assert proj["account_key"] == ACCOUNT_KEY     # the leg still names itself
+    assert (proj["account_key"], proj["access_unknown"]) == (ACCOUNT_KEY, "account_mismatch")
     st = pub.status()
     assert st["key_mismatch"] is True
     assert st["stale"] is True and st["ok"] is False
@@ -532,7 +532,7 @@ async def test_first_invalid_state_fails_closed(example_config_path: Path):
     await pub.tick()
 
     proj = _read(pub)
-    assert set(proj) == CONTRACT_KEYS
+    assert set(proj) == CONTRACT_KEYS | {"access_unknown"}
     assert proj["enabled"] is False
     assert proj["rooms"] == []
     assert proj["dm_allowed_senders"] == []
@@ -631,9 +631,9 @@ async def test_write_is_temp_fsync_rename_dirsync(example_config_path: Path, mon
 
     assert [Path(dst) for _, dst in replaces] == [
         pub.target.with_suffix(".room-units.json"), pub.target,
+        pub.target.with_suffix(".last-good.json"),
     ]
-    assert all(Path(tmp).parent == pub.out_dir for tmp, _ in replaces)
-    assert len(fsyncs) >= 4
+    assert all(Path(tmp).parent == pub.out_dir for tmp, _ in replaces) and len(fsyncs) >= 6
     # no temp litter, and the landed file parses to the contract shape
     assert not [p for p in pub.out_dir.iterdir() if p.suffix == ".tmp"]
     assert set(_read(pub)) == CONTRACT_KEYS

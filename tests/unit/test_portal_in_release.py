@@ -60,6 +60,7 @@ class Host:
         monkeypatch.setattr(time, "sleep", lambda _seconds: None)
         self.credentials = {
             **today_env((ROOT / "docker-compose.yml").read_text(), self.runtime), **ORY_SECRETS,
+            "NORA_ACCESS_READER_DB_PASSWORD": "generated-reader",
             MODEL_KEY: "generated-model-key", "GENERATED_FILES_KEY": "generated$files"}
 
     def configure(self, text: str) -> None:

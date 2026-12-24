@@ -151,6 +151,23 @@ export function createPipeline({
     return { emit: changed, reason: '' };
   }
 
+  let outageTold = false;
+
+  /** Room admission. While nobody can say, the drop is counted by reason and logged once. */
+  function admits(conversationId, senderId, conversationType) {
+    const reason = projection.accessUnknown;
+    if (reason) {
+      inc('nora_bridge_access_unknown_drops_total', { reason });
+      if (!outageTold) jlog('capture.access_unknown', { reason });
+      outageTold = true;
+      return false;
+    }
+    outageTold = false;
+    if (projection.admitted(conversationId, senderId, conversationType)) return true;
+    inc('bridge_capture_total', { outcome: 'denied' });
+    return false;
+  }
+
   function halt(err) {
     broken = err;
     jlog('capture.halt', { reason: 'journal_broken' });
@@ -188,9 +205,8 @@ export function createPipeline({
       sent_ms: msg.timestamp || null,
       message_id: msg.message_id,
     } : parsed.route;
-    if (!projection.admitted(route.conversation_id, route.sender_id, route.conversation_type)) {
-      inc('bridge_capture_total', { outcome: 'denied' });
-      jlog('capture.denied', { conv_type: route.conversation_type, kind });
+    if (!admits(route.conversation_id, route.sender_id, route.conversation_type)) {
+      if (!outageTold) jlog('capture.denied', { conv_type: route.conversation_type, kind });
       return;
     }
 
@@ -464,10 +480,7 @@ export function createPipeline({
    */
   function noteAmbiguous({ conversationId, conversationType, senderId, stanzaId, targetId, identity, reason, kind = 'edit' }) {
     if (broken) return;
-    if (!projection.admitted(conversationId, senderId, conversationType)) {
-      inc('bridge_capture_total', { outcome: 'denied' });
-      return;
-    }
+    if (!admits(conversationId, senderId, conversationType)) return;
     try {
       journal.append({ ambiguous: {
         platform, account_key: accountKey, kind,

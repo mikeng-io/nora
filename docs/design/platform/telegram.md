@@ -85,7 +85,7 @@ A room is one audience, so a Telegram chat is one room however it is divided:
 
 Asking for the next update confirms every one before it. The bridge therefore
 asks past an update only when it is journaled, or when admission refused it and
-it left no trace. The [same rule](#where-nothing-runs-between-messages) holds where Telegram
+it left no trace. While access is unknown it asks no further. The [same rule](#where-nothing-runs-between-messages) holds where Telegram
 calls. A crash in between delivers the update again, and its stable
 key recognises the repeat. Telegram keeps unread updates for a day; a longer
 stop is a [gap](liveness.md#gaps-and-visibility).
