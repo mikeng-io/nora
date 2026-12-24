@@ -392,3 +392,21 @@ async def test_a_stay_whose_input_was_taken_back_does_not_stop_the_rest(scenario
     wake = WakeClaim(GROUP, (lost, observation("readable")), await scenario.now(), "wake-stay")
     outcome = await runner(scenario, WakeModel([])).run(wake)
     assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+
+
+async def test_an_old_row_whose_head_may_not_be_shown_is_given_back_alone(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "readable", "Generated message.", at=AT)
+    rows = [f"moved-{index:02d}" for index in range(14)]
+    for index, row in enumerate(rows):
+        last = index == len(rows) - 1
+        await intention(scenario, row, state="open" if last else "superseded",
+                        exposure="operator" if last else "internal", content="Hidden plan.",
+                        replaces=rows[index - 1] if index else None)
+    lost = replace(observation(rows[0]), kind="dependency", source="intention")
+    readable = replace(observation("readable"), dependents=(rows[1],))
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (lost, readable), await scenario.now(), "wake-hidden-head")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+    assert "Hidden plan." not in model.prompt()

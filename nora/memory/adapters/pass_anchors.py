@@ -369,6 +369,7 @@ class _AnchorQueries:
             head
             for key in claimed_order
             if (head := stimulus_heads.get(key, key)) in visible
+            and visible[head].state != "superseded"  # its head may not be shown here
         ))
         claimed_head_set = frozenset(claimed_heads)
         secondary_heads = await self._resolve_heads(secondary, visible)
@@ -377,6 +378,7 @@ class _AnchorQueries:
             for key in secondary
             if (head := secondary_heads.get(key, key)) in visible and head not in claimed_head_set
             and visible[head].kind in ("item", "intention")
+            and visible[head].state != "superseded"
         ))
         ids = (*claimed_heads, *secondary_ids)
         touched, cut = await self._touched_intentions(tuple(visible))
