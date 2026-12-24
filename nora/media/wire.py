@@ -388,10 +388,9 @@ def gallery(
     engine, *, posts, screen, blobs, social_off, names_person, references, finder,
     told, writes=None, rooms=None, faces=None,
 ) -> Any:
-    """The gallery for the public door. Memory gives `posts` (who may see and be named),
-    `names_person` and `told` (writes what a person says). `references` is None while recognition
-    is off, `rooms` None or `room_authority`'s, `faces` None or who is in rooms' pictures. A small
-    `engine` needs `writes` beside it."""
+    """The public door's gallery. Memory gives `posts`, `names_person` and `told`. None says: with
+    `references` recognition is off, with `rooms` nothing of rooms is shown, and with `faces`
+    nobody is named there. A small `engine` needs `writes` beside it."""
     from nora.media.adapters.face_operations import SqlFaceOperations
     from nora.media.adapters.gallery_store import SqlGallery
     from nora.media.adapters.sent_media_store import SqlSentMedia
