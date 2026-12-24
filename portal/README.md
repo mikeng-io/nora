@@ -119,7 +119,8 @@ kept once one has been seen. The worker never keeps an answer from `/v1`. It ope
 after a release. It loads the page anew with it at the next change of page or when somebody comes back, but not while a field holds
 something, a window is open, music plays or something is on its way to Nora, and never at sign-in. What only an open page has, such as a
 link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `asker.js`
-asks who is signed in while the rest of the app still loads (`src/api/early.ts` hands the answer on), and
+asks who is signed in while the rest of the app still loads, and for whoever was last here it opens the change notices and asks what the opened
+page shows. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
 where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
