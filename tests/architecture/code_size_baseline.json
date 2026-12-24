@@ -90,7 +90,7 @@
  },
  "nora/__main__.py": {
   "functions": {
-   "App.run": 144
+   "App.run": 145
   }
  },
  "nora/agent/guards.py": {
@@ -120,7 +120,7 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 1011,
+  "file_lines": 1055,
   "functions": {
    "WorkRunner._run_ingest": 155
   }
@@ -133,7 +133,7 @@
  "nora/app/composition.py": {
   "file_lines": 1060,
   "functions": {
-   "_compose_dependencies": 736
+   "_compose_dependencies": 743
   }
  },
  "nora/app/computer_queue.py": {
@@ -155,7 +155,7 @@
   "file_lines": 1009
  },
  "nora/config.py": {
-  "file_lines": 2191
+  "file_lines": 2216
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -170,7 +170,7 @@
   "comment_blocks": 1
  },
  "nora/domain/observations.py": {
-  "file_lines": 2202,
+  "file_lines": 2216,
   "functions": {
    "fold_target_reactions": 186,
    "head_detail": 196
@@ -187,7 +187,7 @@
   }
  },
  "nora/domain/rollup.py": {
-  "file_lines": 1034
+  "file_lines": 1056
  },
  "nora/engagement/computer_context.py": {
   "functions": {
@@ -196,7 +196,7 @@
  },
  "nora/engagement/pipeline.py": {
   "functions": {
-   "EngagementPipeline._run_turn": 349
+   "EngagementPipeline._run_turn": 359
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
@@ -237,7 +237,7 @@
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4495
+  "file_lines": 4536
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -272,7 +272,7 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2122
+  "file_lines": 2151
  },
  "nora/web/api.py": {
   "functions": {
@@ -581,8 +581,8 @@
   "internal_docstrings": 1
  },
  "tests/fixtures/mobility_scenarios.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 2,
+  "internal_docstrings": 3
  },
  "tests/infra/computer/test_computerd.py": {
   "internal_docstrings": 1
@@ -749,7 +749,7 @@
   "comment_blocks": 2
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1477,
+  "file_lines": 1485,
   "internal_docstrings": 2
  },
  "tests/integration/test_snapshot_holds_what_was_held.py": {
@@ -817,7 +817,7 @@
  },
  "tests/test_config.py": {
   "comment_blocks": 6,
-  "file_lines": 1666,
+  "file_lines": 1670,
   "internal_docstrings": 5
  },
  "tests/test_discord_adapter.py": {
@@ -1024,7 +1024,7 @@
   "comment_blocks": 3
  },
  "tests/unit/test_analytics_rollup_synthetic.py": {
-  "comment_blocks": 1
+  "comment_blocks": 2
  },
  "tests/unit/test_bridge_capture_review.py": {
   "file_lines": 970,
