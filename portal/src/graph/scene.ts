@@ -226,7 +226,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     }
     if (graph && wound > 0) {
       unwinding += dt;
-      wound = held_ ? 0 : 1 - soft(Math.min(1, unwinding / 2.8));
+      wound = held_ ? 0 : 1 - soft(Math.min(1, unwinding / 1.8));
       fresh = true;
     }
     busy = settle(dt, t);
@@ -302,7 +302,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       whole = overview();
       // It opens from above, where the ribbon lies flat, and comes down to where the arches stand.
       eye = { ...whole, tilt: 1.1, yaw: whole.yaw - 0.35, day: whole.day * 0.7 };
-      look(whole, 3_000);
+      look(whole, 1_900);
     },
     /** Nothing of it may be seen any more. The next graph opens like the first. */
     bare() {

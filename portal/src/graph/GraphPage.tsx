@@ -10,6 +10,7 @@ import { useDark } from "../shell/dark";
 import { night } from "../shell/theme";
 import { useMe } from "../shell/session";
 import { store } from "../shell/store";
+import { useThreads } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { hand } from "./hand";
 import { breakOff, coming, FARTHEST, graphQuery, openingQuery, WINDOW } from "./holdings";
@@ -88,6 +89,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   }, [held, id, asked, gone, !graph]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { just.current = undefined; }, [asked]);
   const away = !!asked;
+  // What goes on is named by the list that Threads shows, however much of the picture is there.
+  const { items, all, error } = useThreads(), matters = all ? items : error ? null : undefined;
+  useEffect(() => held?.name(matters), [held, matters]);
   const talking = talk.open.use();
   const words = useRowWords();
   const latest = useRef({ away, over, held });

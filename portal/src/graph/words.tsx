@@ -4,7 +4,7 @@ import { parts, t, tn, type MessageKey } from "../i18n";
 import { list, useNames } from "../shell/people";
 import { clock, stretch } from "../time";
 import { onlyLink, shortly } from "../conversation/lines";
-import { called } from "../threads/called";
+import { called, threadName } from "../threads/called";
 import { Linked } from "../threads/Linked";
 import { sentName } from "../threads/sent";
 import { zone } from "../zone";
@@ -56,8 +56,8 @@ const thingsOf = (r: Holding) => (r.text && !depicted(r) ? "" : list().format(r.
 /** Its words, short of what no one can read in a web address. */
 const textOf = (r: Holding) => r.text && shortly(r.text);
 /** The words of a row: what a note of hers is called, else its own or of what it is about, that they stay where they were said, what it is when it has none, or, until they were read, that they are to come. */
-export function wordsOf({ row: r, read }: Knot): string {
-  if (!read) return "…";
+export function wordsOf({ row: r, read, matter }: Knot): string {
+  if (!read) return matter ? threadName(matter) : "…";
   if (r.words === "direct_room") return t("graph.private");
   const thing = thingsOf(r), words = textOf(r)!;
   if (r.form === "reaction" && r.emoji) return thing ? t("graph.reactedThing", { emoji: r.emoji, thing }) : r.text ? t("graph.reactedTo", { emoji: r.emoji, words }) : t("graph.reacted", { emoji: r.emoji });
