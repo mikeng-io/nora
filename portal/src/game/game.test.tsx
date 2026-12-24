@@ -67,4 +67,4 @@ test("where Nora cannot say, the page says that and is not taken for one that do
   await open(null);
   await sees(() => expect(box.querySelector(".main .note")?.textContent).toContain("The game can't be read right now."));
   expect([box.querySelector(".main h1")?.textContent, menu().includes("Game")]).toEqual(["Game", false]);
-});
+}, 15_000); // An answer without a time is asked for again, which takes seconds.
