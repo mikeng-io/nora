@@ -250,6 +250,15 @@ def sniff_media_type(data: bytes) -> str:
     return ""
 
 
+#: What a picture's bytes hold where a camera or an editor wrote notes, which may say where it was
+#: taken, by the type its own beginning proves. A clean one can hold a short mark by chance.
+PICTURE_NOTES: Mapping[str, tuple[bytes, ...]] = {
+    "image/jpeg": (b"Exif\x00\x00", b"http://ns.adobe.com/", b"Photoshop 3.0"),
+    "image/png": (b"eXIf", b"XML:com.adobe.xmp", b"Raw profile type", b"exif:"),
+    "image/webp": (b"EXIF", b"XMP "),
+    "image/gif": (b"XMP DataXMP",),
+}
+
 #: Endings that name a picture or a video, whatever type its sender's app gave it.
 PICTURE_ENDINGS = (
     "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "heic", "heif", "avif", "tif", "tiff",
@@ -265,6 +274,14 @@ def is_sent_file(blob: MediaBlob) -> bool:
     ending = (blob.filename or "").strip().lower().rpartition(".")
     return (top not in ("image", "video") or subtype == "svg+xml") and not (
         ending[1] and ending[2] in PICTURE_ENDINGS)
+
+
+def is_sent_picture(blob: MediaBlob, body: str) -> bool:
+    """Whether what a message of `body` carried is a picture or a video somebody sent, by its type
+    alone: no sticker, and not the cover a shared link came with."""
+    top, subtype = parse_media_type(blob.media_type)
+    return (top in ("image", "video") and subtype != "svg+xml" and blob.role != COVER_ROLE
+            and ("sticker", blob.handle) not in placeholders_in(body))
 
 
 def ground_media_type(*, declared: str, data: bytes) -> str:

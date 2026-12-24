@@ -59,6 +59,8 @@ class Plugin:
     # selects them: `(context, cache_store, area_screen) -> geocoder | None`.
     geocoders: Mapping[str, Callable[[PluginContext, Any, Any], Any]] = field(
         default_factory=dict)
+    # The region's railway as `nora.location.RailLine`s: fixed data, read without the network.
+    rail_lines: Callable[[], Sequence[Any]] | None = None
     # Credential variables the plugin reads, so log scrubbing can cover them.
     credential_envs: Callable[[Any], Sequence[str]] = lambda settings: ()
     # Parent directories of authored skill folders, joined to the skill catalogue.

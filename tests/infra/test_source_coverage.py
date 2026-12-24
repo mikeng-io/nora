@@ -277,7 +277,10 @@ async def test_expired_readings_leave_each_admitted_unit_a_gap_and_prove_nothing
             await conn.execute(sa.insert(SOURCE_HEALTH).values(
                 source="signal", scope="", event="transition", outcome="up", detail="",
                 at_ms=int(at.timestamp() * 1000), recorded_at=at, units=units))
-    window = _whole(("signal", ""), new - timedelta(hours=1), new)
+    window = replace(
+        _whole(("signal", ""), new - timedelta(hours=1), new),
+        max_gap_ms=10 * _DAY // timedelta(milliseconds=1),
+    )
     assert judge(window, await _read(engine, window, "u1")).state == "covered"
 
     assert await prune_sources(engine, {"source_health": 7}, None, now=now) == 3

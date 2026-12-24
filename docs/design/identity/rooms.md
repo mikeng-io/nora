@@ -66,6 +66,11 @@ An id no room carries is not a room of any unit, and nothing infers one.
 Sending to another room takes its **room id** and resolves it within this unit's
 group rooms. An unknown id and an id in another unit receive the same refusal.
 
+- **A name two rooms share names neither.** When a person asks by the plain name of a
+  channel that [gave way](resources.md#declared-registered-from-a-chat-and-discovered) to
+  another room, nothing is sent or read, and the answer lists every room of the unit that
+  has the name, a declared one included. A label that no other room
+  has as its name still names its room.
 - The directory supplies destination choices. Names from the
   [display name cache](identity.md#display-name-cache) and the room's scoped
   culture and recent topics help Nora interpret a person's request. When several rooms

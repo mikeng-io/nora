@@ -63,3 +63,4 @@ binary app/public/models/mini-nora/*.glb -- embedded public Mini Nora character 
 large app/public/models/mini-nora/character.glb -- public deployable character asset; scan embedded strings despite its 28 MB size
 value 1789909891000 -- eval anchor instant of ROOM A (epoch ms, 2026-09-20T13:11:31Z) shared by the v1 corpora; a timestamp, not a phone number
 coords portal/src/circle/sampleCity.js sha256=bc26efe67ce29dbd -- the portal sample map: invented people and homes put on public streets of Hong Kong, along OpenStreetMap roads and rail; no position was taken from a person
+coords plugins/hk/nora_hk/transit/rail_lines.json sha256=3a34ca93dccd7f8b -- the public railway of Hong Kong: the track and stations of the MTR as OpenStreetMap has them, thinned by plugins/hk/scripts/rail_lines.py; nobody's position is in it

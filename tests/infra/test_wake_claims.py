@@ -31,11 +31,11 @@ POLICY = WakePolicy(
 )
 
 
-def claim_store(scenario):
-    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+def claim_store(scenario, *, access=None, metrics=None):
+    access = access or IdentityAccess.for_files(scenario.persons, scenario.policy)
     return wire.wake_claims(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        hold_room=functools.partial(hold_room, scenario.policy),
+        hold_room=functools.partial(hold_room, scenario.policy), metrics=metrics,
     )
 
 

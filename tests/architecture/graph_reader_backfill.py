@@ -412,11 +412,11 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
     ),
     # What `nora work-door` answers with: when the unit is next owed a look.
     Site(_WAKE, "SqlWakeClaims.next_look", "d1c878d9d0ff4538a8d2"): (
-        "75585e53e8b2e72939d9",
+        "419c025d9b25fbe58dd0",
         "Reads when the named unit's oldest unsettled wake claim was made; returns one time.",
     ),
     Site(_WAKE, "SqlWakeClaims.next_look", "812d64b77f5241a5dd62"): (
-        "75585e53e8b2e72939d9",
+        "419c025d9b25fbe58dd0",
         "Decides when the named unit is next owed a wake from the pending read the claim itself "
         "makes, under the same visibility guard; returns one time.",
     ),

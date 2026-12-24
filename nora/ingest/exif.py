@@ -9,14 +9,16 @@ from io import BytesIO
 
 from PIL import Image
 
+from nora.domain.media import PICTURE_NOTES
+
 log = logging.getLogger("nora.ingest.exif")
 
 #: The kinds whose further frames are movement; in a phone's MPO they are a preview or depth.
 _MOVING = frozenset({"GIF", "PNG", "WEBP"})
 #: What a file holds when it has notes that may say where it was made, and by what. Looked for in
 #: its bytes, because the library does not tell of every one in a moving picture.
-_TELLING = (b"eXIf", b"EXIF", b"XMP ", b"XMP DataXMP", b"XML:com.adobe.xmp", b"Raw profile type",
-            b"exif:")
+_TELLING = tuple(mark for kind in ("image/png", "image/webp", "image/gif")
+                 for mark in PICTURE_NOTES[kind])
 _ORIENTATION = 0x0112
 #: What makes a picture upright, by its orientation tag.
 _TURNS = {

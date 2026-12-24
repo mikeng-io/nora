@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"path/filepath"
 	"time"
 
@@ -40,7 +39,7 @@ type durable struct {
 //
 // The summons ledger (comments.json) lives in the same session directory as
 // the credential, so a restart keeps it (docs/design/platform/instagram.md).
-func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.CommentPolicy, d *durable) (*gateway.Bridge, http.Handler, *bridge.Sink) {
+func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.CommentPolicy, d *durable) (*gateway.Bridge, *httptransport.Server, *bridge.Sink) {
 	var sink *bridge.Sink
 	if d != nil && d.journal != nil {
 		sink = bridge.NewSink(bridge.SinkConfig{
@@ -65,7 +64,7 @@ func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.
 		Port:   gw,
 		Ledger: session.NewLedger(o.Store),
 		Policy: comments,
-	})
+	}).WithLikes(gw)
 	gw.SetSummonsRecorder(svc)
 	handler := httptransport.New(svc, hub, startedAt)
 	if sink != nil {
@@ -88,7 +87,7 @@ func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.
 			UpstreamOK: sink.UpstreamOK,
 		})
 	}
-	return gw, handler.Routes(), sink
+	return gw, handler, sink
 }
 
 // durableFromEnv builds the durable half. Required config (frozen contract):

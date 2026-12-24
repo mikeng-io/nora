@@ -365,6 +365,8 @@ RESOURCE_CHANNEL_OBSERVATION = sa.Table(
     sa.Column("name", sa.Text, nullable=False),
     sa.Column("retired", sa.Boolean, nullable=False),
     sa.Column("registered", sa.Boolean, nullable=False),
+    # The category the channel stands in: '' for none, NULL when that is not known.
+    sa.Column("category", sa.Text),
 )
 
 # When a server's channels were last listed whole: what makes its observations above

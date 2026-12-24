@@ -80,6 +80,7 @@ class SqlResourceRegistryStore:
                                 "name": insert.excluded.name,
                                 "retired": insert.excluded.retired,
                                 "registered": insert.excluded.registered,
+                                "category": insert.excluded.category,
                             },
                         ),
                         [asdict(row) for row in pending],
@@ -188,6 +189,10 @@ class StoredChannelDirectory:
     def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
         until, channels = self._held.get(guild_id, (0.0, None))
         return channels if channels is not None and self._clock() < until else None
+
+    def guild_categories(self, *, guild_id: str) -> Mapping[str, str] | None:
+        """None: the rows `refresh` restores already carry what Nora knew of them."""
+        return None
 
     def listing_age(self, *, guild_id: str) -> float:
         return self._clock() + LISTING_FRESH_SECONDS - self._held[guild_id][0]

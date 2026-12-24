@@ -51,7 +51,8 @@ follows the same moment.
 **What was not observed stays empty.** Before the first record of a day, and between two
 that nothing joins, nobody stands anywhere, and the list says that they were not seen. On a
 trip a picture goes from one received position to the next; over a longer quiet than is usual
-on the way it stands at the last one, and that stretch of the route is not drawn. Where
+on the way it stands at the last one, and that stretch of the route is not drawn unless one
+[train ride](#trains) fits it. Where
 somebody is now and since when is told with their position, because the record of a day runs
 behind it: the stay that the position is in goes on up to it, and any other has ended where the
 record ends it. Of one that could not be told the page says only when they were last seen
@@ -161,6 +162,12 @@ apart, so a ride is seen at most of its stations and
 - **It waits at the next station.** Between two stations the picture is an estimate from
   the line's running time. It goes no further than the next station until the phone is
   seen again, and after the longest normal gap it rests like any other lost position.
+- **A silent stretch of a past trip can show the ride it probably was.** The
+  [map read](../location/README.md#the-map-read) gives it apart from the positions, once they
+  were seen again. It is a broken line in the railway line's own colour, and the list says
+  «Probably on» that line, from which station to which where those have a name in the
+  reader's language. The picture stays at the last position
+  all the while, and nobody counts as together with somebody or at a place on it.
 - **It moves on only when there is one next station.** The line and direction come from
   the stations the phone was seen at, never from where the person usually goes. Where
   lines share a track, or before a fork, it rests at the last station seen.

@@ -1,0 +1,13 @@
+{
+  "route": "POST /social/actions",
+  "path": "/social/actions",
+  "request": {
+    "account": "primary",
+    "canonical_target_id": "post:CmiJBr2LAAB",
+    "operation": "media_unlike"
+  },
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

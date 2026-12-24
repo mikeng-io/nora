@@ -208,7 +208,7 @@ class SqlRollupStore:
                 .with_for_update()
             )
             if previous is not None:
-                await self._computed.retire_missing_build(conn, previous, build_id)
+                await self._computed.retire_missing_build(conn, build_id)
             await conn.execute(
                 sa.update(ROLLUP_BUILD)
                 .where(ROLLUP_BUILD.c.status == "current", ROLLUP_BUILD.c.id != build_id)

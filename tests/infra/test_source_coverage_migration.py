@@ -167,7 +167,7 @@ def _read(url, work):
     return asyncio.run(run())
 
 
-def _silence(rows, sources, start, end):
+def _healthy(rows, sources, start, end):
     return all(
         polls_healthy(rows, scope=scope, start_ms=start, end_ms=end, max_gap_ms=_GAP,
                       require_preceding=True) if source == "presence"
@@ -176,9 +176,22 @@ def _silence(rows, sources, start, end):
     )
 
 
+def _kept_reporting(rows, source, start, end):
+    at = sorted(r.at_ms for r in rows if (r.source, r.scope) == source and r.at_ms <= end)
+    before = [moment for moment in at if moment <= start][-1:]
+    moments = [*before, *(moment for moment in at if moment > start), end]
+    return bool(before) and all(b - a <= _GAP for a, b in itertools.pairwise(moments))
+
+
+def _silence(rows, sources, start, end):
+    """An absence also needs each source to have reported through the whole interval."""
+    return _healthy(rows, sources, start, end) and all(
+        _kept_reporting(rows, source, start, end) for source in sources)
+
+
 def _deadline(rows, sources, start, end):
     return all(any((r.source, r.scope) == source and start <= r.at_ms <= end for r in rows)
-               for source in sources) and _silence(rows, sources, start, end)
+               for source in sources) and _healthy(rows, sources, start, end)
 
 
 def _generated_history(legacy):

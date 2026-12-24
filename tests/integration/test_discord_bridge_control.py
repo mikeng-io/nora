@@ -420,7 +420,7 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
         "channels": {
             TEXT_CHANNEL: "general", ANNOUNCE: "announce",
             ANNOUNCE_2: "announce-2"},
-        "threads": {}}
+        "threads": {}, "categories": {}}
 
     resp = await http.post("/v1/reads", json={
         "op": "roster", "params": {"conversation_id": CONV}},

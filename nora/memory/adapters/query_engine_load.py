@@ -37,6 +37,7 @@ from nora.memory.adapters.retrieval_load import (
     _instant,
     _staleness_cause,
 )
+from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphEdge, GraphRow
@@ -558,7 +559,7 @@ async def _item_identity(
             try:
                 person = await read._audience.access.resolve_ref(image["platform"], value)
             except Exception as exc:
-                raise RetrievalUnavailableError("access_view_unavailable") from exc
+                raise RetrievalUnavailableError(read_cause(exc)) from exc
             return person.person_id if person else None
         return cast(str | None, value)
     result = await read.open_rows(parents)

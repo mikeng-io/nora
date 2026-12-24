@@ -102,6 +102,8 @@ type Service struct {
 	ledger   Ledger
 	policy   CommentPolicy
 	now      func() time.Time
+
+	likes Likes // set by WithLikes
 }
 
 // New wires the use cases to their ports.
