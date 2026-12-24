@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from time import monotonic
 
@@ -23,6 +23,7 @@ from nora.memory.adapters.query_engine_member import (
 )
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, _rooms
+from nora.memory.app.read_turns import ReadTurns
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
     GraphReadTime,
@@ -44,8 +45,10 @@ class SqlGraphQueryEngine:
         lineage: LineagePolicy,
         *,
         viewer_access: MemberAccess | None = None,
+        turns: ReadTurns | None = None,
     ) -> None:
         self._engine = engine
+        self._turns = turns
         self._access = RetrievalAccess(access, lineage)
         self._viewer_access = viewer_access
 
@@ -105,7 +108,16 @@ class SqlGraphQueryEngine:
     async def open_member(
         self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
     ) -> AsyncIterator[SqlMemberRead]:
-        """A read for one signed-in person; its authority is asked here, never passed in."""
+        """A read for one signed-in person; its authority is asked here, never passed in. Its
+        time begins with its turn, so waiting for the person's other reads costs it none."""
+        turn = nullcontext() if self._turns is None else self._turns.of(viewer)
+        async with turn, self._open_member(unit, viewer, time, budget) as read:
+            yield read
+
+    @asynccontextmanager
+    async def _open_member(
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AsyncIterator[SqlMemberRead]:
         if self._viewer_access is None or not unit or not viewer:
             raise RetrievalUnavailableError("member_authority_unavailable")
         deadline = asyncio.get_running_loop().time() + budget.seconds

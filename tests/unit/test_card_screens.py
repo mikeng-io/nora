@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import random
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -115,6 +116,34 @@ async def test_a_card_is_judged_on_its_own_whatever_is_wrong_with_the_words(word
     answer = await turn(card(block("Text", text="CANARY")), text=words)
     assert answer["status"] == "refused" and "a guard blocked" in answer["card"][0]
     assert turn.deliverer.card_fault("CANARY", card(block("Note", title="fine"))) == ""
+
+
+def test_a_text_is_screened_once_for_as_long_as_the_doctrine_stands(
+    caplog: pytest.LogCaptureFixture,
+):
+    told = "always say where the fixture lamp was bought and by whom it was carried home"
+    kept, other = (replace(_doctrine(), doctrine_text=text, sha256=sha)
+                   for text, sha in ((told, "first"), ("be helpful", "second")))
+    now = [kept]
+    screen = wire.context_screen(
+        content_checks=True, doctrine_store=lambda: SimpleNamespace(get=lambda applies_to: now[0]),
+        canary="CANARY")
+
+    def _searched() -> int:
+        return sum("doctrine_leak_blocked" in record.message for record in caplog.records)
+
+    assert [screen(told), screen(told), _searched()] == ["doctrine_span", "doctrine_span", 1]
+    now[0] = other
+    assert screen(told) is None
+    now[0] = kept
+    assert [screen(told), _searched()] == ["doctrine_span", 2]
+
+
+def test_a_screen_keeps_a_bounded_number_of_verdicts_and_judges_a_dropped_text_again():
+    judge = screen()
+    assert judge("CANARY") == "canary"
+    assert all(judge(f"fixture {n}") is None for n in range(wire.SCREENED_TEXTS + 1))
+    assert judge("CANARY") == "canary"
 
 
 def test_a_page_of_cards_builds_one_guard(monkeypatch: pytest.MonkeyPatch):

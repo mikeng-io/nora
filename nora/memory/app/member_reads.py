@@ -40,19 +40,21 @@ async def read_twice(
     graph: MemberGraph, guard: ReleaseGuard, viewer_access: MemberAccess, seconds: float,
     budget: GraphReadBudget, viewer: str, unit: str,
     work: Callable[[MemberRead], Awaitable[T]], names: Callable[[T], Iterable[str]],
-    also: Callable[[T], Awaitable[None]] | None = None,
+    also: Callable[[T, Mapping[str, ActivePerson]], Awaitable[None]] | None = None,
 ) -> tuple[T, Mapping[str, ActivePerson]]:
-    """Run `work` in one snapshot, then look up names, and what `also` looks up, and ask access
-    again, after it; access that changed in between makes the read unavailable."""
+    """Run `work` in one snapshot, then look up names, do what `also` does with both, and ask
+    access again, after all of it; access that changed in between makes the read unavailable."""
     time = GraphReadTime(guard.read_clock())
-    async with asyncio.timeout(seconds):
+    async with asyncio.timeout(None) as limit:
         async with graph.open_member(unit, viewer, time, budget) as read:
+            # From here: until it opened, the read waited its turn or within its own budget.
+            limit.reschedule(asyncio.get_running_loop().time() + seconds)
             if unit not in read.snapshot.units:
                 raise NotVisible
             result = await work(read)
         people = await guard.active_people(names(result))
         if also is not None:
-            await also(result)
+            await also(result, people)
         after = await viewer_access(viewer)
     if isinstance(after, CheckResult) or access_key(after) != access_key(read.snapshot):
         raise Unsettled

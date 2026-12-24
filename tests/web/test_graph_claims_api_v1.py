@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -38,6 +40,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.memory import claims_route
+from nora.memory.app.subject_claims import SubjectClaimReads
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, ViewerScopes, viewer_scopes
 from nora.testing import FakeDocumentStore
@@ -597,6 +600,55 @@ async def test_access_change_or_outage_between_checks_returns_503(
     assert body["outcome"] == "unavailable"
     assert body["payload"] is None
     assert "Visible fact" not in json.dumps(body)
+
+
+async def _read_with(screen: Any, *, access: Any = None, claims: int = 30) -> Any:
+    _, _, bindings, _, _, topology, authority = await _setup_world()
+    reader = _FakeSubjectReader({(UNIT_MAIN.id, "alice"): tuple(
+        _raw_claim(f"claim-{n:02d}", f"generated {n}") for n in range(claims))})
+
+    async def _scopes(viewer: str) -> Any:
+        held = await viewer_scopes(viewer, topology=topology, authority=authority)
+        return held if access is None else access(held)
+
+    return await SubjectClaimReads(
+        read=reader, bindings=bindings, viewer_access=_scopes, screen=screen,
+    ).list_claims("alice", unit=UNIT_MAIN.id)
+
+
+async def test_a_long_page_lets_other_requests_run_while_its_texts_are_screened() -> None:
+    turns, seen = 0, []
+
+    async def _others() -> None:
+        nonlocal turns
+        while True:
+            turns += 1
+            await asyncio.sleep(0)
+
+    def _slow(_text: str) -> None:
+        time.sleep(0.004)  # what screening takes of the loop, which nothing can interrupt
+        seen.append(turns)
+
+    others = asyncio.create_task(_others())
+    try:
+        read = await _read_with(_slow)
+    finally:
+        others.cancel()
+    assert [item.id for item in read.payload.items] == [f"claim-{n:02d}" for n in range(30)]
+    longest = max(seen.count(turn) for turn in set(seen))
+    assert longest <= 5  # texts between two turns of the others, of the 30 and more
+
+
+async def test_access_lost_while_the_texts_are_screened_releases_nothing() -> None:
+    screened: list[str] = []
+
+    def _access(held: ViewerScopes) -> ViewerScopes:
+        return replace(held, rooms=frozenset()) if screened else held
+
+    kept = await _read_with(lambda _text: None, access=_access)
+    assert len(kept.payload.items) == 30
+    lost = await _read_with(screened.append, access=_access)
+    assert (lost.outcome.value, lost.payload) == ("unavailable", None)
 
 
 async def test_read_timeout_returns_503_unavailable(aiohttp_client: Any) -> None:

@@ -227,15 +227,16 @@ used there. Its container has a read-only disk and none of Nora's folders, so an
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 | `live_changes` | `true` | `false`: the door serves no change stream, `GET /v1/changes` is not found, and it holds no listening connection. For a door that is paid for by the second, where every open page would hold one |
 
-It holds at most `pool_size + 10` database connections: the requests' pool, four
-for recording that a sign-in code was asked for, three for the locks of people whose
-passkeys or choices are being changed, and one each for the change
-stream's listener, readiness and the lock an account change holds. It runs no migration: it
-is ready only while its database's schema is not behind its image, and Kratos
-(admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer
-anyone at its root and name nothing; while it is not ready, every other request is
-unavailable. Policy and identity reload as they do in Nora. It records the circle
-audiences it serves, as Nora does. It keeps metrics but does not serve them.
+It holds at most `pool_size + 14` database connections: the requests' pool, four for
+what is asked about people and access, four for recording that a sign-in code was
+asked for, three for the locks of people whose passkeys or choices are being
+changed, and one each for the change stream's listener, readiness and the lock an
+account change holds. It runs no migration: it is ready only while its database's
+schema is not behind its image, and Kratos (admin and public) and Keto answer. `GET`
+or `HEAD` on `/live` and `/ready` answer anyone at its root and name nothing; while
+it is not ready, every other request is unavailable. Policy and identity reload as
+they do in Nora. It records the circle audiences it serves, as Nora does. It keeps
+metrics but does not serve them.
 
 Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
 span for each, named by its route. A span holds the method, the route's template, the
