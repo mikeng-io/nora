@@ -5,6 +5,7 @@ import { startAdding } from "../circle/moment";
 import { askAbout, toTalk } from "../conversation/state";
 import { add } from "../conversation/unsent";
 import { t } from "../i18n";
+import { galleryOpen } from "../pictures/data";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Reaching, Spool } from "./icons";
@@ -110,7 +111,7 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
     const pages = [
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
-      { id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) },
+      ...(galleryOpen ? [{ id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) }] : []),
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "music", name: t("nav.music"), mark: icon(Music2), go: () => void navigate({ to: "/music", viewTransition }) },
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },

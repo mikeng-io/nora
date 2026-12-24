@@ -6,7 +6,7 @@ import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
-import { choosingOf } from "./pictures/data";
+import { choosingOf, galleryOpen } from "./pictures/data";
 import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
@@ -125,6 +125,7 @@ const pictures = createRoute({
   getParentRoute: () => frame,
   path: "/pictures",
   staticData: { called: "pictures.title" },
+  beforeLoad: () => { if (!galleryOpen) throw notFound(); },
   loader: () => PicturesPage.preload?.(),
   validateSearch: choosingOf,
   component: function Pictures() {
