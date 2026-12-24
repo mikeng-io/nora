@@ -388,26 +388,29 @@ async def test_the_unit_index_finds_a_portal_room_by_its_full_reference_only(acc
 
 
 def test_no_workspace_is_ever_answered_for_a_portal_room(tmp_path):
-    scope_for = _computer_scope_resolver(write_policy(tmp_path), None)
+    policy = write_policy(tmp_path)
+    scope_for = _computer_scope_resolver(
+        policy, None, IdentityAccess.for_files(file_persons(), policy))
 
     assert scope_for(PORTAL, ADA, "dm") == ""
     assert scope_for(PORTAL, ADA, "group") == ""
 
 
-def test_a_document_filed_in_a_portal_room_is_seen_by_its_holder_alone(tmp_path):
+async def test_a_document_filed_in_a_portal_room_is_seen_by_its_holder_alone(tmp_path):
     policy, persons = write_policy(tmp_path), file_persons()
-    shared = shared_document_room(allowlist=policy, persons=persons)
+    shared = shared_document_room(
+        allowlist=policy, access=IdentityAccess.for_files(persons, policy))
     filed = DocumentSummary(
         UUID(int=1), PORTAL, ADA, ADA, "Generated title", 1,
         datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC))
     a_pass = DocumentAuthority(unit=PRIMARY, rooms=frozenset({(PORTAL, ADA)}), session_id=1)
 
-    assert not shared(PRIMARY, PORTAL, ADA)
+    assert not await shared(PRIMARY, PORTAL, ADA)
     assert may_read(filed, ADA, rooms_named(policy, ADA))
     for other in (BEN, ADMIN):
         assert not may_read(filed, other, rooms_named(policy, other))
-    assert not may_read(filed, a_pass, frozenset(
-        (p, c) for p, c in a_pass.rooms if shared(a_pass.unit, p, c)))
+    assert not may_read(filed, a_pass, frozenset([
+        (p, c) for p, c in a_pass.rooms if await shared(a_pass.unit, p, c)]))
 
 
 async def test_a_write_names_the_portal_rooms_a_read_knows_and_no_others(access, tmp_path):

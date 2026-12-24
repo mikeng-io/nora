@@ -16,6 +16,13 @@ UNKNOWN_NAME = "unknown"
 
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 
+#: Why `nora persons pending` has nothing to answer under managed identity.
+HELD_BY_THE_SERVICE = (
+    "people here are held by the identity service, not by identity.toml, so there is no stanza "
+    "to paste. An account is registered from its group's member list, or when it first speaks in "
+    "a registered room; whoever holds it links it to themselves in the web app"
+)
+
 
 @dataclass(frozen=True)
 class PendingAccount:

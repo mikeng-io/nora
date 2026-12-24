@@ -31,7 +31,7 @@ async def build_computer(
     *,
     allowlist: Any, background: Callable[[], Any], cfg: Any, clock: Any,
     compute_jobs: Any, computer_context: Callable[[], Any], engine: Any,
-    metrics: Any, op_clock: Any, owner: Any = None,
+    metrics: Any, op_clock: Any, access: Any, owner: Any = None,
     eval_computer: ScopedEndpoint | None = None,
 ) -> ComputerWiring:
     """Build stores before scoped runtime and context. Defer forward references until use and
@@ -39,7 +39,7 @@ async def build_computer(
     wire = importlib.import_module("nora.computer").wire
     stores = wire.stores(cfg=cfg, engine=engine, metrics=metrics)
     scoped = await wire.scoped(
-        allowlist=allowlist,
+        allowlist=allowlist, access=access,
         eval_computer=eval_computer,
         background=background,
         cfg=cfg,

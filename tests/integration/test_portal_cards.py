@@ -34,6 +34,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import answering
 from tests.integration.portal_world import (
     OTHER,
     PERSON,
@@ -71,7 +72,7 @@ def _ground(world: World) -> DocumentService:
     return DocumentService(
         store=SqlDocumentStore(world.engine), records=world.record_store(),
         media=FakeMediaObjectStore(), media_window=60,
-        room_ids=lambda _platform, cid: frozenset({cid}), is_person=lambda _person: True)
+        room_ids=lambda _platform, cid: frozenset({cid}), is_person=answering(lambda _person: True))
 
 
 async def _turn(world: World, *said: dict[str, Any], cards: bool = True, at_ms: int = MS) -> Echo:
