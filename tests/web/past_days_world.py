@@ -50,6 +50,7 @@ from nora.infra.sql.schema import (
     SOURCE_HEALTH,
 )
 from nora.location import DaySources, map_routes
+from nora.location.domain.rides import RideGuesser
 from nora.memory.wire import SqlPastDays
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
@@ -247,7 +248,7 @@ class World:
 
 async def build_world(
     engine: Any, *, episodes: Any = None, circles_fn: Callable[[], Any] | None = None,
-    clock: Callable[[], datetime] = lambda: NOW,
+    clock: Callable[[], datetime] = lambda: NOW, rides: RideGuesser | None = None,
 ) -> World:
     """Alice asks; Bob and Carol share circle `c1` and the one location room with her now."""
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
@@ -283,7 +284,7 @@ async def build_world(
         past_days=DaySources(
             episodes=episodes or SqlPastDays(engine), audiences=AudienceHistory(engine),
             timezone="Asia/Hong_Kong", kept=timedelta(days=30), poll_gap_ms=900_000,
-            together_radius_m=150.0, together_min_ms=600_000),
+            together_radius_m=150.0, together_min_ms=600_000, rides=rides),
         store=world.presence, bindings=bindings, clock=clock,
         named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
         current_circles=circles_fn or circles,

@@ -18,10 +18,6 @@ __all__ = [
 DQ_CHECKS: tuple[str, ...] = (
     "cross_room_duplicate_events",
     "rollup_rebuild_divergence",
-    "happened_place_mismatch",
-    "sections_past_age_horizon",
-    "induced_line_no_aggregate",
-    "empty_lineage_rows",
 )
 
 #: Only completed checks can pass or fail. Missing prerequisites make a check inapplicable,

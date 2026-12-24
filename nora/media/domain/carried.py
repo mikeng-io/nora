@@ -6,7 +6,7 @@ import json
 
 #: Where an edit changes the words alone and every file stays, whatever its envelope names: what
 #: Signal's own apps do with one, and all that WhatsApp and Instagram let a sender edit.
-_FILES_STAY = frozenset({"signal", "whatsapp", "instagram"})
+FILES_STAY = frozenset({"signal", "whatsapp", "instagram"})
 
 
 def _ids(raw_json: str | None) -> tuple[str, ...] | None:
@@ -29,7 +29,7 @@ def still_carried(
 ) -> bool | None:
     """Whether the file at `position` of the `held` ones is still in the message after its newest
     edit; None when the two envelopes cannot settle it, and then it is not shown either."""
-    if platform in _FILES_STAY:
+    if platform in FILES_STAY:
         return True
     now = _ids(edit)
     if now is None:

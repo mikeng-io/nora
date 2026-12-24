@@ -59,7 +59,7 @@ export function Look({ id, item, search, before, after, go, leave, afresh }: Giv
         {i && (
           <>
             <p className="whose">{post && <Brand of={post.network} />}<span>{from}<span className="small soft">{clock(i.shared_at)}</span></span></p>
-            {whole && !full && <p className="soft">{t("pictures.unshown")}</p>}
+            {whole && !full && <p className="soft">{t(whole.withheld === "may_tell_where" ? "pictures.mayTell" : "pictures.unshown")}</p>}
             {whole?.caption && <p className="says" dir="auto">{whole.caption}</p>}
             {i.people.length > 0 && (
               <section>

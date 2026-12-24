@@ -338,6 +338,9 @@ _KEYED_WRITE_BASES = {
     # A stay copy already live for this build and unit is reused, not inserted again.
     Site("nora.infra.sql.aggregate_writes", "AggregateWrites.store_presence",
          "e90937020ddbee1d4077"): ("sa.select(table.c.id)", "sa.insert(table)"),
+    # The live rows of older builds that the new build no longer has are only retired.
+    Site("nora.infra.sql.aggregate_writes", "AggregateWrites.retire_missing_build",
+         "fabd0cfffb208a9890d6"): ("sa.select(table)", "self.retire(conn, table, left.values())"),
     # The withdrawn message's unit and key pick the claim-unit lock and the revocation.
     Site("nora.infra.sql.item_retention", "hide_message_in",
          "fb00ba826c04f677d5e6"): ("sa.select(c.unit, c.graph_id)", "sa.update(MESSAGES)"),

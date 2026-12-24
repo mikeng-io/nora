@@ -429,18 +429,21 @@ def test_the_doors_credentials_are_named_from_the_settings_it_reads():
     assert set(given) == set("ABCDEFGH")
 
 
-# The last wrapper that knows the web app and no issuer. A host keeps the one it has until somebody
-# replaces it by hand, while each new release's Compose file reaches it by itself.
-OLDER_WRAPPER = "1a2bfaaf9c5886f987061ed964cfaaf80b9c2580"
+# The first and the last wrapper that know the web app and no issuer. A host keeps the one it has
+# until somebody replaces it by hand, while each new release's Compose file reaches it by itself.
+OLDER_WRAPPERS = {"older-wrapper": "1a2bfaaf9c5886f987061ed964cfaaf80b9c2580",
+                  "last-wrapper": "923051d6106ffe21b1fb26ff9ed448a327ebe914"}
 ISSUER_SECTIONS = ("x-nora-issuer", "x-nora-portal-issuer")
 
 
-def _older_wrapper(directory: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+def _older_wrapper(
+    revision: str, directory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> ModuleType:
     """The wrapper of that revision with the credentials file installed beside it."""
     loaded = {}
     for name in ("secret_delivery", "komodo_deploy"):
         path = directory / f"{name}.py"
-        path.write_text(git("show", f"{OLDER_WRAPPER}:scripts/{name}.py"))
+        path.write_text(git("show", f"{revision}:scripts/{name}.py"))
         spec = importlib.util.spec_from_file_location(f"older_{name}", path)
         assert spec is not None and spec.loader is not None
         loaded[name] = importlib.util.module_from_spec(spec)
@@ -453,13 +456,14 @@ def _older_wrapper(directory: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleTy
 @pytest.mark.parametrize("web", [False, True], ids=["no-web", "web"])
 @pytest.mark.parametrize("ory", [False, True], ids=["no-ory", "ory"])
 @pytest.mark.parametrize("issuer", [False, True], ids=["no-issuer", "issuer"])
-@pytest.mark.parametrize("older", [False, True], ids=["this-wrapper", "older-wrapper"])
+@pytest.mark.parametrize("older", [None, *OLDER_WRAPPERS.values()],
+                         ids=["this-wrapper", *OLDER_WRAPPERS])
 def test_a_release_deploys_with_the_wrapper_a_host_has_and_adds_no_issuer_unasked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: bool, issuer: bool, ory: bool,
-    web: bool,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: str | None, issuer: bool,
+    ory: bool, web: bool,
 ):
     host = Host(tmp_path, monkeypatch,
-                _older_wrapper(tmp_path, monkeypatch) if older else komodo_deploy)
+                _older_wrapper(older, tmp_path, monkeypatch) if older else komodo_deploy)
     host.answers = INSTALLED if ory else {}
     if not issuer:  # then nobody has given it any credentials either
         host.credentials = {k: v for k, v in host.credentials.items() if k not in ISSUER_SECRETS}

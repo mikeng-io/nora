@@ -50,7 +50,8 @@ class Change:
 
 
 FilesCollection = Literal["documents", "exports", "revisions"]
-AttachmentsCollection = Literal["attachments"]
+#: What people sent in rooms: its pictures and videos are in the gallery, beside the posts.
+AttachmentsCollection = Literal["attachments", "media"]
 PostsCollection = Literal["media"]
 ReferencesCollection = Literal["references"]
 LinesCollection = Literal["messages"]
@@ -167,7 +168,8 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
 
 
 def feed_of(change: Change) -> ChangeFeed | None:
-    """The one feed whose shape admits `change`; feeds of a contract share no collection."""
+    """The one feed whose shape admits `change`. Two feeds of a contract may share a collection, and
+    are then told apart by their scopes."""
     return next((feed for feed, shape in CHANGE_SHAPES.items() if shape.admits(change)), None)
 
 

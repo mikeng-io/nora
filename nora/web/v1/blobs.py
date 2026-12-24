@@ -335,7 +335,7 @@ def _let_go_when_stalled(request: web.Request) -> None:
             socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, int(STALLED_SECONDS * 1000))
 
 
-def _is_there(request: web.Request) -> bool:
+def is_there(request: web.Request) -> bool:
     return request.transport is not None and not request.transport.is_closing()
 
 
@@ -392,7 +392,7 @@ class _Sending:
             raise RuntimeError("a request is answered in a task")
         self._now[task] = request
         # Its own task, so this ends with the request.
-        asker_is_there.set(functools.partial(_is_there, request))
+        asker_is_there.set(functools.partial(is_there, request))
         try:
             return await handle(request)
         finally:

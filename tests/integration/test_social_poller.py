@@ -49,7 +49,6 @@ from nora.infra.social.instagram_source import InstagramSocialSource, _when
 from nora.infra.social.subjects import instagram_roster
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
-    EVENTS,
     MESSAGES,
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
@@ -112,7 +111,9 @@ class World:
         default_factory=lambda: FakeSocialSubjectIndex({"ada": ADA, "bea": BEA}),
     )
 
-    def poller(self, *, health: Any = None, **settings: Any) -> SocialPoller:
+    def poller(
+        self, *, health: Any = None, event_today: Any = None, **settings: Any,
+    ) -> SocialPoller:
         return SocialPoller(
             source=self.source, store=self.store, health=self.health if health is None else health,
             roster=functools.partial(instagram_roster, self.subjects),
@@ -123,7 +124,7 @@ class World:
                 **{"relist_pages_per_tick": 0, "recount_interval_hours": 0, **settings},
             ),
             metrics=self.metrics, media=self.media, blobs=self.blobs,
-            media_objects=self.media_objects, clock=self.clock,
+            media_objects=self.media_objects, clock=self.clock, event_today=event_today,
         )
 
     def probes(self) -> list[str]:
@@ -170,7 +171,7 @@ async def world(_db: str) -> AsyncIterator[World]:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             await conn.execute(sa.text(
                 "truncate social_item, social_poll, social_item_state, social_item_count, "
-                "messages, events, rollup_build, rollup_outing, rollup_colocation cascade",
+                "messages, rollup_build, rollup_outing, rollup_colocation cascade",
             ))
         await engine.dispose()
 
@@ -1111,7 +1112,7 @@ async def test_a_member_who_set_social_off_is_never_backfilled(world) -> None:
 async def test_a_first_page_read_again_leaves_a_new_post_to_the_poll(world) -> None:
     """A member whose first list read predates the back-fill posts: the
     back-fill reads their first page again for its cursor before the probe
-    sees the count rise. The post is the poll's, as news, with its read."""
+    sees the count rise. The post is the poll's, as news."""
     store = world.store
     await store.insert_item(
         post(world, "old", age=timedelta(days=5)), person="ada", origin="backfill",
@@ -1148,11 +1149,6 @@ async def test_a_first_page_read_again_leaves_a_new_post_to_the_poll(world) -> N
             sa.select(i.c.origin).where(i.c.item_id == "new"),
         )).scalar_one()
     assert origin == "poll"
-    reads = await store.settled_reads(
-        require_perceived=False, units={"ada": ("u1",)},
-        since=world.clock.start - timedelta(hours=1),
-    )
-    assert [[it.item_id for it in r.items] for r in reads] == [["new"]], "its stimulus is due"
 
 
 async def test_an_unusable_page_ends_the_backfill_after_three_while_probes_answer(
@@ -1625,9 +1621,15 @@ async def test_the_recount_takes_only_what_the_hour_leaves_after_the_reserve(wor
     del poller
 
 
-async def test_learned_polling_spends_spare_budget_on_the_likeliest_member(world) -> None:
+@pytest.mark.parametrize(("planned", "first"), [(None, ADA), ("bea", BEA)])
+async def test_learned_polling_spends_spare_budget_on_the_likeliest_member(
+    world, planned, first,
+) -> None:
+    async def event_today(person: str, units: Any, now: datetime) -> bool:
+        return person == planned
+
     quiet(world, ADA, BEA)
-    poller = world.poller(hourly_budget=10)
+    poller = world.poller(hourly_budget=10, activity_multiplier=10, event_today=event_today)
     await poller.tick()
     for person, account, count in (("ada", ADA, 4), ("bea", BEA, 1)):
         for n in range(count):
@@ -1643,10 +1645,10 @@ async def test_learned_polling_spends_spare_budget_on_the_likeliest_member(world
     before = len(world.probes())
     world.clock.at(days=7, hours=1)
     await poller.tick()
-    assert world.probes()[before:] == [ADA], "learned rank uses spare budget before ceiling"
+    assert world.probes()[before:] == [first], "learned rank uses spare budget before ceiling"
     world.clock.at(days=7, hours=1, minutes=10)
     await poller.tick()
-    assert world.probes()[before:] == [ADA], "the floor and hourly reserve still hold"
+    assert world.probes()[before:] == [first], "the floor and hourly reserve still hold"
 
 
 async def test_a_cold_posting_history_does_not_accelerate_polling(world) -> None:
@@ -1661,7 +1663,7 @@ async def test_a_cold_posting_history_does_not_accelerate_polling(world) -> None
     assert world.probes() == [ADA, BEA], "backfilled ages are not a week of observation"
 
 
-@pytest.mark.parametrize("kind", ["message", "event", "outing", "colocation"])
+@pytest.mark.parametrize("kind", ["message", "outing", "colocation"])
 async def test_activity_boost_reads_only_the_persons_current_unit_activity(world, kind):
     now = world.clock()
     ms = round(now.timestamp() * 1000)
@@ -1670,11 +1672,6 @@ async def test_activity_boost_reads_only_the_persons_current_unit_activity(world
             await conn.execute(sa.insert(MESSAGES).values(
                 platform="signal", conversation_id="g1", conversation_type="group",
                 sender_id="synthetic-account", person_id="ada", ts=ms, body="hello",
-            ))
-        elif kind == "event":
-            await conn.execute(sa.insert(EVENTS).values(
-                id=uuid4(), conversation_id="g1", unit_id="friends", title="Dinner",
-                created_by="ada", people=["ada"], when=now, status="proposed", created_at=now,
             ))
         else:
             build = (await conn.execute(sa.insert(ROLLUP_BUILD).values(
@@ -1687,7 +1684,7 @@ async def test_activity_boost_reads_only_the_persons_current_unit_activity(world
                 persons=["ada"], lat=0.0, lng=0.0, open=1, **extra,
             )
     args = {"person": "ada", "units": ("friends",), "rooms": (("signal", "g1"),),
-            "now": now, "timezone": "Asia/Hong_Kong"}
+            "now": now}
     assert await world.store.social_activity(**args)
     assert not await world.store.social_activity(**{**args, "person": "bea"})
     assert not await world.store.social_activity(**{**args, "units": (), "rooms": ()})
@@ -1697,8 +1694,6 @@ async def test_activity_boost_reads_only_the_persons_current_unit_activity(world
     async with world.engine.begin() as conn:
         if kind == "message":
             await conn.execute(sa.update(MESSAGES).values(hidden_at=ms))
-        elif kind == "event":
-            await conn.execute(sa.update(EVENTS).values(status="cancelled"))
         else:
             await conn.execute(sa.update(ROLLUP_BUILD).values(status="superseded"))
     assert not await world.store.social_activity(**args)

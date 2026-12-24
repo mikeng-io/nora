@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -201,17 +202,22 @@ async def cite_episode_events(
     if not starts:
         return
     t = table.c
+    # One array, not a parameter for each episode: Postgres takes 32,767 in a statement.
+    wanted = sa.any_(sa.literal(starts, sa.ARRAY(sa.BigInteger)))
     episodes = (await conn.execute(sa.select(table).where(
-        t.build_id == build, t.subject_id == subject, t.started_ts.in_(starts),
+        t.build_id == build, t.subject_id == subject, t.started_ts == wanted,
         t.state == "live", t.graph_id.is_not(None), graph_visible(table),
     ))).mappings().all()
     events = (await conn.execute(sa.select(E.unit, E.graph_id, E.episode_ts).where(
         E.subject_id == subject, E.event.in_(_EPISODE_EVENTS[table.name]),
-        E.episode_ts.in_(starts), E.graph_id.is_not(None), graph_visible(PRESENCE_EVENT),
+        E.episode_ts == wanted, E.graph_id.is_not(None), graph_visible(PRESENCE_EVENT),
     ))).all()
+    bounds: defaultdict[tuple[str, int], list[str]] = defaultdict(list)
+    for event in events:
+        bounds[event.unit, event.episode_ts].append(event.graph_id)
     await write_citations(conn, [
-        (episode, event.graph_id) for episode in episodes for event in events
-        if event.unit == episode["unit"] and event.episode_ts == episode["started_ts"]
+        (episode, graph_id) for episode in episodes
+        for graph_id in bounds.get((episode["unit"], episode["started_ts"]), ())
     ], table=table, writer="SqlMobilityStore")
 
 

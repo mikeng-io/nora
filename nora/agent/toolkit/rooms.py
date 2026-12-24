@@ -50,21 +50,22 @@ def _fold(text: str) -> str:
     return " ".join(str(text).split()).casefold()
 
 
-def _find_room(rooms: Sequence[KnownRoom], asked: str) -> KnownRoom | None:
-    """The one room of THIS unit `asked` names, or `None`."""
+def _rooms_called(rooms: Sequence[KnownRoom], asked: str) -> list[KnownRoom]:
+    """Every room of THIS unit `asked` may mean: one is the room, several are for the asker."""
     if asked.startswith("room:"):
         found = [r for r in rooms if room_handle(room_key(r.platform, r.conversation_id)) == asked]
-        return found[0] if len(found) == 1 else None
+        return found if len(found) == 1 else []
     if split_room(asked)[0] is not None:
-        return None
+        return []
     key = _fold(asked)
     if not key:
-        return None
-    named = [r for r in rooms if _fold(_room_name(r)) == key]
-    if named:
-        return named[0] if len(named) == 1 else None
-    on_network = [r for r in rooms if key in {_fold(r.platform), _fold(platform_name(r.platform))}]
-    return on_network[0] if len(on_network) == 1 else None
+        return []
+    named = [r for r in rooms if key in {_fold(_room_name(r)), _fold(r.channel_name)}]
+    if any(_fold(_room_name(r)) == key for r in named):
+        return named
+    # A channel called like a network does not take the network's word from its rooms.
+    return named + [r for r in rooms if r not in named
+                    and key in {_fold(r.platform), _fold(platform_name(r.platform))}]
 
 
 _ACTIVITY_KEY = f"messages_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"

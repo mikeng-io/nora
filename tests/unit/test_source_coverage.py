@@ -47,17 +47,20 @@ def test_polls_cover_an_interval_only_without_a_failure_or_a_gap_over_the_limit(
 
 
 @pytest.mark.parametrize(("readings", "silence", "deadline"), [
-    ([(900, "up")], "covered", "unknown"),
-    ([(900, "up"), (1_100, "up")], "covered", "covered"),
+    ([(900, "up"), (1_100, "up"), (1_300, "up"), (1_500, "up")], "covered", "covered"),
+    ([(900, "up")], "unknown", "unknown"),
+    ([(900, "up"), (1_100, "up"), (1_300, "up"), (1_399, "up")], "unknown", "covered"),
+    ([(900, "up"), (1_100, "up"), (1_301, "up"), (1_500, "up")], "unknown", "covered"),
     ([(900, "down"), (1_100, "up")], "outage", "outage"),
     ([(900, "up"), (1_100, "down"), (1_200, "up")], "outage", "outage"),
     ([(900, "up"), (1_100, "unknown"), (1_200, "up")], "unknown", "unknown"),
     ([(1_000, "up")], "unknown", "unknown"),
 ], ids=[
-    "up before and never read again", "up before and within", "down at the start",
+    "read all the time", "up before and never read again", "silent before the end",
+    "silent in the middle", "down at the start",
     "recovered within", "a sample that failed", "first read at the start",
 ])
-def test_an_adapter_covers_an_interval_only_if_it_was_up_and_stayed_up(
+def test_an_adapter_covers_an_interval_only_if_it_was_up_and_reported_throughout(
     readings, silence, deadline,
 ):
     for rule, state in (("silence", silence), ("deadline", deadline)):
@@ -68,7 +71,7 @@ def test_an_adapter_covers_an_interval_only_if_it_was_up_and_stayed_up(
 def test_one_unproved_source_among_several_leaves_the_whole_interval_unproved():
     near = _polls(900, 1_100, 1_300, 1_500)
     far = _polls(900, 1_100, 1_300, 1_500, scope="far")
-    signal = _adapter((900, "up"))
+    signal = _adapter((900, "up"), (1_100, "up"), (1_300, "up"), (1_500, "up"))
     assert judge(_reference(_ALL), [*near, *far, *signal]).state == "covered"
     assert judge(_reference(_ALL), [*near, *signal]).state == "unknown"
     assert judge(_reference(_ALL), [*near, *far, *_adapter((900, "down"))]).state == "outage"
