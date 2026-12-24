@@ -12,7 +12,7 @@ import { useMe } from "../shell/session";
 import { store } from "../shell/store";
 import { ReadNotice } from "../threads/ReadNotice";
 import { hand } from "./hand";
-import { coming, FARTHEST, graphQuery } from "./holdings";
+import { coming, FARTHEST, graphQuery, openingQuery, WINDOW } from "./holdings";
 import { Labels } from "./Labels";
 import { KINDS, Listed } from "./Listed";
 import { Mark } from "./Mark";
@@ -49,7 +49,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const [hovered, setHovered] = useState<HoldingKind | null>(null);
   const [pinned, setPinned] = useState<HoldingKind | null>(null);
   const read = useQuery(graphQuery(useMe()?.person.id ?? ""));
-  const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use(), back = (held?.back ?? stands).use();
+  // Before there is a picture a row whose address was opened is read by itself.
+  const opening = useQuery(openingQuery).data, held = read.data ?? opening?.(), rows = (held?.graph ?? none).use();
+  const graph = read.data ? rows : null, trouble = (held?.trouble ?? quiet).use(), back = (held?.back ?? stands).use();
   // That there is nothing is said only of what was read, and that more is read only while it is.
   const bare = graph?.knots.length === 0, end = !!graph && graph.since <= -FARTHEST, lacks = !!graph && (!graph.whole || (bare && !end && !back));
   // Whatever shows words is drawn again when some came.
@@ -58,22 +60,32 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const navigate = useNavigate();
   /** What had the keyboard when a row or a telling was opened. It is given back when that is closed, as soon as it shows again. */
   const from = useRef<HTMLElement | null>(null);
-  const go = useCallback((to: GraphSearch) => {
+  const go = useCallback((to: GraphSearch, instead = false) => {
     if ((to.row ?? to.tell) && !latest.current.away) from.current = document.activeElement as HTMLElement | null;
-    void navigate({ to: "/graph", search: to, resetScroll: false, viewTransition: false });
+    void navigate({ to: "/graph", search: to, replace: instead, resetScroll: false, viewTransition: false });
   }, [navigate]);
   const open = useCallback((k: Knot | null) => go(k ? { row: k.row.id } : {}), [go]);
   // Without a picture nothing can be told: then it is read instead. A row beyond the picture is read alone.
   const id = search.row ?? search.tell;
   const [alone, setAlone] = useState<{ id: string; there: boolean }>();
-  const asked = id ? graph?.of(id) : undefined;
-  const told = search.row || gone ? undefined : asked, knot = told ? undefined : asked;
+  const asked = id ? rows?.of(id) : undefined;
+  const told = search.row || gone || !graph ? undefined : asked, knot = search.row || gone ? asked : undefined;
+  /** The row that was just read by itself: opening it does not read it again. */
+  const just = useRef<string>(undefined);
   useEffect(() => {
-    if (!held || !id || asked) return;
+    // Nothing is told before there is a picture to tell it on.
+    if (!held || !id || asked || (!search.row && !gone && !graph)) return;
     let left = false;
-    held.one(id).then((k) => { if (!left) setAlone({ id, there: !!k }); }, () => {});
+    just.current = id;
+    held.one(id).then((k) => {
+      if (left) return;
+      setAlone({ id, there: !!k });
+      // What only held another row is told as that one, which has an address of its own.
+      if (k && k.row.id !== id) go(id === search.row ? { row: (just.current = k.row.id) } : { tell: k.row.id }, true);
+    }, () => {});
     return () => { left = true; };
-  }, [held, id, asked]);
+  }, [held, id, asked, gone, !graph]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { just.current = undefined; }, [asked]);
   const away = !!asked;
   const talking = talk.open.use();
   const words = useRowWords();
@@ -196,7 +208,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
       <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined} data-first={(why && end) || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={steps} />
-        {held && !gone && !bare && <Labels held={held} open={open} onScene={labels} />}
+        {held && graph && !gone && !bare && <Labels held={held} open={open} onScene={labels} />}
         {why && end && <Pattern />}
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
@@ -224,16 +236,16 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
           {graph && !gone && <Button className="glistb" icon={<List aria-hidden="true" />} aria-label={t("graph.list")} aria-pressed={listed} onClick={() => setListed(!listed)}><span className="word">{t("graph.list")}</span></Button>}
           {graph && !gone && <Button icon={<Maximize aria-hidden="true" />} aria-label={t("graph.all")} title={t("graph.all")} onClick={() => ready?.all()} />}
         </div>}
-        {graph && !bare && !gone && !told && <Passage graph={graph} scene={() => drawn.current} onScene={passage} />}
-        {held && !bare && (listed || gone) && !told && <Listed held={held} kinds={kinds} open={open} {...(!gone && { close: () => setListed(false) })} />}
-        {reading && <Opened held={held!} knot={reading} open={open} {...(!gone && { tell: (k: Knot) => go({ tell: k.row.id }) })} close={() => open(null)} />}
+        {graph && graph.since <= -WINDOW && !bare && !gone && !told && <Passage graph={graph} scene={() => drawn.current} onScene={passage} />}
+        {held && graph && !bare && (listed || gone) && !told && <Listed held={held} kinds={kinds} open={open} {...(!gone && { close: () => setListed(false) })} />}
+        {reading && <Opened held={held!} knot={reading} known={just.current === reading.row.id} stands={!!graph} open={open} {...(!gone && { tell: (k: Knot) => go({ tell: k.row.id }) })} close={() => open(null)} />}
         {told && ready && <Telling key={told.row.id} held={held!} scene={ready} knot={told} {...(next && next !== told && { another: () => go({ tell: next.row.id }) })} close={leave} />}
       </div>
     </section>
   );
 }
 
-/** Until all of the first months is there: that it is on its way, and how much of it came. */
+/** Until there is a picture: that it is on its way, and how much of it came. */
 function Coming() {
   const many = coming.use();
   return <p className="gcoming"><span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;

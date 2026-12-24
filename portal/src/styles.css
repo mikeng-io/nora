@@ -719,6 +719,32 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .acts .b { max-width: 100%; padding-block: 6px; border-radius: 24px; line-height: 1.35; white-space: normal; }
 .gone { text-decoration: line-through; color: var(--soft); }
 
+/* where something comes from, as it was seen */
+.seen { display: grid; gap: 18px; margin-top: 12px; }
+.seer { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; animation: swap .24s var(--in); }
+.seer > .nv { width: 28px; height: 28px; padding: 3.5px; }
+.seer .from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; font-size: 12px; }
+.seer .from b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.in-room { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.in-room .brand, .in-room .i { width: 13px; height: 13px; flex: none; }
+.piece { position: relative; }
+.piece + .piece { margin-top: 4px; }
+.piece .bub { display: block; width: fit-content; max-width: min(100%, 56ch); padding: 8px 12px; border-radius: 14px; background: var(--p4); font-size: 14px; line-height: 1.45; text-align: start; overflow-wrap: anywhere; white-space: pre-line; }
+.from + .piece .bub { border-start-start-radius: 4px; }
+.hers .piece .bub { background: var(--petal-w); }
+.cutoff { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.more-of { display: block; min-height: 28px; padding: 0; margin-bottom: -4px; font-size: 13px; font-weight: 500; color: var(--soft); }
+.more-of:hover { color: var(--ink); }
+.piece .bub:has(.sent) { border: 1px solid var(--p6); background: var(--raised); color: var(--soft); }
+.seer .sent { display: flex; gap: 8px; }
+.seer .sent .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.seer[data-as=told] .bub { padding: 3px 0 0; border-radius: 0; background: none; font-weight: 500; }
+.seer[data-as=told] .small { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+.site { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border-radius: 99px; border: 1px solid var(--p7); background: var(--raised); font-size: 13px; font-weight: 500; vertical-align: -1px; }
+a.site:hover { border-color: var(--p8); }
+.site .i { width: 13px; height: 13px; }
+.seen-all { margin-top: 14px; }
+
 /* beliefs */
 .why { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s var(--in); }
 .why > div { overflow: hidden; min-height: 0; }
@@ -1766,6 +1792,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gmid .gside { margin: 32px 0 0 28px; }
 .gmid .gside :is(h3, .gto, p) { padding-left: 24px; }
 .gmid .gside .gpin { left: 2px; top: 20px; }
+.gself .seen { margin-top: 20px; }
+/* Each bubble has its thread end in the gutter of the words above. */
+.gself .piece .gpin { left: -82px; top: 18px; }
+.gself button.bub { transition: background-color .1s var(--in); }
+.gself button.bub:hover { background: var(--p6); }
 .gmore { margin: 8px 12px; }
 .gread > .gside { text-align: right; }
 .gself { position: relative; padding-left: 52px; }
@@ -1789,6 +1820,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .graph[data-slim] .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
 .graph[data-slim] .gself { padding-left: 46px; order: 1; }
 .graph[data-slim] .gself > .gpin { left: 14px; }
+.graph[data-slim] .gself .piece .gpin { left: -70px; }
 .graph[data-slim] .gmore { margin-left: 46px; }
 .graph[data-slim] .gtop .word { display: none; }
 

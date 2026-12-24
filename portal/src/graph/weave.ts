@@ -4,7 +4,7 @@ import type { Holding } from "../api/holdings";
 import { nowMs } from "../now";
 import { store } from "../shell/store";
 import { airOf, sewing } from "./cloth";
-import { DAY, endOf, goesOn, knotOf, lanesOf, type Graph, type Knot, type Link, type Who } from "./model";
+import { DAY, endOf, goesOn, knotOf, lanesOf, speaks, type Graph, type Knot, type Link, type Who } from "./model";
 
 /** A row as it was answered. An answer in part may lack some of its lines. */
 export type Found = { row: Holding; unit: string; part?: boolean };
@@ -50,6 +50,8 @@ export function weaver(zero: number, me: string) {
     }
   }
 
+  /** Where a row stands. */
+  const placed = (row: Holding, unit: string) => { const k = knotOf(row, unit, zero, lanes); return k && { y: k.y, z: k.z }; };
   /** A row is drawn in its own layer, and its lines there or in those of the rows at their other ends. */
   const tear = (k: Knot) => { for (const o of [k, ...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]) torn.add(o.layer ?? 0); };
   const across = (l: Link, k: Knot) => (l.from === k ? l.to : l.from);
@@ -120,11 +122,15 @@ export function weaver(zero: number, me: string) {
     every: () => [...all.values()],
     /** Puts rows in the picture. What is part of an older stretch gets a layer of its own; what is new goes with what changes. */
     weave: (found: readonly Found[], more: Partial<Graph> = {}, older = false) => inTurn(async () => {
-      if (!graph.get().knots.length) lanes = lanesOf(found.map((f) => f.row), me);
+      if (!graph.get().knots.length) {
+        lanes = lanesOf(found.map((f) => f.row), me);
+        // One that was read before there was a picture finds its place in it now.
+        for (const k of all.values()) if (k.layer === undefined) Object.assign(k, placed(k.row, k.unit));
+      }
       const came: Knot[] = [], layer = older ? Math.max(1, graph.get().layers.length) : 0;
       await each(found, (f) => {
         const k = enter(f);
-        if (!k || k.layer !== undefined) return;
+        if (!k || k.layer !== undefined || !speaks(k.row)) return;
         k.layer = k.row.state === "open" ? 0 : layer;
         if (!k.layer) lively.add(k);
         came.push(k);

@@ -1,10 +1,10 @@
 import { onlineManager, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Holding } from "../api/holdings";
-import { graphQuery, SLICES, WINDOW, type Held } from "./holdings";
+import { graphQuery, openingQuery, SLICES, WINDOW, type Held } from "./holdings";
 import { lineSize, markSize } from "./loom";
 import type { Graph, Knot } from "./model";
-import { hours, line, matter, memory, nora, NOW, row } from "./testing";
+import { graphOf, hours, line, matter, memory, nora, NOW, row } from "./testing";
 import { wordsOf } from "./words";
 
 vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
@@ -130,6 +130,42 @@ test("what is still open is there however old it is, and what it rests on is rea
   expect(held.graph.get().knots).toBe(knots);
 });
 
+test("a picture stands with the newest days that have anything, and grows back while every row keeps its place", async () => {
+  nora.begin([...matter(), said("a while ago", 40), said("long before", 80)]);
+  nora.takes = 200;
+  // Every slice but the newest and what is open takes longer, the older the longer.
+  nora.lag = (asked) => ("until" in asked && asked.limit > 1 ? (NOW - Date.parse(asked.until!)) / 86_400_000 * 100 : 0);
+  const { page } = await look();
+  await pass(300);
+  const held = page.getCurrentResult().data!, first = held.graph.get(), places = first.knots.map((k) => ({ k, at: [k.t, k.y, k.z] }));
+  expect([ids(first.knots), first.whole, held.back.get()]).toEqual([["asked", "agreed", "talk", "belief", "aim", "step"], true, true]);
+  // A hand that goes back meanwhile waits for these days, and has nothing older read before them.
+  held.earlier(-60);
+  await pass(10_000);
+  const now = held.graph.get();
+  expect([ids(now.knots).slice(0, 2), now.since, held.back.get()]).toEqual([["long before", "a while ago"], -4 * WINDOW, false]);
+  for (const { k, at } of places) expect([now.of(k.row.id), [k.t, k.y, k.z]]).toEqual([k, at]);
+  expect(nora.shapes.filter((a) => "open" in a)).toHaveLength(1);
+});
+
+test("the row whose address was opened is there after one answer, with what it rests on after the next, before there is a picture, and takes its place in it", async () => {
+  nora.begin(matter());
+  Object.assign(nora, { takes: 200, lag: () => 12_000 });
+  const { client, page } = await look();
+  await pass(1);
+  const held = client.getQueryData(openingQuery.queryKey)!(), asked = held.one("talk");
+  await pass(200);
+  const k = (await asked)!;
+  void held.follow(k, 1);
+  await pass(250);
+  expect([k.row.id, k.read, ids(k.before.map((l) => l.from)), k.before.every((l) => l.from.read)]).toEqual(["talk", true, ["asked", "agreed"], true]);
+  expect(page.getCurrentResult().data).toBeUndefined();
+  await pass(15_000);
+  const { of, knots } = page.getCurrentResult().data!.graph.get(), anew = await graphOf(matter());
+  expect([page.getCurrentResult().data, of("talk"), knots.length]).toEqual([held, k, 6]);
+  for (const id of ["talk", "asked"]) expect([of(id)!.y, of(id)!.z]).toEqual([anew.of(id)!.y, anew.of(id)!.z]);
+});
+
 test("older rows join at the far end, and nothing that was there moves", async () => {
   const cleo = { id: "cleo", name: "Cleo" };
   const early = [said("early", 100), row("hers", "item", "message", day(95), { by: "cleo", people: [cleo] }), row("their plan", "claim", "situation", day(94), { state: "settled", people: [cleo], lines: line("cites", "hers") })];
@@ -181,11 +217,12 @@ test("a read of older months ends where the newer ones begin", async () => {
 
 test("once one part of a stretch cannot be read nobody asks for the rest of it", async () => {
   nora.begin(matter());
-  nora.shut = day(75);
+  // All but the newest days, which are asked for first.
+  nora.shut = day(10);
   const units = Array.from({ length: 6 }, (_, i) => `unit ${i}`), { page } = await look(memory(...units));
   expect(page.getCurrentResult().isError).toBe(true);
   // Beside what was out already, and what asks whether there is anything before.
-  expect(nora.shapes.length).toBeLessThanOrEqual(2 * (SLICES + 1) + units.length);
+  expect(nora.shapes.length).toBeLessThanOrEqual(3 * (SLICES + 1) + units.length);
 });
 
 test("no row is asked for its words twice, nor more of them at a time than may be", async () => {

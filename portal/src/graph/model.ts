@@ -42,6 +42,8 @@ export type Graph = {
 
 export const DAY = 86_400_000;
 export const NORA = "nora";
+/** Whether a row says anything to whoever reads it: a removal is only there so that what it took away goes. */
+export const speaks = ({ form }: Holding) => form !== "removal";
 /** Whose an item is: a person, or Nora. Nobody's when it came from outside, or when whoever it was can no longer be named. */
 export const whose = ({ by }: Holding) => (by === "unnamed" ? null : by);
 /** The part of a lane its stitches take; the rest keeps it apart from the next. */
