@@ -5,7 +5,7 @@ import { attempt } from "../shell/store";
 import { earlierThan, earlyStream, forgetEarly, type Stream } from "./early";
 import { readNewest } from "./newest";
 import { CLAIMS, FILES, LINES, listening, live, noticed, READS, ROOMS } from "./noticed";
-import { DAYS } from "./queries";
+import { DAYS, STATISTICS } from "./queries";
 
 export { live };
 
@@ -60,8 +60,8 @@ function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>,
   // What may no longer be seen goes at once; what only changed stays until the new answer is there.
   if (notice.kind !== "access_changed") for (const queryKey of named) void again(queryKey);
   else {
-    // No notice tells that the rooms, the files Nora made or the days of the map are lost, though they go with whatever else was.
-    for (const queryKey of [...named, ROOMS, FILES, DAYS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // No notice tells that the rooms, the files Nora made, the days of the map or the sums over them are lost, though they go with whatever else was.
+    for (const queryKey of [...named, ROOMS, FILES, DAYS, STATISTICS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
     // Nor what they look after, which may have been taken from them. The page says so itself once it is read again.
     void client.invalidateQueries({ queryKey: ["managed"] });
     // The words it rested on may be gone from the conversation too, which no notice says.

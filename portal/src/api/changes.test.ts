@@ -107,6 +107,14 @@ test("the places go at once when Nora says that fewer may be seen, as she does w
   expect(client.getQueryData(["map", "places"])).toBeUndefined();
 });
 
+test("the sums over somebody's days go with whatever else may not be seen any more", () => {
+  for (const collection of ["positions", "places"]) {
+    client.setQueryData(["statistics", "a", 7], "held");
+    Stream.all[0]!.onmessage({ data: `{"contract":"presence","collection":"${collection}","kind":"access_changed"}` });
+    expect(client.getQueryData(["statistics", "a", 7])).toBeUndefined();
+  }
+});
+
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
   client.setQueryData(["graph"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"holdings","kind":"content_changed"}' });

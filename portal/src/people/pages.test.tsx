@@ -295,8 +295,9 @@ test("how somebody spent their days is summed for a week or for thirty, and a da
 test("what is not known of somebody's time is left out, and never told as nothing", async () => {
   const none = (p: { items: any[] }) => ({ complete: true, items: p.items.map((i) => ({ ...i, home_seconds: null, places: [], trips: 0, travel_seconds: 0, longest: null, company: [], days: i.days.map((d: object) => ({ ...d, home_seconds: null, travel_seconds: 0 })) })) });
   await open("person", "person-theo", { real: true, before: instead({ [STATISTICS]: none }) });
-  await sees(() => expect(stat()).toContain("Out"));
-  expect(stat()).not.toMatch(/At home|On the way|Places|Trips|Longest|Usually|Most time/);
+  await sees(() => expect(stat()).toContain("At a place"));
+  // Their own home may be among it.
+  expect(stat()).not.toMatch(/Out|At home|On the way|Places|Trips|Longest|Usually|Most time/);
 });
 
 test("of somebody whose days nobody could see there is no such part at all", async () => {

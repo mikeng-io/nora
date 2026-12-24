@@ -73,6 +73,8 @@ async function placesKept() {
 const WATCHED = { retryOnMount: false } as const;
 /** What every read of a day is kept under, and after it the day's own date. */
 export const DAYS = ["map", "days"];
+/** And every sum over days. */
+export const STATISTICS = ["statistics"];
 /** How far the record of a day usually runs behind: a phone at rest reports every half hour, and the day is worked out after that. */
 export const LAG = 60 * 60_000;
 const over = (date: string) => onDay(dayOfDate(date) + 1) + LAG;
@@ -147,7 +149,7 @@ export const q = {
   together: (date: string) => dayList(date, "together", (query, signal) => read(api.GET("/v1/presence/times-together", { params: { query }, signal }))),
   /** How somebody spent so many days, today among them. */
   statistics: (person: string, days: number) => queryOptions({
-    queryKey: ["statistics", person, days], staleTime: 5 * 60_000, ...WATCHED,
+    queryKey: [...STATISTICS, person, days], staleTime: 5 * 60_000, ...WATCHED,
     queryFn: ({ signal }) => read(api.GET("/v1/presence/statistics", { params: { query: { person, since: new Date(onDay(calendarDay(nowMs()) - days + 1)).toISOString(), until: now().toISOString() } }, signal })),
   }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */

@@ -12,9 +12,10 @@ const TAKEN = "nora/newer";
 
 /** The newest version that is wholly on this device, where that is another than the open one: its page names files that this page does not have. */
 async function another(): Promise<string | null> {
-  const name = (await caches.keys()).filter((n) => n.startsWith("app-")).at(-1);
-  const page = name && (await (await caches.match("/", { cacheName: name, ignoreVary: true }))?.text());
-  if (!page) return null;
+  let name: string | undefined, page: string | undefined;
+  // One that broke off while it was taken in holds nothing; the one before it may still be newer than this page.
+  for (const one of (await caches.keys()).filter((n) => n.startsWith("app-")).reverse()) if ((page = await (await caches.match("/", { cacheName: one, ignoreVary: true }))?.text())) { name = one; break; }
+  if (!page || !name) return null;
   const here = new Set([...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>("script[src], link[href]")].map((e) => new URL("src" in e ? e.src : e.href).pathname));
   return [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].every(([, file]) => here.has(file!)) ? null : name;
 }

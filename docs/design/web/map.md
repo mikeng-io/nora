@@ -52,6 +52,10 @@ be played. A day runs from midnight to midnight, and any day can be opened back 
 whose positions are all still kept; only the one opened is read. Choosing a day ahead shows only what is planned. The light on the city
 follows the same moment.
 
+**The page of a person sums their days**, a week or thirty: at home, at other places, on the way, where
+and with whom, over what the viewer may see of it. Where no home is known the time is told as at a
+place, never as out.
+
 **What was not observed stays empty.** Before the first record of a day, and between two
 that nothing joins, nobody stands anywhere, and the list says that they were not seen. On a
 trip a picture goes from one received position to the next; over a longer quiet than is usual
