@@ -99,7 +99,7 @@ class ScriptedRunner:
 
 def setup(
     scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
-    roster=None, circles=(), defer_tools=False, documents=None, index=None,
+    roster=None, circles=(), defer_tools=False, documents=None, index=None, fire_timeout=None,
 ):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
@@ -138,7 +138,7 @@ def setup(
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
         "fixture-canary", "Nora", 16, {}, defer_tools, 4, metrics, services.revisions, None, None,
-        timeout=unbounded_timeout, wait_for=immediate_wait_for,
+        timeout=fire_timeout or unbounded_timeout, wait_for=immediate_wait_for,
     )
     assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
     turn = ProactiveFire(room, agent, assembler, claims, acts,

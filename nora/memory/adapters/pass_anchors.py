@@ -136,6 +136,28 @@ class SqlPassAnchors:
             anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical, kind)
         return room, dm_rooms, anchors
 
+    async def still_visible(
+        self, ids: tuple[str, ...], unit: str, before: ReadingRoom, after: ReadingRoom,
+        now: datetime,
+    ) -> bool:
+        """Whether every row that `before` may be shown may be shown to `after` too."""
+        async with self._engine.request_snapshot():
+            return (await self._visible(ids, unit, before, now)
+                    <= await self._visible(ids, unit, after, now))
+
+    async def _visible(
+        self, ids: tuple[str, ...], unit: str, room: ReadingRoom, now: datetime,
+    ) -> frozenset[str]:
+        found: set[str] = set()
+        async with self._engine.open_audience(
+            replace(room, expected_unit=unit), frozenset(), GraphReadTime(now), _ANCHOR_BUDGET,
+        ) as read:
+            for start in range(0, len(ids), _ANCHOR_BUDGET.anchors):
+                page = ids[start:start + _ANCHOR_BUDGET.anchors]
+                rows = _records(await read.open_rows(page, projection="structure"))
+                found.update(row.graph_id for row in rows)
+        return frozenset(found)
+
     async def build(
         self,
         declaration: PassDeclaration,
