@@ -2,8 +2,10 @@ import { Bookmark, CalendarDays, ChevronLeft, House } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MapPlace } from "../api/proposed";
 import { listed, t, type MessageKey } from "../i18n";
+import { Waiting } from "../shell/states";
 import { useUnits } from "../threads/data";
 import { showEveryone } from "./moment";
+import { usePeople } from "./signal";
 
 /** How long a name and a note may be, as Nora takes them. */
 export const NAME = 80;
@@ -42,6 +44,11 @@ export function Block({ title, children }: { title: string; children: ReactNode 
       {children}
     </section>
   );
+}
+
+/** The shape of the words that say where somebody is, while positions are still read. */
+export function WhereToCome() {
+  return usePeople().isPending && <Waiting what={t("read.whereabouts")} like="line" many={1} />;
 }
 
 /** The top of a panel about one person, place or event, with the way back to everyone. */

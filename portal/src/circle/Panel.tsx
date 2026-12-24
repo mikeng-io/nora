@@ -26,7 +26,7 @@ import { EventRow, EventView } from "./Events";
 import { placesOf } from "../threads/event";
 import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, metres, type Leg, type Track } from "./movement";
-import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName } from "./parts";
+import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName, WhereToCome } from "./parts";
 import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
 import { dayWords, guessesOf, legName, spanOf, useWhereNow, whereabouts } from "./words";
 
@@ -107,7 +107,7 @@ const Partly = ({ week, day }: { week: Week; day: number }) => week.day(day).par
 
 function Everyone({ week }: { week: Week }) {
   const { day, hidden: off, live } = view.use();
-  const { people: all, complete } = usePeople();
+  const { people: all, complete, isPending } = usePeople();
   const where = useWhereNow();
   const now = useInstant();
   const names = useNames();
@@ -141,6 +141,8 @@ function Everyone({ week }: { week: Week }) {
               </Link>
             </li>
           ))}
+          {/* Whoever shares no position is named only by the read of positions. */}
+          {isPending && <li><Waiting what={t("read.whereabouts")} many={1} /></li>}
           <li>
             <Link className="li" to="/nora" viewTransition>
               <img className="nv" src={emblem} alt="" />
@@ -275,7 +277,7 @@ function PersonRow({ week, track }: { week: Week; track: Track }) {
         <Avatar person={track.person} />
         <div>
           <b>{names([track.person])}</b>
-          <div className="small soft swap" key={w.line}>{w.line}</div>
+          <div className="small soft swap" key={w.line}>{w.line || <WhereToCome />}</div>
         </div>
         <span className="small soft">{w.age}</span>
       </button>
@@ -360,7 +362,10 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
   signal.use();
   const names = useNames();
   const { part } = week.day(day);
+  const { isPending } = usePeople();
   if (day > 0 || (!live && (place.unit || part === "unserved" || part === "waits"))) return null;
+  // Until positions are read, "can't say" would be said of what is only still to come.
+  if (day === 0 && isPending) return <div className="hereline"><Waiting what={t("read.whereabouts")} like="line" many={1} /></div>;
   const here = peopleAt(week, place, ms, day, live);
   const time = hourMinute(ms);
   // A gap in somebody's day, or nothing of it at all, is no word that they were elsewhere.

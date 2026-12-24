@@ -53,9 +53,11 @@ export function Finder({ unit, add, busy, failure }: { unit: string; add: AddSon
 
   const enough = (words: string) => words.length > 1 || (!!words && (words === entered || WORD.test(words)));
   const wanted = enough(asked) && enough(text.trim());
+  // While somebody types, the songs found stay until there is more to show. That nothing was found holds only for its own words.
   const found = useQuery({ ...music.found(unit, asked), enabled: wanted, placeholderData: keepPreviousData });
   const songs = found.data?.payload?.items;
-  const looking = wanted && (found.isFetching || text.trim() !== asked) && !found.error;
+  // Not answered yet covers more than being asked: with no way to Nora the asking waits.
+  const looking = wanted && (found.isPending || found.isPlaceholderData || found.isFetching || text.trim() !== asked) && !found.error;
   const shown = open && wanted;
   // What was added is ticked for as long as the list of what was found is open.
   useEffect(() => { if (!shown) setAdded([]); }, [shown]);

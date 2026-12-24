@@ -4,7 +4,7 @@ import { readable, type Place, type Somebody, type Statement } from "../api/mana
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
-import { above, allows, denied, effective, given, looksAfter, states, type Given, type Stands, type Who } from "./access";
+import { above, allows, denied, effective, given, looksAfter, pending, states, type Given, type Stands, type Who } from "./access";
 
 export const GIVEN: Record<Given, MessageKey> = {
   talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
@@ -30,13 +30,16 @@ const inWords = (own: Statement[]) => parts([given(own) !== "none" && t(GIVEN[gi
 export const around = (stands: Stands, who: Who, places: Place[], place: Place) =>
   above(places, place).flatMap((by) => {
     const own = talking(stands(who, by.id));
-    return own.length ? [parts([t("manage.over", { what: inWords(own), place: nameOf(by) }), waits(own) && t("manage.notYet")])] : [];
+    return own.length ? [parts([t("manage.over", { what: inWords(own), place: nameOf(by) }), notYet(own)])] : [];
   });
 
 /** Whether something was given here that is denied for all of a place around it: it stands and has no effect. */
 export const held = (own: Statement[], wide: Statement[]) => denied(wide).some((action) => states(own, action));
 const talking = (own: Statement[]) => own.filter((s) => s.action === "speak" || s.action === "view");
 const waits = (own: Statement[]) => own.some((s) => !s.in_force);
+/** That something here is not in force yet, in words. */
+export const notYet = (own: Statement[]) => { const what = pending(own); return !!what && t(NOT_YET[what]); };
+const NOT_YET = { all: "manage.notYet", speak: "manage.notYet.speak", view: "manage.notYet.view" } as const;
 /** What stands on the room itself, and what all that was given or denied for the places around it comes to. */
 type Cell = { own: Statement[]; here: Given; wide: Statement[]; over: Given; says: string };
 
@@ -108,7 +111,7 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
   const names = useNames(), who = member?.id ?? "anyone";
   const cells = rooms.map((room): Cell => {
     const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
-    return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), waits(own) && t("manage.notYet"), ...around(stands, who, places, room)]) || t("manage.given.none") };
+    return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), notYet(own), ...around(stands, who, places, room)]) || t("manage.given.none") };
   });
   // Opened, all of it is said in full right below.
   const where = member && !member.suspended && rooms.length > 0 ? sum(stands, who, places) : null;

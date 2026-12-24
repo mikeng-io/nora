@@ -140,8 +140,9 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         <ReadNotice error={stuck} what={t("read.managed")} />
         {ready && !searching && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}
       </section>
-      {(registers || says) && (
-        <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} lines={[
+      {/* Under what is still read it would be moved by it. */}
+      {(registers || says) && (ready || !!error) && (
+        <ToSay title={t(says && !registers ? "manage.addOrRemove" : "manage.addPerson")} note={t("manage.addPersonNote")} lines={[
           ...(registers ? [{ words: REGISTER, does: t("manage.toRegister") }] : []), ...(says || unit.actions.includes("manage_grants") ? [{ words: ADD, does: t("manage.toAdd") }] : []), ...(says ? [{ words: REMOVE, does: t("manage.toRemove") }] : []),
         ]} />
       )}

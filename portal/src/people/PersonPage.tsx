@@ -10,6 +10,7 @@ import { EventRow } from "../circle/Events";
 import { legAt, type Track } from "../circle/movement";
 import { PlaceRow, Unread } from "../circle/Panel";
 import { knownUntil, signal, whereNow } from "../circle/signal";
+import { WhereToCome } from "../circle/parts";
 import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
@@ -123,12 +124,12 @@ function Whereabouts({ week, track }: { week: Week; track: Track }) {
   const now = useNow();
   signal.use();
   const w = whereabouts(week, track, now, true);
-  return <p className="soft swap" key={w.line}>{told(w)}</p>;
+  return w.line ? <p className="soft swap" key={w.line}>{told(w)}</p> : <div className="soft"><WhereToCome /></div>;
 }
 
 function NotOnMap({ id }: { id: string }) {
   const where = useWhereNow()(id, useNow());
-  return where && <p className="soft">{where}</p>;
+  return where ? <p className="soft">{where}</p> : <div className="soft"><WhereToCome /></div>;
 }
 
 /** Where they are, and today so far; each part opens the map at that moment. */

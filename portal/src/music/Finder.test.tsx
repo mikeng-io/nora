@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -46,6 +46,26 @@ test("what is found stays while the next words are looked for, and says nothing 
   await act(async () => come());
   await wait();
   expect([rows().length, at.querySelector(".found")!.textContent, at.querySelector(".finder")!.className]).toEqual([0, "Nothing came back for that. Try other words, or try again.", "finder"]);
+});
+
+test("words that nobody has answered yet are given neither the other words' nothing nor their silence", async () => {
+  // As the app asks: with no way to Nora the asking waits, and is not answered.
+  vi.mocked(music.found).mockImplementation(((unit: string, words: string) => ({ queryKey: ["music-found", unit, words], queryFn: () => answer(words), retry: false, networkMode: "online" })) as never);
+  const seen = () => [rows().length, at.querySelector(".found")!.textContent, at.querySelector(".finder")!.className];
+  onlineManager.setOnline(true);
+  await type("nothing like it");
+  await wait();
+  expect(seen()).toEqual([0, "Nothing came back for that. Try other words, or try again.", "finder"]);
+  try {
+    onlineManager.setOnline(false);
+    await type("tide");
+    await wait();
+    expect(seen()).toEqual([0, "Looking for songs", "finder looking"]);
+  } finally {
+    await act(async () => onlineManager.setOnline(true));
+  }
+  await wait();
+  expect(rows().length).toBe(2);
 });
 
 test("a song is added once, first when that is asked, and may be added again when it was not done", async () => {
