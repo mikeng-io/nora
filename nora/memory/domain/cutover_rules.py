@@ -92,7 +92,8 @@ IMPORT_MANAGED_TABLES: frozenset[str] = frozenset({"registry", "row_history"})
 #: Tables production writes: never copied; source-only rows are counted. Listed by name, so a
 #: table the schema gains has no rule until someone decides one.
 PRODUCTION_TABLES: frozenset[str] = frozenset({
-    "access_statement", "analytics_watermark", "artifacts", "assess_report", "blob_tombstone",
+    "access_statement", "account_relink", "analytics_watermark", "artifacts", "assess_report",
+    "blob_tombstone",
     "bridge_action", "bridge_event", "bridge_event_alias", "bridge_work", "browser_tasks",
     "cognition_carry", "cognition_self_wake", "cognition_session", "cognition_session_close",
     "cognition_wake",

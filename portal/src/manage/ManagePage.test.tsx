@@ -1228,9 +1228,64 @@ test("how this Nora is set up is there for whoever looks after the primary unit,
   const ways = [...box.querySelectorAll(".wayin")].map((w) => [w.querySelector("b")!.textContent, w.querySelector(".st")!.textContent]);
   expect(ways).toEqual([["Signal", "Connected"], ["WhatsApp", "Needs you"], ["Discord", "Connected"], ["Instagram", "Switched off"], ["Telegram", "Connected"], ["Life360", "Connected"]]);
   expect(box.textContent).toContain("Talkingtalker-large");
-  expect(box.querySelector("input, [role=switch], .wayin button")).toBeNull();
+  // All of it is to read, but for the WhatsApp that was signed out.
+  expect([...box.querySelectorAll("input, [role=switch], .wayin button")].map((b) => b.textContent)).toEqual(["Link again"]);
   await act(async () => root!.unmount());
   box.remove();
   await open("nora", { places: (all) => all.map((p) => ({ ...p, primary: p.kind === "unit" ? false : null })) });
   expect([box.querySelector(".wayin"), box.querySelector(".tabs")!.textContent, box.querySelectorAll(".soul").length > 0]).toEqual([null, "PeopleRooms", true]);
+});
+
+/** Presses *Link again* as somebody who proved who they are, and has the page look for the `looks`th time. */
+async function linking(ends = "linked", looks = 1) {
+  await open("nora", { until: ".again" });
+  const { sampleState } = await import("../api/sample/state");
+  Object.assign(sampleState, { signedInAgain: true, relink: { id: "", key: "", looks: 0, ends } });
+  await press(button(box, "Link again"));
+  await sees(() => expect(box.querySelector("[role=status]")?.textContent).toBe("Asking WhatsApp for a code."));
+  sampleState.relink!.looks = looks;
+  return sampleState;
+}
+const linkSays = () => box.querySelector(".again [role=status]")?.textContent;
+
+test("WhatsApp is linked again with a code that is drawn on the page, and the button goes once it is", async () => {
+  const state = await linking();
+  await sees(() => expect(box.querySelector(".again .qr")?.getAttribute("aria-label")).toBe("Code to scan with WhatsApp"));
+  expect([box.querySelector(".again .qr")!.getAttribute("viewBox"), linkSays()]).toEqual(["0 0 65 65", expect.stringContaining("tap Link a device and scan this")]);
+  state.relink!.looks = 12;
+  await sees(() => expect(box.querySelector(".wayin:nth-child(2) .st")!.textContent).toBe("Connected"));
+  expect(box.querySelector(".again")).toBeNull();
+}, 10_000);
+
+test("a phone with another number is told apart, and another try is a new request", async () => {
+  const state = await linking("other_number", 12);
+  await sees(() => expect(linkSays()).toContain("another number than the one Nora had"));
+  const first = state.relink!.id;
+  expect(box.querySelector(".again .qr")).toBeNull();
+  await press(button(box, "Try again"));
+  await sees(() => expect(linkSays()).toBe("Asking WhatsApp for a code."));
+  expect(state.relink!.id).not.toBe(first);
+}, 10_000);
+
+test("a code is not shown any more once it was stopped or Nora does not answer", async () => {
+  const state = await linking();
+  await sees(() => expect(box.querySelector(".again .qr")).not.toBeNull());
+  const { api } = await import("../api/client");
+  const gone = vi.spyOn(api, "GET").mockRejectedValue(new TypeError("no line"));
+  await sees(() => expect(linkSays()).toBe("Nora can't be reached just now. Trying again."));
+  expect(box.querySelector(".again .qr")).toBeNull();
+  gone.mockRestore();
+  await press(button(box, "Stop"));
+  const { looks } = state.relink!;
+  await act(async () => { await new Promise((told) => setTimeout(told, 2_200)); });
+  expect([linkSays(), state.relink!.looks, !!button(box, "Link again")]).toEqual([undefined, looks, true]);
+}, 12_000);
+
+test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
+  await open("nora", { until: ".again" });
+  const { sampleState } = await import("../api/sample/state");
+  Object.assign(sampleState, { signedInAgain: false, relink: null });
+  await press(button(box, "Link again"));
+  await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
+  expect(sampleState.relink).toBeNull();
 });

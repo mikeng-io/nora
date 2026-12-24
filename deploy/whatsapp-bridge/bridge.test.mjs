@@ -240,6 +240,7 @@ function socketHarness({
   failStarts = 0,
   sessionDir = '/fake-session',
   state = {},
+  fresh = false,
 } = {}) {
   const source = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
   const socketCode = source.slice(
@@ -250,13 +251,14 @@ function socketHarness({
   const logs = [];
   const events = [];
   const sockets = [];
+  const ended = [];
   const setTimer = (queue) => (fn, ms) => {
     const id = Symbol();
     queue.set(id, { fn, ms });
     return id;
   };
   const bridge = runInNewContext(`
-    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false;
+    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false, openedOnce = false;
     ${socketCode}
     ({ startSocket, scheduleReconnect, status: () => ({ connected, paired, loggedOut }) })
   `, {
@@ -266,7 +268,9 @@ function socketHarness({
       rand: () => 0.5,
     }),
     log: (line) => logs.push(line),
-    SESSION_DIR: sessionDir,
+    SESSION_DIR: sessionDir, SESSION_ROOT: sessionDir, FRESH_SESSION: fresh,
+    confirmSession: () => ended.push('confirmed'), dropSession: () => ended.push('dropped'),
+    process: { exit: (code) => ended.push(code) },
     PAIR_MODE: false,
     DEFAULT_CONNECTION_CONFIG,
     DisconnectReason: { loggedOut: 401 },
@@ -302,7 +306,7 @@ function socketHarness({
     jidUserDigits,
   });
   return {
-    ...bridge, events, logs, sockets,
+    ...bridge, events, logs, sockets, ended,
     delays: () => Array.from(timers.values(), ({ ms }) => ms),
     deadlineCount: () => deadlines.size,
     fire: async (delay) => {
@@ -319,6 +323,23 @@ function socketHarness({
     },
   };
 }
+
+test('a new session is kept once it was open, and one that never was gives way to the one before', async () => {
+  const good = socketHarness({ fresh: true });
+  await good.startSocket();
+  good.sockets[0].open();
+  good.sockets[0].close(401);
+  assert.deepEqual(good.ended, ['confirmed'], 'a later logout is an ordinary one');
+  const bad = socketHarness({ fresh: true });
+  await bad.startSocket();
+  bad.sockets[0].close(401);
+  assert.deepEqual(bad.ended, ['dropped', 1]);
+  const old = socketHarness();
+  await old.startSocket();
+  old.sockets[0].open();
+  old.sockets[0].close(401);
+  assert.deepEqual(old.ended, []);
+});
 
 test('reconnect scheduler backs off after asynchronous socket closes', async () => {
   const bridge = socketHarness();
