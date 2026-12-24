@@ -19,8 +19,10 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from scripts.release_scope import git, releasable
@@ -33,6 +35,8 @@ CONVENTIONAL = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!
 BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:", re.M)
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 INTRO = ":robot: I have created a release *beep* *boop*\n---\n\n\n"
+BREAKING = "⚠ BREAKING CHANGES"
+BODY_LIMIT = 60_000  # GitHub refuses a pull request body over 65,536 characters.
 OUTRO = (
     "\n---\nThis PR was generated with [Release Please]"
     "(https://github.com/googleapis/release-please). See [documentation]"
@@ -92,19 +96,49 @@ def line(entry: Entry, repo: str) -> str:
     return f"* {scope}{entry.text} {link}"
 
 
-def render(previous: str, version: str, found: list[Entry], repo: str, today: str) -> str:
-    """One `## [X.Y.Z]` CHANGELOG section, laid out as release-please lays it out."""
+def render(
+    previous: str,
+    version: str,
+    found: list[Entry],
+    repo: str,
+    today: str,
+    keep: int | None = None,
+) -> str:
+    """One `## [X.Y.Z]` CHANGELOG section, laid out as release-please lays it out.
+
+    With `keep`, each group but the breaking changes shows that many lines and
+    counts the rest."""
     compare = f"https://github.com/{repo}/compare/v{previous}...v{version}"
     out = f"## [{version}]({compare}) ({today})\n"
-    groups = [("⚠ BREAKING CHANGES", [e for e in found if e.breaking])]
+    groups = [(BREAKING, [e for e in found if e.breaking])]
     groups += [(title, [e for e in found if e.type == kind]) for kind, title in sections()]
     if not any(group for _, group in groups):
         groups = [("Maintenance", [e for e in found if e.type != "merge"] or found)]
     for title, group in groups:
         if group:
             ordered = sorted(group, key=lambda e: (not e.scope, e.scope, e.text))
-            out += f"\n\n### {title}\n\n" + "\n".join(line(e, repo) for e in ordered) + "\n"
+            shown = ordered if keep is None or title == BREAKING else ordered[:keep]
+            lines = [line(e, repo) for e in shown]
+            if left := len(ordered) - len(shown):
+                full = f"https://github.com/{repo}/blob/v{version}/CHANGELOG.md"
+                lines.append(f"* and {left} more in the [full changelog]({full})")
+            out += f"\n\n### {title}\n\n" + "\n".join(lines) + "\n"
     return out
+
+
+def body(section: Callable[[int | None], str], candidate: str) -> str:
+    """The release PR body, which the publisher copies into the GitHub Release.
+
+    CHANGELOG.md always holds every line. Notes over GitHub's limit show in each
+    group as many lines as fit."""
+    keep: int | None = None
+    while True:
+        text = INTRO + section(keep) + f"\nRelease-Candidate: {candidate}\n" + OUTRO
+        if len(text.encode()) <= BODY_LIMIT:
+            return text
+        if keep == 0:
+            raise ValueError("the breaking changes alone exceed the release PR body limit")
+        keep = 200 if keep is None else keep - 5
 
 
 def replace_once(path: Path, pattern: str, replacement: str, what: str) -> None:
@@ -182,14 +216,12 @@ def main(argv: list[str] | None = None) -> int:
         print("eligible=false")
         return 0
     version = bump(previous, found, args.bump)
-    section = render(previous, version, found, args.repo, args.today)
-    apply(ROOT, previous, version, section)
+    section = partial(render, previous, version, found, args.repo, args.today)
+    candidate = git("rev-parse", "HEAD").strip()
+    apply(ROOT, previous, version, section())
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "title.txt").write_text(f"chore(master): release {version}\n", encoding="utf-8")
-    (args.out / "body.md").write_text(
-        INTRO + section + f"\nRelease-Candidate: {git('rev-parse', 'HEAD').strip()}\n" + OUTRO,
-        encoding="utf-8",
-    )
+    (args.out / "body.md").write_text(body(section, candidate), encoding="utf-8")
     print("eligible=true")
     print(f"version={version}")
     print(f"head={PR_HEAD}")
