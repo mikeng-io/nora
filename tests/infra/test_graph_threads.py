@@ -435,7 +435,8 @@ async def test_a_situation_says_what_it_is_called_and_when_it_holds(world, scena
     await scenario.claim("claim:named", **shown, content={"text": "A long careful note"},
                          title="Trip in May", summary="Booked.", valid_from=AT, valid_to=ends)
     await scenario.claim("claim:withheld", **shown, content={"text": f"Holds {CANARY}"},
-                         title="A name of what is withheld", summary="And a summary")
+                         title="A name of what is withheld", summary="And a summary",
+                         asserted_at=datetime.now(UTC))
     await world.intention(ROOM, content="Plan the party")
     page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
     glance = {t.text: (t.title, t.summary, t.since, t.until) for t in map(_to_item, page.items)}
