@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, tzinfo
 from typing import Protocol
 
@@ -46,7 +46,7 @@ class SocialPerception:
         store: SqlSocialStreamStore,
         media_objects: MediaObjectStore,
         comprehension: MediaComprehension | None,
-        units: Mapping[str, tuple[str, ...]],
+        units_of: Callable[[str], Awaitable[tuple[str, ...]]],
         daily_cap: int,
         tz: tzinfo,
         chunk_seconds: int,
@@ -61,7 +61,7 @@ class SocialPerception:
         self._store = store
         self._media_objects = media_objects
         self._comprehension = comprehension
-        self._units = units
+        self._units_of = units_of
         self._cap = daily_cap
         self._tz = tz
         self._chunk_seconds = chunk_seconds
@@ -110,7 +110,7 @@ class SocialPerception:
             return
         used = await self._store.perception_used(since=since)
         for item in items:
-            units = self._units.get(item.person, ())
+            units = await self._units_of(item.person)
             if item.expired:
                 # Its bytes went at the story bound before any read landed:
                 # nothing is left to read, and no day changes that.

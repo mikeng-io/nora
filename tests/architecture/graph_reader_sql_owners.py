@@ -315,7 +315,7 @@ WRITE_SQL_OWNERS = {
     # be named in one, and which sightings to hide or end. No row goes to a model.
     ("nora.media.adapters.held_items", f"SqlHeldItems.{name}")
     for name in (
-        "_readable", "_media", "_items", "item", "posters", "pictures", "waiting", "count_waiting",
+        "_posters", "_media", "_items", "item", "posters", "pictures", "waiting", "count_waiting",
         "unlooked", "_newest", "new_since", "units", "withdrawn",
     )
 } | {
@@ -331,6 +331,8 @@ WRITE_SQL_OWNERS = {
     ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
     ("nora.media.adapters.gallery_store", "SqlGallery.showing"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
+    # Whose choice to ask before a read: the posters' ids alone.
+    ("nora.infra.sql.social_choice_store", "SqlSocialChoiceStore._asked"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies.let_go"),
     ("nora.memory.adapters.sighting_limits", "named_by"),

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -216,19 +216,38 @@ async def test_a_reference_goes_with_a_post_taken_back_and_outlives_one_that_exp
     assert await world.held() == {"ada": kept}
 
 
+async def _ada_is_off(among: Collection[str]) -> frozenset[str]:
+    return frozenset(among) & {"ada"}
+
+
+async def _nobody_can_say(among: Collection[str]) -> frozenset[str]:
+    raise ConnectionError
+
+
+@pytest.mark.parametrize("who", [
+    {"opted_out": frozenset({"ada"})}, {"opted_out": frozenset(), "social_off": _ada_is_off},
+], ids=["held in a set", "asked live"])
 async def test_someone_who_opts_out_of_social_reading_is_no_longer_known_by_face(
-    world: World,
+    world: World, who: Any,
 ) -> None:
     await world.learned("ada", "bea")
     await world.post("both", "bea", world.picture("ada", "bea"))
     await world.perception().tick()
     assert await world.sighted("both") == ["ada", "bea"]
-    world.items = SqlHeldItems(world.engine, opted_out=frozenset({"ada"}))
+    world.items = SqlHeldItems(world.engine, **who)
 
     await _loop(world).tick()
 
     assert await world.held() == {"bea": 14}
     assert await world.sighted("both") == ["bea"]
+
+
+async def test_an_outage_of_the_choice_forgets_nobodys_face(world: World) -> None:
+    await world.learned("ada")
+    shown = {"instagram:old-ada-3"}
+    for who, gone in ((_nobody_can_say, set()), (_ada_is_off, shown)):
+        items = SqlHeldItems(world.engine, opted_out=frozenset(), social_off=who)
+        assert await items.withdrawn(FRIENDS, shown) == gone
 
 
 async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(

@@ -47,6 +47,10 @@ _CDN = "https://scontent.cdninstagram.com/v/t51"
 UNITS = {"ada": ("friends", "family"), "bea": ("friends",), "cy": ("friends",)}
 
 
+async def _units_of(person: str) -> tuple[str, ...]:
+    return UNITS.get(person, ())
+
+
 @pytest.fixture(scope="module")
 def _db(pg_module_url: str) -> str:
     return pg_module_url
@@ -90,7 +94,7 @@ class World:
         return SocialPerception(
             store=self.store, media_objects=self.media_objects,
             comprehension=self.comprehension() if comprehension else None,
-            units=UNITS, daily_cap=cap, tz=HK,
+            units_of=_units_of, daily_cap=cap, tz=HK,
             chunk_seconds=90, chunk_max=10, tick_seconds=600, metrics=self.metrics,
             batch=batch, clock=self.clock,
         )
