@@ -201,7 +201,7 @@ test("in a room of today what is served is shown, and nothing is said to be miss
 });
 
 test("a person of today is read from Nora: their name, the rooms shared with them and the places that are theirs", async () => {
-  for (const [id, heads, named] of [["person-theo", "Rooms you share", ["Flat 12", "Sunday hikers"]], ["person-mei", "Rooms you share", ["Sunday hikers"]], ["person-you", "Rooms", ["Flat 12", "Sunday hikers"]]] as const) {
+  for (const [id, heads, named] of [["person-theo", "Rooms you share", ["#general", "Flat 12", "Sunday hikers"]], ["person-mei", "Rooms you share", ["#general", "Sunday hikers"]], ["person-you", "Rooms", ["#general", "Flat 12", "Sunday hikers"]]] as const) {
     await open("person", id, { real: true });
     await sees(() => expect(rows(heads).sort()).toEqual(named));
     expect([rows("Places"), all(".note, .top button")]).toEqual([{ "person-theo": ["Flat 12"], "person-mei": [], "person-you": ["Flat 12", "Tide Coffee"] }[id], []]);

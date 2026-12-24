@@ -9,6 +9,7 @@ import { t, type MessageKey } from "../i18n";
 import { nowMs, useNow } from "../now";
 import { useAct } from "../shell/act";
 import { useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { Waiting } from "../shell/states";
 import { ANSWERS } from "../threads/event";
@@ -55,14 +56,14 @@ export const optionName = ({ kind }: Pick<Offer, "kind">, { id, label }: Offer["
 };
 
 /** Who will see a pick, and then what was picked and until when that can change; or why none is taken. */
-function noteOf(offer: Offer, me: string | undefined, names: ReturnType<typeof useNames>): string {
-  const mine = offer.options.find((o) => o.id === offer.mine), room = offer.room.name ?? t("room.unnamed"), open = takes(offer);
+function noteOf(offer: Offer, me: string | undefined, names: ReturnType<typeof useNames>, roomName: ReturnType<typeof useRoomName>): string {
+  const mine = offer.options.find((o) => o.id === offer.mine), room = roomName(offer.room), open = takes(offer);
   if (open && offer.kind === "invitation") return t("event.whoSees", { room });
   if (open && !mine) return t("offer.whoSees", { room });
   if (open) return offer.until ? t("offer.picked", { option: optionName(offer, mine!), time: clock(offer.until) }) : t("offer.pickedOpen", { option: optionName(offer, mine!) });
   const asked = offer.people.some((p) => p.id === me);
   const why = offer.state === "replaced" ? t("offer.replaced") : offer.state === "closed" || offer.can_pick ? t("offer.closed")
-    : asked ? t("offer.notNow", { room: offer.room.name ?? t("room.unnamedInside") }) : offer.people.length ? t("offer.others", { names: names(offer.people, true) }) : t("offer.notAsked");
+    : asked ? t("offer.notNow", { room: roomName(offer.room, true) }) : offer.people.length ? t("offer.others", { names: names(offer.people, true) }) : t("offer.notAsked");
   return mine ? t("offer.pickedClosed", { option: optionName(offer, mine) }) + t("join.sentences") + why : why;
 }
 
@@ -77,8 +78,8 @@ export function useOffer(id: string, given?: Offer) {
   // It closes by itself while somebody looks.
   useNow();
   const { act, busy, failure } = useAct(REFUSED);
-  const me = useMe()?.person.id, names = useNames();
-  const offer = read.data?.payload, over = !!offer && !takes(offer), note = offer && noteOf(offer, me, names);
+  const me = useMe()?.person.id, names = useNames(), roomName = useRoomName();
+  const offer = read.data?.payload, over = !!offer && !takes(offer), note = offer && noteOf(offer, me, names, roomName);
   return {
     offer, over, busy,
     pick: async (option: string) => {

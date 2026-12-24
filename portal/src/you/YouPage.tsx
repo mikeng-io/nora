@@ -13,6 +13,7 @@ import { parts, t, type MessageKey } from "../i18n";
 import { Spool } from "../shell/icons";
 import { withProof } from "../shell/proof";
 import { Avatar, nameOf } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { useUnits } from "../threads/data";
 import { First } from "../shell/First";
 import { Waiting } from "../shell/states";
@@ -137,6 +138,7 @@ function Beliefs({ unit, named, none, tell }: { unit: string; named: string | nu
 
 /** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
 function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
+  const roomName = useRoomName();
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useActHere(), said = useId();
@@ -175,7 +177,7 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
           {wrong ? t("you.disputed") : (
             <>
               {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
-              <span>{claim.room ? claim.room.name ?? t("room.unnamed") : t("you.privately")}</span>
+              <span>{claim.room ? roomName(claim.room) : t("you.privately")}</span>
               <span className="ago">{age(claim.asserted_at)}</span>
             </>
           )}

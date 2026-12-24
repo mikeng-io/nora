@@ -7,6 +7,7 @@ import { blobUrl } from "../api/pictures";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age } from "../time";
@@ -21,15 +22,15 @@ export default function FilePage({ id, sent = false }: { id: string; sent?: bool
 }
 
 function Made({ id }: { id: string }) {
-  const file = useQuery(q.file(id)), f = file.data?.payload, when = f && age(f.created_at);
-  return <One file={file} held={f && { key: f.blob.key, name: f.title, type: f.media_type, size: f.size, about: (f.room?.name ? t("file.madeFor", { room: f.room.name, when: when! }) : t("file.made", { when: when! })) + (f.revised ? t("join.sentences") + t("file.revised") : "") }} />;
+  const file = useQuery(q.file(id)), f = file.data?.payload, roomName = useRoomName(), when = f && age(f.created_at);
+  return <One file={file} held={f && { key: f.blob.key, name: f.title, type: f.media_type, size: f.size, about: (f.room?.name ? t("file.madeFor", { room: roomName(f.room), when: when! }) : t("file.made", { when: when! })) + (f.revised ? t("join.sentences") + t("file.revised") : "") }} />;
 }
 
 function Sent({ id }: { id: string }) {
-  const file = useQuery(q.attachment(id)), f = file.data?.payload, names = useNames();
+  const file = useQuery(q.attachment(id)), f = file.data?.payload, names = useNames(), roomName = useRoomName();
   const room = f?.source.kind === "room" ? f.source.room : null;
   const by = f && { name: names([f.sent_by ?? NOBODY], true), when: age(f.sent_at) };
-  return <One file={file} room={room?.id} again={() => void file.refetch()} held={f && { key: f.blob.key, name: f.name, type: f.blob.media_type, size: f.blob.size, about: room ? t("file.sentIn", { ...by!, room: room.name ?? t("room.unnamedInside") }) : t("file.sent", by!) }} />;
+  return <One file={file} room={room?.id} again={() => void file.refetch()} held={f && { key: f.blob.key, name: f.name, type: f.blob.media_type, size: f.blob.size, about: room ? t("file.sentIn", { ...by!, room: roomName(room, true) }) : t("file.sent", by!) }} />;
 }
 
 function One({ file, held, room, again }: { file: Pick<UseQueryResult<{ outcome: string }>, "data" | "error" | "isPending" | "dataUpdatedAt">; held: Held | null | undefined; room?: string | undefined; again?: () => void }) {

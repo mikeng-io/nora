@@ -7,7 +7,7 @@ import { now as clockNow } from "../../now";
 type Asked = Omit<Schemas["OfferItem"], "state" | "can_pick" | "mine" | "options"> & { thread: string; options: [id: string, label: string][] };
 const { you, theo, mei, ravi } = people, all = Object.values(people);
 const COMES: Asked["options"] = [["going", "going"], ["maybe", "maybe"], ["no", "no"]];
-const comes = (thread: string, asked: Asked["people"], room = rooms.hikers): Asked => ({ id: `offer-${thread}`, thread, intention: thread.replace("thread-", "row-"), kind: "invitation", question: "Who comes?", people: asked, room: roomRef(room), until: null, replacement: null, options: COMES });
+const comes = (thread: string, asked: Asked["people"], room: { id: string; name: string } = rooms.hikers): Asked => ({ id: `offer-${thread}`, thread, intention: thread.replace("thread-", "row-"), kind: "invitation", question: "Who comes?", people: asked, room: roomRef(room), until: null, replacement: null, options: COMES });
 
 const offers = (now: Date): Asked[] => [
   { id: "offer-dinner", thread: "thread-dinner", intention: "row-dinner", kind: "choice", question: "Which place?", people: all, room: roomRef(rooms.hikers), until: at(0, 20, 0, now), replacement: null, options: [["harbour", "Harbour Lane"], ["kiln", "Kiln Street"]] },

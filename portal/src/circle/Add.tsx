@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
 import { useEffect, useRef, useState } from "react";
-import type { Place } from "../api/managed";
 import type { MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
@@ -11,6 +10,7 @@ import { useAct } from "../shell/act";
 import { Select } from "../shell/Select";
 import { Waiting } from "../shell/states";
 import { Avatar, platformName, useNames } from "../shell/people";
+import { calledRoom } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hours, Length, type Minutes } from "../thread/Length";
 import { unitsOf } from "../threads/data";
@@ -25,17 +25,16 @@ import { NAME, NOTE, groupOf, plain, REFUSED } from "./parts";
 
 /** Whether a place may be named to a room: its group sees it, or the room's own circle keeps it. */
 const knownTo = (room: { id: string; unit: string } | undefined) => (p: MapPlace) => !!room && (p.unit === room.unit || p.room?.id === room.id);
-type Room = { id: string; unit: string; name?: string | null; platform: string };
-/** A room by its name. Where another has the same one, also its server if they may know that, else its platform, else the rooms of its group: whatever tells the two apart. */
-function called(room: Room, rooms: Room[], managed: Place[]) {
-  const plainly = (r: Room) => r.name ?? t("room.unnamed"), name = plainly(room);
+type Room = { id: string; unit: string; name?: string | null; server?: string | null; platform: string };
+/** A room by its name. Where another has the same one, also its platform, else the rooms of its group: whatever tells the two apart. */
+function called(room: Room, rooms: Room[]) {
+  const plainly = (r: Room) => calledRoom(r), name = plainly(room);
   const twins = rooms.filter((r) => r.id !== room.id && plainly(r) === name);
   if (!twins.length) return name;
-  const server = (r: Room) => managed.find((p) => p.kind === "space" && p.id === managed.find((one) => one.id === r.id)?.parent)?.name;
   const beside = (r: Room) => listed(rooms.filter((one) => one.unit === r.unit && one.name && one.name !== name).map((one) => one.name!));
   const alone = (of: (r: Room) => string | null | undefined) => { const mine = of(room); return mine && twins.every((r) => of(r) !== mine) ? mine : null; };
-  const place = alone(server) ?? alone((r) => platformName(r.platform)), group = alone(beside);
-  return place ? t("manage.roomIn", { room: name, place }) : group ? t("add.roomAmong", { room: name, rooms: group }) : name;
+  const place = alone((r) => platformName(r.platform)), group = alone(beside);
+  return place ? t("room.inServer", { room: name, server: place }) : group ? t("add.roomAmong", { room: name, rooms: group }) : name;
 }
 /** How near the pin a known place must be for an event to be at that place. */
 const NEAR = 70;
@@ -50,7 +49,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [chosen, setChosen] = useState<string | null>(null), opened = useRef<string | null>(null);
   opened.current ??= rooms[0]?.id ?? null;
   const asksIn = chosen ?? opened.current, room = rooms.find((r) => r.id === asksIn), roomGone = !!inRooms && !!asksIn && !room;
-  const managed = useQuery(q.places).data?.payload?.items ?? [], roomName = (r: Room) => called(r, rooms, managed);
+  const roomName = (r: Room) => called(r, rooms);
   const members = useQuery({ ...q.roomPeople(room?.id ?? ""), enabled: !!room });
   const people = (members.data?.payload?.items ?? []).filter((p) => p.id !== me);
   const client = useQueryClient();

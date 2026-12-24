@@ -5,6 +5,7 @@ import { Brand } from "../gate/Brand";
 import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
 import { inTree } from "./access";
+import { RoomPeople } from "./RoomPeople";
 
 /** The rooms of a unit and what Nora does in each. */
 export function Rooms({ unit, places }: { unit: Place; places: Place[] }) {
@@ -14,14 +15,14 @@ export function Rooms({ unit, places }: { unit: Place; places: Place[] }) {
       <ul className="rooms">
         {inTree(places, unit.parent).map(({ place }) => place).filter((p) => p.kind === "space" || p.kind === "room").map((p) => (p.kind === "space"
           ? <li key={p.id} className="server"><Brand of={p.platform ?? ""} /><h3>{p.name}</h3><span className="small soft">{t(p.retired ? "manage.retired" : `manage.from.${p.origin}`)}</span>{p.listing === "unavailable" && <span className="small danger">{t("manage.notListed")}</span>}</li>
-          : <Room key={p.id} room={p} inside={places.find((s) => s.id === p.parent)?.kind === "space"} open={open === p.id} onOpen={() => setOpen(open === p.id ? null : p.id)} />))}
+          : <Room key={p.id} room={p} inside={places.find((s) => s.id === p.parent)?.kind === "space"} unit={unit} places={places} open={open === p.id} onOpen={() => setOpen(open === p.id ? null : p.id)} />))}
       </ul>
       <p className="small soft">{t("manage.addRoomNote")}</p>
     </>
   );
 }
 
-function Room({ room, inside, open, onOpen }: { room: Place; inside: boolean; open: boolean; onOpen: () => void }) {
+function Room({ room, inside, unit, places, open, onOpen }: { room: Place; inside: boolean; unit: Place; places: Place[]; open: boolean; onOpen: () => void }) {
   return (
     <li className={inside ? "room inside" : "room"} data-open={open || undefined} data-retired={room.retired || undefined}>
       <button type="button" className="head" aria-expanded={open} onClick={onOpen}>
@@ -35,6 +36,7 @@ function Room({ room, inside, open, onOpen }: { room: Place; inside: boolean; op
       {open && (
         <div className="facts swap">
           {room.retired && <p className="soft">{t("manage.retiredNote")}</p>}
+          {!room.retired && <RoomPeople room={room} unit={unit} places={places} />}
           {room.settings?.purpose && <p>{room.settings.purpose}</p>}
           {room.settings && <Settings settings={room.settings} origin={room.origin} />}
           <p className="small soft">{t("manage.inFile")}</p>

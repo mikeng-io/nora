@@ -205,6 +205,8 @@ export const q = {
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),
   places: queryOptions({ queryKey: ["managed", "places"], queryFn: places }),
+  /** How this installation is set up. Only whoever looks after the primary unit finds it. */
+  setup: queryOptions({ queryKey: ["managed", "setup"], queryFn: () => read(api.GET("/v1/system/setups")), refetchInterval: () => 60_000 / pace() }),
   standing: (place: string) => queryOptions({ queryKey: ["managed", "standing", place], queryFn: () => standing(place) }),
   keepers: (within: string) => queryOptions({ queryKey: ["managed", "keepers", within], queryFn: () => keepers(within) }),
   holders: (within: string, named = "") => infiniteQueryOptions({

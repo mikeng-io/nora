@@ -22,6 +22,7 @@ import { useAct } from "../shell/act";
 import { PlaceIcon } from "../circle/parts";
 import { Spool } from "../shell/icons";
 import { Avatar, platformName, useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { threadQuery } from "../threads/data";
 import { clock } from "../time";
 import { inRoom, Missing, OfferChips, optionName, useOffer } from "./OfferChips";
@@ -85,7 +86,7 @@ export const Draft = ({ props: { id } }: { props: Props<"Draft"> }) => <DraftWor
 /** The same, beginning with what a list said of it. Where it is `listed` with the others that wait, newer words stand there already. */
 export function DraftWords({ id, known, knownAt, listed = false }: { id: string; known?: DraftItem; knownAt?: number; listed?: boolean }) {
   const given: Schemas["drafts.item"] | undefined = known && { outcome: "ok", when: "", from: { source: "graph.drafts", complete: true }, scope: null, trace: null, payload: known };
-  const read = useQuery({ ...q.draft(id), initialData: given, initialDataUpdatedAt: knownAt }), client = useQueryClient(), now = useNow();
+  const read = useQuery({ ...q.draft(id), initialData: given, initialDataUpdatedAt: knownAt }), client = useQueryClient(), now = useNow(), roomName = useRoomName();
   const { act, busy, failure } = useAct({ no_speaking: "act.noSpeaking", no_such_draft: "card.gone", draft_not_waiting: "draft.notWaiting" });
   const [pressed, setPressed] = useState(false);
   const draft = read.data?.payload, end = draft && became(draft, now);
@@ -111,7 +112,7 @@ export function DraftWords({ id, known, knownAt, listed = false }: { id: string;
   const Mark = end && STANDS[end.state];
   return (
     <>
-      <p className="small soft">{draft.room ? t("talk.draftTo", { room: draft.room.name ?? t("room.unnamedInside"), platform: platformName(draft.platform ?? "") }) : t("draft.toUnseen")}</p>
+      <p className="small soft">{draft.room ? t("talk.draftTo", { room: roomName(draft.room, true), platform: platformName(draft.platform ?? "") }) : t("draft.toUnseen")}</p>
       {draft.text === null ? <p>{t("draft.unsayable")}</p> : <blockquote><b>{draft.said_as}</b>: {draft.text}</blockquote>}
       <p ref={said} role="status" tabIndex={-1} className={end ? `st ${end.state}` : "small soft"} hidden={!end && draft.text === null}>
         {Mark && <Mark className="i" aria-hidden="true" />}<span className="swap" key={end?.state}>{end ? end.says : t("draft.until", { time: clock(draft.until) })}</span>

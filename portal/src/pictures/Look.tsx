@@ -8,6 +8,7 @@ import { swiped } from "../documents/slides";
 import { Brand } from "../gate/Brand";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
+import { useRoomName } from "../shell/rooms";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
@@ -24,7 +25,7 @@ export function Look({ id, item, search, before, after, go, leave, afresh }: Giv
   // One that is not there for them is not shown from what the wall still had of it.
   const i = gone ? undefined : whole ?? item;
   // A browser is not sent every kind of file.
-  const full: Whole["full"] | null | undefined = whole?.full, names = useNames(), described = useDescribed(), from = i && cameFrom(i, names), post = i && postOf(i);
+  const full: Whole["full"] | null | undefined = whole?.full, names = useNames(), roomName = useRoomName(), described = useDescribed(), from = i && cameFrom(i, names, roomName), post = i && postOf(i);
   const { marks, note } = useFaces(whole), [held, setHeld] = useState<{ of: string; face: string }>(), face = held?.of === id ? held.face : undefined;
   const box = useRef<HTMLDialogElement>(null), out = useRef<HTMLButtonElement>(null), touch = useRef<[number, number] | null>(null);
   useLayoutEffect(() => { const el = box.current!; el.showModal(); out.current!.focus(); return () => el.close(); }, []);
