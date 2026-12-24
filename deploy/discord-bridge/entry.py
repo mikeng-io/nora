@@ -277,11 +277,7 @@ def _bootstrap_obs(config_path: str) -> None:
     """The same observability bootstrap `nora/__main__.py` runs — structured
     JSON logging with the deployment's own redaction values, then tracing
     when `[obs.tracing].enabled`. The bridge reads the SAME config.toml the
-    app does, so its lifecycle lines and spans land in the same pipeline.
-
-    Tracing is never load-bearing (`nora.obs.tracing.span`'s own rule): a
-    bad endpoint or an unreachable collector warns and the bridge still
-    captures."""
+    app does, so its lifecycle lines and spans land in the same pipeline."""
     try:
         cfg = config.load(Path(config_path), require_secrets=False)
     except Exception:  # noqa: BLE001 — logging must still come up on a bad config
@@ -294,23 +290,14 @@ def _bootstrap_obs(config_path: str) -> None:
                       secrets=cfg.redaction_values())
     else:
         setup_logging(level="INFO", format="json", secrets=[])
-    if cfg is None or not cfg.obs.tracing.enabled:
+    if cfg is None:
         return
-    try:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.obs.tracing import build_sampler
+    from nora.obs.bootstrap import start_tracing
 
-        setup_agent_tracing(
-            sampler=build_sampler(), service_name="discord-bridge",
-            exporter=cfg.obs.tracing.exporter,
-            endpoint=cfg.obs.tracing.endpoint,
-            headers_env=cfg.obs.tracing.headers_env,
-            service_version=os.environ.get("OTEL_SERVICE_VERSION", ""),
-            environment=cfg.obs.errors.environment,
-            credentials=cfg.credentials)
-    except Exception as exc:  # noqa: BLE001 — tracing is never load-bearing
-        log.warning("tracing setup failed; continuing without tracing: %s",
-                    type(exc).__name__)
+    start_tracing(
+        cfg.obs.tracing, service_name="discord-bridge",
+        service_version=os.environ.get("OTEL_SERVICE_VERSION", ""),
+        environment=cfg.obs.errors.environment, credentials=cfg.credentials)
 
 
 if __name__ == "__main__":

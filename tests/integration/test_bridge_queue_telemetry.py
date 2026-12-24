@@ -148,16 +148,6 @@ async def _work_row(store, work_id: int):
             BRIDGE_WORK.c.id == work_id))).mappings().one()
 
 
-def _refs(span: dict) -> set[str]:
-    """The trace_ids a Jaeger span's references point at (FOLLOWS_FROM —
-    the map Jaeger makes of an OTel Link)."""
-    out: set[str] = set()
-    for ref in span.get("references") or []:
-        if ref.get("traceID"):
-            out.add(ref["traceID"])
-    return out
-
-
 def _jaeger_search(operation: str, timeout: float = 15.0) -> list[dict]:
     """Every span with this operation name the service exported — polled,
     since Jaeger indexes asynchronously."""
@@ -184,7 +174,7 @@ def _jaeger_search(operation: str, timeout: float = 15.0) -> list[dict]:
 # → reclaim → attempt B links producer + previous attempt → complete + ACK.
 # ---------------------------------------------------------------------------
 
-async def test_replacement_chain_links_and_bounded_lifetimes(
+async def test_a_message_is_one_trace_through_a_killed_and_a_second_attempt(
         bridge, redis_client, harness_factory, otlp, caplog):
     store, _, stream = bridge
     h = await harness_factory(script=[ScriptedTurn(
@@ -231,9 +221,8 @@ async def test_replacement_chain_links_and_bounded_lifetimes(
     assert a_rec["attempt_id"].endswith(f":{turn_a.generation}")
     assert "finished_ms" not in a_rec  # died mid-phase — start only
 
-    # 4. Reclaim + second attempt — linked to producer AND previous attempt,
-    #    finishes durably; the model turn is a SEPARATE generation trace
-    #    linked back to attempt B.
+    # 4. Reclaim + second attempt — linked to the previous attempt — which
+    #    finishes durably.
     turn_b = await store.claim_next(owner="w-test", lease_seconds=60)
     assert turn_b is not None and turn_b.generation > turn_a.generation
     h.set_script([ScriptedTurn(
@@ -248,30 +237,31 @@ async def test_replacement_chain_links_and_bounded_lifetimes(
     assert "finished_ms" in b_rec and b_rec["outcome"] == "done"
 
     # ---- Jaeger readback, not local exporter counts -----------------------
-    assert next(s for s in _jaeger_search("queue.claim")
-                if producer_trace in _refs(s))
+    assert a_rec["trace_id"] == b_rec["trace_id"] == producer_trace
+    await asyncio.to_thread(_jaeger_search, "engagement")
+    spans = {s["spanID"]: s for s in _jaeger_trace(producer_trace)["spans"]}
 
-    a_doc = _jaeger_trace(a_rec["trace_id"])
-    assert len(a_doc["spans"]) == 1  # no model child under a queue trace
-    a_span = a_doc["spans"][0]
-    assert a_span["operationName"] == "queue.attempt"
-    assert producer_trace in _refs(a_span)
+    def above(span: dict) -> dict | None:
+        return next((spans[r["spanID"]] for r in span["references"]
+                     if r["refType"] == "CHILD_OF"), None)
 
-    b_doc = _jaeger_trace(b_rec["trace_id"])
-    assert len(b_doc["spans"]) == 1
-    b_span = b_doc["spans"][0]
-    assert producer_trace in _refs(b_span)
-    assert a_rec["trace_id"] in _refs(b_span)  # previous attempt linked
+    def named(name: str) -> list[dict]:
+        return [s for s in spans.values() if s["operationName"] == name]
+
+    (capture,) = named("queue.capture")
+    assert above(capture) is None
+    assert all(above(step) == capture for step in (*named("queue.claim"), *named("queue.attempt")))
+    a_span, b_span = spans[a_rec["span_id"]], spans[b_rec["span_id"]]
+    assert ("FOLLOWS_FROM", a_span["spanID"]) in {
+        (r["refType"], r["spanID"]) for r in b_span["references"]}
+    # The message was recorded, and both tries of its turn ran, each under its own attempt.
+    assert {above(s)["operationName"] for s in named("ingest")} == {"queue.attempt"}
+    assert [above(s) for s in sorted(named("engagement"), key=lambda s: s["startTime"])] == [
+        a_span, b_span]
 
     # Bounded lifetime: attempt B's span covers the attempt — far below the
     # 30s scripted delay attempt A was cancelled inside.
     assert b_span["duration"] < 10_000_000  # µs
-
-    gen = next(s for s in _jaeger_search("engagement")
-               if b_rec["trace_id"] in _refs(s))
-    assert gen["traceID"] != b_rec["trace_id"]
-    assert {s["traceID"] for s in _jaeger_trace(gen["traceID"])["spans"]} \
-        == {gen["traceID"]}
     # The queue kind never reaches Langfuse — the sink stays empty of it for
     # all of the above (the generation trace is the only leg that may arrive).
     sink_spans = await asyncio.to_thread(_sink_spans)

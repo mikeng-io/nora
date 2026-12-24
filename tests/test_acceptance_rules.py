@@ -276,15 +276,7 @@ RULE_TESTS = {
     # Retired rule numbers stay reserved. This row points at `transcript_search`'s enforcement of
     # the principle; the decision index cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
-    # R-76 names the CHILD test rather than either drop test, and that is the
-    # deliberate choice: «ingest is not exported» is the symptom everyone
-    # remembers, but the rule a future change breaks is that the decision is
-    # about ROOTS. Applying it per-span looks like a simplification, passes the
-    # ingest tests, and silently punches holes in every real turn's trace where
-    # its stages are. That test declares a CHILD `plumbing` under a
-    # `generation` root and requires it exported anyway; the two drop tests and
-    # the two engagement ones are named in the index row.
-    "R-76": "test_a_generation_root_keeps_the_plumbing_underneath_it",
+    "R-76": "test_a_root_of_every_kind_exports_with_its_whole_subtree",
     # The fail-closed branch is the behaviour most easily simplified away.
     "R-82": "test_an_unreadable_history_is_unavailable_never_nothing_found",
     "DEC-331": "test_transcript_search_reads_whole_history_and_honours_hide_and_forget",

@@ -17,6 +17,7 @@ from aiohttp import web
 import nora.memory as memory
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.migrations_runner import database_use_from_env, start_database
+from nora.obs.bootstrap import start_tracing_from_environment
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
@@ -80,6 +81,7 @@ def main() -> None:
                                          "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY")]
     setup_logging(level=env.get("NORA_LOG_LEVEL", "INFO"), format="json",
                   secrets=[s for s in secrets if s])
+    start_tracing_from_environment(env, service_name="telegram-bridge")
     asyncio.run(run(config_from_env(env), env))
     sys.exit(1)
 

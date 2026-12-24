@@ -396,23 +396,8 @@ async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_
 
 
 # ---------------------------------------------------------------------------
-# WHAT AN INGEST REPORTS, AND WHERE (R-76).
-#
-# TWO INSTRUMENTS, and which one carries what is the decision under test.
-#
-# An ingest contains no model call — six deterministic stages, a row, a feed —
-# so its trace is PLUMBING and never reaches Langfuse (`nora.obs.tracing`'s
-# sampler drops the root, and `ParentBased` takes the five children with it).
-# Langfuse is for traces with a generation in them; ingest is the
-# highest-volume entry point in the system. What the trace would say lives on
-# `nora_ingest_outcomes_total`, which is a Prometheus question asked in
-# Prometheus.
-#
-# The trace is UNEXPORTED, not deleted: the pipeline still opens it and still
-# populates it, which is what makes «the collector gets nothing» a measurement
-# of the RULE rather than of an absence — a pipeline that opened no spans would
-# satisfy that assertion for the wrong reason. `unfiltered_spans` below is the
-# fixture that reads the trace production drops, so both halves are visible.
+# WHAT AN INGEST REPORTS, AND WHERE (R-76): its trace says how one message went, and
+# `nora_ingest_outcomes_total` says how many went that way.
 #
 # These drive the REAL pipeline and read what it ACTUALLY EXPORTED and ACTUALLY
 # COUNTED. Nothing here asserts that a helper was called: a test of that shape
@@ -641,13 +626,9 @@ def _all_drivers(monkeypatch, metrics):
     }
 
 
-async def test_an_ingest_exports_complete_with_its_plumbing_hint(exported_spans):
-    """R-76, AMENDED for SigNoz (ADR 0034). The SDK no longer drops the ingest
-    tree: a head sampler at root-start cannot know whether this plumbing run
-    will fail at a named stage, and a failure the backend never sees is an
-    invisible gap. The `nora.trace_kind="plumbing"` hint travels WITH the root
-    so the collector's tail policy drops the routine successes and keeps the
-    errors — the noise intent survives, moved one seam down.
+async def test_an_ingest_exports_complete_with_its_kind(exported_spans):
+    """Each message keeps its whole trace, an ambient one too, and the root says that it holds a
+    message's way and not a model call.
 
     POSITIVE CONTROLS: the ingest really ran (recorded outcome on the counter),
     and every stage span exported under the one root carrying the hint.
@@ -664,7 +645,7 @@ async def test_an_ingest_exports_complete_with_its_plumbing_hint(exported_spans)
     assert "ingest" in names and len(names) > 1, \
         f"incomplete tree exported: {names}"
     root = next(s for s in exported if s.name == "ingest")
-    assert root.attributes["nora.trace_kind"] == "plumbing", \
+    assert root.attributes["nora.trace_kind"] == "queue", \
         "the collector's retention hint must ride on the root"
 
 
@@ -682,7 +663,7 @@ async def test_every_ingest_exit_exports_with_its_hint(exported_spans, monkeypat
         exported = exported_spans.get_finished_spans()
         assert exported, f"{outcome}: no tree exported"
         root = next((s for s in exported if s.name == "ingest"), None)
-        assert root is not None and root.attributes["nora.trace_kind"] == "plumbing", \
+        assert root is not None and root.attributes["nora.trace_kind"] == "queue", \
             f"{outcome}: hint missing on root"
         assert metrics.get("nora_ingest_outcomes_total", outcome=outcome) == 1, \
             f"positive control: {outcome} did not actually run"
@@ -690,41 +671,10 @@ async def test_every_ingest_exit_exports_with_its_hint(exported_spans, monkeypat
     assert set(_all_drivers(monkeypatch, metrics)) == _OUTCOMES
 
 
-async def test_the_root_declares_itself_plumbing_at_span_start(unfiltered_spans):
-    """The declaration has to be an argument to `span(...)`, not an `annotate`
-    afterwards: the collector's tail policy reads `nora.trace_kind` off the
-    root's own attributes, and a kind set one line later is a kind the
-    retention decision never saw.
-
-    AMENDED: the SDK sampler no longer drops on it — it records every root so
-    the outcome-aware policy downstream can keep a failing plumbing trace.
-    PROBE: delete `TRACE_KIND: "plumbing"` from the root `span(...)` call in
-    `run` and the exported root loses the hint this asserts.
-    """
-    await _drive_recorded()
-    root = _only_root(unfiltered_spans)
-
-    from opentelemetry.sdk.trace.sampling import Decision
-
-    from nora.obs.tracing import TRACE_KIND, _EveryRootIsRecorded
-
-    verdict = _EveryRootIsRecorded().should_sample(
-        None, 1, "ingest", attributes=dict(root.attributes))
-    assert verdict.decision is Decision.RECORD_AND_SAMPLE, \
-        "every root is recorded now — retention moved to the collector"
-    assert root.attributes[TRACE_KIND] == "plumbing"
-
-
-async def test_the_ingest_trace_is_opened_and_populated_before_it_is_dropped(
+async def test_an_ingest_is_one_trace_that_says_how_it_ended(
     unfiltered_spans,
 ):
-    """WHAT IS BEING DROPPED, read with the sampler removed.
-
-    The trace is unexported, NOT deleted, and that distinction is load-bearing
-    twice over. It is what makes the zero-assertions above measure the rule
-    rather than an absence — the pipeline really does build a complete,
-    populated, correctly-parented trace on every message — and it is what makes
-    R-76's reversal condition one attribute rather than a re-instrumentation.
+    """One message, one complete and correctly parented trace.
 
     PROBE: delete the `with span("ingest", ...)` wrapper in `run` and this
     reddens on the parenting; delete `_outcome`'s `annotate` and it reddens on
@@ -744,7 +694,7 @@ async def test_the_ingest_trace_is_opened_and_populated_before_it_is_dropped(
         if recorded is not root:
             assert recorded.parent.span_id == root.context.span_id
 
-    assert root.attributes["nora.trace_kind"] == "plumbing"
+    assert root.attributes["nora.trace_kind"] == "queue"
     assert root.attributes["nora.outcome"] == "engaged"
     assert root.attributes["nora.engage_reason"] == "trigger_text"
     assert root.attributes["nora.person_known"] is True

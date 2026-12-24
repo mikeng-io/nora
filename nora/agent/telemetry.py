@@ -10,16 +10,11 @@ from contextlib import contextmanager, nullcontext
 from typing import Any
 
 from opentelemetry import trace
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.sampling import Sampler
 from opentelemetry.trace import Span
-from strands.telemetry import StrandsTelemetry
 from strands.telemetry.tracer import get_tracer, serialize
 from strands.types.content import Message, Messages
 from strands.types.event_loop import Metrics, StopReason, Usage
 
-from ..obs.tracing import TraceIdentityProcessor
 from .eval_span import REQUEST_PROBE, add_eval_event, capture_active
 from .replay_capture import (
     current_attempt,
@@ -40,60 +35,6 @@ _STOP_REASON_FROM_FINISH_REASON: dict[str, StopReason] = {
     "tool_calls": "end_turn",
     "function_call": "end_turn",
 }
-
-
-def setup_agent_tracing(
-    *, sampler: Sampler, service_name: str, exporter: str, endpoint: str,
-    headers_env: str, credentials: dict[str, str] | None = None,
-    service_version: str = "", environment: str = "",
-) -> None:
-    """Keep Nora's sampler and explicitly register the supplied provider because Strands skips
-    global registration for injected providers."""
-    if exporter not in ("console", "file", "otlp_http"):
-        raise ValueError(f"unknown tracing exporter: {exporter!r}")
-    resource_attrs: dict[str, str] = {"service.name": service_name}
-    # The installed artifact and the deployment, on every span in the process —
-    # what "is this new since the last deploy" and "which deployment produced
-    # this trace" are answered from. Empty means unknown, never a guessed SHA.
-    if service_version:
-        resource_attrs["service.version"] = service_version
-    if environment:
-        resource_attrs["deployment.environment"] = environment
-    provider = TracerProvider(
-        resource=Resource.create(resource_attrs),
-        sampler=sampler,
-    )
-    # Stamp the provider first so all processors see the attributes even on SDK-created spans.
-    provider.add_span_processor(TraceIdentityProcessor())
-    # The Sentry bridge rides the SAME provider, so an error event carries the
-    # trace/span ids this process exports — never a second provider or sampler.
-    from ..obs.errors import otel_span_processor
-
-    _sentry_bridge = otel_span_processor()
-    if _sentry_bridge is not None:
-        provider.add_span_processor(_sentry_bridge)
-    telemetry = StrandsTelemetry(tracer_provider=provider)
-    if exporter == "console":
-        telemetry.setup_console_exporter()
-    elif exporter == "file":
-        # The handle must outlive this function — the exporter writes to it
-        # for the process's life — so `with open(...)` (which would close it
-        # here) is the wrong shape, not the one SIM115 is asking for.
-        telemetry.setup_console_exporter(
-            out=open(endpoint, "a", encoding="utf-8"),  # noqa: SIM115
-        )
-    else:
-        # Resolve OTLP header values from environment names without coupling telemetry to deployment
-        # settings.
-        from ..obs.tracing import resolve_otlp_headers
-
-        telemetry.setup_otlp_exporter(
-            endpoint=endpoint, headers=resolve_otlp_headers(headers_env, credentials),
-        )
-
-    # Register globally last, after attaching exporters, because Strands skips this step for
-    # supplied providers.
-    trace.set_tracer_provider(provider)
 
 
 def start_raw_model_span(

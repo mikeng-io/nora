@@ -526,37 +526,68 @@ class TestProducerTelemetry:
         assert env.trace["traceparent"].split("-")[2] == (
             f"{ctx.span_id:016x}")
 
-    async def test_the_publisher_span_links_back_to_capture(
-            self, tmp_path, exported_spans):
-        """A journaled envelope's publication is a NEW root carrying a LINK
-        to the frozen producer context — never ambient parentage."""
-        bridge, journal, _, producer = _bridge(tmp_path)
-        await bridge._capture_message(_message())
-        env = _envelopes(journal)[0]
-        captured = exported_spans.get_finished_spans()
-        capture_trace = int(env.trace["traceparent"].split("-")[1], 16)
-        pub = JournalPublisher(
-            journal=journal, producer=producer, metrics=Metrics())
+    @staticmethod
+    async def _publish(journal, producer, metrics, *, captured=None) -> None:
+        """Run the publisher until it handed an event over; `captured` arrives while it runs."""
+        pub = JournalPublisher(journal=journal, producer=producer, metrics=metrics)
         task = asyncio.ensure_future(pub.run())
         try:
-            for _ in range(200):
-                if producer.enqueued:
-                    break
-                await asyncio.sleep(0.02)
-            assert producer.enqueued
+            async with asyncio.timeout(10):
+                if captured is not None:
+                    await asyncio.sleep(0)
+                    await captured
+                    pub.wake()
+                while not producer.enqueued:  # noqa: ASYNC110 — the fake has no event to wait for
+                    await asyncio.sleep(0.02)
         finally:
             pub.stop()
-            task.cancel()
-            with pytest.raises((asyncio.CancelledError, Exception)):
-                await task
-        spans = [s for s in exported_spans.get_finished_spans()
-                 if s not in captured]
-        pubs = [s for s in spans
-                if s.attributes.get("nora.trace_kind") == "queue"
-                and s.kind.name == "PRODUCER"]
-        assert len(pubs) == 1
-        linked = {lnk.context.trace_id for lnk in pubs[0].links}
-        assert capture_trace in linked
+            await task
+
+    async def test_an_event_is_handed_over_in_the_trace_of_its_capture(
+            self, tmp_path, exported_spans):
+        bridge, journal, _, producer = _bridge(tmp_path)
+        await self._publish(
+            journal, producer, Metrics(), captured=bridge._capture_message(_message()))
+        spans = {s.name: s for s in exported_spans.get_finished_spans()}
+        assert spans["queue.enqueue"].parent.span_id == spans["queue.capture"].context.span_id
+
+    async def test_what_a_start_hands_over_again_is_counted_and_not_traced_or_logged(
+            self, tmp_path, exported_spans, caplog):
+        """The journal is never shortened, so a start repeats thousands of old events."""
+        bridge, journal, _, producer = _bridge(tmp_path)
+        await bridge._capture_message(_message())
+        exported_spans.clear()
+        metrics = Metrics()
+        with caplog.at_level(logging.INFO):
+            caplog.clear()
+            await self._publish(journal, producer, metrics)
+        assert metrics.get("nora_bridge_queue_events_total", event="replayed") == 1
+        assert metrics.get("nora_bridge_queue_events_total", event="enqueued") == 0
+        assert exported_spans.get_finished_spans() == ()
+        assert [r.getMessage() for r in caplog.records] == [
+            "journal handed over again after the start: 1 entries"]
+
+    async def test_a_repeat_that_fails_is_told_once_and_traced(
+            self, tmp_path, exported_spans, caplog, monkeypatch):
+        bridge, journal, _, producer = _bridge(tmp_path)
+        await bridge._capture_message(_message())
+        exported_spans.clear()
+        enqueue, tries = producer.enqueue, []
+
+        async def away_twice(envelope):
+            tries.append(envelope)
+            if len(tries) < 3:
+                raise ConnectionError("redis://user:secret@host")
+            return await enqueue(envelope)
+
+        monkeypatch.setattr(producer, "enqueue", away_twice)
+        monkeypatch.setattr("nora.platform.bridge.service.REPLAY_RETRY_SECONDS", 0.01)
+        with caplog.at_level(logging.WARNING):
+            await self._publish(journal, producer, Metrics())
+        told = [s.status.description for s in exported_spans.get_finished_spans()
+                if not s.status.is_ok]
+        assert told == ["ConnectionError"]  # the second try; the first was a plain repeat
+        assert len(caplog.records) == 1 and "secret" not in caplog.text
 
     async def test_lifecycle_lines_and_counters_on_the_capture_path(
             self, tmp_path, caplog):
@@ -763,7 +794,7 @@ class TestComposeTracingContract:
                 for e in compose["services"][service].get("environment", [])}
 
     def test_signal_bridge_forwards_the_wrapper_env_contract(self):
-        """`_setup_tracing` reads exactly `NORA_TRACING_{ENABLED,EXPORTER,
+        """`start_tracing_from_environment` reads exactly `NORA_TRACING_{ENABLED,EXPORTER,
         ENDPOINT,HEADERS_ENV}` — every name must arrive through the rendered
         service env or the deployment can never turn tracing on."""
         env = self._env("signal-bridge")
@@ -811,42 +842,18 @@ class TestBootstrap:
             [sys.executable, "-c", code, *args],
             capture_output=True, text=True, cwd=str(ROOT), env=env)
 
-    def test_signal_bootstrap_registers_a_real_provider(self):
-        """`wrapper._setup_tracing()` — the exact call `__main__` makes —
-        registers a REAL `TracerProvider` through the `NORA_TRACING_*` env
-        contract, proven in a subprocess where no monkeypatch can pretend."""
+    @pytest.mark.parametrize("enabled", ["1", ""])
+    def test_an_environment_turns_tracing_on_and_its_absence_leaves_it_off(self, enabled):
+        """For the bridges that read no `config.toml`, in a process of its own."""
         code = textwrap.dedent("""
-            import importlib.util, sys
-            spec = importlib.util.spec_from_file_location(
-                "wrapper", sys.argv[1])
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["wrapper"] = mod
-            spec.loader.exec_module(mod)
-            mod._setup_tracing()
+            import os
+            from nora.obs.bootstrap import start_tracing_from_environment
+            start_tracing_from_environment(os.environ, service_name="signal-bridge")
         """)
-        proc = self._run(
-            code, str(ROOT / "deploy/signal-bridge/wrapper.py"),
-            env_over={"NORA_TRACING_ENABLED": "1",
-                      "NORA_TRACING_EXPORTER": "console"})
+        proc = self._run(code, env_over={
+            "NORA_TRACING_ENABLED": enabled, "NORA_TRACING_EXPORTER": "console"})
         assert proc.returncode == 0, proc.stderr
-        assert "PROVIDER:TracerProvider" in proc.stdout
-
-    def test_signal_bootstrap_off_by_default(self):
-        """Absent env → no provider: the bridge stays a no-op exporter,
-        never minted context."""
-        code = textwrap.dedent("""
-            import importlib.util, os, sys
-            os.environ.pop("NORA_TRACING_ENABLED", None)
-            spec = importlib.util.spec_from_file_location(
-                "wrapper", sys.argv[1])
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["wrapper"] = mod
-            spec.loader.exec_module(mod)
-            mod._setup_tracing()
-        """)
-        proc = self._run(code, str(ROOT / "deploy/signal-bridge/wrapper.py"))
-        assert proc.returncode == 0, proc.stderr
-        assert "PROVIDER:TracerProvider" not in proc.stdout
+        assert ("PROVIDER:TracerProvider" in proc.stdout) is bool(enabled)
 
     def test_discord_entry_bootstrap_reads_the_same_config(
             self, tmp_path, example_config_path):

@@ -17,6 +17,7 @@ import pytest
 from opentelemetry.trace import SpanKind, StatusCode
 
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import span as nora_span
 from nora.platform.bridge import telemetry as bt
 
 PLATFORM = "signal"
@@ -63,69 +64,69 @@ class TestRemoteContext:
 
 
 # --------------------------------------------------------------------------
-# Spans: bounded roots, validated links, production sampling
+# Spans: one message, one trace; production sampling
 # --------------------------------------------------------------------------
 
-class TestProducerSpan:
-    def test_exports_a_producer_root_and_carrier(self, exported_spans):
-        with bt.producer_span(PLATFORM, event_id="ev-1") as carrier:
-            assert carrier["traceparent"].startswith("00-")
-        s = _finished(exported_spans, "queue.enqueue")
-        assert s.kind == SpanKind.PRODUCER
-        assert s.attributes["nora.trace_kind"] == "queue"
-        assert s.parent is None  # its own trace — never nested
-        assert s.attributes["nora.bridge.event_id"] == "ev-1"
+def _parent(span) -> tuple[int, int] | None:
+    return (span.parent.trace_id, span.parent.span_id) if span.parent else None
 
-    def test_carrier_matches_the_span(self, exported_spans):
-        with bt.producer_span(PLATFORM) as carrier:
+
+class TestOneTrace:
+    def test_a_capture_is_a_root_even_inside_other_work(self, exported_spans):
+        with nora_span("somebody else's turn"), bt.producer_span(
+                PLATFORM, event_id="ev-1") as carrier:
             pass
-        s = _finished(exported_spans, "queue.enqueue")
-        ctx = bt.remote_context(carrier["traceparent"])
-        assert ctx.trace_id == s.context.trace_id
-        assert ctx.span_id == s.context.span_id
+        s = _finished(exported_spans, "queue.capture")
+        assert s.kind == SpanKind.PRODUCER and s.parent is None
+        assert s.attributes["nora.trace_kind"] == "queue"
+        assert s.attributes["nora.bridge.event_id"] == "ev-1"
+        ctx = bt.carried(carrier)
+        assert (ctx.trace_id, ctx.span_id) == (s.context.trace_id, s.context.span_id)
 
+    def test_each_step_of_a_message_is_in_the_trace_of_its_capture(self, exported_spans):
+        """The steps run in two processes, minutes apart, and none is inside another."""
+        with bt.producer_span(PLATFORM) as carrier, bt.operation_span("custody", platform=PLATFORM):
+            pass
+        captured = bt.carried(carrier)
+        with bt.producer_span(PLATFORM, name="queue.enqueue", parent=captured):
+            pass
+        with bt.operation_span("claim", platform=PLATFORM, parent=captured):
+            pass
+        with bt.attempt_span(
+            platform=PLATFORM, work_kind="turn", event_id="e", attempt_id="w-7:2",
+            generation=2, producer=captured, previous_attempt=None,
+        ), nora_span("engagement"), bt.operation_span("deliver", platform=PLATFORM):
+            pass
+        root = (captured.trace_id, captured.span_id)
+        assert {s.context.trace_id for s in exported_spans.get_finished_spans()} == {root[0]}
+        for name in ("queue.custody", "queue.enqueue", "queue.claim", "queue.attempt"):
+            assert _parent(_finished(exported_spans, name)) == root
+        turn = _finished(exported_spans, "engagement")
+        assert _parent(turn)[1] == _finished(exported_spans, "queue.attempt").context.span_id
+        assert _parent(_finished(exported_spans, "queue.deliver"))[1] == turn.context.span_id
 
-class TestAttemptSpan:
-    def test_links_producer_and_previous_attempt(self, exported_spans):
-        producer = bt.remote_context(_tp(0x1, 0x11))
-        previous = bt.remote_context(_tp(0x2, 0x22))
+    def test_a_second_attempt_is_linked_to_the_first(self, exported_spans):
         with bt.attempt_span(
             platform=PLATFORM, work_kind="turn", event_id="ev-9",
             attempt_id="w-7:2", generation=2,
-            producer=producer, previous_attempt=previous,
-            queue_wait_ms=4200,
+            producer=bt.remote_context(_tp(0x1, 0x11)),
+            previous_attempt=bt.remote_context(_tp(0x2, 0x22)), queue_wait_ms=4200,
         ):
             pass
         s = _finished(exported_spans, "queue.attempt")
-        assert s.kind == SpanKind.CONSUMER
-        assert s.parent is None                      # a fresh root, not a child
-        assert len(s.links) == 2
-        linked = {(link.context.trace_id, link.context.span_id)
-                  for link in s.links}
-        assert (0x1, 0x11) in linked and (0x2, 0x22) in linked
+        assert _parent(s) == (0x1, 0x11)
+        assert [(link.context.trace_id, link.context.span_id) for link in s.links] == [
+            (0x2, 0x22)]
         assert s.attributes["nora.bridge.queue_wait_ms"] == 4200
-        assert s.attributes["nora.bridge.generation"] == 2
-        assert s.attributes["nora.bridge.linked_producer"] is True
 
-    def test_missing_links_are_absent_not_fabricated(self, exported_spans):
+    def test_work_without_a_capture_has_a_trace_of_its_own(self, exported_spans):
         with bt.attempt_span(
             platform=PLATFORM, work_kind="turn", event_id="e",
-            attempt_id="w-1:0", generation=0,
-            producer=None, previous_attempt=None,
+            attempt_id="w-1:0", generation=0, producer=None, previous_attempt=None,
         ):
             pass
         s = _finished(exported_spans, "queue.attempt")
-        assert len(s.links) == 0
-        assert s.attributes["nora.bridge.linked_producer"] is False
-
-
-class TestOperationSpan:
-    def test_bounded_ops_export_as_own_traces(self, exported_spans):
-        with bt.operation_span("ack", platform=PLATFORM):
-            pass
-        s = _finished(exported_spans, "queue.ack")
-        assert s.attributes["nora.trace_kind"] == "queue"
-        assert s.parent is None
+        assert s.parent is None and not s.links
 
     def test_unknown_op_fails_loud(self):
         with pytest.raises(ValueError, match="unknown queue op"), \
@@ -182,7 +183,7 @@ class TestLifecycleLog:
             pass
         with caplog.at_level(logging.INFO, "nora.platform.bridge.telemetry"):
             bt.lifecycle(None, "enqueued", platform=PLATFORM, trace=carrier)
-        span = _finished(exported_spans, "queue.enqueue")
+        span = _finished(exported_spans, "queue.capture")
         record = caplog.records[-1]
         assert getattr(record, "trace_id", None) == f"{span.context.trace_id:032x}"
         assert getattr(record, "span_id", None) == f"{span.context.span_id:016x}"
@@ -387,16 +388,3 @@ class TestAttemptRecord:
         assert out["telemetry_last_attempt"]["finished_ms"] == 99
         assert out["telemetry_attempt_2"]["outcome"] == "done"
         assert out["telemetry_attempt_2"]["started_ms"] == 10
-
-    def test_generation_root_link_fields(self):
-        rec = {"traceparent": _tp(0x5, 0x6), "trace_id": "0" * 31 + "5",
-               "span_id": "0" * 15 + "6"}
-        fields = bt.generation_link_fields(
-            attempt=rec, event_id="ev-1", attempt_id="w-1:0",
-            queue_wait_ms=10)
-        assert len(fields["links"]) == 1
-        assert fields["links"][0].context.trace_id == 0x5
-        assert fields["attributes"]["nora.bridge.event_id"] == "ev-1"
-        # a missing attempt links nothing — never a fabricated context
-        assert bt.generation_link_fields(
-            attempt=None, event_id="e", attempt_id="a")["links"] == []

@@ -14,7 +14,7 @@ from nora.memory import (
     revise_batch,
 )
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, root_span
+from nora.obs.tracing import TRACE_KIND, annotate, failed, root_span
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +79,8 @@ class ClaimReviser:
                     "nora.reviser.calls": report.calls,
                     "nora.reviser.failed_calls": report.failed_calls,
                 })
+                if report.failed_calls:
+                    failed("model_call_failed")
 
     def _count(self, report: RevisionReport) -> None:
         self._metrics.inc("nora_claim_reviser_claims_total", report.filled, outcome="filled")
