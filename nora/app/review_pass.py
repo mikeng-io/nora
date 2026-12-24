@@ -24,6 +24,7 @@ from nora.memory import (
     AdmissionResult,
     AssembledPass,
     CreateClaim,
+    GradeCheck,
     PassContext,
     PassName,
     PassScope,
@@ -74,8 +75,7 @@ class ReviewAssembler(Protocol):
 class ReviewSurface(Protocol):
     def bind(
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
-        stage: Callable[[list[Proposal | Refusal], set[str]],
-                        Awaitable[list[Refusal | Unavailable | None]]],
+        stage: Callable[[list[Proposal | Refusal], set[str]], Awaitable[list[GradeCheck]]],
     ) -> list[Any]: ...
 
 
@@ -120,8 +120,23 @@ class _GradeBatch:
 
     async def stage(
         self, proposals: list[Proposal | Refusal], shown: set[str],
-    ) -> list[Refusal | Unavailable | None]:
-        return [await self._stage(proposal, shown) for proposal in proposals]
+    ) -> list[GradeCheck]:
+        tried = []
+        for proposal in proposals:
+            held = set(self.grades)
+            problem = await self._stage(proposal, shown)
+            tried.append((proposal, problem, held - self.grades.keys()))
+        # Only the end of the call says which of its grades are kept.
+        checks = []
+        for proposal, problem, lost in tried:
+            if problem is not None or not isinstance(proposal, CreateClaim):
+                checks.append(GradeCheck(problem, dropped=not lost <= self.grades.keys()))
+                continue
+            kept = self.grades.get(grade_target(proposal) or "")
+            checks.append(GradeCheck(
+                dropped=kept is None, replaced=kept is not None and kept.id != proposal.id,
+            ))
+        return checks
 
     async def _stage(
         self, proposal: Proposal | Refusal, shown: set[str],

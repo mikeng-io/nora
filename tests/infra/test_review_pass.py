@@ -225,6 +225,51 @@ async def test_a_judge_that_changed_its_mind_leaves_no_old_grade_behind(
     assert [row.grade for row in await grade_rows(scenario)] == kept
 
 
+_NONE_KEPT = "No earlier grade for this claim is kept. Send the grade again to have one stored."
+
+
+@pytest.mark.parametrize("together", [True, False], ids=["one-call", "two-calls"])
+@pytest.mark.parametrize("second", [
+    _grade("guess", "expired", "later"), _grade("guess", "confirmed", "later", op="grade"),
+], ids=["refused", "unreadable"])
+async def test_the_judge_is_told_when_its_earlier_grade_is_dropped(scenario, second, together):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+    first, again = _grade("guess", "refuted", "later"), _grade("guess", "confirmed", "later")
+    name, (one, two) = first[0], (call[1]["operations"] for call in (first, second))
+    calls = [(name, {"operations": [*one, *two]})] if together else [first, second]
+    model = WakeModel([ScriptedTurn(tool_calls=[*calls, again])])
+    await _review(scenario, model, turns=8)()
+
+    earlier, refusal, last = _proposed(model)
+    kept = {"status": "ok", "note": "Kept for admission when the review ends."}
+    assert refusal["status"] == "refused" and refusal["note"].endswith(_NONE_KEPT)
+    if together:
+        assert earlier["status"] == "refused" and earlier["note"].endswith(_NONE_KEPT)
+    else:
+        assert earlier == kept
+    assert last == kept
+    assert [row.grade for row in await grade_rows(scenario)] == ["confirmed"]
+
+
+async def test_the_judge_is_told_of_the_grade_its_call_ends_with(scenario):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+    operations = [operation for grade, op in (
+        ("refuted", "create_claim"), ("refuted", "grade"), ("confirmed", "create_claim"),
+    ) for operation in _grade("guess", grade, "later", op=op)[1]["operations"]]
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_propose", {"operations": operations})])])
+    await _review(scenario, model)()
+
+    replaced, refusal, last = _proposed(model)
+    assert replaced == {"status": "ok", "note": "Replaced by the later grade in this call."}
+    assert refusal["status"] == "refused" and _NONE_KEPT not in refusal["note"]
+    assert last["note"] == "Kept for admission when the review ends."
+    assert [row.grade for row in await grade_rows(scenario)] == ["confirmed"]
+
+
 @pytest.mark.parametrize("kinds", ["guesses", "one_of_each"])
 async def test_three_due_rows_are_graded_in_three_runs_without_the_retry_pause(scenario, kinds):
     if kinds == "guesses":

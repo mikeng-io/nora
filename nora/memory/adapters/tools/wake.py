@@ -29,7 +29,7 @@ from nora.memory.app.act_scope import (
 )
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
-from nora.memory.domain.admission_ports import Unavailable
+from nora.memory.domain.admission_ports import GradeCheck, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 from nora.memory.domain.graph_operations import (
     WAKE_PARTS,
@@ -105,15 +105,27 @@ def _describe_inputs(name: str, schema: dict) -> None:
 
 
 #: Checks each proposed grade and keeps the ones admission would store, in order.
-GradeStage = Callable[
-    [list[Proposal | Refusal], set[str]], Awaitable[list[Refusal | Unavailable | None]],
-]
+GradeStage = Callable[[list[Proposal | Refusal], set[str]], Awaitable[list[GradeCheck]]]
+
+_NONE_KEPT = "No earlier grade for this claim is kept. Send the grade again to have one stored."
 
 
-def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
+def _grade_result(check: GradeCheck, raw: Any) -> dict:
     """One proposed grade's outcome, with what the judge can do about a refusal."""
-    if outcome is None:
-        return {"status": "ok", "note": "Kept for admission when the review ends."}
+    if check.problem is not None:
+        result = _grade_problem(check.problem, raw)
+        if check.dropped:
+            result["note"] += f" {_NONE_KEPT}"
+        return result
+    if check.dropped:
+        return {"status": "refused",
+                "note": f"A later proposal in this call was not accepted. {_NONE_KEPT}"}
+    if check.replaced:
+        return {"status": "ok", "note": "Replaced by the later grade in this call."}
+    return {"status": "ok", "note": "Kept for admission when the review ends."}
+
+
+def _grade_problem(outcome: Refusal | Unavailable, raw: Any) -> dict:
     result = _entry(outcome, raw, claim=True)
     if not isinstance(outcome, Refusal):
         return result
@@ -135,14 +147,13 @@ def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
     return result
 
 
-def _grade_answer(outcomes: list[Refusal | Unavailable | None], operations: list) -> dict:
+def _grade_answer(checks: list[GradeCheck], operations: list) -> dict:
     status, note = "ok", "Proposals staged for admission after the review ends."
-    if any(isinstance(outcome, Unavailable) for outcome in outcomes):
+    if any(isinstance(check.problem, Unavailable) for check in checks):
         status, note = "unavailable", "Some grades could not be checked. Send them again."
-    elif any(outcome is not None for outcome in outcomes):
+    elif any(check.problem is not None for check in checks):
         status, note = "refused", "Use the operation results to repair individual refusals."
-    results = [_grade_result(outcome, raw)
-               for outcome, raw in zip(outcomes, operations, strict=True)]
+    results = [_grade_result(check, raw) for check, raw in zip(checks, operations, strict=True)]
     return {"status": status, "operations": results, "note": note}
 
 
@@ -278,8 +289,8 @@ class WakeToolSurface:
                 _record(self._metrics, "graph_propose", "unavailable")
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
             resolved = [resolve_operation_handles(raw) for raw in operations]
-            outcomes = await stage(self._parse_graph(resolved, context), shown)
-            answer = _grade_answer(outcomes, operations)
+            checks = await stage(self._parse_graph(resolved, context), shown)
+            answer = _grade_answer(checks, operations)
             _record(self._metrics, "graph_propose", answer["status"])
             return answer
 
