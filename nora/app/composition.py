@@ -658,7 +658,8 @@ async def _compose_dependencies(
     subagent_desk = _agent_desk.subagent_desk
     graph_assembler, graph_reads = _memory_wire.configured_graph_context(
         engine, access, lineage, embed=cfg.memory.index.embed, metrics=metrics,
-        embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
+        embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model,
+        search_titles=cfg.memory.index.search_titles)
     revisions = engine.get_execution_options()["item_registration"].revisions
     graph_admission = build_graph_admission(
         _memory_wire, dreamer_instructions, cfg, engine, access, persons_view,
@@ -926,8 +927,9 @@ async def _compose_dependencies(
         graph_admission, graph_assembler, audit, presence_reader, documents_context,
         document_service,
         cognition_context_screen, graph_reads, metrics, clock, rosters, registry, content_checks,
-        media_join, review=_dreamer_wiring.review, lookup_source=_dreamer_wiring.dream_tools,
-        replaying=clock is not wall_clock, positions=presence_store,
+        media_join, review=_dreamer_wiring.review, reviser=_dreamer_wiring.reviser,
+        lookup_source=_dreamer_wiring.dream_tools, replaying=clock is not wall_clock,
+        positions=presence_store,
     )
     _stores_otp = build_otp(
         audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,

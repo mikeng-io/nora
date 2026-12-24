@@ -29,6 +29,9 @@ from nora.domain.speech_markup import normalise as normalise_for_speech
 class _StructuredCompletion:
     content: str
     finish_reason: str
+    #: As the provider counted them, thinking included; None where it did not say.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class _StructuredCompletionClient:
@@ -99,7 +102,11 @@ class _StructuredCompletionClient:
             total_tokens=getattr(usage, "total_tokens", None),
             latency_seconds=latency_seconds,
         )
-        return _StructuredCompletion(content=content, finish_reason=finish_reason)
+        return _StructuredCompletion(
+            content=content, finish_reason=finish_reason,
+            input_tokens=getattr(usage, "prompt_tokens", None),
+            output_tokens=getattr(usage, "completion_tokens", None),
+        )
 
 
 class _AgentCompletionClient:

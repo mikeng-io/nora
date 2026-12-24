@@ -170,7 +170,8 @@ class PassAssembler:
             agenda, due_ids, agenda_stimuli, unreadable = wake_blocks(
                 data, result, builder, seeds.wake_anchors, seeds.stimulus_heads, seeds.unreadable,
             )
-            floor = (*agenda, *floor)
+            matters = builder.matters_block(seeds.matters, read=seeds.cause is None)
+            floor = (*agenda, matters, *floor)
         elif isinstance(data, ReviewInput) and seeds.review_due:
             docket, due_ids, review_due = review_block(
                 result, builder, seeds.review_due, seeds.review_evidence,

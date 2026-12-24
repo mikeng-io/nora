@@ -2,7 +2,7 @@
 class: design
 subject: "a thread: one matter that is going on, read from what Nora holds, and what a person can do to it"
 owns:
-  - thread: "one matter that is going on, presented from an open intention or situation and the rows connected to it, which nothing writes"
+  - thread: "one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes"
   - stop: "a person's own act that ends an intention owed to them, effective when it is recorded"
 area: web
 links:
@@ -14,29 +14,51 @@ links:
 
 # Threads
 
-A thread is one matter that is going on: a dinner without a place yet, a trip, a
-thing Nora promised. It is a [presentation](../cognition/graph.md#presentations),
-assembled when it is read. Nothing stores a thread, names one or decides that two
+A thread is one matter between people that still wants something or is still to come: a
+dinner without a place yet, a release that waits for the client, a move. Or it is one
+thing Nora owes or follows. What was merely seen or said, such as a share, a
+recommendation, news or a mood, is never a thread: it stays in her memory and is found
+on the person, the room and the graph. A thread is a [presentation](../cognition/graph.md#presentations),
+assembled when it is read. Nothing stores a thread or decides that two
 rows belong together beyond the edges they already have.
 
 ## What a thread is made of
 
-**The anchor** is an open intention that serves no open intention, or an open
-[situation](../cognition/claims.md#situations) no open intention rests on. The
-thread is the anchor and what its edges reach, within the read's bounds. A child
-an ended parent leaves open stays open until it is dropped
-([loop](../cognition/loop.md#following-up-across-passes)), so it anchors a thread
-of its own: a person can stop only what they can find.
+**The anchor** is one row, and which kind it is says whose matter the thread is:
+
+| whose | anchor |
+|---|---|
+| **ours**, the people's | an open [situation](../cognition/claims.md#situations) that is a plan, a question or ongoing and hangs under no other open one; or an open intention that holds an [event](../agenda/README.md#an-event) and rests on no such situation |
+| **Nora's** | any other open intention that serves no open intention and rests on no such situation: what she promised, prepares or watches |
+
+- An intention that rests on a matter of ours is that matter's **next step**, not a row
+  beside it. It keeps an address of its own, because a person can stop only what they can
+  find. So does a child that an ended parent leaves open until it is dropped
+  ([loop](../cognition/loop.md#following-up-across-passes)).
+- A situation that [hangs under another](../cognition/claims.md#one-matter-one-situation)
+  is shown inside it: who is coming, what is still open. One step deep: what hangs under a
+  row that itself hangs under another stands alone, so nothing is hidden in a ring. Of several
+  parts of one sort the newest says how the matter stands; the others, and those that are over,
+  are told as earlier ones.
+- **Over without being closed.** A matter leaves the list once its time has passed, and a plan or a
+  question without an end once nothing was said of it or of its parts for a month and no open
+  intention rests on it. Its address goes on to lead to it, and a new word takes it up again.
+- A situation that was only noticed anchors nothing. One whose sort nobody gave yet counts
+  as ongoing while it is still to begin or to end, or while an open intention rests on it, and
+  else as noticed.
+
+The thread is the anchor and what its edges reach, within the read's bounds.
 
 | part | read from |
 |---|---|
-| **what it is** | the anchor's own sentence |
+| **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's own [event](../agenda/README.md#an-event), with who asked for it |
+| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, the span the situation is valid for |
 | **who is in it** | the people the anchor concerns or is owed to |
-| **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
+| **its parts** | the open situations that hang under it, each by its name |
+| **where it comes from** | the rows it rests on, draws on or cites, [as something to read](#where-it-comes-from) |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
-| **what comes next** | the child intentions that serve it and the anchor's own delivery, in the order they are due. What is overdue is still to be done, but its time is not shown as one to come |
+| **what comes next** | the intentions that rest on it or serve it and the anchor's own delivery, in the order they are due. What is overdue is still to be done, but its time is not shown as one to come |
 | **who changed it** | the person who called the pass that wrote the anchor's current revision, where the revision cites that message; when is the revision's own time. Nobody is named otherwise, nor once the anchor has closed: a close records what closed it, not who asked. Where they asked is not told: a request made in a direct room is not among the rows it rests on |
 | **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
 
@@ -81,9 +103,23 @@ of its own: a person can stop only what they can find.
 ## The list
 
 The page opens with what Nora does next, across every thread, on one line: the first step large, with
-its time, its words and whom it concerns, and the others after it. Below it each thread is a row: its
-sentence, its people, its room and when its next step is due. The step's words stand on the line alone;
-a step without a time is not on the line, so its row tells it.
+its time, its words and whom it concerns, and the others after it. Below it the threads stand in two
+parts under their own headings, **Ours** and **Nora's**, for they are two questions: what is going on
+between us, and what she does for us. Each thread is a row: what it is called, and one line with what
+matters now, which is when and where it takes place, else what is still open. A time that has passed is
+never shown as one to come.
+
+## Where it comes from
+
+Evidence is read, not listed: whoever asks where Nora has this from sees what she saw. The same
+drawing serves a thread, a belief under You and the graph.
+
+- Something said is a small bubble: who, where with the platform's mark, when, and the words. What one
+  person said in a row is one group.
+- A picture or a film is its thumbnail with who sent it, a link its title and its site, a place or a trip
+  a line with a pin, and what Nora counted or worked out one plain sentence with her mark.
+- The newest first, a few of them, and the rest one step deeper.
+- What cannot be shown is left out: no id, no internal kind and no empty row.
 
 ## Who sees a thread
 

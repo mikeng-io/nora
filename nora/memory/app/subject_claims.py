@@ -7,7 +7,7 @@ import functools
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, get_args
 
 from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed import CheckResult
@@ -26,6 +26,7 @@ from nora.memory.app.api_reads import (
 from nora.memory.app.api_reads import PrimaryRoom as PrimaryRoom
 from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
+from nora.memory.domain.graph import Confidence
 
 _CLAIMS_SOURCE = "graph.claims"
 
@@ -51,6 +52,7 @@ _REASONING_MODES: dict[str, ClaimReasoning] = {
     "induced": "induced",
     "abduced": "abduced",
 }
+_CONFIDENCES: dict[str, Confidence] = {level: level for level in get_args(Confidence)}
 _GUESS_VERDICTS: dict[str, ClaimVerdict] = {
     "confirmed": "confirmed",
     "refuted": "refuted",
@@ -103,12 +105,20 @@ class ShownClaim:
     reasoning: ClaimReasoning | None
     asserted_at: datetime
     prediction: str | None
-    window_end: datetime | None
+    #: The span it holds in, as Nora was told; a guess's ends with its window.
+    since: datetime | None
+    until: datetime | None
     verdict: ClaimVerdict | None
     disputed_at: datetime | None
     room: NamedRoom | None
     from_direct_room: bool
     sources: tuple[ClaimSourceView, ...]
+    confidence: Confidence | None
+    #: The parts beside its text; none where that is withheld.
+    title: str | None
+    summary: str | None
+    attribute: str | None
+    value: str | None
 
 
 class SubjectClaimReads:
@@ -187,35 +197,44 @@ class SubjectClaimReads:
         disputed_at = to_utc(raw_disputed) if raw_disputed is not None else None
 
         prediction: str | None = None
-        window_end: datetime | None = None
+        raw_since, raw_until = claim.get("valid_from"), claim.get("valid_to")
         verdict: ClaimVerdict | None = None
         if part == "guess":
             raw_prediction = claim.get("prediction")
             if isinstance(raw_prediction, str):
                 prediction = self._safe_text(raw_prediction)
-            raw_window = claim.get("window_end")
-            if raw_window is not None:
-                window_end = to_utc(raw_window)
+            raw_until = claim.get("window_end")
             raw_grade = claim.get("grade")
             if raw_grade is not None:
                 verdict = _GUESS_VERDICTS[raw_grade]
 
+        text = self._safe_text(str(claim["content"]))
+        title, summary, value = (
+            self._safe_text(said) if text is not None and isinstance(said, str) else None
+            for said in (claim.get("title"), claim.get("summary"), claim.get("value"))
+        )
         return ShownClaim(
             id=str(claim["id"]),
             unit=unit,
             part=part,
-            text=self._safe_text(str(claim["content"])),
+            text=text,
             state=state,
             reasoning=reasoning,
             asserted_at=asserted_at,
             prediction=prediction,
-            window_end=window_end,
+            since=to_utc(raw_since) if raw_since is not None else None,
+            until=to_utc(raw_until) if raw_until is not None else None,
             verdict=verdict,
             disputed_at=disputed_at,
             room=self._guard.room(claim.get("origin_room"), rooms, self._room_label,
                                   self._primary_room),
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
+            confidence=_CONFIDENCES.get(claim.get("confidence") or ""),
+            title=title,
+            summary=summary,
+            attribute=claim.get("attribute") if value else None,
+            value=value,
         )
 
     async def list_claims(

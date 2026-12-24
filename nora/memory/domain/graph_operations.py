@@ -15,6 +15,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
+from nora.memory.domain.claim_parts import claim_parts
 from nora.memory.domain.graph import Confidence, Grade, Reasoning
 from nora.memory.domain.operation_fields import (
     AboutInput,
@@ -24,8 +25,10 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
+from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored_skill
 
+Sort = Literal["plan", "question", "ongoing", "noticed"]
 GraphOperationName = Literal["create_entity", "create_claim", "add_edge", "revise", "retire"]
 WAKE_OPERATIONS: frozenset[GraphOperationName] = frozenset(get_args(GraphOperationName))
 
@@ -60,6 +63,11 @@ class SkillInput(TypedDict):
 class ClaimFields(EvidenceInput):
     part: Literal["fact", "trait", "guess", "situation", "lesson", "skill"]
     content: str
+    title: NotRequired[str]
+    summary: NotRequired[str]
+    attribute: NotRequired[str]
+    value: NotRequired[str]
+    sort: NotRequired[Sort]
     skill: NotRequired[SkillInput]
     prediction: NotRequired[str]
     window_end: NotRequired[str]
@@ -70,6 +78,7 @@ class ClaimFields(EvidenceInput):
 
 class ClaimInput(ClaimFields):
     op: Literal["create_claim"]
+    apart: NotRequired[str]
     ref: NotRequired[str]
 
 
@@ -194,14 +203,18 @@ def parse_graph_operation(
                             basis="inferred", reasoning=shared["reasoning"],
                             confidence=shared["confidence"]),),
             )
-        body = _string(raw, "content")
+        body = without_row_header(_string(raw, "content"))
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
+        said = claim_parts(raw, part)
         claim = CreateClaim(
             **shared, id=graph_id, part=part, content=content,
             prediction=_string(raw, "prediction") if "prediction" in raw else None,
             window_end=_instant(raw, "window_end"),
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
+            title=said.title, summary=said.summary, attribute=said.attribute,
+            value=said.value, sort=said.sort,
+            apart="apart" in raw and bool(_string(raw, "apart")),
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:

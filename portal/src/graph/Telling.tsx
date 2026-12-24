@@ -3,16 +3,19 @@ import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n";
 import { Avatar } from "../shell/people";
 import { still } from "../thread/pace";
+import { beyond } from "../threads/called";
 import { clock } from "../time";
 import type { Held } from "./holdings";
 import type { Knot } from "./model";
 import type { Scene } from "./scene";
 import { aimOf, DEEP, linesAmong, storyOf, type Beat } from "./story";
-import { quoted, useRowWords, Words, wordsOf } from "./words";
+import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
 const GOES = 1_900;
 /** Long enough to read it aloud. */
 const reads = (words: string) => 2_100 + words.length * 58;
+/** What a note says now, told below its name. */
+const alsoOf = (k: Knot) => (noted(k.row) && k.row.text ? beyond(k.row, wordsOf(k))[0] : null);
 /** More than this is set smaller, or it runs off the page. */
 const long = (words: string) => words.length > 160 || undefined;
 /** What is still to come is shown where it comes down. */
@@ -87,7 +90,7 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
 
   useEffect(() => {
     if (!playing || !beat || !ready) return;
-    const timer = setTimeout(() => setAt(at + 1), GOES * 0.6 + reads(wordsOf(beat.knot)));
+    const timer = setTimeout(() => setAt(at + 1), GOES * 0.6 + reads(wordsOf(beat.knot) + (alsoOf(beat.knot) ?? "")));
     return () => clearTimeout(timer);
   }, [playing, beat, at, ready]);
 
@@ -112,6 +115,7 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
               {when && <span className="soft">{clock(when)}</span>}
             </p>
             <p className={quoted(beat.knot) ? "gwords quoted" : "gwords"} data-long={long(wordsOf(beat.knot))}><Words k={beat.knot} /></p>
+            {alsoOf(beat.knot) && <p className="soft">{alsoOf(beat.knot)}</p>}
           </>
         ) : (
           <>

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
-import { ChevronDown, CircleHelp, Lock, MessageCircle, Quote, UsersRound } from "lucide-react";
+import { ChevronDown, Lock, MessageCircle, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -10,27 +10,29 @@ import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { askAbout, talk } from "../conversation/state";
 import { parts, t, type MessageKey } from "../i18n";
-import { Spool } from "../shell/icons";
+import { useNow } from "../now";
 import { withProof } from "../shell/proof";
-import { Avatar, nameOf } from "../shell/people";
+import { beyond, called } from "../threads/called";
 import { useRoomName } from "../shell/rooms";
 import { useUnits } from "../threads/data";
+import { Evidence } from "../threads/Evidence";
 import { First } from "../shell/First";
 import { Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { age, clock } from "../time";
+import { age } from "../time";
 import { Control } from "./Control";
 import { settle, useActHere } from "./keyboard";
 import { Portrait } from "./Portrait";
+import { profileOf, type Said } from "./profile";
 import { VIEWS, type View } from "./views";
 
 type Claim = Schemas["ClaimItem"];
 
-/** What you said comes first, then what Nora made of it, then what she only guesses. Each is drawn as sure as it is. */
-const GROUPS: { how: "told" | "worked" | "guess"; mark: ReactNode; title: MessageKey; note: MessageKey; holds: (c: Claim) => boolean }[] = [
-  { how: "told", mark: <Quote className="i" aria-hidden="true" />, title: "you.told", note: "you.toldNote", holds: (c) => c.part !== "guess" && c.reasoning === "told" },
-  { how: "worked", mark: <Spool />, title: "you.worked", note: "you.workedNote", holds: (c) => c.part !== "guess" && c.reasoning !== "told" },
-  { how: "guess", mark: <CircleHelp className="i" aria-hidden="true" />, title: "you.guesses", note: "you.guessesNote", holds: (c) => c.part === "guess" },
+/** How sure Nora can be: of what you said, of what she made of it, and of what she only guesses. */
+const GROUPS: { how: "told" | "worked" | "guess"; title: MessageKey; note: MessageKey }[] = [
+  { how: "told", title: "you.told", note: "you.toldNote" },
+  { how: "worked", title: "you.worked", note: "you.workedNote" },
+  { how: "guess", title: "you.guesses", note: "you.guessesNote" },
 ];
 
 /** Their shape is about as long as they are mostly, so that what stands below does not jump away from under a finger. */
@@ -106,7 +108,7 @@ function withKept(said: Claims, kept: Kept): Claims {
 
 /** What Nora believes in one group of rooms. Two groups are two separate minds, so they are never mixed. */
 function Beliefs({ unit, named, none, tell }: { unit: string; named: string | null; none: ReactNode; /** Says whether there is nothing here, what the page kept included. */ tell: (unit: string, none: boolean) => void }) {
-  const [kept, setKept] = useState<Kept>(new Map());
+  const [kept, setKept] = useState<Kept>(new Map()), now = useNow();
   const claims = useQuery({ ...q.claims(unit), select: useCallback((said: Claims) => withKept(said, kept), [kept]) });
   // Once Nora's list was let go of, what the page kept of it goes too.
   const gone = claims.data === undefined;
@@ -118,26 +120,29 @@ function Beliefs({ unit, named, none, tell }: { unit: string; named: string | nu
   return (
     <>
       {named && <p className="tag">{named}</p>}
-      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={none}>{({ items }) => GROUPS.map((g) => {
-        const held = items.filter(g.holds);
-        return held.length > 0 && (
-          <section className={`held ${g.how}`} key={g.title}>
-            <header>
-              <span className="tile">{g.mark}</span>
-              <div><h2>{t(g.title)}</h2><p className="small soft">{t(g.note)}</p></div>
-            </header>
-            <ul className="slips">{held.map((c) => (
-              <Belief key={c.id} claim={c} wrong={!!kept.get(c.id)?.wrong} keep={(wrong, begins = false) => keep(c, wrong, begins)} />
-            ))}</ul>
-          </section>
-        );
-      })}</Held>
+      <Held read={claims} what={t("read.beliefs")} many={BELIEFS} none={none}>{({ items }) => profileOf(items, now).map(({ kind, fields }) => (
+        <section className="held" data-kind={kind} key={kind}>
+          <h2>{t(`you.part.${kind}`)}</h2>
+          {kind === "guesses" && <p className="small soft">{t("you.guessesNote")}</p>}
+          {fields.map(({ label, said }) => {
+            const lines = said.map((s) => (
+              <Belief key={s.claim.id} said={s} wrong={!!kept.get(s.claim.id)?.wrong} keep={(wrong, begins = false) => keep(s.claim, wrong, begins)} />
+            ));
+            return <div className={label ? "labelled" : undefined} key={label ?? ""}>{label && <h3>{label}</h3>}<ul className="slips">{lines}</ul></div>;
+          })}
+        </section>
+      ))}</Held>
     </>
   );
 }
 
-/** One belief, with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
-function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
+/** How Nora came to it and how sure she is of it. */
+const sure = ({ part, reasoning, confidence }: Claim) => parts([
+  t(part === "guess" || reasoning === "abduced" ? "you.how.guess" : reasoning === "told" ? "you.how.told" : "you.how.worked"), confidence && t(`you.sure.${confidence}`),
+]);
+
+/** One belief: what it says at a glance, and under it her whole note with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
+function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
   const roomName = useRoomName();
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
@@ -170,53 +175,46 @@ function Belief({ claim, wrong, keep }: { claim: Claim; wrong: boolean; /** Keep
     await client.invalidateQueries({ queryKey: ["claims"] });
   };
   return (
-    <li className="slip" ref={slip}>
-      <p className={wrong ? "belief gone" : "belief"} id={said}>{claim.text}</p>
-      <div role="status">
-        <div className="whence small soft swap" key={String(wrong)}>
-          {wrong ? t("you.disputed") : (
-            <>
-              {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
-              <span>{claim.room ? roomName(claim.room) : t("you.privately")}</span>
-              <span className="ago">{age(claim.asserted_at)}</span>
-            </>
-          )}
-        </div>
-      </div>
+    <li className="slip" data-open={open} ref={slip}>
+      <button className="glance" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={wrong ? "belief gone" : "belief"} id={said}>{glance}</span>
+        {when && <span className="spanned small soft">{when}</span>}
+        <ChevronDown className="i turn" aria-hidden="true" />
+      </button>
+      <div role="status">{wrong && <p className="small soft swap">{t("you.disputed")}</p>}</div>
       {!wrong && claim.state === "disputed" && <p className="small soft">{t("you.questioned")}</p>}
+      {failure}
       <div className="why" data-open={open} inert={!open}>
         <div>
-          <ul>
-            {claim.sources.map((s, i) => (
-              <li key={i} className={s.sent_by ? "src" : "src glimpse"}>
-                {s.sent_by && <Avatar person={s.sent_by} />}
-                <div>
-                  <p>{s.text}</p>
-                  <span className="small soft">{parts([s.sent_by && nameOf(s.sent_by), clock(s.sent_at)])}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text! })}>
-            <MessageCircle className="i" aria-hidden="true" />
-            {t("you.askWhy")}
-          </button>}
+          {beyond(claim, glance).map((said, i) => <p key={i} className={i ? "noted small soft" : "noted"}>{said}</p>)}
+          <p className="small soft">{sure(claim)}</p>
+          <p className="whence small soft">
+            {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
+            <span>{claim.room ? roomName(claim.room) : t("you.privately")}</span>
+            <span className="ago">{age(claim.asserted_at)}</span>
+          </p>
+          {claim.sources.length > 0 && <div className="from-where">
+            <h4>{t("seen.title")}</h4>
+            <Evidence seen={claim.sources.map((s, i) => ({ id: String(i), as: "said", by: s.sent_by ?? null, text: s.text, at: s.sent_at }))} />
+          </div>}
+          {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
+          <div className="r">
+            {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: called(claim)! })}>
+              <MessageCircle className="i" aria-hidden="true" />
+              {t("you.askWhy")}
+            </button>}
+            <span className="sp" />
+            {!wrong && !forgetting && <button aria-describedby={said} className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
+            {forgetting ? (
+              <>
+                <button aria-describedby={said} className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
+                <button aria-describedby={said} className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
+              </>
+            ) : (
+              <button aria-describedby={said} ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
+            )}
+          </div>
         </div>
-      </div>
-      {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
-      {failure}
-      <div className="r">
-        <button aria-describedby={said} className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}<ChevronDown className="i turn" aria-hidden="true" /></button>
-        <span className="sp" />
-        {!wrong && !forgetting && <button aria-describedby={said} className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
-        {forgetting ? (
-          <>
-            <button aria-describedby={said} className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
-            <button aria-describedby={said} className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
-          </>
-        ) : (
-          <button aria-describedby={said} ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
-        )}
       </div>
     </li>
   );

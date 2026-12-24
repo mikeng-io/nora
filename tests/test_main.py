@@ -90,6 +90,21 @@ async def test_build_app_wires_everything(env):
         await app.shutdown()
 
 
+@pytest.mark.parametrize("enabled", (False, True))
+async def test_the_claim_reviser_stands_only_where_it_is_turned_on(env, enabled):
+    cfg = tomllib.loads(env.read_text())
+    cfg.setdefault("cognition", {})["reviser"] = {"enabled": enabled, "pause_seconds": 7}
+    env.write_text(tomli_w.dumps(cfg))
+    app = await build_app(env)
+    try:
+        reviser = app.deps.wake_poller._reviser
+        assert (reviser is not None) is enabled
+        if enabled:
+            assert (reviser._pause, hasattr(reviser._asked, "complete")) == (7, True)
+    finally:
+        await app.shutdown()
+
+
 @pytest.fixture
 async def embedder_env(env, scenario):
     cfg = tomllib.loads(env.read_text())

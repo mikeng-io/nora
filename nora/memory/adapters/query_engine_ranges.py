@@ -38,6 +38,7 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.domain.conditions import OwnDelivery
+from nora.memory.domain.matters import AHEAD, MATTERS, SILENT_FOR
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -205,11 +206,44 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
     ).order_by(c.id).limit(cap)
 
 
+def matter_at(claim: Any, at: datetime) -> sa.ColumnElement[bool]:
+    """`is_matter` in SQL, for a claim's columns."""
+    return sa.or_(claim.sort.in_(MATTERS), sa.and_(claim.sort.is_(None), sa.or_(
+        claim.valid_from > at, claim.valid_to > at, _held(claim))))
+
+
+def _held(claim: Any) -> sa.ColumnElement[bool]:
+    e, i = EDGE.alias("held_edge"), INTENTION.alias("held_by")
+    return sa.exists(sa.select(1).select_from(e.join(
+        i, sa.and_(i.c.unit == e.c.unit, i.c.id == e.c.src_id),
+    )).where(
+        e.c.unit == claim.unit, e.c.dst_id == claim.id, e.c.type == "rests_on",
+        e.c.state == "live", i.c.state == "open",
+    ))
+
+
+def not_over(claim: Any, at: datetime) -> sa.ColumnElement[bool]:
+    """Not `is_over` in SQL, for a matter's columns: a word of one of its parts counts for it."""
+    since = at - SILENT_FOR
+    e, part = EDGE.alias("part_edge"), CLAIM.alias("part")
+    newer = sa.exists(sa.select(1).select_from(e.join(
+        part, sa.and_(part.c.unit == e.c.unit, part.c.id == e.c.src_id),
+    )).where(
+        e.c.unit == claim.unit, e.c.dst_id == claim.id, e.c.type == "draws_on",
+        e.c.state == "live", part.c.part == "situation", part.c.state == "live",
+        sa.func.coalesce(part.c.occurred_at, part.c.asserted_at) > since,
+    ))
+    return sa.or_(claim.valid_to > at, sa.and_(claim.valid_to.is_(None), sa.or_(
+        claim.sort.is_(None), claim.sort.not_in(AHEAD),
+        sa.func.coalesce(claim.occurred_at, claim.asserted_at) > since,
+        _held(claim), newer)))
+
+
 async def open_anchor_ids(
     conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
     roomless: bool = True, with_event: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """A unit's open intentions and its situations not closed at `at` that a member could be
+    """A unit's open intentions and its matters not closed at `at` that a member could be
     shown: from `rooms`, or `roomless`, never internal. By id, each kind capped on its own.
     `with_event` leaves only the intentions that hold one, before the cap."""
     i, c = INTENTION.c, CLAIM.c
@@ -224,7 +258,7 @@ async def open_anchor_ids(
         return tuple(await conn.scalars(holding)), ()
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        c.valid_to.is_(None) | (c.valid_to > at),
+        matter_at(c, at), not_over(c, at),
         (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
     return (tuple(await conn.scalars(intentions.limit(cap))),

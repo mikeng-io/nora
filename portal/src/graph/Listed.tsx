@@ -23,8 +23,8 @@ export function Listed({ held, kinds, open, close }: { held: Held; kinds: readon
   const rows = useMemo(() => graph.knots.filter((k) => !kind || k.row.kind === kind).reverse(), [graph, kind]);
   const found = useMemo(() => {
     if (!text.trim()) return rows;
-    // A row whose words are not here yet can still be found by whom it is about.
-    return matching(rows.map((k) => ({ k, name: k.read ? wordsOf(k) : "", note: k.row.people.map((p) => p.name).join(" ") })), text).map((r) => r.k);
+    // A note is found by all it says, not only by its name, and a row whose words are not here yet by whom it is about.
+    return matching(rows.map((k) => ({ k, name: k.read ? wordsOf(k) : "", note: [k.row.summary, k.row.text, ...k.row.people.map((p) => p.name)].filter(Boolean).join(" ") })), text).map((r) => r.k);
   }, [rows, text, text && came]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = found.slice(0, most);
   // The next ones, too, so they are there when one gets to them.

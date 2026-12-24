@@ -55,7 +55,7 @@ class AskedAboutRows:
                      for key, thread in (named or {}).items()}
         if rows:
             found = _settled(await self._holdings.current_words(viewer, unit=unit, ids=rows))
-            said |= {AboutReference("row", key): (row.id, row.text)
+            said |= {AboutReference("row", key): (row.id, row.names.title or row.text)
                      for key, row in (found or {}).items()}
         if room is not None:
             shown = await self._room_shows(viewer, room, unit, {key for key, _ in said.values()})

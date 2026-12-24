@@ -16,6 +16,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
 from nora.domain.lineage import RoomFacts, room_key, split_room
+from nora.memory.adapters.matters import MATTERS_SHOWN, OpenMatter, open_matters
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_places import home_work_place_ids
@@ -83,6 +84,7 @@ class AnchorRead:
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
     unreadable: frozenset[str] = frozenset()  # claimed rows this scope may not read
     unknown_members: bool = False
+    matters: tuple[OpenMatter, ...] = ()  # the open matters a wake may tell of, one over the cap
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +102,7 @@ class _Seeds:
     unshown_witness: str | None = None
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
     unreadable: frozenset[str] = frozenset()
+    matters: tuple[OpenMatter, ...] = ()
 
 
 class SqlPassAnchors:
@@ -274,7 +277,7 @@ class SqlPassAnchors:
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
-            witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads,
+            witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads, matters=seeds.matters,
             unreadable=seeds.unreadable, unknown_members=audience.target.unknown_members,
         )
 
@@ -455,6 +458,7 @@ class _AnchorQueries:
             gathering_triggers=triggers,
             stimulus_heads=stimulus_heads,
             unreadable=unreadable,
+            matters=await self._matters(),
         )
 
     async def _judge_unopened(
@@ -605,6 +609,14 @@ class _AnchorQueries:
     ) -> dict[tuple[str, str], str]:
         pointers, _, _ = await self.pass_keys(rooms, people, 0)
         return pointers
+
+    async def _matters(self) -> tuple[OpenMatter, ...]:
+        # What was said in a direct room is told of in no other.
+        audience = self._read._audience
+        elsewhere = (audience.dm_rooms if audience else frozenset()) - {self._scope.room}
+        held = await open_matters(
+            self._read._conn, self._scope.unit, self._read._time.clock, MATTERS_SHOWN + 1)
+        return tuple(matter for matter in held if matter.origin_room not in elsewhere)
 
     async def pass_keys(
         self,

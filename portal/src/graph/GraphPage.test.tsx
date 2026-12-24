@@ -361,8 +361,7 @@ test("a row that may rest on more than one answer can name says so, and any othe
   await open([...many, row("long", "aggregate", "exchange", 4, { lines: line("cites", ...many.map((r) => r.id)) }), ...matter()], { row: "long" });
   const side = () => find(".gread > .gside").textContent;
   expect(side()).not.toContain("more than can be shown");
-  await click(find(".gread > .gside .gmore"));
-  await click(find(".gread > .gside .gmore"));
+  await click(find(".gread > .gside .seen-all"));
   expect(side()).toContain("more than can be shown");
   expect(find(".gnote").textContent).toBe("");
   await act(async () => go({ row: "belief" }));
@@ -626,4 +625,16 @@ test("the title stands from the first moment until the eye comes near or a row i
   await act(async () => go({ row: "belief" }));
   await pass(100);
   expect(shown()).toEqual([false, false]);
+});
+
+test("a note of hers is called by its name, tells the rest where it is opened, and is found by all it says", async () => {
+  const text = "The cover was sent on Monday; the ferry company has yet to approve it.";
+  await open([
+    row("release", "claim", "fact", 3, { text, title: "Release 8.0.3", summary: "It waits for the client.", attribute: "status", value: "Waiting for approval" }),
+    row("said", "item", "message", 5, { by: "ann", text: "sent it, fingers crossed; let us see" }),
+  ], { row: "release" });
+  await pass(600);
+  expect(find(".gself h2").textContent).toBe("Release 8.0.3");
+  expect([...box.querySelectorAll(".gself .noted")].map((p) => [p.textContent, !!p.closest("details")])).toEqual([["It waits for the client.", false], [text, true]]);
+  expect(find(".gself").textContent).toContain("Status: Waiting for approval");
 });

@@ -441,7 +441,7 @@ Nora's own spans alike:
   never truncated.
 * **Loop and pass kind.** Roots declare `nora.loop` (`engagement`, `reflection`,
   `delegated`, `ingest`) and `nora.pass_kind` (`tag`, `proactive`, `wake`,
-  `review`, `summons`, `subagent`, `comprehend`, `compute`, `relay`) alongside
+  `review`, `claim_reviser`, `summons`, `subagent`, `comprehend`, `compute`, `relay`) alongside
   `nora.trace_kind`. `TraceIdentityProcessor` inherits all three onto child
   spans so Strands model-leaf `chat` spans carry their loop and pass kind for
   SigNoz usage breakdowns without double counting.
@@ -553,7 +553,7 @@ below never send real content (see "What a raw call owes", above).
 | call | generation? | why |
 |---|---|---|
 | engagement, proactive, reflection (`wake`, `review`), summons, subagent (Strands) | yes | instrumented by the SDK itself (`invoke_agent` + leaf `chat` spans) under a root carrying `nora.loop` and `nora.pass_kind` |
-| the lesson check & web browse | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
+| the lesson check, the claim reviser & web browse | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
 | media comprehension (`comprehend`) | yes | `VisionSpanRecorder` emits a raw model span per vision/text call under `comprehend` |
 | the STT service (`deploy/stt`) | **no** | local ASR on Nora's own private network, not an LLM |
 

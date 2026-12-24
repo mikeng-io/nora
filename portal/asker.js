@@ -1,7 +1,6 @@
-// Asks Nora who is signed in while the app is still on its way, and beside it for what the opened page shows, so that a page waits for the slowest of
-// them and not for one after the other. src/api/early.ts takes the answers in place of the app's own first questions, which have the same addresses.
-// Where nobody has to be signed in nothing is asked, and no more than who it is where the device does not know who was here last.
-// Before what is shown is asked for, Nora's change notices are opened, so that a change after a read is told. src/api/changes.ts goes on with them.
+// Asks Nora who is signed in while the app is on its way, and beside it for the opened page's content (nothing where nobody has to be signed in).
+// src/api/early.ts takes the answers in place of the app's own first questions, which have the same addresses.
+// The change notices are opened first, so that a change after a read is told; src/api/changes.ts goes on with them.
 if (!/^\/(sign-in|approve|privacy|terms|self-service)(\/|$)/.test(location.pathname)) try {
   const who = localStorage.getItem("nora/last"), units = who ? (localStorage.getItem(`nora/${who}/units`) ?? "").split(" ").filter(Boolean) : [];
   const [, place, given] = location.pathname.split("/"), id = given && encodeURIComponent(decodeURIComponent(given));

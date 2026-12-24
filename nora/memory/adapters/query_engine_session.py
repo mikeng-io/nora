@@ -347,8 +347,8 @@ class SqlGraphRead:
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
         return await read_edges(self, endpoints, types)
 
-    async def lexical(self, query: str) -> GraphReadResult[GraphRow]:
-        return await self._search("lexical", query, None, None)
+    async def lexical(self, query: str, *, titles: bool = False) -> GraphReadResult[GraphRow]:
+        return await self._search("lexical", query, None, None, titles=titles)
 
     async def vector(self, embedding: list[float], model: str) -> GraphReadResult[GraphRow]:
         return await self._search("vector", None, embedding, model)
@@ -359,6 +359,8 @@ class SqlGraphRead:
         query: str | None,
         embedding: list[float] | None,
         model: str | None,
+        *,
+        titles: bool = False,
     ) -> GraphReadResult[GraphRow]:
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
@@ -377,11 +379,7 @@ class SqlGraphRead:
                     raise GraphReadError("search_room_key_unavailable")
                 if query is not None:
                     candidates = await lexical_ids(
-                        self._conn,
-                        self._unit,
-                        self._time,
-                        scope,
-                        query,
+                        self._conn, self._unit, self._time, scope, query, titles=titles,
                     )
                     visible, incomplete, outside = await confirm_seeds(
                         self, candidates.ids, candidates.outside, limit=self._budget.rows,

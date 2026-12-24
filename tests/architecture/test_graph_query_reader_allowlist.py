@@ -98,9 +98,11 @@ _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
 } | {backfill.BACKFILL_EXCUSE, backfill.WAKE_EXCUSE}
-SUBJECT_CLAIM_HEADS = Site(
-    "nora.memory.adapters.subject_claims", "SqlSubjectClaims.read", "80b874ac4e8ed17fd075",
+SUBJECT_ROOM_KINDS = Site(
+    "nora.memory.adapters.subject_claims", "_is_dm_origin", "6cba305067df34541f08",
 )
+_SUBJECTS = "nora.memory.adapters.subject_claims"
+SUBJECT_CLAIM_HEADS = Site(_SUBJECTS, "SqlSubjectClaims.read", "80b874ac4e8ed17fd075")
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
@@ -515,10 +517,13 @@ def _guarded_replacements(
             if new == JOURNEY_ROWS and old.fingerprint == "b6212987074d78b844b0":
                 assert old_guard == new_guard == "guarded"
                 assert old_tables == new_tables | {"debrief_obligation"}
+            elif new == SUBJECT_ROOM_KINDS:
+                # Room kinds are read for the unit, no longer joined to each claim.
+                assert old_guard == new_guard == "guarded" and old_tables == new_tables | {"claim"}
             elif new == SUBJECT_CLAIM_HEADS:
                 # A forget may take a claim only its actor's own live dispute hid.
-                assert old_guard == new_guard == "guarded"
-                assert new_tables == old_tables | {"dispute", "registry"}
+                assert (old_guard, new_guard) == ("guarded", "guarded") and (
+                    new_tables == old_tables | {"dispute", "registry"})
             else:
                 assert old_tables == new_tables | DROPPED_TABLES.get(new, set()), (old, new)
             if new_guard == "excused":

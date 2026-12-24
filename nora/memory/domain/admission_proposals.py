@@ -115,6 +115,7 @@ class RowFacts:
     author_member: bool = False
     pointer_ref: str | None = None
     part: str | None = None
+    edge_type: str | None = None
     asserted_at: datetime | None = None
     window_end: datetime | None = None
     has_place_tag: bool = False
@@ -183,6 +184,15 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
+    #: The parts beside the content. A revision has its own or none: what the claim it replaces
+    #: was called and said is not said of it.
+    title: str | None = None
+    summary: str | None = None
+    attribute: str | None = None
+    value: str | None = None
+    #: Of what sort a situation is; `apart` when a plan says that it is another event than one held.
+    sort: str | None = None
+    apart: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
