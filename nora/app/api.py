@@ -136,6 +136,7 @@ from nora.web.v1 import (
     ChangeTimings,
     CollectionRoute,
     OperationRoute,
+    PageTraces,
     ReportRoute,
     build_door,
 )
@@ -226,11 +227,10 @@ def build_public_door(
     changes: ChangesRoute | None = None,
     reports: Sequence[ReportRoute] = (),
     issuer: Issuer | None = None,
-    issuer_url: str | None = None,
-    resource_url: str | None = None,
+    issuer_url: str | None = None, resource_url: str | None = None,
     fresh_proof_seconds: float | None = None, statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
-    identities: RoomHolds | None = None, apps: Sequence[App] = (),
+    identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
     of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
@@ -306,7 +306,7 @@ def build_public_door(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
-    instrument_aiohttp_app(app)
+    instrument_aiohttp_app(app, traces=traces)
     return app
 
 

@@ -73,7 +73,7 @@ Both doors serve the same routes from the same code. They differ in who is let t
 - An operation that changes a running process is served on the private door only.
 
 The browser is bound more tightly than other clients, because it sends its session by
-itself: an operation, an upload or a page fault is accepted from a browser only when the
+itself: an operation, an upload, a page fault or a page visit is accepted from a browser only when the
 request names the portal's own configured origin. One that names another, or none, changes nothing.
 
 ## Her services

@@ -26,6 +26,10 @@ class TracingConfig(BaseModel):
     # and a listener sends what waits before each answer.
     aws_log_group: str = Field(default="", pattern=r"^[A-Za-z0-9._/#-]{0,512}$")
 
+    # Whether the public door traces what the web app's pages tell of themselves, and puts the
+    # requests of one page visit into one trace.
+    page_visits: bool = False
+
     @model_validator(mode="after")
     def _check_otlp_endpoint(self) -> TracingConfig:
         if self.exporter == "otlp_http" and not self.endpoint:

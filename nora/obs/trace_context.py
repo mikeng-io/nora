@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from ipaddress import ip_address
+from typing import Protocol
 
 import aiohttp
+from aiohttp import web
 from opentelemetry.context import Context
 from opentelemetry.propagators.textmap import (
     CarrierT,
@@ -16,6 +18,9 @@ from opentelemetry.propagators.textmap import (
 )
 from opentelemetry.trace import Span, get_current_span
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+#: Where a request holds the trace this process chose for it. No caller can write there.
+CHOSEN = "nora.obs.chosen_trace"
 
 _to_our_own: ContextVar[bool] = ContextVar("nora_request_to_our_own_service", default=False)
 
@@ -36,10 +41,20 @@ def note_destination(_span: Span, params: aiohttp.TraceRequestStartParams) -> No
     _to_our_own.set(_is_ours(params.url.host))
 
 
+class ChoosesTraces(Protocol):
+    """Chooses the trace of a request, for a process strangers call."""
+
+    def trace_for(self, request: web.Request) -> Context | None:
+        """The context the request's span goes under; None gives it a trace of its own."""
+
+    def answered(self, request: web.Request, status: int) -> None:
+        """Hear how a request ended, once who sent it is known."""
+
+
 class NoraPropagator(TraceContextTextMapPropagator):
     """The W3C trace context, sent to Nora's own services alone and joined from them alone: a
-    process strangers call joins none, so no caller names its trace, adds text to it or keeps a
-    request out of it. Baggage never crosses, because it holds the private evaluation mark."""
+    process strangers call takes only the trace it chose itself. Baggage never crosses, because it
+    holds the private evaluation mark."""
 
     def __init__(self, *, strangers_call: bool = False) -> None:
         self._strangers_call = strangers_call
@@ -49,6 +64,9 @@ class NoraPropagator(TraceContextTextMapPropagator):
         getter: Getter[CarrierT] = default_getter,
     ) -> Context:
         if self._strangers_call:
+            chosen = carrier.get(CHOSEN) if isinstance(carrier, web.BaseRequest) else None
+            if isinstance(chosen, Context):
+                return chosen
             return context if context is not None else Context()
         return super().extract(carrier, context, getter)
 
