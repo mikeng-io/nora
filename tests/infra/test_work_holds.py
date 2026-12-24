@@ -288,10 +288,10 @@ async def test_a_submission_held_elsewhere_past_the_stated_wait_is_unanswered(
 ):
     a = IdentityLocks(SqlRoomHolds(engines(), work=True))
     b = IdentityLocks(SqlRoomHolds(engines(), work=True), wait=0.2)
-    identity = ("intake", "ada", str(uuid4()))
+    identity = ("intake", "miles", str(uuid4()))  # no name that a hash could spell
     async with a.hold(identity):
         [(work, _)] = await _rows(clean_pg_url)
-        assert work.startswith("operation:") and identity[2] not in work and "ada" not in work
+        assert work.startswith("operation:") and identity[2] not in work and "miles" not in work
         with pytest.raises(_UnansweredError):
             async with b.hold(identity):
                 pytest.fail("two submissions of one identity both went through")

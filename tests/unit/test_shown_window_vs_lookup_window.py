@@ -31,7 +31,7 @@ SHOWN = READ[-3:]                            # what the prompt numbered #1..#3: 
 
 
 class _Deliverer(SinkSender):
-    held_count = 0
+    held_count, last_outcome = 0, "sent"
 
     def __init__(self) -> None:
         super().__init__()

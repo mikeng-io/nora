@@ -7,7 +7,13 @@ from typing import cast
 from nora.agent.egress import scan_outside
 from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
-from nora.agent.toolkit.results import HELD, _record, _send_status, send_message_text
+from nora.agent.toolkit.results import (
+    HELD,
+    MAY_HAVE_ARRIVED,
+    _record,
+    _send_status,
+    send_message_text,
+)
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
 from nora.conversation.adapters.tools.cards import with_cards
 from nora.conversation.adapters.tools.shared import platform_message_id_of
@@ -339,8 +345,8 @@ def _make_message_send(deps):
                 note_text = cleaned
         result = await dispatch(
             text, room, reply_to, media, reaction, caption, heads_up, record)
-        if result.get("status") == HELD and deps.deliverer.last_outcome == STOPPED:
-            result = {"status": HELD, "note": _STOPPED_NOTE}
+        if result.get("status") == HELD and (note := _HELD_NOTES.get(deps.deliverer.last_outcome)):
+            result = {"status": HELD, "note": note}
         if result.get("status") == "ok" and note_text is not None:
             from nora.memory import record_pass_handoff_note
 
@@ -379,21 +385,35 @@ def _make_message_send(deps):
             return await send_media(media, caption or "", resolve_quote(reply_to))
         status = await send_local_text(
             cast(str, text), reply_to, fulfils=not heads_up, record=record)
-        return _text_result(status)
+        return _text_result(status, deps.deliverer.last_outcome)
 
     carded = with_cards(deps, message_send, act)
     return message_send if carded is None else carded
 
 
-_STOPPED_NOTE = (
-    "A person stopped the matter this message is for, so nothing was sent. "
-    "Do not send it again or in other words."
+_HELD_NOTES = {
+    STOPPED: "A person stopped the matter this message is for, so nothing was sent. "
+             "Do not send it again or in other words.",
+    "send_uncertain": MAY_HAVE_ARRIVED,
+}
+_NOT_TAKEN = (
+    "The message did not go out and nobody saw it. Its words are not the reason, so do not "
+    "reword it. You may try once more with the same words."
 )
+#: What kept a message back when no guard judged its words.
+_NOT_SENT = {
+    "send_failed": _NOT_TAKEN,
+    "audit_write_failed": _NOT_TAKEN,
+    "hold_unconfirmed": "This turn no longer holds the room, so nothing was sent. "
+                        "Do not send it again.",
+}
 
 
-def _text_result(status: str) -> dict:
+def _text_result(status: str, outcome: str) -> dict:
     if status == "sent":
         return {"status": "ok"}
+    if status == "refused" and (note := _NOT_SENT.get(outcome)):
+        return {"status": "unavailable", "note": note}
     return {
         "status": status,
         "note": {

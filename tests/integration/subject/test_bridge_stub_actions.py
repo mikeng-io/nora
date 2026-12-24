@@ -92,7 +92,9 @@ async def test_declared_reaction_uncertain_reaches_the_tool(run_tag):
 async def test_declared_send_rejected(run_tag):
     projection, result = await run_tag("message_send", {"text": REPLY}, {"send": "rejected"})
     _ledger_actions(projection, "send", "rejected", text=REPLY)
-    assert [r["status"] for r in result] == ["refused"]
+    # The app refused it and no guard did, so she is not told to write other words.
+    assert [r["status"] for r in result] == ["unavailable"]
+    assert "do not reword" in result[0]["note"]
 
 
 async def test_undeclared_send_is_confirmed(run_tag):

@@ -78,6 +78,7 @@ class AnchorRead:
     whole_unit: bool = False
     standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
     standing_cut: bool = False  # that read had more rows than it kept
+    witness_gone: bool = False  # the row that made it due is gone, not only hidden here
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
@@ -93,6 +94,7 @@ class _Seeds:
     required_since: datetime | None = None
     partial: str | None = None
     gathering_triggers: tuple[tuple[str, int], ...] = ()
+    unshown_witness: str | None = None
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
@@ -151,7 +153,7 @@ class SqlPassAnchors:
         names = {"nora": scope.nora_name}
         dm_rooms: frozenset[str] = frozenset()
         wake_standing: tuple[str, ...] = ()
-        standing_cut = False
+        standing_cut = witness_gone = False
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
@@ -200,6 +202,8 @@ class SqlPassAnchors:
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
             names.update(people)
             names.update(companions)
+            if seeds.unshown_witness is not None:
+                witness_gone = await self._removed(scope.unit, seeds.unshown_witness, time)
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError) as exc:
             return AnchorRead(
                 RetrievalAnchors(),
@@ -249,8 +253,14 @@ class SqlPassAnchors:
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
-            stimulus_heads=seeds.stimulus_heads,
+            witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads,
         )
+
+    async def _removed(self, unit: str, graph_id: str, time: GraphReadTime) -> bool:
+        """Whether nobody may read the row any more, whoever is in the room."""
+        async with self._engine.open_mechanical(unit, time, _ANCHOR_BUDGET) as read:
+            rows = _records(await read.open_rows((graph_id,), projection="structure"))
+        return all(row.revoked or row.deleted_source for row in rows)
 
     async def _gathering_seeds(
         self, queries: _AnchorQueries, triggers: tuple[tuple[str, int], ...],
@@ -349,6 +359,8 @@ class _AnchorQueries:
             (str(image.get("origin_room") or self._scope.room),),
             _identities(image),
             required_since=since,
+            unshown_witness=next(iter({*witness} - {
+                entry.graph_id for entry in related if not entry.deleted_source}), None),
         )
 
     async def wake(self, data: WakeInput) -> _Seeds:

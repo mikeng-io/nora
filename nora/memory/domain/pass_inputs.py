@@ -86,6 +86,7 @@ class AssembledPass:
     agenda_stimuli: tuple[GraphStimulus, ...] = ()
     review_due: tuple[tuple[str, datetime], ...] = ()
     review_next: ReviewCursor | None = None
+    witness_gone: bool = False
 
     def render(self) -> str:
         return render_blocks(tuple(replace(block, order=i) for i, block in enumerate(self.blocks)))

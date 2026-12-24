@@ -22,6 +22,7 @@ from nora.app.subagent_runner import SubagentOutcome
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.ports import LaunchRequest
+from nora.domain.work_nudges import WorkKind
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
@@ -41,7 +42,7 @@ from tests.infra.test_delivery_arbitration import _commit, _scheduled, _tool
 from tests.infra.test_otp_sender import _record
 from tests.infra.test_otp_sender import world as world
 from tests.infra.test_proactive_claims import DUE, seed_due
-from tests.infra.test_retrieval_scope import AT
+from tests.infra.test_retrieval_scope import AT, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import claim_store, stimulus
 
@@ -183,6 +184,44 @@ async def test_a_reminder_fires_when_it_is_made_due(scenario, held, said):
     async with _running(held, nudges, poller.run()):
         await seed_due(scenario)
         await _starts(held, fires, said=said, interval=60)
+
+
+class _Failing:
+    """A turn that fails at once; `began` says when, on the loop's own time."""
+
+    def __init__(self, store, clock) -> None:
+        self._store, self._clock, self.began = store, clock, []
+
+    async def run(self, claim, target):
+        self.began.append(self._clock())
+        await self._store.settle(claim, self._clock())
+        raise RuntimeError("generated model failure")
+
+
+async def test_a_failing_reminder_is_tried_when_its_rest_ends_and_no_nudge_makes_it_sooner(
+    scenario, held,
+):
+    def clock():
+        return DUE + timedelta(seconds=held() - held.start)
+
+    nudges, store = _Counted(clock), SqlProactiveClaims(scenario.engine)
+    turn = _Failing(store, clock)
+    poller = ProactivePoller(
+        store, ConversationSlots(maxlen=1, spawn=asyncio.ensure_future), _Nowhere(), turn, clock,
+        tick_seconds=36000, timeout_seconds=30, nudges=nudges)
+
+    async def looked():
+        for _ in range(20):
+            await SqlGraphStimuli(scenario.engine).read("any")
+
+    await seed_due(scenario)
+    async with _running(held, nudges, poller.run()):
+        for _ in range(8):
+            await looked()
+            nudges.send(WorkKind.REMINDER, UNIT)
+            await looked()
+            held.advance(60)
+    assert turn.began == [DUE + timedelta(minutes=minute) for minute in (0, 1, 3, 7)]
 
 
 def _reflecting(scenario, held, nudges, passes) -> WakePoller:

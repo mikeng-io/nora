@@ -47,13 +47,14 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
         await graph.wait(_DRIVER, "proactive_settled", "due", 0.15)
     assert "graph_stimulus_claim state=released" in str(fault.value)
     assert f"claimed={DUE.isoformat()}" in str(fault.value)
-    second = await claims.claim(due, DUE)
+    rested = DUE + timedelta(minutes=1)
+    second = await claims.claim(due, rested)
     assert second is not None and second.pass_id != first.pass_id
     _, store = wiring(scenario)
     context = replace(CONTEXT, pass_id=second.pass_id, occasion="proactive")
     authority = ActAuthority(UNIT, intention=due.intention, room=context.room, pass_context=context)
     await ActEnvelope(store).record_silence(authority, reason="deliberate")
-    assert await claims.settle(second, DUE) == "closed"
+    assert await claims.settle(second, rested) == "closed"
     settled = await graph.wait(_DRIVER, "proactive_settled", "due", 1)
     assert settled.state == "silent" and settled.reason == "deliberate"
     assert settled.receipt["retry_passes"] == [first.pass_id]
