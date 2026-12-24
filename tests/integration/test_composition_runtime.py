@@ -549,7 +549,7 @@ async def test_the_compute_lease_keeper_runs_whether_or_not_a_poller_does(
 
 
 async def test_an_intention_made_in_a_room_ends_at_its_deadline(cfg):
-    """The observer asks the room policy whether the intention's room is being spoken in."""
+    """Not while the room is being spoken in; the observer finds it under the slots' own key."""
     deps = await build_dependencies(cfg)
     try:
         engine = deps.audit._engine
@@ -558,10 +558,15 @@ async def test_an_intention_made_in_a_room_ends_at_its_deadline(cfg):
             origin_room="signal:g1", deadline=datetime(2026, 11, 1, 13, tzinfo=UTC),
         )
 
-        assert await deps.graph_observe.tick()
+        async def ticked():
+            assert await deps.graph_observe.tick()
+            async with engine.connect() as conn:
+                row = await conn.execute(sa.select(INTENTION.c.state, INTENTION.c.ending))
+                return tuple(row.one())
 
-        async with engine.connect() as conn:
-            row = (await conn.execute(sa.select(INTENTION.c.state, INTENTION.c.ending))).one()
-        assert tuple(row) == ("ended", "unknown")
+        assert await deps.slots.try_acquire(("signal", "g1")) is not None
+        assert await ticked() == ("open", None)
+        await deps.slots.release_and_dispatch(("signal", "g1"))
+        assert await ticked() == ("ended", "unknown")
     finally:
         await deps.background.cancel_all()
