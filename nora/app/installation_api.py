@@ -38,9 +38,16 @@ class Uploads(BaseModel):
         description="The longest a voice note may be; null when only its size counts.")
 
 
+class NamedApp(BaseModel):
+    """An app that learns from Nora who somebody is, and nothing more."""
+
+    name: str = Field(description="What people call it.")
+    url: str = Field(description="Where its own page is.")
+
+
 class InstallationItem(BaseModel):
     """What a person's client needs to know of the Nora it speaks with. What is switched off is
-    null. No setting's name, host, version or credential's presence belongs in it."""
+    null. No setting's name, host of Nora's, version or credential's presence belongs in it."""
 
     id: str = Field(description="Always `installation`: there is one.")
     timezone: str = Field(description="The IANA name of the zone that Nora's days are in.")
@@ -51,6 +58,9 @@ class InstallationItem(BaseModel):
         description="What a browser registers for, as its `applicationServerKey`, to be told that "
         "Nora wrote: base64url without padding. Null while devices are not told.")
     uploads: Uploads | None = Field(description="Null while no files are taken in.")
+    apps: list[NamedApp] = Field(
+        description="The apps, such as a game, where people come in as who they are at Nora. "
+        "Empty where the installation names none.")
 
 
 def installation_item(cfg: Config) -> InstallationItem:
@@ -61,7 +71,8 @@ def installation_item(cfg: Config) -> InstallationItem:
         map_seconds=presence.retention_days * _DAY_SECONDS if presence.enabled else None,
         notification_key=notifications.public_key if notifications.enabled else None,
         uploads=Uploads(size=media.max_bytes, count=ATTACHMENTS_MAX, media_types=None,
-                        voice_seconds=None) if media.enabled and media.rustfs.enabled else None)
+                        voice_seconds=None) if media.enabled and media.rustfs.enabled else None,
+        apps=[NamedApp(name=app.name, url=app.url) for app in cfg.api.named_apps()])
 
 
 def _now_utc() -> datetime:

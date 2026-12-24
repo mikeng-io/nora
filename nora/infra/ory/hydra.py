@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from yarl import URL
 
@@ -24,6 +25,9 @@ from nora.infra.ory.kratos import _parse_timestamp, _path, _valid_token_text
 
 APPROVAL_MARK = "nora_approved"  # set at consent, carried by every token of that approval
 _ALL_KINDS = "all"
+# An app's consent leaves the list of a person's client sign-ins after this many seconds. It is
+# none, and Hydra otherwise lists it for ever: enough of them would make that list unreadable.
+_APP_LISTED_SECONDS = 1
 # One person's approvals, a page at a time; more pages than this is an issuer gone wrong.
 _PAGE_SIZE, _MOST_PAGES = "250", 20
 _REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 404: HttpStatus.DENIED,
@@ -101,6 +105,19 @@ def _parse_token(body: Any) -> IssuedToken | None:
                        approval=_parse_mark(body.get("ext")))
 
 
+def _asked_of(request_url: Any) -> tuple[str | None, bool]:
+    """Where a request names to be sent back to, and whether by PKCE's S256; twice is not said."""
+    if not isinstance(request_url, str):
+        return None, False
+    asked = parse_qs(urlsplit(request_url).query, keep_blank_values=True)
+    if "request" in asked or "request_uri" in asked:  # an object of its own may say otherwise
+        return None, False
+    back = asked.get("redirect_uri", [])
+    return (back[0] if len(back) == 1 else None,
+            len(asked.get("code_challenge", [])) == 1
+            and asked.get("code_challenge_method") == ["S256"])
+
+
 def _parse_consent(body: Any) -> ConsentRequest | None:
     if not isinstance(body, dict) or not isinstance(body.get("client"), dict):
         return None
@@ -113,18 +130,26 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
     scopes = _strings(body.get("requested_scope"))
     audience = _strings(body.get("requested_access_token_audience"))
     grants, redirects = _strings(client.get("grant_types")), _strings(client.get("redirect_uris"))
+    responses = _strings(client.get("response_types"))
     if not isinstance(subject, str) or not isinstance(client_id, str) or not client_id:
         return None
-    if not isinstance(name, str) or None in (scopes, audience, grants, redirects):
+    if not isinstance(name, str) or None in (
+            scopes, audience, grants, redirects, responses):
         return None
     own_lifespans = any(key.endswith("_lifespan") and value is not None
                         for key, value in client.items())
+    sent_back_to, proof_key = _asked_of(body.get("request_url"))
     return ConsentRequest(
         request_id=request_id, subject=subject, client_id=client_id, client_name=name,
         scopes=scopes or (),
         audience=audience or (), grant_types=grants or (), redirect_uris=redirects or (),
         public=client.get("token_endpoint_auth_method") == "none",
-        own_lifespans=own_lifespans)
+        own_lifespans=own_lifespans, response_types=responses or (),
+        # A sector of its own choosing would let one client be told another's numbers. Hydra
+        # itself lets no pairwise client have access tokens that can be read.
+        pairwise=client.get("subject_type") == "pairwise"
+        and not client.get("sector_identifier_uri"),
+        sent_back_to=sent_back_to, proof_key=proof_key)
 
 
 @dataclass(frozen=True)
@@ -221,6 +246,17 @@ class HydraClient:
             "remember": True,
             "context": {"approved_with": approved_with},
             "session": {"access_token": _mark(approval)},
+        })
+
+    async def accept_app(self, *, challenge: str, name: str) -> tuple[Outcome, str | None]:
+        """Tell the app who somebody is: their number, which Hydra makes, and `name` where they
+        have one. No audience, no renewal and no mark of an approval, and nothing remembered."""
+        return await self._put("consent", "accept", challenge, {
+            "grant_scope": ["openid"],
+            "grant_access_token_audience": [],
+            "remember": False,
+            "remember_for": _APP_LISTED_SECONDS,
+            "session": {"id_token": {"name": name} if name else {}},
         })
 
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:

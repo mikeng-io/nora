@@ -20,8 +20,8 @@ links:
 Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
 holds the credentials and the session too. The portal has no login of its own. The one proof
 Nora checks herself is a [sign-in code](#a-sign-in-code); Kratos still opens the session.
-Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins, and
-asks Nora, who answers from the session.
+Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins and tells the
+[apps](../api/callers.md#apps) who somebody is. It asks Nora, who answers from the session.
 
 ## Only people Nora already knows
 
@@ -149,6 +149,23 @@ Everything else Kratos offers a person, including registering, editing the recor
 attaching a provider account, is closed. Attaching an account is a [link](../identity/linking.md), which needs both
 holders; a settings page that could do it alone would go around that consent.
 
+## Handing somebody on
+
+The issuer sends the browser to a page of the portal to ask who is signed in, and to another to
+ask for consent. For an [app](../api/callers.md#apps) both go on by themselves: each hands Nora
+what the issuer gave it, and then leaves for where she says.
+
+- **Whoever is not signed in signs in first**, by any way in, and [comes back](#the-way-back) to the same
+  question.
+- **The answer is for the browser that was asked.** The issuer ties a question to the browser it sent,
+  so an answer given in another one, by somebody who was lured to the page, signs nobody in.
+- **One person from end to end.** Where somebody else is signed in by the time consent is asked for, it
+  is refused, and they begin again as themselves.
+- **They lead only on to the portal's own origin**, where the issuer is; from there the issuer sends the
+  browser back to the app, at the one address the installation names.
+- **What is refused or cannot be asked says so in words.** So does a request the issuer itself could send
+  back to nobody. Neither page repeats anything its address says, for anybody can write that.
+
 ## The way back
 
 Whoever has to sign in first goes on to the page they came for, with what its address asked of it.
@@ -171,7 +188,8 @@ account. It goes once it is used.
 - It belongs to the browser and is never readable by the page. Another client of Nora's
   API, such as the [command line](../api/callers.md#the-command-line), holds a
   [client sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and
-  ended from You.
+  ended from You. An [app](../api/callers.md#apps) keeps a session of its own, which Nora neither sees
+  nor ends.
 - A session says who a person is. It grants nothing: what they may see or do is
   asked of [access](../identity/access.md) each time.
 

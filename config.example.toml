@@ -881,6 +881,16 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # public_key = ""                                # what browsers register for
 # private_key_env = "NORA_NOTIFICATIONS_KEY"     # names its private half in secret.toml
 
+# [api.apps.<client id>] — an app on a host of its own, such as a game, that learns who somebody is;
+# none by default. Needs [api.public] url, with the issuer at portal_origin, and the same client
+# registered there (docs/design/api/callers.md).
+
+# [api.apps.example-game]
+# name = "Example Game"
+# url = "https://game.example/enter"                 # where the portal's Game page leads
+
+# redirect_url = "https://game.example/enter/back"   # the one address people are sent back to
+
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the
 # printed recogniser in secret.toml under `recogniser_env`. Replacing it is swap and restart.

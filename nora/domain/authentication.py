@@ -154,6 +154,20 @@ class ConsentRequest:
     redirect_uris: tuple[str, ...] = ()
     public: bool = False
     own_lifespans: bool = True
+    response_types: tuple[str, ...] = ()
+    pairwise: bool = False  # told a number made for the client alone, never the person's id
+    sent_back_to: str | None = None  # the one address this request itself names
+    proof_key: bool = False  # the request is bound to who made it, by PKCE's S256
+
+
+@dataclass(frozen=True)
+class App:
+    """An app the installation names: it learns from the issuer who somebody is, and no more."""
+
+    client_id: str
+    name: str
+    url: str
+    redirect_url: str
 
 
 @dataclass(frozen=True)

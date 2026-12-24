@@ -6,7 +6,8 @@ owns:
   - API doors: "the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network"
   - service: "a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity"
   - client sign-in: "what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there"
-  - issuer: "Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, and asks Nora who is signed in"
+  - issuer: "Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in"
+  - app: "a site of its own that the installation names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's"
   - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
   - MCP grant: "an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed"
   - MCP server: "an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person"
@@ -39,6 +40,8 @@ or a client becomes one. They are declared apart from the contracts, and no coll
 operation can be added among them. Some steps [need the browser's session](../web/sign-in.md#what-people-can-reach-of-it),
 the [issuer's hand-offs](#client-sign-in) among them: the door establishes that person first, and
 the step acts on nothing but that person's own proof or the waiting sign-in.
+
+An [app](#apps) is not in the table: it learns who somebody is and calls nothing.
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.
@@ -154,6 +157,35 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   the issuer had not yet recorded. Clearing them at the issuer follows, is tried until it is
   done, and nothing waits for it.
 
+## Apps
+
+An **app** is a site of its own, such as a game, where people come in as who they are at Nora.
+It signs them in with standard OpenID Connect at the same [issuer](#client-sign-in), and learns
+who somebody is. It is not a caller: it asks Nora for nothing, and nothing it is given opens a
+door of hers.
+
+- **The installation names it**, in its settings: its id at the issuer, its name, the address of
+  its page and the one address people are sent back to. Another app is one more entry.
+- **It is told two things.** A number made for this app out of the person's id, so that it is never
+  that id and two apps cannot compare whom they know; and the name on their
+  [identity record](../identity/identity.md#where-each-fact-is-held). No account, unit, room or
+  picture. The number is made from the address people are sent back to, so no two apps share a host,
+  and an app that moves to another host meets strangers.
+- **The person is not asked.** Whoever runs Nora has named the app, and it is given nothing that
+  acts for the person, so Nora consents for the person who is signed in without a page, and
+  without [fresh proof](../web/sign-in.md#fresh-proof).
+- **Only a request that is the entry, exactly.** Nora consents where the client and what it asks
+  for are what an app of that entry is and no more: that id and that one way back, a code with a
+  proof key, who somebody is as the only scope, and no audience, no renewal and no lifetime or
+  kind of token of its own. A client's name decides nothing. Any other request is refused,
+  or is a [client sign-in](#client-sign-in) and follows its rules.
+- **Its token is nobody here.** It names no audience and carries no approval, so the public door
+  answers it as an unknown caller.
+- **It is no client sign-in.** The person has approved nothing, so it is not among their devices, and
+  the issuer remembers no yes: each sign-in asks Nora again who is there.
+- **Being signed in to an app is the app's own.** Nora ends no session of an app and does not know
+  of one. Suspending somebody stops their next sign-in, not the one they are in.
+
 ## The portal
 
 The [portal](../web/README.md) is a caller like any other. Its client is generated from
@@ -221,6 +253,9 @@ from the contract document. It adds no route and no rule.
   every token she accepts.
 - **Tokens asked about, not read.** A token the door could check alone would outlive the
   grant it came from until it expired; asking the issuer ends it on the next request.
+- **An app through the issuer, not a ticket of Nora's.** Whoever builds an app has OpenID Connect
+  at hand already, and its rules for a stolen code or a forged answer are settled. A ticket would
+  be a second protocol, for one app.
 - **A count, not a time.** Two events in one instant, or two processes whose clocks differ,
   could let an older approval pass as a newer one. A count has neither.
 - **Generated, not written.** Three clients kept by hand would be three descriptions of

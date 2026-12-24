@@ -389,6 +389,37 @@ again once Hydra is back.
 - The door answers `GET /.well-known/oauth-protected-resource`, by which a client given only
   `url` finds the issuer. The proxy in front must let that path through to the door.
 
+### Apps
+
+An [app](../design/api/callers.md#apps), such as a game on a site of its own, learns from the same
+issuer who somebody is, and nothing more. There is none by default. Each is one entry, named by its
+client id at the issuer:
+
+```toml
+[api.apps.example-game]
+name = "Example Game"
+url = "https://game.example/enter"
+redirect_url = "https://game.example/enter/back"
+```
+
+| key | meaning |
+|---|---|
+| `name` | what people read on the portal's Game page, which is there once an app is named |
+| `url` | where that page leads, in the same tab: best the address at which the app begins its sign-in |
+| `redirect_url` | the one address people are sent back to |
+
+- It needs `[api.public] url`, with the issuer at `portal_origin`: the pages that hand somebody on
+  lead nowhere else.
+- Both addresses are `https`, or `http` on this machine to try one.
+- **Each app has a host of its own**, and never the portal's. The issuer makes the number an app is
+  told out of the host and port of `redirect_url`, so two apps on one would be told the same, and one
+  that moves meets everybody as a stranger.
+- The issuer must hold the same client: public, `pairwise`, the grant `authorization_code`, the
+  response `code`, the scope `openid`, that one redirect address, and no audience or lifetimes of its
+  own. Nora refuses a client that is registered with anything else, whatever it asks.
+
+The public door reads the entries when it starts.
+
 ### What the status read shows
 
 `GET /v1/system/health` tells of the parts this file switches on: each enabled

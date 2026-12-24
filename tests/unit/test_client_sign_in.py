@@ -1,4 +1,4 @@
-"""Client sign-ins: the pure rule (which client is approvable) and what the
+"""Client sign-ins and apps: the pure rules (which client is what) and what the
 command line does when the issuer or the kept file misbehaves. What needs a working issuer
 is proved against the real Hydra."""
 
@@ -16,6 +16,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from aiohttp import web
@@ -24,11 +25,25 @@ from aiohttp.test_utils import TestClient, TestServer
 from nora.app.api import build_public_door
 from nora.clients.login import _file_for, _save, run_logout, signed_in_token
 from nora.domain.api import Caller, CallerKind
-from nora.domain.authentication import Approval, ConsentRequest
-from nora.domain.managed import ManagedPerson, Outcome, PersonLifecycle, complete
+from nora.domain.authentication import App, Approval, ConsentRequest
+from nora.domain.managed import (
+    ManagedPerson,
+    Outcome,
+    OutcomeStatus,
+    PersonLifecycle,
+    complete,
+)
+from nora.infra.ory.hydra import _asked_of
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, register_issuer_hand_offs
-from nora.people.app.client_sign_in import DEVICE_GRANT, approvable, decide_consent
+from nora.people.app.client_sign_in import (
+    DEVICE_GRANT,
+    HandOff,
+    approvable,
+    decide_consent,
+    describe_consent,
+    is_app,
+)
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -253,3 +268,78 @@ async def test_an_ending_while_the_proof_is_checked_outdates_the_approval() -> N
         audience="https://nora.example", missing_step=ended_meanwhile, bindings=bindings)
     assert [a.ended for a in given] == [0]
     assert await bindings.client_sign_ins_ended("person_alpha") == 1
+
+
+APP = App("example-game", "Example Game", "https://game.example/enter",
+          "https://game.example/enter/back")
+ASKED_BY_APP = ConsentRequest(
+    request_id="consent-2", subject="person_alpha", client_id=APP.client_id,
+    client_name="whatever it says", scopes=("openid",), audience=(),
+    grant_types=("authorization_code",), redirect_uris=(APP.redirect_url,), public=True,
+    own_lifespans=False, response_types=("code",), pairwise=True,
+    sent_back_to=APP.redirect_url, proof_key=True)
+
+
+@pytest.mark.parametrize("change", [
+    {"client_id": "another"},
+    {"scopes": ("openid", "profile")},
+    {"scopes": ()},
+    {"audience": ("https://nora.example",)},
+    {"grant_types": ("authorization_code", "refresh_token")},
+    {"response_types": ("code", "id_token")},
+    {"redirect_uris": (APP.redirect_url, "https://game.example/other")},
+    {"redirect_uris": ("https://game.example/other",)},
+    {"sent_back_to": "http://127.0.0.1:9/enter/back"},  # Hydra takes any port of a loopback one
+    {"sent_back_to": None},
+    {"public": False},
+    {"pairwise": False},
+    {"own_lifespans": True},
+    {"proof_key": False},
+])
+def test_only_a_request_that_is_the_entry_exactly_is_the_app(change: dict[str, object]) -> None:
+    assert is_app(ASKED_BY_APP, APP)
+    assert not is_app(replace(ASKED_BY_APP, **change), APP)  # type: ignore[arg-type]
+    assert not approvable(ASKED_BY_APP) and not is_app(COMMAND_LINE, APP)
+
+
+@pytest.mark.parametrize("query", [
+    "redirect_uri={back}&redirect_uri=https%3A%2F%2Fevil.example&{key}",
+    "redirect_uri={back}&{key}&request=eyJhbGciOiJub25lIn0.e30.",
+    "redirect_uri={back}&{key}&request_uri=https%3A%2F%2Fgame.example%2Fr",
+    "redirect_uri={back}&code_challenge=c&code_challenge_method=plain",
+    "redirect_uri={back}&{key}&code_challenge_method=plain",
+    "{key}",
+])
+def test_a_request_that_says_two_things_or_hides_one_has_not_said_it(query: str) -> None:
+    back, key = quote(APP.redirect_url, safe=""), "code_challenge=c&code_challenge_method=S256"
+
+    def said(asked: str) -> tuple[str | None, bool]:
+        return _asked_of("https://nora.example/oauth2/auth?" + asked.format(back=back, key=key))
+
+    assert said("redirect_uri={back}&{key}") == (APP.redirect_url, True)
+    assert said(query) != (APP.redirect_url, True)
+
+
+async def test_an_app_is_told_no_name_where_nora_has_none_and_nothing_where_she_cannot_read(
+) -> None:
+    told: list[str] = []
+
+    class Asking(_Waiting):
+        async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
+            return complete(), ASKED_BY_APP
+
+        async def accept_app(self, *, challenge: str, name: str) -> tuple[Outcome, str]:
+            told.append(name)
+            return complete(), "https://issuer.example/next"
+
+    caller = Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1")
+    bindings = FakeBindingStore()
+
+    async def ask() -> HandOff:
+        return await describe_consent(caller, challenge="c", bindings=bindings, apps=(APP,),
+                                      issuer=Asking())  # type: ignore[arg-type]
+
+    assert (await ask()).outcome.status is OutcomeStatus.UNAVAILABLE and told == []
+    bindings.people["person_alpha"] = ManagedPerson(
+        "person_alpha", PersonLifecycle.ACTIVE, display_name=" ")
+    assert (await ask()).redirect_to == "https://issuer.example/next" and told == [""]
