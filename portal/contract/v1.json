@@ -2250,8 +2250,16 @@
     "type": "object"
    },
    "InstallationItem": {
-    "description": "What a person's client needs to know of the Nora it speaks with. What is switched off is\nnull. No setting's name, host, version or credential's presence belongs in it.",
+    "description": "What a person's client needs to know of the Nora it speaks with. What is switched off is\nnull. No setting's name, host of Nora's, version or credential's presence belongs in it.",
     "properties": {
+     "apps": {
+      "description": "The apps, such as a game, where people come in as who they are at Nora. Empty where the installation names none.",
+      "items": {
+       "$ref": "#/components/schemas/NamedApp"
+      },
+      "title": "Apps",
+      "type": "array"
+     },
      "id": {
       "description": "Always `installation`: there is one.",
       "title": "Id",
@@ -2303,7 +2311,8 @@
      "timezone",
      "map_seconds",
      "notification_key",
-     "uploads"
+     "uploads",
+     "apps"
     ],
     "title": "InstallationItem",
     "type": "object"
@@ -3997,6 +4006,27 @@
      "picture"
     ],
     "title": "MusicSongItem",
+    "type": "object"
+   },
+   "NamedApp": {
+    "description": "An app that learns from Nora who somebody is, and nothing more.",
+    "properties": {
+     "name": {
+      "description": "What people call it.",
+      "title": "Name",
+      "type": "string"
+     },
+     "url": {
+      "description": "Where its own page is.",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "url"
+    ],
+    "title": "NamedApp",
     "type": "object"
    },
    "NotifiedDeviceItem": {

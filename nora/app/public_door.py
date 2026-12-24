@@ -60,6 +60,7 @@ from nora.conversation import (
     SqlPortalLines,
     holds_direct,
 )
+from nora.domain.authentication import App
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness, Verdict, room_scope_id
 from nora.domain.management import Scope, ScopeKind
@@ -204,6 +205,8 @@ class DoorParts:
     issuer: Issuer | None = None
     url: str | None = None
     issuer_url: str | None = None
+    #: The apps it tells who somebody is.
+    apps: tuple[App, ...] = ()
     #: What people send in (`nora.media`'s `DoorUploads`).
     uploads: Any = None
     #: The gallery, given the portal's member access.
@@ -452,7 +455,7 @@ def _parts(
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
         looked_at=open_portals(cfg, engine),
-        installation=installation_item(cfg),
+        installation=installation_item(cfg), apps=cfg.api.named_apps(),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         live_changes=cfg.api.public.live_changes,
@@ -578,7 +581,7 @@ def public_door(parts: DoorParts) -> web.Application:
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
         reports=(page_faults_route(parts.page_faults),),
-        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url,
+        issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

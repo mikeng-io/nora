@@ -1,19 +1,17 @@
-"""Client sign-ins: the door's check of an issued token, and Nora's answers to the issuer.
+"""Client sign-ins and apps: the door's check of an issued token, and Nora's answers to the issuer.
 
-The issuer (Ory Hydra) holds clients, approvals and tokens and knows no person. It hands the
-browser to Nora to take the code a command line showed, to ask who is signed in and to ask
-consent; Nora answers from the browser's session and consents only on that person's
-approval, made with fresh proof (docs/design/api/callers.md, «Client sign-in»).
+Hydra knows no person: it asks who is signed in and for consent, and Nora answers from the browser's
+session (docs/design/api/callers.md, «Client sign-in», «Apps»).
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
 from nora.domain.api import Caller, CallerKind, MissingProof
-from nora.domain.authentication import Approval, ClientSignIn, ConsentRequest
+from nora.domain.authentication import App, Approval, ClientSignIn, ConsentRequest
 from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
@@ -148,6 +146,19 @@ def approvable(asked: ConsentRequest) -> bool:
             and set(asked.grant_types) <= {DEVICE_GRANT, "refresh_token"})
 
 
+def is_app(asked: ConsentRequest, app: App) -> bool:
+    """Whether a request is this entry of the settings and no more, in what the client is and in
+    what it asks. A client the issuer was told of differently is not the app it says it is."""
+    return (asked.client_id == app.client_id
+            and asked.redirect_uris == (app.redirect_url,)
+            and asked.sent_back_to == app.redirect_url
+            and asked.public and asked.proof_key and asked.pairwise
+            and not asked.own_lifespans
+            and asked.grant_types == ("authorization_code",)
+            and asked.response_types == ("code",)
+            and asked.scopes == ("openid",) and not asked.audience)
+
+
 async def _own_request(caller: Caller, challenge: str, issuer: Issuer) -> HandOff:
     outcome, asked = await issuer.consent_request(challenge=challenge)
     if outcome.status is not OutcomeStatus.COMPLETE or asked is None:
@@ -157,10 +168,22 @@ async def _own_request(caller: Caller, challenge: str, issuer: Issuer) -> HandOf
     return HandOff(outcome, asked=asked)
 
 
-async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) -> HandOff:
-    """The client sign-in waiting for this person's approval, so the page can name it."""
+async def describe_consent(
+    caller: Caller, *, challenge: str, issuer: Issuer, bindings: BindingStore,
+    apps: Sequence[App] = (),
+) -> HandOff:
+    """The client sign-in waiting for this person's approval, so the page can name it; or, where
+    one of `apps` asks who they are, that it was told and where the browser goes next."""
     found = await _own_request(caller, challenge, issuer)
-    if found.asked is not None and not approvable(found.asked):
+    if found.asked is None:
+        return found
+    if any(is_app(found.asked, app) for app in apps):
+        person = await bindings.person(found.asked.subject)
+        if person is None:
+            return HandOff(unavailable("no-identity-record"))
+        return HandOff(*await issuer.accept_app(
+            challenge=challenge, name=person.display_name.strip()))
+    if not approvable(found.asked):
         return HandOff(denied("refused"))
     return found
 

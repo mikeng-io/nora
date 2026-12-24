@@ -15,6 +15,7 @@ import { Glaze } from "../shell/Glaze";
 import { Avatar, Avatars, hue, list, platformName, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
+import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
@@ -183,7 +184,7 @@ function Everyone({ week }: { week: Week }) {
       })}
       {!off.includes("places") && week.places === "partly" && <p className="small soft">{t("read.partly")}</p>}
       {/* The newest pictures are of no day gone by. */}
-      {!away && <Strip />}
+      {galleryOpen && !away && <Strip />}
       <Rooms />
       {!away && <NotYet week={week} />}
     </>

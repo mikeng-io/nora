@@ -30,7 +30,7 @@ import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
 import { attempt } from "./store";
 import { Avatar, useLooks } from "./people";
-import { isAt, PLACES, Places } from "./Places";
+import { isAt, Places, usePlaces } from "./Places";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
 import { FacesAsked } from "../you/Faces";
@@ -224,7 +224,7 @@ function Rail({ inert }: { inert: boolean }) {
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
   const wide = useMedia(WIDE);
-  const mayManage = useManageNamed();
+  const mayManage = useManageNamed(), places = usePlaces(mayManage);
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
@@ -238,7 +238,7 @@ function Rail({ inert }: { inert: boolean }) {
         <span className="l">{t("jump.open")}</span>
         <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-      {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
+      {places.map((p) => {
         const here = isAt(p, path);
         const entry = (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
