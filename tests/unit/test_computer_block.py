@@ -23,8 +23,9 @@ from nora.domain.computer_events import ComputerEvent
 from nora.domain.computer_sessions import ComputerSession, SessionProgress
 from nora.domain.computer_tasks import ComputerTask
 from nora.domain.models import NormalizedMessage, TagContext
+from nora.domain.token_estimate import estimate_tokens
 from nora.engagement.computer_context import ComputerContextReader
-from nora.language.computer_render import estimate_tokens, render_computer
+from nora.language.computer_render import render_computer
 from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeComputerEventStore,

@@ -16,7 +16,7 @@ from typing import Protocol
 
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
-from nora.language.computer_render import estimate_tokens
+from nora.domain.token_estimate import estimate_tokens
 from nora.memory.domain.attributes import ATTRIBUTES
 from nora.memory.domain.claim_parts import (
     SUMMARY_MAX,
