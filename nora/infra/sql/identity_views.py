@@ -65,6 +65,20 @@ async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundA
         for account_id, identifiers in named.items())
 
 
+async def stored_ids_on(engine: AsyncEngine, platform: str) -> dict[str, frozenset[str]]:
+    """Each person with an account bound on one platform, active or not, and its matchable ids."""
+    a, i = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+    stmt = (sa.select(a.person_id, i.value)
+            .join(MANAGED_IDENTIFIER, i.account_id == a.account_id)
+            .where(a.platform == platform, a.state == AccountState.BOUND.value))
+    async with engine.connect() as conn:
+        rows = (await conn.execute(stmt)).all()
+    found: dict[str, set[str]] = {}
+    for person_id, value in rows:
+        found.setdefault(person_id, set()).add(value)
+    return {person_id: frozenset(values) for person_id, values in found.items()}
+
+
 async def stored_identifiers_of(
     engine: AsyncEngine, person_ids: Sequence[str],
 ) -> dict[str, frozenset[tuple[str, str]]]:

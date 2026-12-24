@@ -377,11 +377,13 @@ async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recogni
     assert [e.message["body"] for e in await world.stream()] == ["said once"]
 
 
-@pytest.mark.parametrize("damage", ["missing", "unreadable"])
+@pytest.mark.parametrize("damage", ["missing", "unreadable", "withheld"])
 async def test_an_unreadable_admission_file_holds_the_update_and_never_refuses_it(world, damage):
     artifact = world.tmp / "proj" / "telegram.json"
     if damage == "missing":
         artifact.unlink()
+    elif damage == "withheld":
+        world.project(enabled=False, rooms=[], access_unknown="settings_unloaded")
     else:
         artifact.write_text('{"revision": 1, "enab')
     uid = world.fake.push(message=_message(GROUP, "sent before admission was known"))

@@ -34,7 +34,7 @@ class DocumentsContextReader:
         put_away: int = PUT_AWAY_SHOWN,
         timeout: float = 1.0,
         rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
-        shared_room: Callable[[str, str, str], bool] | None = None,
+        shared_room: Callable[[str, str, str], Awaitable[bool]] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
     ) -> None:
         self._autonomous_screen = autonomous_screen
@@ -47,6 +47,13 @@ class DocumentsContextReader:
         self._shown = shown
         self._put_away = put_away
         self._timeout = timeout
+
+    async def _shared(self, authority: DocumentAuthority) -> frozenset[RoomKey]:
+        """The rooms of an autonomous session that its unit's own people share now."""
+        if self._shared_room is None:
+            return frozenset()
+        return frozenset([
+            (p, c) for p, c in authority.rooms if await self._shared_room(authority.unit, p, c)])
 
     async def read(
         self,
@@ -65,10 +72,7 @@ class DocumentsContextReader:
         named: frozenset[RoomKey] = frozenset()
         try:
             if isinstance(person_id, DocumentAuthority):
-                named = frozenset(
-                    (p, c) for p, c in person_id.rooms
-                    if self._shared_room is not None and self._shared_room(person_id.unit, p, c)
-                )
+                named = await asyncio.wait_for(self._shared(person_id), timeout=self._timeout)
                 if (platform, conversation_id) not in named:
                     return DocumentsView(
                         lines=(), now=self._clock(), unavailable=True,

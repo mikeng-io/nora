@@ -1,0 +1,72 @@
+"""A room that is denied and a list that nobody can vouch for are different answers. Nothing is
+captured for either, but only the second loses what may have been allowed, so it leaves a count."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal, get_args
+
+log = logging.getLogger("nora.bridge.admission")
+
+#: The field that only a withheld list carries; the other two bridges read the same name.
+ACCESS_UNKNOWN = "access_unknown"
+#: The publisher could not load its settings or read the managed grants, or serves another account
+#: than its settings name; or the bridge has never read a list.
+UnknownReason = Literal[
+    "settings_unloaded", "grants_unreadable", "account_mismatch", "list_unreadable"]
+UNKNOWN_REASONS: tuple[UnknownReason, ...] = get_args(UnknownReason)
+
+
+def unread_list() -> dict[str, Any]:
+    """What a bridge holds before it has read any list."""
+    return {"revision": 0, "enabled": False, ACCESS_UNKNOWN: "list_unreadable"}
+
+
+def unknown_reason(proj: Mapping[str, Any]) -> UnknownReason | None:
+    """Why nobody can say who is admitted; None when this list decides."""
+    given = proj.get(ACCESS_UNKNOWN)
+    if not given:
+        return None
+    return next((r for r in UNKNOWN_REASONS if r == given), "list_unreadable")
+
+
+class AdmissionList:
+    """The published list as one bridge reads it. A read that fails keeps the last good one."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._last = unread_list()
+
+    def read(self) -> dict[str, Any]:
+        try:
+            found = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return self._last
+        if isinstance(found, dict):
+            self._last = found
+        return self._last
+
+
+class UnknownAccessDrops:
+    """Counts what is dropped while nobody can say who is admitted, and logs each outage once."""
+
+    def __init__(self, platform: str, metrics: Any | None) -> None:
+        self._platform, self._metrics = platform, metrics
+        self._told = False
+
+    def judge(self, proj: Mapping[str, Any]) -> None:
+        """Call once for each arriving event, with the list it is judged by."""
+        reason = unknown_reason(proj)
+        if reason is None:
+            self._told = False
+            return
+        if self._metrics is not None:
+            self._metrics.inc("nora_bridge_access_unknown_drops_total",
+                              platform=self._platform, reason=reason)
+        if not self._told:
+            log.error("%s: nobody can say which rooms are allowed (%s); what arrives is dropped "
+                      "and counted", self._platform, reason)
+            self._told = True

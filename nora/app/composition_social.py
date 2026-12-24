@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -17,7 +18,8 @@ from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
 from nora.app.summons_inbox import SummonsInbox
 from nora.domain.live import LiveMapping
-from nora.infra.sql.social_stream import SqlSocialStreamStore, readable_social_store
+from nora.infra.sql.social_choice_store import social_store
+from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 
 """Social runtime wiring steps: inbox, summons, poller."""
@@ -114,6 +116,18 @@ class PollerWiring:
     recognition_loop: Any = None
 
 
+def _units_of(allowlist: Any, access: Any) -> Callable[[str], Awaitable[tuple[str, ...]]]:
+    """The units a person belongs to: their membership, or the rooms the file lists them in."""
+    if access is not None and not access.is_file_backend:
+        member_units: Callable[[str], Awaitable[tuple[str, ...]]] = access.member_units
+        return member_units
+
+    async def listed(person: str) -> tuple[str, ...]:
+        return social_person_units(allowlist).get(person, ())
+
+    return listed
+
+
 def poller(
     allowlist: Any, blobs: Any, cfg: Any, comprehension: Any,
     engine: Any, media_objects: Any, media_sources: Any, metrics: Any,
@@ -132,21 +146,22 @@ def poller(
 
         # ONE store for the poller and every reader, holding who opted out:
         # the read-side exclusion lives in the store's reads (§2).
-        social_store = readable_social_store(
-            engine, persons, metrics=metrics,
+        store = social_store(
+            engine, persons, None if access is None else access.live_social_off, metrics=metrics,
             registration=engine.get_execution_options().get("item_registration"),
         )
+        units_of = _units_of(allowlist, access)
         social_poller = SocialPoller(
             source=InstagramSocialSource(
                 base_url=cfg.social.instagram.base_url,
                 timeout_seconds=cfg.social.instagram.timeout_seconds,
             ),
-            store=social_store,
+            store=store,
             health=SqlSourceHealthLog(engine),
             roster=functools.partial(instagram_roster, social_subjects),
             settings=cfg.social.poll,
             metrics=metrics,
-            units=LiveMapping(lambda: social_person_units(allowlist)),
+            units_of=units_of,
             rooms=LiveMapping(lambda: social_unit_rooms(allowlist)),
             timezone=cfg.cognition.timezone,
             # The same custody every room's media goes through; `None` while
@@ -159,10 +174,10 @@ def poller(
         # Perception needs `[media] comprehension` (`comprehension` is None
         # without it, and then items stay unperceived).
         social_perception = SocialPerception(
-            store=social_store,
+            store=store,
             media_objects=media_objects,
             comprehension=comprehension,
-            units=LiveMapping(lambda: social_person_units(allowlist)),
+            units_of=units_of,
             daily_cap=cfg.social.poll.perception_daily_cap,
             tz=ZoneInfo(cfg.cognition.timezone),
             chunk_seconds=cfg.media.describe.video.chunk_seconds,

@@ -53,7 +53,7 @@ from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
-from tests.fakes import SinkSender
+from tests.fakes import SinkSender, answering
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _health
 from tests.infra.test_condition_triggers import _TEXT
@@ -329,7 +329,7 @@ async def test_due_turn_reads_only_shared_destination_and_rechecks_policy(scenar
     scenario.policy = Policy(rooms, _by_id={(r.platform, cid): r for r in rooms for cid in r.ids})
     store = FakeDocumentStore()
 
-    def shared(unit, platform, cid):
+    async def shared(unit, platform, cid):
         return unit == UNIT and platform == "signal" and cid in allowed
 
     def ids(platform, cid):
@@ -337,7 +337,7 @@ async def test_due_turn_reads_only_shared_destination_and_rechecks_policy(scenar
 
     service = DocumentService(
         store=store, records=None, media=FakeMediaObjectStore((), fail=False), media_window=1,
-        room_ids=ids, is_person=lambda p: p == PERSON, shared_room=shared,
+        room_ids=ids, is_person=answering(lambda p: p == PERSON), shared_room=shared,
     )
     index = DocumentsContextReader(store=store, room_ids=ids, clock=lambda: NOW,
                                    metrics=Metrics(), shared_room=shared)

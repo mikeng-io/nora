@@ -1,18 +1,8 @@
-"""One suite, every implementation of `SocialSubjectIndex`.
+"""One suite, every implementation of `SocialSubjectIndex`: over the files, over the managed
+identity service, and the fake the router tests rest on.
 
-The port has two implementations, `PersonsSubjectIndex` and
-`FakeSocialSubjectIndex`, so both are held to the same answers here
-(docs/engineering/code-standards.md:
-a port never gains a second implementation without a shared contract suite).
-Every router test that drives the tier ladder through the fake is only
-evidence about production if the fake answers the way production does, and
-this file is what says it does.
-
-Each arm is built over the SAME world, from its own inputs: `jordan` holds one
-igid and is listed in a room; `sam` holds one igid and is in no room; `kim`
-holds one igid, is listed in a room and set `social = false`; nobody
-holds `19999999`. Every id is synthetic.
-"""
+Each arm holds the same generated world: `jordan` is listed in a room; `sam` is in no room;
+`kim` is listed and turned social reading off; nobody holds `19999999`."""
 
 from __future__ import annotations
 
@@ -20,11 +10,31 @@ import inspect
 
 import pytest
 
+from nora.domain.identity import Identifier
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedMembership,
+    ManagedPerson,
+    MembershipState,
+    PersonLifecycle,
+    room_scope_id,
+)
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.ports import SocialSubjectIndex
-from nora.infra.social import PersonsSubjectIndex
+from nora.infra.social import ManagedSubjectIndex, PersonsSubjectIndex
+from nora.people.app.managed import ManagedServices
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeSocialSubjectIndex
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import (
+    FakeBindingStore,
+    FakeIdentityRegistry,
+    FakeLinkRequests,
+    FakeTopologySource,
+)
+from nora.testing.statement_record import FakeStatementRecord
 
 _JORDAN, _SAM, _KIM, _NOBODY = "10000001", "10000004", "10000005", "19999999"
 
@@ -51,6 +61,29 @@ def _persons_arm(tmp_path) -> PersonsSubjectIndex:
     return PersonsSubjectIndex(load_persons(p), policy)
 
 
+async def _managed_arm() -> tuple[ManagedSubjectIndex, FakeBindingStore]:
+    bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
+    room = {unit: Scope(ScopeKind.ROOM, room_scope_id("signal", chat))
+            for unit, chat in (("u1", "g"), ("u2", "h"))}
+    for person, igid, unit in (("jordan", _JORDAN, "u1"), ("sam", _SAM, None),
+                               ("kim", _KIM, "u2")):
+        await bindings.register(
+            person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name=person.title()),
+            account=ManagedAccount(
+                f"account-{person}", person, "instagram",
+                frozenset({Identifier("instagram", "igid", igid)}), AccountState.BOUND),
+            membership=None if unit is None else ManagedMembership(
+                person, room[unit], MembershipState.MEMBER, "generated"))
+        await registry.ensure_identity(
+            external_id=person, traits={"display_name": person, "social": person != "kim"})
+    topology = FakeTopologySource(
+        rooms={scope.id: (unit, False) for unit, scope in room.items()},
+        units=dict.fromkeys(("u1", "u2", "u3"), "w"), workspaces={"w"})
+    services = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
+                               registry, FakeLinkRequests())
+    return ManagedSubjectIndex(services.access), bindings
+
+
 class _BrokenPersons:
     """A person index that cannot be read at all — every lookup raises."""
 
@@ -67,8 +100,10 @@ class _BrokenPolicy:
         raise RuntimeError("policy unreadable")
 
 
-@pytest.fixture(params=["fake", "persons"])
-def index(request, tmp_path):
+@pytest.fixture(params=["fake", "persons", "managed"])
+async def index(request, tmp_path):
+    if request.param == "managed":
+        return (await _managed_arm())[0]
     if request.param == "fake":
         return FakeSocialSubjectIndex(
             {"jordan": _JORDAN, "sam": _SAM, "kim": _KIM}, out_of_reach=frozenset({"sam"}),
@@ -78,23 +113,29 @@ def index(request, tmp_path):
     return _persons_arm(tmp_path)
 
 
-@pytest.fixture(params=["fake", "persons"])
-def broken(request):
+@pytest.fixture(params=["fake", "persons", "managed"])
+async def broken(request):
+    if request.param == "managed":
+        index, bindings = await _managed_arm()
+        bindings.down = True
+        return index
     if request.param == "fake":
         return FakeSocialSubjectIndex({"jordan": _JORDAN}, unavailable=True)
     return PersonsSubjectIndex(_BrokenPersons(), _BrokenPolicy())  # type: ignore[arg-type]
 
 
-def test_both_satisfy_the_port():
+def test_every_index_satisfies_the_port():
     assert isinstance(FakeSocialSubjectIndex(), SocialSubjectIndex)
     assert issubclass(PersonsSubjectIndex, SocialSubjectIndex)
+    assert issubclass(ManagedSubjectIndex, SocialSubjectIndex)
 
 
 def test_every_method_is_keyword_only():
     """`person_id` and `igid` are both strings, and the reverse lookup's whole
     purpose is keeping the two apart; a positional call that swapped them
     would typecheck."""
-    for impl in (SocialSubjectIndex, PersonsSubjectIndex, FakeSocialSubjectIndex):
+    for impl in (SocialSubjectIndex, PersonsSubjectIndex, ManagedSubjectIndex,
+                 FakeSocialSubjectIndex):
         for name, arg in (
             ("igids_for", "person_id"), ("is_tier_zero", "person_id"),
             ("person_for_igid", "igid"), ("listed_in_unit", "person_id"),
@@ -153,3 +194,11 @@ async def test_an_unreadable_index_fails_closed_and_never_raises(broken):
     assert await broken.person_for_igid(igid=_JORDAN) is None
     assert await broken.members() is None
     assert await broken.listed_in_unit(person_id="jordan", unit="u1") is False
+
+
+async def test_a_suspended_person_is_out_of_every_managed_answer():
+    index, bindings = await _managed_arm()
+    await bindings.set_lifecycle(person_id="jordan", lifecycle=PersonLifecycle.SUSPENDED)
+    assert await index.members() == frozenset()
+    assert await index.is_tier_zero(person_id="jordan") is False
+    assert await index.person_for_igid(igid=_JORDAN) is None

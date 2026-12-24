@@ -16,7 +16,7 @@ from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
-from nora.app.pending import correlate
+from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import RecognitionCliError, add_persons_subcommand, turn_on_for
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
@@ -457,7 +457,7 @@ async def cmd_groups(args: argparse.Namespace) -> int:
         ) from exc
 
     for line in report.render_groups(
-        groups=groups, policy=policy,
+        groups=groups, policy=policy, managed=cfg.identity.backend == "managed",
         policy_path=str(cfg.policy_file), base_url=signal.base_url,
     ):
         print(line)
@@ -639,6 +639,8 @@ async def cmd_recognise(args: argparse.Namespace) -> int:
 
 async def cmd_pending(args: argparse.Namespace) -> int:
     cfg = _config(args)
+    if cfg.identity.backend == "managed":
+        raise CliError(HELD_BY_THE_SERVICE)
     signal = cfg.platforms.signal
     persons = _persons(cfg)
     limit = int(args.limit)

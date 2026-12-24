@@ -112,9 +112,21 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
     for name in ORY_SERVICES:
         service = model["services"][name]
         assert "ports" not in service and "volumes" not in service
-        assert set(service["networks"]) == {"ory"}
+        assert set(service["networks"]) == {"ory"} | ({"keto-read"} if name == "keto" else set())
 
     assert model["networks"]["ory"]["internal"] is True
+    # The publisher of the bridges' access list reads the grants: it meets Keto on a network where
+    # only the read listener answers, and gets the one database role that can only look.
+    assert model["networks"]["keto-read"]["internal"] is True
+    assert {name for name, service in model["services"].items()
+            if "keto-read" in service.get("networks", {})} == {"keto", "bridge-projection"}
+    assert model["services"]["keto"]["networks"]["ory"]["aliases"] == ["keto-write"]
+    keto = yaml.safe_load(model["configs"]["ory-keto"]["content"])["serve"]
+    assert (keto["read"]["host"], keto["write"]["host"]) == ("0.0.0.0", "keto-write")
+    publisher = model["services"]["bridge-projection"]["environment"]
+    assert publisher["NORA_ACCESS_DATABASE_URL"].startswith(
+        "postgresql+asyncpg://nora_access_reader:")
+    assert not {"DATABASE_URL", "POSTGRES_PASSWORD"} & set(publisher)
     assert {name for name, service in model["services"].items()
             if "ory" in service.get("networks", {})} == ORY_MEMBERS
     assert "ory" not in model["services"]["app"]["networks"]
@@ -258,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Six changes independent of Ory are allowed only forward, from a base that predates them.
+    # Seven changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -286,6 +298,10 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
+    old_check, new_check = (model["services"]["bridge-projection"]["healthcheck"]
+                            for model in (old_model, new_model))
+    if "/ready" not in " ".join(old_check["test"]):
+        new_check["test"] = [part.replace("/ready", "/live") for part in new_check["test"]]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
@@ -425,6 +441,33 @@ def test_key_on_refuses_missing_or_malformed_credentials_before_pull(
         komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
     assert not calls and not (tmp_path / "release-attempt.json").exists()
     assert bad is None or bad not in str(error.value)
+
+
+@pytest.mark.parametrize("backend,deploy,password,refused", [
+    ("managed", "true", None, True),
+    ("managed", "true", "generated@unsafe", True),
+    ("file", "true", "generated@unsafe", True),  # its address would stop the publisher
+    ("managed", "true", "generated-safe", False),
+    ("file", "true", None, False),
+    ("file", "false", None, False),
+])
+def test_the_bridges_reader_password_is_judged_before_anything_is_touched(
+        transaction, tmp_path, monkeypatch, backend, deploy, password, refused):
+    prefix, manifest, runtime, calls, _ = transaction
+    monkeypatch.delenv("NORA_ACCESS_READER_DB_PASSWORD", raising=False)
+    (runtime / "config.toml").write_text(
+        f'[identity]\nbackend = "{backend}"\n[identity.managed]\ndeploy_ory = {deploy}\n')
+    if password is not None:
+        with (runtime / ".env").open("a") as env:
+            env.write(f"\nNORA_ACCESS_READER_DB_PASSWORD={password}\n")
+    if not refused:
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+        assert "recreate" in [stage for stage, _ in calls]
+        return
+    with pytest.raises(ValueError, match="NORA_ACCESS_READER_DB_PASSWORD") as error:
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert not calls and not (tmp_path / "release-attempt.json").exists()
+    assert password is None or password not in str(error.value)
 
 
 def test_the_issuer_follows_the_rest_of_ory_and_nora_starts_when_it_is_ready(transaction):

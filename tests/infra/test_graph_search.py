@@ -27,6 +27,7 @@ from nora.infra.sql.schema import (
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, SEARCHABLE_SOURCES
 from nora.obs.metrics import Metrics
+from tests.fakes import answering
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as graph_test_engine
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -566,7 +567,7 @@ async def test_document_outcome_indexes_only_current_active_work_and_refuses_ech
     store = SqlDocumentStore(scenario.engine)
     service = DocumentService(
         store=store, records=object(), media=object(), media_window=4,
-        room_ids=lambda _, room: frozenset({room}), is_person=lambda _: True,
+        room_ids=lambda _, room: frozenset({room}), is_person=answering(lambda _: True),
         writes=EffectRecorder(ActEnvelope(acts)), room_unit=lambda *_: UNIT,
     )
     search = specs(scenario)["graph_search"]

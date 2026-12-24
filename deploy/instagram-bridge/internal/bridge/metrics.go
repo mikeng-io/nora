@@ -34,6 +34,9 @@ func NewMetrics() *Metrics {
 	} {
 		m.counters[name] = &atomic.Int64{}
 	}
+	for _, reason := range unknownReasons {
+		m.counters[accessUnknownDrops(reason)] = &atomic.Int64{}
+	}
 	// Every one exists from the start, so a zero reads as zero and a read
 	// handler never writes the map.
 	for _, of := range []string{"tags_post", "tags_reel", "tags_story_frame", "mentions_story_frame"} {
@@ -42,6 +45,11 @@ func NewMetrics() *Metrics {
 		}
 	}
 	return m
+}
+
+// accessUnknownDrops is one series of the counter every bridge shares.
+func accessUnknownDrops(reason string) string {
+	return `access_unknown_drops_total{platform="instagram",reason="` + reason + `"}`
 }
 
 // Count adds one to a counter (unknown names are created so a new metric
