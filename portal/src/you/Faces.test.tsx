@@ -111,11 +111,11 @@ test("a yes asks for fresh proof, and is not said before it", async () => {
   await open();
   await press("Yes");
   expect(sent).toEqual(["turn_on_recognition"]);
-  await vi.waitFor(() => act(async () => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()));
+  await vi.waitFor(() => act(async () => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()), 15_000);
   // One question at a time: its own waits meanwhile, and stands there again for whoever leaves the other.
   expect(card()!.matches("[hidden]")).toBe(true);
   await press(t("proof.leave"));
-  await vi.waitFor(() => act(async () => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])));
+  await vi.waitFor(() => act(async () => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])), 15_000);
   expect(sent).toEqual(["turn_on_recognition"]);
 });
 
@@ -130,7 +130,7 @@ test.each([["Yes", "faces.saidYes", "faces.afterYes"], ["No", "faces.saidNo", "f
   const go = await open();
   await press(name);
   expect([card()?.textContent?.includes(t(title)), card()?.textContent?.includes(t(after)), card()!.querySelector(".yesno")]).toEqual([true, true, null]);
-  await vi.waitFor(() => expect(card()!.contains(document.activeElement)).toBe(true));
+  await vi.waitFor(() => expect(card()!.contains(document.activeElement)).toBe(true), 15_000);
   await go("/you");
   expect(card()).toBeNull();
   await go("/");

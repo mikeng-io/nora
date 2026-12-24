@@ -110,6 +110,7 @@ class FakePresenceStore:
                         recorded_at=fx.recorded_at,
                         accuracy_m=fx.accuracy_m,
                         is_driving=fx.is_driving,
+                        arrived_ms=fx.arrived_ms,
                     )
             out[target.person_id] = MemberPositionData(states=states, fixes=fixes)
         return out

@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { MessageCircle, Search } from "lucide-react";
 import type { ThreadItem } from "../api/client";
 import { q } from "../api/queries";
-import { Near } from "../blocks/shared";
+import { Near } from "../blocks/near";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { where } from "../circle/Events";

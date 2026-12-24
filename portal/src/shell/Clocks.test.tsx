@@ -2,13 +2,13 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { q } from "../api/queries";
 import { routes } from "../api/sample/fetch";
 import { ok, page, people } from "../api/sample/common";
 import { Figure } from "../blocks/parts";
-import { setLanguage } from "../i18n";
+import { learn, setLanguage } from "../i18n";
 import { clock } from "../time";
 import { zone } from "../zone";
 import { Clocks } from "./Clocks";
@@ -35,6 +35,7 @@ function away(device: string) {
 const draw = (what: ReactNode) => act(async () => { (root = createRoot(box)).render(<QueryClientProvider client={newCache()}>{what}</QueryClientProvider>); });
 const line = () => box.querySelector(".clocks")?.textContent ?? null;
 
+beforeAll(async () => { await learn("zh-Hant-HK"); await learn("zh-Hans"); });
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });

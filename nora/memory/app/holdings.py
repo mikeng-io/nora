@@ -24,6 +24,7 @@ from nora.memory.app.api_reads import (
     RoomLabel,
     TextScreen,
     Unsettled,
+    in_turns,
     now_utc,
 )
 from nora.memory.app.member_reads import (
@@ -213,8 +214,8 @@ class HoldingReads:
             return await self._found(read, opened, len(ids))
 
         async def _answer() -> Page[ShownHolding]:
-            found, people = await self._read(viewer, unit, _work)
-            return Page(items=self._render(found, people, words=True), order="ids",
+            found, shown = await self._read(viewer, unit, _work, words=True)
+            return Page(items=shown, order="ids",
                         complete=found.complete and not found.stopped)
 
         return await self._guard.answer(_answer)
@@ -239,9 +240,9 @@ class HoldingReads:
             return await self._found(read, opened, len(ids))
 
         async def _answer() -> Mapping[str, ShownHolding]:
-            found, people = await self._read(viewer, unit, _work)
+            found, rows = await self._read(viewer, unit, _work, words=True)
             read_so.append(found)
-            shown = {row.id: row for row in self._render(found, people, words=True)}
+            shown = {row.id: row for row in rows}
             return {key: shown[head] for key, head in heads.items() if head in shown}
 
         return await self._guard.answer(
@@ -272,7 +273,7 @@ class HoldingReads:
             unread = False
             for unit in sorted(access.units):
                 try:
-                    found, people = await self._read(viewer, unit, _work)
+                    found, rows = await self._read(viewer, unit, _work, words=True)
                 except NotVisible:
                     continue
                 except Exception as exc:  # noqa: BLE001 — not read is unknown, never absent
@@ -280,7 +281,7 @@ class HoldingReads:
                     unread = True
                     continue
                 shown.append(found)
-                return replace(self._render(found, people, words=True)[0], unit=unit)
+                return replace(rows[0], unit=unit)
             raise Unsettled if unread else NotVisible
 
         return await self._guard.answer(_answer, complete=lambda: all(f.complete for f in shown))
@@ -290,12 +291,12 @@ class HoldingReads:
         place: Callable[[GraphRow], HoldingCursor],
     ) -> Read[Page[ShownHolding]]:
         async def _answer() -> Page[ShownHolding]:
-            found, people = await self._read(viewer, unit, work)
+            found, shown = await self._read(viewer, unit, work)
             last = found.rows[-1] if found.rows else None
             follows = last is not None and (
                 found.more or found.stopped or not found.complete)
             # A walk that stopped is not a gap where the cursor goes on from its last row.
-            return Page(items=self._render(found, people), order=order,
+            return Page(items=shown, order=order,
                         complete=found.complete and not (found.stopped and last is None),
                         next_cursor=place(last).token() if follows and last else None)
 
@@ -303,12 +304,21 @@ class HoldingReads:
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead], Awaitable[_Found]],
-    ) -> tuple[_Found, Mapping[str, ActivePerson]]:
-        return await read_twice(
+        *, words: bool = False,
+    ) -> tuple[_Found, tuple[ShownHolding, ...]]:
+        shown: list[ShownHolding] = []
+
+        async def _show(found: _Found, people: Mapping[str, ActivePerson]) -> None:
+            shown.extend(row for row in await in_turns(found.rows, lambda row: self._render(
+                row, found, people, words=words)) if row is not None)
+
+        found, _ = await read_twice(
             self._graph, self._guard, self._viewer_access, self._timeout, HOLDING_BUDGET,
             viewer, unit, work,
             lambda found: (p for row in found.rows for p in _identities(row, found.messages)),
+            _show,
         )
+        return found, tuple(shown)
 
     async def _found(
         self, read: MemberRead, result: GraphReadResult[GraphRow], limit: int,
@@ -350,38 +360,35 @@ class HoldingReads:
         return rooms
 
     def _render(
-        self, found: _Found, people: Mapping[str, ActivePerson], *, words: bool = False,
-    ) -> tuple[ShownHolding, ...]:
-        shown = []
-        for row in found.rows:
-            sent = sent_as(row)
-            if sent is None:
-                continue
-            image = row.image or {}
-            claim = row.kind == "claim"
-            form = FORMS.get(row.source) if row.kind in ("item", "aggregate") else (
-                row.part if claim else image.get("form"))
-            confidence = image.get("confidence") if claim else None
-            text, said = self._words(row, found) if words else (None, "not_sent")
-            shown.append(ShownHolding(
-                id=row.graph_id, kind=row.kind,  # type: ignore[arg-type]
-                form=form if isinstance(form, str) and (
-                    row.kind != "intention" or form in _FORMS) else None,
-                at=row.event_time, by=_by(_author(row, found.messages), people),
-                people=_people(row, found.messages, people),
-                room=found.rooms.get(row.origin_room or ""), state=sent.state,
-                reasoning=reasoning(row),
-                confidence=confidence if isinstance(confidence, str)
-                and confidence in _CONFIDENCE else None,
-                due_at=due_at(row, found.now) if is_open_intention(row) else None,
-                ended_at=sent.ended_at, ending=ending(row),
-                lines=tuple(ShownLine(edge.type, edge.target)
-                            for edge in found.lines.get(row.graph_id, ())),
-                words=said, text=text, names=claim_names(row, text, self._guard.safe_text),
-                thread=found.threads.get(row.graph_id),
-                owed_to=owed_to(row, people),
-            ))
-        return tuple(shown)
+        self, row: GraphRow, found: _Found, people: Mapping[str, ActivePerson], *, words: bool,
+    ) -> ShownHolding | None:
+        sent = sent_as(row)
+        if sent is None:
+            return None
+        image = row.image or {}
+        claim = row.kind == "claim"
+        form = FORMS.get(row.source) if row.kind in ("item", "aggregate") else (
+            row.part if claim else image.get("form"))
+        confidence = image.get("confidence") if claim else None
+        text, said = self._words(row, found) if words else (None, "not_sent")
+        return ShownHolding(
+            id=row.graph_id, kind=row.kind,  # type: ignore[arg-type]
+            form=form if isinstance(form, str) and (
+                row.kind != "intention" or form in _FORMS) else None,
+            at=row.event_time, by=_by(_author(row, found.messages), people),
+            people=_people(row, found.messages, people),
+            room=found.rooms.get(row.origin_room or ""), state=sent.state,
+            reasoning=reasoning(row),
+            confidence=confidence if isinstance(confidence, str)
+            and confidence in _CONFIDENCE else None,
+            due_at=due_at(row, found.now) if is_open_intention(row) else None,
+            ended_at=sent.ended_at, ending=ending(row),
+            lines=tuple(ShownLine(edge.type, edge.target)
+                        for edge in found.lines.get(row.graph_id, ())),
+            words=said, text=text, names=claim_names(row, text, self._guard.safe_text),
+            thread=found.threads.get(row.graph_id),
+            owed_to=owed_to(row, people),
+        )
 
     def _words(self, row: GraphRow, found: _Found) -> tuple[str | None, Words]:
         """A row's words by id: her sentence, or what was said, which stays in a direct room."""

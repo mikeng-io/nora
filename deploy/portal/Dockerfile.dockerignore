@@ -7,6 +7,7 @@
 !portal/
 !deploy/portal/Caddyfile
 !deploy/portal/issuer.caddy
+!deploy/portal/issuer-host.caddy
 portal/node_modules/
 portal/dist/
 portal/public/

@@ -12,7 +12,7 @@ import { askAbout, talk } from "../conversation/state";
 import { parts, t, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { withProof } from "../shell/proof";
-import { beyond, called, groupName } from "../threads/called";
+import { beyond, called } from "../threads/called";
 import { useRoomName } from "../shell/rooms";
 import { useUnits } from "../threads/data";
 import { Evidence } from "../threads/Evidence";
@@ -71,7 +71,7 @@ function Believed() {
       <ReadNotice error={error} what={t("read.beliefs")} />
       {!answered && !again && !error && <Waiting what={t("read.beliefs")} many={BELIEFS} />}
       {empty && <Unknown />}
-      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 && !empty ? groupName(u) : null} none={empty ? <></> : <p className="small soft">{t("you.noneHere")}</p>} tell={tell} />)}
+      {units.map((u) => <Beliefs key={u.id} unit={u.id} named={units.length > 1 && !empty ? u.name : null} none={empty ? <></> : <p className="small soft">{t("you.noneHere")}</p>} tell={tell} />)}
       {answered && !complete && <p className="small soft">{t("read.partly")}</p>}
     </>
   );

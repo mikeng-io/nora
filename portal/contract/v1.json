@@ -774,6 +774,7 @@
           "management.link_code",
           "management.profile",
           "management.refuse_link",
+          "management.relink",
           "management.remove_notified_device",
           "management.remove_proof",
           "management.renew_notified_device",
@@ -7129,7 +7130,7 @@
        }
       ],
       "default": null,
-      "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
+      "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. A gap of up to two hours in Nora's own records is no break, and where the provider says that they came earlier it is that. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
       "title": "Since"
      },
      "since_at_least": {
@@ -7545,6 +7546,93 @@
     "title": "RecordedHealthPart",
     "type": "object"
    },
+   "RelinkItem": {
+    "description": "How a request to link again stands. Reading it is what keeps it going.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "default": "relink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "other_number",
+         "no_number",
+         "working",
+         "failed",
+         "closed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was linked. `other_number`: the phone belonged to another number than before. `no_number`: nobody knows which that was. `working`: WhatsApp is not signed out. `closed`: it was left, took too long or was asked for anew.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "sealed": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The code, for the browser that asked alone: a P-256 point (65 bytes), a nonce (12) and AES-256-GCM, whose key is HKDF-SHA256 of the shared secret with this id as its info. It opens as the rows of the code, dark as 1.",
+      "title": "Sealed"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "asked",
+         "showing",
+         "joining"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Where it is while it goes on: `showing` while `sealed` holds a code to scan, `joining` once that was scanned.",
+      "title": "State"
+     },
+     "subject": {
+      "const": "whatsapp",
+      "default": "whatsapp",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "RelinkItem",
+    "type": "object"
+   },
    "ReplyTo": {
     "additionalProperties": false,
     "description": "The line of hers a message answers, by the id `GET /v1/graph/messages` gives it, and the\npart of it that was picked, kept as sent: never trimmed.",
@@ -7746,7 +7834,7 @@
     "type": "object"
    },
    "RoomItem": {
-    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.",
+    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.\n`unit_name` is what people are shown its unit as.",
     "properties": {
      "id": {
       "title": "Id",
@@ -7783,12 +7871,17 @@
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "platform",
-     "unit"
+     "unit",
+     "unit_name"
     ],
     "title": "RoomItem",
     "type": "object"
@@ -7997,7 +8090,7 @@
       "title": "Plugins",
       "type": "array"
      },
-     "running_since": {
+     "started_at": {
       "anyOf": [
        {
         "format": "date-time",
@@ -8007,7 +8100,7 @@
         "type": "null"
        }
       ],
-      "title": "Running Since"
+      "title": "Started At"
      },
      "version": {
       "anyOf": [
@@ -8025,7 +8118,7 @@
     "required": [
      "id",
      "version",
-     "running_since",
+     "started_at",
      "connections",
      "models",
      "parts",
@@ -12746,6 +12839,9 @@
         "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/RelinkItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -12786,7 +12882,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -12871,6 +12967,9 @@
         "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/RelinkItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -12911,7 +13010,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -15484,6 +15583,40 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[FaceReferenceItem]]",
+    "type": "object"
+   },
+   "relink_operations.relink": {
+    "additionalProperties": false,
+    "description": "Typed request body for `relink`. `key` is the public half of a key pair that the browser\nmade for this: a P-256 point, uncompressed, in base64url.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "pattern": "^B[A-Za-z0-9_-]{86}$",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "whatsapp",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "key"
+    ],
+    "title": "RelinkOperation",
     "type": "object"
    },
    "resources.item": {
@@ -22625,6 +22758,7 @@
           "link_code": "#/components/schemas/management_operations.link_code",
           "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
+          "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
@@ -22694,6 +22828,9 @@
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.remove_notified_device"
+         },
+         {
+          "$ref": "#/components/schemas/relink_operations.relink"
          }
         ]
        }
@@ -22857,7 +22994,8 @@
      "remove_proof",
      "grant",
      "retract",
-     "add_notified_device"
+     "add_notified_device",
+     "relink"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -22880,7 +23018,8 @@
      "retract",
      "add_notified_device",
      "renew_notified_device",
-     "remove_notified_device"
+     "remove_notified_device",
+     "relink"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -25800,7 +25939,7 @@
   },
   "/v1/presence/statistics": {
    "get": {
-    "description": "How each person spent the window, summed over their stays and trips. Somebody of whom nothing was observed is not in it. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "How each person spent the window, summed over their stays and trips. Somebody of whom nothing was observed is not in it. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_statistics",
     "parameters": [
      {
@@ -25966,7 +26105,7 @@
   },
   "/v1/presence/stays": {
    "get": {
-    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_stays",
     "parameters": [
      {
@@ -26151,7 +26290,7 @@
   },
   "/v1/presence/times-together": {
    "get": {
-    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_times-together",
     "parameters": [
      {
@@ -26336,7 +26475,7 @@
   },
   "/v1/presence/trips": {
    "get": {
-    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_trips",
     "parameters": [
      {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
+    PersonStanding,
     Verdict,
 )
 from nora.obs.health_api import health_route
@@ -156,17 +158,17 @@ async def test_unheld_held_and_retired_identities_are_never_served_as_a_person(
 
 
 class _MergesMidCheck(FakeBindingStore):
-    """Merges `merge[0]` into `merge[1]` right after the hold check, as a concurrent link would."""
+    """Merges `merge[0]` into `merge[1]` once a session or account named the first, just before the
+    person is read, as a concurrent link would."""
 
     merge: tuple[str, str] | None = None
 
-    async def identity_held(self, person_id: str) -> bool:
-        held = await super().identity_held(person_id)
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
         if self.merge is not None:
             (former, survivor), self.merge = self.merge, None
             assert (await self.consolidate(survivor=survivor, former=former)
                     ).status is OutcomeStatus.COMPLETE
-        return held
+        return await super().standings_of(person_ids)
 
 
 class _EndsTheAskerDuringTheRead(FakeSessionAuthority):

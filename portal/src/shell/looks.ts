@@ -1,5 +1,6 @@
 // How each person is drawn: a face worked out from their id, until they choose another themselves.
-import { Avatar as Drawn, Style } from "@dicebear/core";
+// The entry without the library's checks of what it is given, which are more than the rest of it: the style is its maker's and the options are ours.
+import { Avatar as Drawn, Style } from "@dicebear/core/lite";
 import moods from "@dicebear/styles/moods.json";
 import type { Schemas } from "../api/client";
 import { store } from "./store";

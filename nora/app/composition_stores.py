@@ -222,14 +222,16 @@ class DoctrineWiring:
     doctrine_store: Any
 
 
-def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring:
-
+def build_doctrine(
+    cfg: Any, content_checks: Any, metrics: Any, *, reload: str | None = None,
+) -> DoctrineWiring:
+    """The doctrine store; `reload` replaces the configured mode for a process of its own."""
     # Wire speech only with an enabled provider and a usable key.
     try:
         doctrine_store = DoctrineStore(
             cfg.doctrine.dir,
             strict=cfg.doctrine.strict,
-            reload=cfg.doctrine.reload,
+            reload=reload or cfg.doctrine.reload,
             canary=cfg.doctrine.canary,
             display_name=cfg.doctrine.display_name,
             trigger=cfg.engagement.trigger.text,

@@ -1,5 +1,5 @@
-# The issuer's public side, on the portal's own origin: what an app's sign-in uses, and nothing else
-# of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
+# The issuer's public side, on the portal's own origin or, through issuer-host.caddy, on its own: what
+# an app's sign-in uses, and nothing else of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
 @issuer path /oauth2/auth /oauth2/token /.well-known/openid-configuration /.well-known/jwks.json
 handle @issuer {
 	# Caddy compares an address with its escapes undone and the issuer reads it as it was sent, so an

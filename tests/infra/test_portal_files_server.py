@@ -18,10 +18,12 @@ import pytest
 import yaml
 
 from scripts.ci_images import image_for_ci
+from scripts.komodo_deploy import Issuer
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "deploy/portal/Caddyfile"
-ISSUER_ROUTES = ROOT / "deploy/portal/issuer.caddy"
+ISSUER_ROUTES = tuple(
+    ROOT / "deploy/portal" / name for name in ("issuer.caddy", "issuer-host.caddy"))
 RECIPE = ROOT / "deploy/portal/Dockerfile"
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -35,6 +37,7 @@ FILES = {
     "manifest.webmanifest": "{}",
     "assets/index-1a2b3c4d.js": "// a hashed file",
     "basemap/area.json": "{}",
+    "basemap/1a2b3c/city.bin": "a hashed map",
 }
 WAIT = 20
 
@@ -131,9 +134,10 @@ def portal(tmp_path_factory):
 
 
 @contextmanager
-def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
+def serving(folder: Path, issuer: int | None = None,
+            settings: Issuer | None = None) -> Iterator[Portal]:
     """The file server beside a stand-in for the door and, with the port of one on this host,
-    beside an issuer too, as a release adds the way there."""
+    beside an issuer too, as a release adds the way there for those `settings`."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -152,9 +156,9 @@ def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
     caddy = image_for_ci(re.findall(r"^FROM (\S+)$", RECIPE.read_text(), re.M)[-1])
     server.update(image=caddy, container_name=name, environment=[
         f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}",
-        *way.get("portal", {}).get("environment", [])],
+        *(settings.routes() if settings else [])],
         volumes=[f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro",
-                 f"{ISSUER_ROUTES}:/etc/caddy/issuer.caddy:ro"])
+                 *(f"{file}:/etc/caddy/{file.name}:ro" for file in ISSUER_ROUTES)])
     # Only here is the server on `portal-front` too: its door runs on this host, not beside it.
     server.update(networks=["portal", "portal-front"],
                   extra_hosts=["host.docker.internal:host-gateway"])
@@ -235,12 +239,19 @@ def test_everything_the_portal_sends_carries_the_security_headers(portal, path):
     ("/worker.js", "no-store"),
     ("/manifest.webmanifest", "no-store"),
     ("/assets/index-1a2b3c4d.js", "public, max-age=31536000, immutable"),
-    ("/basemap/area.json", "public, max-age=86400"),
+    ("/basemap/1a2b3c/city.bin", "public, max-age=31536000, immutable"),
+    ("/basemap/area.json", "no-store"),
 ])
 def test_only_a_file_that_never_changes_under_its_name_is_kept_for_long(portal, path, kept):
     answer = portal.get(path)
     assert (answer.status, answer.headers.get_all("Cache-Control")) == (200, [kept])
     assert answer.body == FILES[path.strip("/") or "index.html"]
+
+
+def test_a_piece_of_the_map_can_be_asked_for_alone(portal):
+    answer = portal.get("/basemap/1a2b3c/city.bin", Range="bytes=2-7")
+    assert (answer.status, answer.body) == (206, "hashed")
+    assert answer.headers["Content-Range"] == "bytes 2-7/12"
 
 
 # Without an issuer its addresses are like any other: the last is one, where none is added.
@@ -251,7 +262,7 @@ def test_an_unknown_address_is_a_page_of_the_app(portal, path):
     assert answer.headers["Content-Type"].startswith("text/html")
 
 
-@pytest.mark.parametrize("path", ["/assets/gone-00000000.js", "/basemap/gone.png"])
+@pytest.mark.parametrize("path", ["/assets/gone-00000000.js", "/basemap/1a2b3c/gone.png"])
 def test_a_missing_file_of_the_app_is_missing_and_never_kept(portal, path):
     answer = portal.get(path)
     assert (answer.status, answer.headers["Cache-Control"]) == (404, "no-store")

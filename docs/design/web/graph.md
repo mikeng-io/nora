@@ -110,10 +110,11 @@ two steps, because only one of them decides what the picture looks like:
 
 | step | brings | when |
 |---|---|---|
-| **the shape** | every row of a stretch of time with the edges that leave it, and no words | before anything is drawn |
+| **the shape** | every row of a stretch of time with the edges that leave it, and no words | before that stretch is drawn |
 | **the words** | the sentence or the words of a few rows that are named | where somebody looks, and what lies beside it |
 
-- **It opens on the last months**, and on whatever is still open, however old that is. An edge may
+- **It opens on the newest weeks**, and on whatever is still open, however old that is. The weeks before
+  them, three months in all, join at the far end by themselves, the newer first. An edge may
   name a row further back; it is drawn once that row has been read.
 - **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
 - **A stretch appears once all of it came**, since half a graph would show beliefs that rest on
@@ -130,8 +131,10 @@ two steps, because only one of them decides what the picture looks like:
   leaves it out. What was said in a conversation is read in the messages it leads down to.
 - **A row that leads down to more than one answer can name says that there may be more**, where it is read.
   That is no fault of the read, and nothing is asked for again because of it.
-- **Until the first months are all there** the place says that they are being read and how much came. With
-  nothing in them it goes further back by itself, and only at the end says that there is nothing. That is
+- **Only a few questions are out at once**, words and shape together, since each takes Nora longer the more
+  there are. Who leaves has nothing more asked, and who comes back has it read on from there.
+- **Until the first rows are there** the place says that they are being read and how much came, and then that older
+  ones still come. With nothing in the last months it goes further back by itself, and only at the end says that there is nothing. That is
   said only of what was read: where a part was not, the place says so instead. With no row to show, the
   place is its name and that sentence, with nothing to move or press.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere

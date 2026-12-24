@@ -28,7 +28,7 @@ def _kinds(loops: tuple[Any, ...]) -> list[type]:
 
 
 def _loops(cfg: Any, managed: Any = MANAGED) -> tuple[Any, ...]:
-    return area_loops(cfg, None, None, None, managed, Metrics(), None)
+    return area_loops(cfg, None, None, None, managed, Metrics(), None, None)
 
 
 def _on(example_config: Any, public: str, private: str | None) -> Any:

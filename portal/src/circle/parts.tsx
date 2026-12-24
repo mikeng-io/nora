@@ -1,9 +1,9 @@
 import { Bookmark, CalendarDays, ChevronLeft, House } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MapPlace } from "../api/proposed";
-import { listed, t, type MessageKey } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { Waiting } from "../shell/states";
-import { useUnits } from "../threads/data";
+import { useUnits, type Unit } from "../threads/data";
 import { showEveryone } from "./moment";
 import { usePeople } from "./signal";
 
@@ -17,11 +17,11 @@ export const REFUSED = {
   no_such_unit: "place.notInGroup", no_such_place: "place.gone", name_taken: "place.nameTaken", not_yours: "place.notYours", stale_revision: "place.stale",
 } satisfies Record<string, MessageKey>;
 
-/** A group in words: it has no name of its own, so it goes by its rooms. */
-export const groupOf = (rooms: string[]) => (rooms.length ? t("place.group", { rooms: listed(rooms) }) : t("place.groupUnnamed"));
+/** A group in a sentence: by its name for whoever is in several, and else simply theirs. */
+export const groupOf = (units: Unit[], id: string | null) => (units.length > 1 && units.find((u) => u.id === id)?.name) || t("place.group");
 export function useGroupName(): (unit: string | null) => string {
   const { units } = useUnits();
-  return (id) => groupOf(units.find((u) => u.id === id)?.rooms ?? []);
+  return (id) => groupOf(units, id);
 }
 
 

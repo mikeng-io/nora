@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Film, List, Maximize, X } from "lucide-react";
 import { Button } from "glisse";
@@ -12,7 +12,7 @@ import { useMe } from "../shell/session";
 import { store } from "../shell/store";
 import { ReadNotice } from "../threads/ReadNotice";
 import { hand } from "./hand";
-import { coming, FARTHEST, graphQuery } from "./holdings";
+import { breakOff, coming, FARTHEST, graphQuery, WINDOW } from "./holdings";
 import { Labels } from "./Labels";
 import { KINDS, Listed } from "./Listed";
 import { Mark } from "./Mark";
@@ -48,7 +48,8 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   // Under a pointer a kind is lit for as long as it is there; pressed, until it is pressed again.
   const [hovered, setHovered] = useState<HoldingKind | null>(null);
   const [pinned, setPinned] = useState<HoldingKind | null>(null);
-  const read = useQuery(graphQuery(useMe()?.person.id ?? ""));
+  const read = useQuery(graphQuery(useMe()?.person.id ?? "")), client = useQueryClient();
+  useEffect(() => () => breakOff(client), [client]);
   const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use(), back = (held?.back ?? stands).use();
   // That there is nothing is said only of what was read, and that more is read only while it is.
   const bare = graph?.knots.length === 0, end = !!graph && graph.since <= -FARTHEST, lacks = !!graph && (!graph.whole || (bare && !end && !back));
@@ -212,6 +213,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
           {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
           {lacks && <p role="status">{t("graph.partly")}</p>}
+          {back && !bare && graph && graph.since > -WINDOW && <p role="status">{t("graph.readingOlder")}</p>}
           {id && !asked && alone?.id === id && !alone.there && (
             <p className="gmiss" role="status"><span>{t("graph.notThere")}</span><button className="ib" onClick={() => go({})} aria-label={t("graph.close")}><X className="i" aria-hidden="true" /></button></p>
           )}
@@ -233,7 +235,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   );
 }
 
-/** Until all of the first months is there: that it is on its way, and how much of it came. */
+/** Until the first of it is there: that it is on its way, and how much of it came. */
 function Coming() {
   const many = coming.use();
   return <p className="gcoming"><span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;

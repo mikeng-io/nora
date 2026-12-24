@@ -342,7 +342,7 @@ p.danger { color: var(--bad); }
 .skip { position: fixed; z-index: 40; left: 16px; top: 16px; background: var(--raised); box-shadow: var(--shadow); }
 .skip:not(:focus) { opacity: 0; pointer-events: none; transform: translateY(-72px); }
 .rail { position: sticky; z-index: 6; top: 10px; height: calc(100dvh - 20px); margin: 10px 0 10px 10px; border-radius: 24px; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; view-transition-name: rail; }
-.rail > * { flex: none; }
+.rail > * { flex: none; } .mark + .find { margin-top: 10px; }
 .mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font: 650 24px/1 var(--display); letter-spacing: calc(-.02em * var(--tight)); color: var(--mark); }
 .mark img { width: 32px; height: 32px; }
 .unit { min-height: 20px; padding: 0 12px; margin-bottom: 14px; font-size: 13px; line-height: 20px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1564,11 +1564,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .plc.saved i { color: var(--indigo); box-shadow: 0 0 0 1px var(--p8); }
 .plc.home i { background: var(--indigo); color: var(--raised); box-shadow: 0 0 0 2px var(--raised); }
 .plc i svg { width: 14px; height: 14px; }
-.plc span { position: absolute; left: 0; top: 30px; translate: -50% 0; padding: 3px 7px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); max-width: 160px; overflow: hidden; text-overflow: ellipsis; transition: translate .24s var(--in); }
+.plc span { position: absolute; left: 0; top: 30px; translate: calc(-50% + var(--sx, 0px)) var(--sy, 0px); padding: 3px 7px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); max-width: 160px; overflow: hidden; text-overflow: ellipsis; transition: translate .24s var(--in); }
 .plc::before { content: ""; position: absolute; left: -22px; top: -8px; width: 44px; height: 44px; }
-.plc.under span { translate: -50% 28px; }
+.plc.under span { translate: calc(-50% + var(--sx, 0px)) 28px; }
 .plc.under i { opacity: 0; }
-.plc.mute:not(:hover) span { opacity: 0; }
+.plc.mute:not(:hover) span { opacity: 0; pointer-events: none; }
 /* A place somebody is at: a lit disc that their faces stand on, and under it who, and for how long. */
 .plc u { position: absolute; left: 0; top: 14px; width: calc((var(--n) - 1) * 28px + 60px); height: 60px; translate: -50% -50%; border-radius: 99px; background: color-mix(in oklab, var(--indigo) 68%, transparent); border: 2px solid var(--indigo); box-shadow: 0 0 0 9px color-mix(in oklab, var(--indigo) 14%, transparent); opacity: 0; scale: .4; pointer-events: none; transition: opacity .32s var(--in), scale .42s var(--in), width .32s var(--in); }
 .plc.lit { z-index: 198; }
@@ -1589,7 +1589,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .pin[aria-pressed=true] { z-index: 201; }
 .pin[aria-pressed=true] .av { scale: 1.15; }
 .pin .live { position: absolute; inset: -2px; border-radius: 99px; border: 2px solid oklch(var(--hue-dot) var(--h)); animation: live 2.4s ease-out infinite; }
-.pin > b, .bond > b { position: absolute; left: 50%; top: calc(100% + 1px); translate: -50% 0; padding: 2px 6px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font: 600 11px/1.3 var(--body); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.pin > b, .bond > b { position: absolute; left: 50%; top: calc(100% + 1px); translate: calc(-50% + var(--sx, 0px)) var(--sy, 0px); transition: opacity .16s var(--in); padding: 2px 6px; border-radius: 7px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font: 600 11px/1.3 var(--body); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .pin > b small { margin-left: 5px; font-size: inherit; font-weight: 500; color: var(--soft); } .pin[aria-pressed=true] > b small { color: inherit; }
 .pin[aria-pressed=true] > b { background: var(--ink); color: var(--p1); box-shadow: none; }
 .pin .av .eyes { transition: translate .4s var(--in); }
@@ -1598,7 +1598,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bond .live { position: absolute; inset: -3px; border-radius: 99px; padding: 3px; background: linear-gradient(90deg, var(--hues)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: spread 2.4s ease-out infinite; }
 .bond.dim { opacity: .45; }
 .map[data-live=false] .bond .live { display: none; }
-.pin.with > b, .pin.with .live { display: none; }
+.pin.with > b, .pin.aside > b { visibility: hidden; } .pin.with .live { display: none; }
+/* No room for its words: they come with a press. */
+:is(.pin, .bond).mute:not(:hover, :focus-visible) > b { opacity: 0; pointer-events: none; } .pin.mute:is(:hover, :focus-visible) { z-index: 202; }
 .pin.with .av { box-shadow: 0 0 0 2px var(--raised); }
 @keyframes gather { from { opacity: 0; scale: .7; } }
 @keyframes spread { from { opacity: .7; inset: -3px; } to { opacity: 0; inset: -17px; } }
@@ -1704,13 +1706,13 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .scrub.shut { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
 .reel { display: flex; align-items: center; gap: 8px; }
 .reel .ib { margin-left: -8px; }
-.lanesw { flex: 1; min-width: 0; padding-top: 6px; }
+.lanesw { flex: 1; min-width: 0; padding: 6px 0 0 10px; }
 .lanes { position: relative; margin: 0 10px; display: grid; gap: 2px; }
-.lane { position: relative; height: 12px; transition: opacity .24s var(--in); }
+.lane { position: relative; height: 14px; transition: opacity .24s var(--in); }
 .lane.dim { opacity: .25; }
-.lane b { position: absolute; left: -15px; width: 10px; text-align: center; font: 600 11px/12px var(--body); color: oklch(var(--hue-fg) var(--h)); }
-.lane i { position: absolute; top: 3px; height: 6px; border-radius: 3px; background: oklch(var(--hue-dot) var(--h)); }
-.lane i.t { top: 5px; height: 2px; border-radius: 0; }
+.lane .av { position: absolute; left: -23px; top: -1px; width: 16px; height: 16px; box-shadow: none; }
+.lane i { position: absolute; top: 4px; height: 6px; border-radius: 3px; background: oklch(var(--hue-dot) var(--h)); }
+.lane i.t { top: 6px; height: 2px; border-radius: 0; }
 .range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 32px; background: none; cursor: pointer; margin: 0; }
 .range::-webkit-slider-runnable-track { height: 2px; background: var(--p7); }
 .range::-moz-range-track { height: 2px; background: var(--p7); }
@@ -2323,7 +2325,9 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 /* Who is in a room, and how this Nora is set up. */
 .there { display: grid; gap: 16px; } .there h4 { font: 500 13px/1.4 var(--body); color: var(--soft); } .there .b { justify-self: start; }
 .names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; } .names li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-.wayin { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px 0; } .wayin > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; } .wayin b { font-weight: 550; } .wayin[data-state=off] { color: var(--soft); }
+.wayin { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px 0; } .wayin > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; } .wayin b { font-weight: 550; }
+.wayin:has(.again) { flex-wrap: wrap; } .again { flex: 0 0 100%; display: grid; gap: 12px; justify-items: start; padding: 0 0 8px 54px; } .again .adding { width: 100%; margin: 0; } .again .qr { width: min(100%, 264px); height: auto; padding: 0; } .wayin[data-state=off] { color: var(--soft); }
+@media (max-width: 720px) { .again { padding-left: 0; } }
 .told { display: grid; gap: 12px; margin-top: 12px; } .told > div { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 4px 24px; } .told dt { color: var(--soft); } .told dd { margin: 0; overflow-wrap: anywhere; } .blk + .infile { margin-top: 28px; }
 .another { margin-top: 40px; }
 .another h2 { margin-bottom: 4px; }

@@ -26,6 +26,7 @@ from nora.memory.app.api_reads import (
     RoomLabel,
     TextScreen,
     Unsettled,
+    in_turns,
     now_utc,
 )
 from nora.memory.app.member_reads import (
@@ -330,9 +331,8 @@ class ThreadReads:
             return drafts[:limit], len(drafts) > limit, walk.complete
 
         async def _answer() -> Page[ShownThread]:
-            (drafts, more, complete), people, places = await self._read(
+            (drafts, more, complete), page = await self._read(
                 viewer, unit, _work, lambda found: found[0])
-            page = tuple(self._render(draft, people, places) for draft in drafts)
             return Page(items=page, order=_EVENT_ORDER if coming else _ORDER, complete=complete,
                         next_cursor=place(drafts[-1]).cursor() if more else None)
 
@@ -355,10 +355,10 @@ class ThreadReads:
         shown: list[_Draft] = []
 
         async def _answer() -> ShownThread:
-            draft, people, places = await self._read(
-                viewer, unit, _work, lambda found: (found,))
+            draft, (thread,) = await self._read(
+                viewer, unit, _work, lambda found: (found,), detail=True)
             shown.append(draft)
-            return self._render(draft, people, places, detail=True)
+            return thread
 
         return await self._guard.answer(_answer, complete=lambda: all(d.complete for d in shown))
 
@@ -389,19 +389,21 @@ class ThreadReads:
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead, Walk], Awaitable[T]],
-        drafts: Callable[[T], Collection[_Draft]],
-    ) -> tuple[T, Mapping[str, ActivePerson], Mapping[PlaceKey, str]]:
-        places: dict[PlaceKey, str] = {}
+        drafts: Callable[[T], Collection[_Draft]], *, detail: bool = False,
+    ) -> tuple[T, tuple[ShownThread, ...]]:
+        shown: list[ShownThread] = []
 
-        async def _places(found: T) -> None:
-            places.update(await self._told_places(viewer, drafts(found)))
+        async def _show(found: T, people: Mapping[str, ActivePerson]) -> None:
+            places = await self._told_places(viewer, drafts(found))
+            shown.extend(await in_turns(drafts(found), lambda draft: self._render(
+                draft, people, places, detail=detail)))
 
-        found, people = await read_twice(
+        found, _ = await read_twice(
             self._graph, self._guard, self._viewer_access, self._timeout, THREAD_BUDGET,
             viewer, unit, lambda read: work(read, Walk()),
-            lambda found: (name for draft in drafts(found) for name in draft.names), _places,
+            lambda found: (name for draft in drafts(found) for name in draft.names), _show,
         )
-        return found, people, places
+        return found, tuple(shown)
 
     async def _told_places(
         self, viewer: str, drafts: Collection[_Draft],

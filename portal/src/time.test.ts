@@ -1,5 +1,5 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { setLanguage } from "./i18n";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { learn, setLanguage } from "./i18n";
 import { age, calendar, calendarDay, clock, dayHeading, dayLabel, dayOfDate, duration, hourMinute, onDay, weekdayOf, writtenDay } from "./time";
 import { zone } from "./zone";
 
@@ -22,6 +22,7 @@ test("a day of another year is said with its year, and one of this year without"
 const DEVICES = ["Asia/Hong_Kong", "Europe/London", "America/New_York", "Pacific/Kiritimati"];
 const everywhere = (say: () => unknown[]) => DEVICES.map((device) => { vi.stubEnv("TZ", device); return say(); });
 const home = zone.get();
+beforeAll(async () => { await learn("zh-Hant-HK"); await learn("zh-Hans"); });
 afterEach(() => { vi.unstubAllEnvs(); zone.set(home); setLanguage("en"); });
 
 test("one moment is told by the group's own clock on every device", () => {

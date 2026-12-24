@@ -87,6 +87,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
+from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.room_names import SqlRoomNames
@@ -132,6 +133,11 @@ Close = Callable[[], Awaitable[None]]
 
 #: The areas whose wiring builds the door's parts, loaded when it starts.
 AREAS = ("documents", "location", "media", "memory", "music", "people")
+#: Connections for what is asked about people and access, beside the requests' pool: each is
+#: asked for a moment, so a read that holds one connection never waits for its own pool.
+IDENTITY_CONNECTIONS = 4
+#: One person's graph reads hold at most this part of the requests' pool, the others wait.
+GRAPH_READS_SHARE = 3
 #: How many music searches run at once, how many reads of a piece of a file, and how many checks
 #: of a whole file.
 SEARCH_THREADS = 4
@@ -177,7 +183,7 @@ class DoorParts:
     claims: Any
     memory_operations: Any
     thread_stops: Any
-    thread_graph: Callable[[Any], Any]
+    thread_graph: Callable[..., Any]
     presence: Any
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
     past_days: Any
@@ -203,6 +209,7 @@ class DoorParts:
     installation: InstallationItem
     #: How she is connected and what is on, for whoever looks after the primary unit.
     setup: Setup
+    relinks: SqlRelinks
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -284,7 +291,9 @@ async def _own_shared(
     try:
         ory = await ory_session(cfg.identity.managed, session)
         managed = managed_services(
-            managed=cfg.identity.managed, session=ory, policy=policy, engine=engine,
+            managed=cfg.identity.managed, session=ory, policy=policy,
+            engine=_beside(cfg, database_url, "nora_public_door_identity",
+                           min(IDENTITY_CONNECTIONS, cfg.api.public.pool_size), owned),
             credentials=cfg.credentials, circle_observations=circle_observations(cfg),
             # The door serves positions through these circles, so it records them first.
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
@@ -300,7 +309,9 @@ async def _own_shared(
     except OrySignInError as exc:
         raise PublicDoorError(str(exc)) from None
     try:
-        doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics).doctrine_store
+        # Read once: every text shown asks for it, and the door's files are its image's own.
+        doctrine = build_doctrine(cfg, cfg.content_checks.enabled, metrics,
+                                  reload="startup").doctrine_store
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
@@ -382,6 +393,19 @@ def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
                            run_check=checks.run, run_take=takes.run)
 
 
+def _graph_reads(
+    cfg: Config, memory: Any, engine: AsyncEngine, access: IdentityAccess, lineage: Any,
+) -> Callable[..., Any]:
+    """The graph as a viewer may read it; one person's reads take turns, unless told not to."""
+    turns = memory.ReadTurns(max(1, cfg.api.public.pool_size // GRAPH_READS_SHARE))
+
+    def _graph(viewer: Any, *, waits: bool = True) -> Any:
+        return memory.graph_query_engine(engine, access, lineage, viewer_access=viewer,
+                                         turns=turns if waits else None)
+
+    return _graph
+
+
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
     owned: list[Close],
@@ -428,10 +452,7 @@ def _parts(
         canary=cfg.doctrine.canary)
 
     names = RoomNames(policy, SqlRoomNames(engine))
-
-    def _thread_graph(viewer: Any) -> Any:
-        return memory.graph_query_engine(engine, access, lineage, viewer_access=viewer)
-
+    thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in,
@@ -441,7 +462,7 @@ def _parts(
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),
-        thread_graph=_thread_graph,
+        thread_graph=thread_graph,
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
             cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
@@ -478,7 +499,7 @@ def _parts(
         installation=installation_item(cfg), apps=cfg.api.named_apps(),
         setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine)),
         database_url=database_url, portal_origin=cfg.api.public.portal_origin,
-        live_changes=cfg.api.public.live_changes,
+        live_changes=cfg.api.public.live_changes, relinks=SqlRelinks(engine),
         fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
@@ -497,7 +518,7 @@ def _parts(
         page_faults=page_faults, page_visits=cfg.obs.tracing.page_visits, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
-        gallery=door_gallery(cfg, engine, shared, policy, registration, screen, _thread_graph,
+        gallery=door_gallery(cfg, engine, shared, policy, registration, screen, thread_graph,
                              functools.partial(_beside, cfg, database_url, owned=owned), names),
         attachments=door_attachments(engine, shared, policy, screen, names),
         owned=tuple(owned),
@@ -545,6 +566,7 @@ def public_door(parts: DoorParts) -> web.Application:
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
         room_label=label, server_label=label.server, primary_room=own_room,
+        unit_label=parts.policy.unit_name,
         presence=parts.presence,
         presence_circles=parts.presence_circles,
         location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
@@ -579,6 +601,7 @@ def public_door(parts: DoorParts) -> web.Application:
         sent_files=parts.uploads and parts.uploads.sent,
         drafts=parts.drafts, cards_on=parts.cards_on,
         offers=offers, picks=parts.picks, gallery=gallery,
+        relinks=parts.relinks,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
@@ -589,7 +612,9 @@ def public_door(parts: DoorParts) -> web.Application:
                          line_files=line_files, attachments=attachments)
     changes = live_changes(
         database_url=parts.database_url, topology=topology, authority=authority,
-        direct_access=access, primary_unit=unit, thread_graph=parts.thread_graph,
+        # A stream's own checks have a time limit, and take turns among themselves.
+        direct_access=access, primary_unit=unit,
+        thread_graph=functools.partial(parts.thread_graph, waits=False),
         gallery=gallery, people=parts.people.audiences,
         music=parts.music and parts.music.audience, looked_at=parts.looked_at,
         places=parts.places and parts.places.audience,

@@ -2,6 +2,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { calm, calmed } from "../shell/calm";
 import { attempt } from "../shell/store";
+import { earlierThan, earlyStream, forgetEarly, type Stream } from "./early";
 import { readNewest } from "./newest";
 import { CLAIMS, FILES, LINES, listening, live, noticed, READS, ROOMS } from "./noticed";
 import { DAYS } from "./queries";
@@ -54,6 +55,8 @@ function doubted(client: QueryClient) {
 function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>, data: string) {
   const notice = attempt(() => JSON.parse(data) as { contract?: string; collection?: string; kind?: string }, {});
   const named = READS[`${notice.contract}/${notice.collection}`] ?? [];
+  // What was asked for before the app was there, and by no part of the page yet, was answered before this.
+  forgetEarly();
   // What may no longer be seen goes at once; what only changed stays until the new answer is there.
   if (notice.kind !== "access_changed") for (const queryKey of named) void again(queryKey);
   else {
@@ -79,25 +82,34 @@ export function listen(client: QueryClient): () => void {
   let wait = 1_000;
   const reread = rereading(client);
   /** Has what was answered before the notices began read again: at once, or the first time once the page has what it shows, so that this does not go before it. */
-  const missed = async () => {
-    const before = new Set(client.getQueryCache().findAll({ predicate: (query) => noticed(query) && query.state.data !== undefined })), at = Date.now();
-    if (!begun) { begun = true; if (!calm.get()) await calmed(); }
+  const missed = async (at: number) => {
+    const before = new Set(client.getQueryCache().findAll({ predicate: (query) => noticed(query) && query.state.data !== undefined && query.state.dataUpdatedAt <= at }));
+    const first = !begun;
+    if (first) { begun = true; if (!calm.get()) await calmed(); }
     void client.invalidateQueries({ predicate: (query) => before.has(query) && query.state.dataUpdatedAt <= at });
+    forgetEarly(first ? at : undefined);
+    if (!first) return;
+    // What was asked for before the app was there is as old as its answer, whenever the page took it, and where it is still being read it is waited for.
+    for (const queryKey of earlierThan(at)) {
+      const query = client.getQueryCache().find({ queryKey }), again = () => client.invalidateQueries({ queryKey, exact: true });
+      if (query && !before.has(query)) void Promise.resolve(query.state.data ?? query.promise).then(again, () => {});
+    }
   };
   /** What no page shows is let go of where nobody would have told that it may not be seen any more. */
   const letGo = () => { if (!live.get()) client.removeQueries({ type: "inactive", predicate: (query) => query.gcTime !== Infinity && query.state.dataUpdatedAt < Date.now() - UNTOLD }); };
   const without = () => { clearTimeout(late); late = undefined; void client.refetchQueries({ type: "active", predicate: (query) => noticed(query) && query.state.dataUpdatedAt < Date.now() - SOON }); };
   const open = () => {
     if (source || document.hidden) return;
-    const mine = (source = new EventSource("/v1/changes"));
-    mine.onopen = () => {
+    const early: Stream | null = earlyStream(), mine = (source = early?.source ?? new EventSource("/v1/changes"));
+    const opened = (at: number) => {
       clearTimeout(late);
       late = undefined;
       wait = 1_000;
       letGo();
       live.set(true);
-      void missed();
+      void missed(at);
     };
+    mine.onopen = () => opened(Date.now());
     mine.onmessage = (e: MessageEvent<string>) => told(client, reread, e.data);
     mine.onerror = () => {
       live.set(false);
@@ -108,6 +120,8 @@ export function listen(client: QueryClient): () => void {
       again = setTimeout(open, wait);
       wait = Math.min(wait * 2, LONGEST_WAIT);
     };
+    if (early && mine.readyState === EventSource.OPEN) opened(early.opened);
+    for (const data of early?.told ?? []) told(client, reread, data);
   };
   const close = () => {
     clearTimeout(again);

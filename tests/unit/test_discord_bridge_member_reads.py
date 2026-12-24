@@ -73,7 +73,8 @@ async def test_a_loaded_guild_answers_its_members_with_no_rest_read(world):
 
     assert roster["available"] is True
     assert roster["value"] == {"members": [[MEMBER]],
-                               "member_names": {MEMBER: ["Alice", f"m{MEMBER}"]}}
+                               "member_names": {MEMBER: ["Alice", f"m{MEMBER}"]},
+                               "room_name": "", "server_name": ""}
     assert rows["available"] is True
     assert rows["value"] == {"members": [{
         "nick": "Alice",

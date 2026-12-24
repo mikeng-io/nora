@@ -42,6 +42,7 @@ class Member:
     battery: float | None = None
     address: str | None = None
     speed_kmh: float | None = None
+    arrived_ms: int | None = None
 
     @property
     def has_fix(self) -> bool:
@@ -82,7 +83,7 @@ def _parse_one(raw: dict[str, object], *, now_ms: int) -> Member:
     if not isinstance(location, dict):
         return Member(life360_id=member_id, wire_state=WireState.NO_FIX)
 
-    ts_ms = _location_ts_ms(location)
+    ts_ms = _wire_ms(location, "timestamp")
     lat = _to_float(location.get("latitude"))
     lng = _to_float(location.get("longitude"))
     if ts_ms is None or lat is None or lng is None:
@@ -102,16 +103,22 @@ def _parse_one(raw: dict[str, object], *, now_ms: int) -> Member:
         battery=_to_float(location.get("battery")),
         address=_address(location),
         speed_kmh=_speed_kmh(location),
+        arrived_ms=_arrived_ms(location, now_ms=now_ms),
     )
 
 
-def _location_ts_ms(location: dict[str, object]) -> int | None:
+def _wire_ms(location: dict[str, object], key: str) -> int | None:
     """Convert wire seconds to milliseconds so fixes and messages share a clock."""
-    raw = location.get("timestamp")
     try:
-        return int(float(str(raw)) * 1000)
-    except (TypeError, ValueError):
+        return int(float(str(location.get(key))) * 1000)
+    except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _arrived_ms(location: dict[str, object], *, now_ms: int) -> int | None:
+    """When the member came to where they are; the wire says 0 or nothing where it does not know."""
+    arrived = _wire_ms(location, "since")
+    return arrived if arrived is not None and 0 < arrived <= now_ms else None
 
 
 def _flag(obj: object, key: str) -> bool | None:

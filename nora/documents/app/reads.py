@@ -40,7 +40,7 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
-from nora.domain.managed import CheckResult, MembershipState, PersonLifecycle, room_scope_id
+from nora.domain.managed import CheckResult, MembershipState, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
@@ -288,12 +288,11 @@ class DocumentReads:
         """Resolve the creators on this answer whom `viewer` may see, and through which rooms."""
         visible_scopes = _scopes(rooms)
         creators: dict[str, _Creator] = {}
-        for raw_id in creator_ids:
-            if not raw_id:
+        standings = await self._bindings.standings_of({raw_id for raw_id in creator_ids if raw_id})
+        for raw_id, standing in standings.items():
+            if not standing.usable:
                 continue
-            canonical = await self._bindings.canonical_person(raw_id)
-            if canonical is None:
-                continue
+            canonical = standing.person.person_id
             via: frozenset[ManagedScope] | None = None
             if canonical != viewer:
                 memberships = await self._bindings.memberships_for(canonical)
@@ -303,13 +302,8 @@ class DocumentReads:
                 )
                 if not via:
                     continue
-            person = await self._bindings.person(canonical)
-            if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
-                continue
-            if await self._bindings.identity_held(canonical) is not False:
-                continue
             creators[raw_id] = _Creator(
-                CreatorView(id=canonical, name=person.display_name or canonical), via,
+                CreatorView(id=canonical, name=standing.person.display_name or canonical), via,
             )
         return creators
 

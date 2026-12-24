@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { beyond, called, firstClause, groupName } from "./called";
+import { beyond, called, firstClause } from "./called";
 
 test.each([
   ["Christmas barbecue on the 27th; Ana said so at 19:42, low confidence, do not conclude.", "Christmas barbecue on the 27th"],
@@ -26,8 +26,4 @@ test("without a title it is called by what holds now, and what it says beyond it
   expect(beyond({ ...release, title: "Release 8.0.3" }, "Release 8.0.3")).toEqual([release.summary, release.text]);
   expect(beyond({ ...release, text: release.summary }, "Release 8.0.3")).toEqual([release.summary]);
   expect(beyond({ text: "Barbecue." }, "Barbecue")).toEqual([]);
-});
-
-test("a group of many rooms is called by the first of them and how many more there are", () => {
-  expect([["Hikers"], ["Hikers", "Flat 12"], ["Hikers", "Flat 12", "Band", "Books"], []].map((rooms) => groupName({ rooms }))).toEqual(["Hikers", "Hikers, Flat 12", "Hikers, Flat 12 +2", ""]);
 });

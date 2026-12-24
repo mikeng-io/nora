@@ -1,6 +1,7 @@
 """Selected identity families and canonical transcript views; Record rows stay original."""
 
 from collections.abc import Awaitable, Callable, Collection, Sequence
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -46,16 +47,11 @@ async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str,
     return (rows[0].person_id, *(r.former_person_id for r in rows if r.former_person_id))
 
 
-async def stored_standings(
-    engine: AsyncEngine, person_ids: Collection[str],
-) -> dict[str, PersonStanding]:
-    """Whom each of these ids names, with every former id and any hold, in one snapshot."""
-    if not person_ids:
-        return {}
+def _standings_query() -> sa.Select[Any]:
     asked, former = MANAGED_ALIAS.alias("asked").c, MANAGED_ALIAS.alias("former").c
     person, hold = MANAGED_PERSON.c, MANAGED_IDENTITY_HOLD.c
     ids = sa.select(sa.func.unnest(
-        sa.cast(sorted(set(person_ids)), pg.ARRAY(sa.Text))).label("id")).subquery().c
+        sa.bindparam("person_ids", type_=pg.ARRAY(sa.Text))).label("id")).subquery().c
     named = sa.func.coalesce(
         sa.select(asked.person_id).where(asked.former_person_id == ids.id).scalar_subquery(),
         ids.id)
@@ -63,13 +59,26 @@ async def stored_standings(
         former.former_person_id, former.former_person_id))).where(
             former.person_id == person.person_id).scalar_subquery()
     held = sa.exists().where(hold.person_id.in_((person.person_id, ids.id)))
-    query = sa.select(MANAGED_PERSON, ids.id.label("asked"), formers.label("formers"),
-                      held.label("held")).join_from(ids.id.table, MANAGED_PERSON,
-                                                    person.person_id == named)
+    return sa.select(MANAGED_PERSON, ids.id.label("asked"), formers.label("formers"),
+                     held.label("held")).join_from(ids.id.table, MANAGED_PERSON,
+                                                   person.person_id == named)
+
+
+#: Built once: every check of a person asks it, and building it costs more than sending it.
+_STANDINGS = _standings_query()
+
+
+async def stored_standings(
+    engine: AsyncEngine, person_ids: Collection[str],
+) -> dict[str, PersonStanding]:
+    """Whom each of these ids names, with every former id and any hold, in one snapshot."""
+    if not person_ids:
+        return {}
     async with engine.connect() as conn:
+        rows = await conn.execute(_STANDINGS, {"person_ids": sorted(set(person_ids))})
         return {row.asked: PersonStanding(
                     _person_from(row), (row.person_id, *(row.formers or ())), row.held)
-                for row in await conn.execute(query)}
+                for row in rows}
 
 
 async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundAccount, ...]:

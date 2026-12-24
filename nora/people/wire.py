@@ -272,7 +272,7 @@ class DoorPeople:
     reach: PeopleInReach
     looks: LookOperations
     audiences: Mapping[ChangeFeed, ChangeAudience]
-    member_lists: MemberListReads
+    member_lists: MemberListReads | None = None
 
 
 def door_people(

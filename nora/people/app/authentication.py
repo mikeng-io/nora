@@ -20,7 +20,6 @@ from nora.domain.authentication import (
     SessionBinding,
 )
 from nora.domain.managed import (
-    AccountState,
     ManagedAccount,
     ManagedPerson,
     OperationJournalState,
@@ -53,20 +52,15 @@ async def active_canonical_person(
 ) -> tuple[Verdict, ManagedPerson | None]:
     """Verify `person_id` is canonical, unheld and active in the binding store. A person the store
     does not hold is `unknown_scope`, apart from one whose state cannot be relied on."""
-    canonical = await bindings.canonical_person(person_id)
-    if canonical is None:
+    standing = (await bindings.standings_of((person_id,))).get(person_id)
+    if standing is None:
         return Verdict.UNKNOWN_SCOPE, None
-    if canonical != person_id:
+    # A former id answers as the survivor of its merge.
+    if standing.person.person_id != person_id or standing.held:
         return Verdict.UNAVAILABLE, None
-    if await bindings.identity_held(canonical) is not False:
-        return Verdict.UNAVAILABLE, None
-    person = await bindings.person(canonical)
-    # The store follows a merge on every read, so one since the first read answers as the survivor.
-    if person is None or person.person_id != person_id:
-        return Verdict.UNAVAILABLE, None
-    if person.lifecycle is not PersonLifecycle.ACTIVE:
+    if standing.person.lifecycle is not PersonLifecycle.ACTIVE:
         return Verdict.DENIED, None
-    return Verdict.ALLOWED, person
+    return Verdict.ALLOWED, standing.person
 
 
 def _valid_session_token(token: str | None) -> str | None:
@@ -114,9 +108,8 @@ async def _account_unlinked(bindings: BindingStore, session: PersonSession) -> b
     came_through = await account_of_session(bindings, session.session_id)
     if came_through is None or came_through == ALONE:
         return False
-    account = await bindings.account_record(came_through)
-    return (account is None or account.state is not AccountState.BOUND
-            or account.person_id != session.external_id)
+    bound = await bindings.bound_accounts((session.external_id or "",))
+    return came_through not in {account.account_id for account in bound}
 
 
 async def person_caller(

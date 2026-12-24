@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,6 +19,7 @@ from nora.memory.app.api_reads import (
     ReleaseGuard,
     RoomKey,
     Unsettled,
+    in_turns,
     now_utc,
     to_utc,
 )
@@ -259,13 +261,11 @@ class SubjectClaimReads:
                 if entry.get("kind") == "message" and isinstance(entry.get("person_id"), str)
             }
             authors = await self._active_authors(source_authors)
+            items = await in_turns(selected, functools.partial(
+                self._shape_claim, unit=unit, rooms=before.rooms, authors=authors))
             after = await self._access(viewer)
             if after.units != before.units or after.rooms != before.rooms:
                 raise Unsettled
-            items = tuple(
-                self._shape_claim(claim, unit=unit, rooms=after.rooms, authors=authors)
-                for claim in selected
-            )
             return Page(
                 items=items,
                 order="asserted_at desc,id",

@@ -80,6 +80,8 @@ def test_the_command_refuses_naming_the_setting_and_opens_no_port(
     {"url": "nora.example"}, {"url": "https://who:secret@nora.example"},
     {"issuer_url": "https://nora.example"},
     {"url": "https://nora.example", "issuer_url": "https://nora.example?x=1"},
+    {"url": "https://nora.example", "issuer_url": "https://auth.example/issuer"},
+    {"url": "https://nora.example", "issuer_url": "https://auth.example//"},
 ])
 def test_a_url_no_token_could_name_is_refused(settings: dict[str, str]) -> None:
     with pytest.raises(ValidationError) as refused:

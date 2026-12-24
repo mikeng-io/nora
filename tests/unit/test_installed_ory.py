@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 from types import ModuleType
 
@@ -149,15 +150,24 @@ def test_the_issuer_shares_a_network_with_nora_and_the_database_alone(
     control = tmp_path / "control"
     control.mkdir()
 
-    def model(issuer: str | None) -> dict:
+    def model(issuer: komodo_deploy.Issuer | None) -> dict:
         overlay = komodo_deploy.ory_overlay(prefix, control, issuer)
         assert all(Path(file).stat().st_mode & 0o777 == 0o600 for file in overlay[1::2])
         return json.loads(komodo_deploy.run([*prefix, *overlay, "config", "--format", "json"],
                                             stage="render-installed-issuer", output=True))
 
-    without, installed = model(None), model(ISSUER)
+    apart = tomllib.loads(WITH_ISSUER + 'issuer_url = "https://auth.example"\n'
+                          'portal_origin = "https://nora.example"\n')
+    without, installed = model(None), model(
+        komodo_deploy.installed_issuer(tomllib.loads(WITH_ISSUER)))
+    for told, issuer in ((installed, ISSUER), (
+            model(komodo_deploy.installed_issuer(apart)), "https://auth.example")):
+        assert {name: value for name, value in told["services"]["hydra"]["environment"].items()
+                if name.startswith("URLS_")} == {
+                    "URLS_SELF_ISSUER": issuer, "URLS_LOGIN": f"{ISSUER}/sign-in/issuer/login",
+                    "URLS_CONSENT": f"{ISSUER}/sign-in/issuer/consent",
+                    "URLS_ERROR": f"{ISSUER}/sign-in/issuer/error"}
     hydra = installed["services"]["hydra"]
-    assert hydra["environment"]["URLS_SELF_ISSUER"] == ISSUER
     assert hydra["environment"]["DSN"].startswith("postgres://hydra:generated-hydra-db@db:5432/")
     development = yaml.safe_load((ROOT / "deploy/ory/compose.yaml").read_text())["services"]
     assert hydra["image"] == development["hydra"]["image"].removeprefix(

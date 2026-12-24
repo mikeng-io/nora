@@ -9,6 +9,7 @@ import { approve, draftItem, draftList } from "./drafts";
 import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
+import { askRelink, lookRelink } from "./relink";
 import { access, changeList, holderList, peopleList, resourceList, setupList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -196,15 +197,17 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/attachments\/([^/]+)$/, (m) => json(attachmentItem(decodeURIComponent(m[1]!)))],
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
+    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | S["relink_operations.relink"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
     if (op.kind === "profile") return json(circle.wear(op));
     if (op.kind === "add_notified_device" && !sampleState.signedInAgain) return unproven();
     if (op.kind === "add_notified_device" || op.kind === "renew_notified_device" || op.kind === "remove_notified_device") return json(merged.changeDevice(op));
+    if (op.kind === "relink") return sampleState.signedInAgain ? json(askRelink(op)) : unproven();
     if (op.kind !== "grant" && op.kind !== "retract") return manage(op);
     const said = await access.change(op);
     if (said === "unproven") return unproven(true);
     return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, recorded_at: new Date().toISOString(), ...said }), outcome: said.outcome }, said.outcome === "unavailable" || said.outcome === "uncertain" ? 503 : 200);
   }],
+  ["GET", /^\/v1\/management\/operations\/([^/]+)$/, async (m) => json((await lookRelink(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
     const all = (await r.json()) as S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"] | S["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };

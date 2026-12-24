@@ -43,7 +43,16 @@ class UnitEntry(BaseModel):
 
     workspace: str
     primary: bool = Field(default=False, strict=True)
+    #: What people are shown it as. Nora's own words go by the key.
+    name: str | None = Field(default=None, max_length=60)
     direct_tools: list[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or not value.isprintable()):
+            raise ValueError("a unit's name must be one line of visible text")
+        return None if value is None else value.strip()
 
     @field_validator("workspace")
     @classmethod

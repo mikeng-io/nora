@@ -36,6 +36,7 @@ def management_routes(
     authority: AuthorityService | None,
     room_label: Callable[[str, str], str] | None,
     server_label: Callable[[str, str], str] | None,
+    unit_label: Callable[[str], str],
     statement_reads: StatementReads | None,
     statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
@@ -55,12 +56,12 @@ def management_routes(
     if topology is not None and authority is not None and room_label is not None:
         routes.append(rooms_route(
             bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-            server_label=server_label, people=reach,
+            server_label=server_label, unit_label=unit_label, people=reach,
         ))
     if topology is not None and authority is not None:
         routes.append(resources_route(
             topology=topology, authority=authority, room_label=room_label,
-            server_label=server_label))
+            server_label=server_label, unit_label=unit_label))
     if recorded_health is not None:
         if topology is None or authority is None:
             raise ValueError("recorded_health, topology and authority go together")

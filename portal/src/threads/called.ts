@@ -1,6 +1,5 @@
 // What a note Nora wrote is called where people see it at a glance.
-import { listed, t } from "../i18n";
-import type { Unit } from "./data";
+import { t } from "../i18n";
 
 /** A line of a list holds about so much; a Chinese character is as wide as two others. */
 const LONGEST = 72, SHORTEST = 12;
@@ -35,11 +34,3 @@ export const beyond = ({ summary, text }: Noted, name: string): string[] =>
   [summary, summary && !saysMore(text, summary) ? null : text].filter((said) => saysMore(said, name));
 /** What a thread is called wherever it is named. */
 export const threadName = (thread: Noted): string => called(thread) ?? t("threads.untitled");
-
-/** So many rooms name a group; the rest are only counted. */
-const ROOMS = 2;
-/** What a group is called: it has no name of its own, so its first rooms, and how many more there are. */
-export function groupName({ rooms }: Pick<Unit, "rooms">): string {
-  const more = rooms.length - ROOMS;
-  return more > 0 ? t("threads.group", { rooms: listed(rooms.slice(0, ROOMS)), more }) : listed(rooms);
-}

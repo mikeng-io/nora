@@ -19,7 +19,6 @@ import { undone } from "../gate/returned";
 import { wanted } from "../gate/way";
 import { toPage } from "./arrive";
 import { Glaze } from "./Glaze";
-import { groupName } from "../threads/called";
 import { useUnits } from "../threads/data";
 import { group, pick } from "../threads/group";
 import { Jump, jump } from "./Jump";
@@ -242,7 +241,7 @@ function Rail({ inert }: { inert: boolean }) {
         <img src={emblem} alt="" />
         <span>NORA</span>
       </div>
-      {unit && <div className="unit" title={t("nav.group")}>{groupName(unit)}</div>}
+      {units.length > 1 && unit?.name && <div className="unit" title={t("nav.group")}>{unit.name}</div>}
       <button className="find" onClick={() => jump.set(true)}>
         <Search className="i" aria-hidden="true" />
         <span className="l">{t("jump.open")}</span>

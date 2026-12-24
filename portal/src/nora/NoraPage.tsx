@@ -13,7 +13,6 @@ import { atPresent, faults, hers } from "../status/vitals";
 import { saying } from "../status/words";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
-import { groupName } from "../threads/called";
 import { stepsAhead, unitsOf, useThreads } from "../threads/data";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -110,7 +109,7 @@ function Learned() {
       {waits && <Waiting what={t("nora.learned")} />}
       {told.map((u) => (
         <div key={u.id}>
-          <h3 className="sec">{groupName(u)}</h3>
+          {units.length > 1 && <h3 className="sec">{u.name}</h3>}
           <ul className="knotted">{u.skills.map((k) => <Knotted key={k.id} skill={k} />)}</ul>
         </div>
       ))}

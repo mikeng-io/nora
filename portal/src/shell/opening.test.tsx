@@ -1,4 +1,6 @@
 // What the portal asks for first, in which order: the page that somebody opened, and only then what stands beside it.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -14,6 +16,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: /min-width/.test(query), addEventListener() {}, removeEventListener() {} }));
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   localStorage.clear();
+  at = "/";
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
@@ -25,10 +28,11 @@ afterEach(async () => {
 
 const THREADS = "/v1/graph/threads", ROOMS = "/v1/management/rooms", WHERE = "/v1/presence/positions", ME = "/v1/management/identities?limit=1";
 
-/** The portal at its first page, where each answer of `held` waits until it is let go. */
+let at = "/";
+/** The portal at an address, where each answer of `held` waits until it is let go. */
 async function open(...held: string[]) {
-  history.pushState(null, "", "/");
-  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { sampleFetch }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("../api/sample/fetch")]);
+  history.pushState(null, "", at);
+  const [{ router }, { newCache }, { QueryClient, QueryClientProvider }, { RouterProvider }, { sampleFetch }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("../api/sample/fetch")]);
   const asked: string[] = [], gates = new Map(held.map((path) => { let go = () => {}; const gone = new Promise<void>((r) => { go = r; }); return [path, { go, gone }]; }));
   vi.stubGlobal("fetch", async (request: Request) => {
     const { pathname, search } = new URL(request.url);
@@ -36,10 +40,12 @@ async function open(...held: string[]) {
     await gates.get(pathname)?.gone;
     return sampleFetch(request);
   });
+  // Whoever is signed in has a cache of their own, which begins after the first.
+  const begun = vi.spyOn(QueryClient.prototype, "mount");
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  return { asked: (what: string) => asked.filter((a) => a === what || a.split("?")[0] === what).length, letGo: (path: string) => act(async () => gates.get(path)!.go()) };
+  return { cache: () => begun.mock.contexts.at(-1) as InstanceType<typeof QueryClient>, all: asked, asked: (what: string) => asked.filter((a) => a === what || a.split("?")[0] === what).length, letGo: (path: string) => act(async () => gates.get(path)!.go()) };
 }
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 8_000 });
+const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
 
 test("where people are, beside the page, is asked for once the page has what it shows, and who is asking only once", async () => {
   const { asked, letGo } = await open(THREADS);
@@ -59,4 +65,21 @@ test("the threads of a unit that is known from before are asked for beside the r
   vi.resetModules();
   const { asked } = await open(ROOMS);
   await sees(() => expect(asked(THREADS)).toBeGreaterThan(0));
+});
+
+test.each(["/", "/threads/thread-dinner", "/circle", "/you", "/rooms/room-hikers", "/people/person-theo", "/people/person-ines"])("at %s the page takes every answer that was asked for before the app was there, and asks none of it again", async (address) => {
+  at = address;
+  const { sampleFetch } = await import("../api/sample/fetch"), { people } = await import("../api/sample/common");
+  localStorage.setItem("nora/last", people.you.id);
+  localStorage.setItem(`nora/${people.you.id}/units`, "unit-sample");
+  history.replaceState(null, "", at);
+  vi.stubGlobal("fetch", (path: string) => sampleFetch(new Request(location.origin + path)));
+  new Function(readFileSync(join(import.meta.dirname, "../../asker.js"), "utf8"))();
+  const { answers } = (globalThis as unknown as { noraAsked: { answers: object } }).noraAsked, early = Object.keys(answers);
+  expect(early.length).toBeGreaterThan(2);
+  const { all, cache } = await open(), { readOf } = await import("../api/early");
+  await sees(() => expect(Object.keys(answers)).toEqual([]));
+  // Each is known by the read that took it, so that this one can be read again where it is too old.
+  await sees(() => expect(early.filter((path) => path !== ME && !cache().getQueryData(readOf(path)))).toEqual([]));
+  expect(early.filter((path) => all.includes(path))).toEqual([]);
 });

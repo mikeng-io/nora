@@ -8,6 +8,7 @@ import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { undone } from "../gate/returned";
+import { forgetMaps } from "../map/pieces";
 import { group } from "../threads/group";
 import { useLater } from "./calm";
 import { hush } from "./push";
@@ -105,6 +106,7 @@ export function signedOut(ended = false) {
   attempt(() => localStorage.setItem(TURN, `${ended ? ENDED : ""}${crypto.randomUUID()}`), undefined);
   // Nora forgets the device with its session; the browser gives up its half, so nothing rings for somebody who left.
   void hush();
+  void forgetMaps();
   askAgain();
 }
 
