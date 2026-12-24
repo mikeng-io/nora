@@ -12,6 +12,7 @@ import { talk } from "../conversation/state";
 import { type, unsent } from "../conversation/unsent";
 import { Jump, jump } from "./Jump";
 import { askAgain, present } from "./session";
+import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root;
 const field = () => box.querySelector<HTMLInputElement>(".jumpin input")!;
@@ -31,7 +32,7 @@ beforeEach(async () => {
   present({ person: people.you, operator: false });
   document.body.append((box = document.createElement("div")));
   await act(async () => { jump.set(true); (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><Jump /></QueryClientProvider>); });
-  await vi.waitFor(() => act(async () => expect(box.querySelector(".tacked")).toBeNull()));
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector(".tacked")).toBeNull()));
 });
 afterEach(async () => { await act(async () => { root.unmount(); jump.set(false); talk.open.set(false); type(""); }); box.remove(); vi.unstubAllGlobals(); });
 

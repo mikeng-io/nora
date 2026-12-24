@@ -9,6 +9,7 @@ import { writtenDay } from "../time";
 import { parseDocument, type DocumentNode } from "./catalog";
 import { DocumentView, readDocument } from "./render";
 import { everything, maker } from "./testing";
+import { onceDone } from "../testWait";
 
 // It draws nothing here, so a diagram shows its source, as it does wherever it cannot be drawn.
 vi.mock("mermaid", () => ({ default: { initialize: () => {}, render: () => Promise.reject(new Error("no canvas")) } }));
@@ -79,7 +80,7 @@ describe("on the page", () => {
     const root = createRoot(box = document.createElement("div"));
     undo = () => act(async () => root.unmount());
     await act(async () => root.render(<DocumentView id="d" root={readDocument(given)} blobs={[]} />));
-    await vi.waitFor(() => act(async () => expect(box.querySelector("[data-drawing]")).toBeNull()));
+    await vi.waitFor(() => onceDone(() => expect(box.querySelector("[data-drawing]")).toBeNull()));
     // A figure that rolls is written out beside its wheels.
     box.querySelectorAll(".digits > [aria-hidden]").forEach((e) => e.remove());
     const links = [...box.querySelectorAll("a")].map((a) => a.getAttribute("href"));

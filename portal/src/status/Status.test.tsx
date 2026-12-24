@@ -14,6 +14,7 @@ import { Lamp } from "./Lamp";
 import { Status } from "./Status";
 import StatusPage from "./StatusPage";
 import { herState, type HealthPart, type Interruption, type Past } from "./vitals";
+import { onceDone } from "../testWait";
 
 const past = vi.hoisted(() => ({ of: (_: string): unknown => null }));
 vi.mock("../api/sample/health", async (real) => { const its = await real<typeof import("../api/sample/health")>(); return { ...its, healthList: vi.fn(its.healthList), interruptionList: vi.fn((id: string) => past.of(id)) }; });
@@ -268,10 +269,10 @@ test("once a part is in another state its days before are read again", async () 
   await client.prefetchQuery(q.places);
   past.of = () => read([{ state: "unavailable", reason: null, since: ago(50), until: null }]);
   await act(async () => root.render(files("unavailable")));
-  await vi.waitFor(() => act(async () => expect(said("files")).toContain("Down, 50 minutes")));
+  await vi.waitFor(() => onceDone(() => expect(said("files")).toContain("Down, 50 minutes")));
   past.of = () => read([{ state: "unavailable", reason: null, since: ago(50), until: ago(1) }]);
   await act(async () => root.render(files("ok")));
-  await vi.waitFor(() => act(async () => expect(said("files")).toContain("Down, 49 minutes")));
+  await vi.waitFor(() => onceDone(() => expect(said("files")).toContain("Down, 49 minutes")));
 });
 
 test("the sample tells whoever looks after nothing no more than Nora does, and no days that were not recorded", async () => {
@@ -293,14 +294,14 @@ test("where Nora does not answer the page says that, and not that there is nothi
   const open = async () => { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); await act(async () => root.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>)); return client; };
   vi.mocked(healthList).mockImplementationOnce(() => { throw new TypeError("no way to Nora"); });
   const client = await open();
-  await vi.waitFor(() => act(async () => expect(head()[0]).toBe("Nora doesn't answer.")));
+  await vi.waitFor(() => onceDone(() => expect(head()[0]).toBe("Nora doesn't answer.")));
   expect(box.querySelectorAll("[data-part], .nothing").length).toBe(0);
   // Over what was known before, only that it could not be read again.
   await act(async () => void client.refetchQueries());
-  await vi.waitFor(() => act(async () => expect(head()[0]).toBe("File storage is slow.")));
+  await vi.waitFor(() => onceDone(() => expect(head()[0]).toBe("File storage is slow.")));
   vi.mocked(healthList).mockReturnValueOnce({ outcome: "unavailable", when: "w", payload: null } as never);
   await act(async () => void client.refetchQueries({ queryKey: q.health.queryKey }));
-  await vi.waitFor(() => act(async () => expect(box.querySelector(".note.bad")?.textContent).toContain("What you see was read at")));
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector(".note.bad")?.textContent).toContain("What you see was read at")));
   expect(head()[0]).toBe("File storage is slow.");
 });
 
