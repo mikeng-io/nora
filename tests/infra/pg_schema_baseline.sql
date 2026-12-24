@@ -1736,6 +1736,7 @@ CONSTRAINT ck_claim_kind CHECK ((kind = 'claim'::text)),
 CONSTRAINT ck_claim_non_guess CHECK (((part = 'guess'::text) OR ((prediction IS NULL) AND (window_end IS NULL)))),
 CONSTRAINT ck_claim_part CHECK ((part = ANY (ARRAY['fact'::text, 'trait'::text, 'guess'::text, 'lesson'::text, 'situation'::text, 'grade'::text, 'skill'::text, 'sighting'::text]))),
 CONSTRAINT ck_claim_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
+CONSTRAINT ck_claim_sort CHECK (((sort IS NULL) OR ((part = 'situation'::text) AND (sort = ANY (ARRAY['plan'::text, 'question'::text, 'ongoing'::text, 'noticed'::text]))))),
 CONSTRAINT ck_claim_state CHECK ((state = ANY (ARRAY['live'::text, 'superseded'::text, 'hidden'::text, 'awaiting_weighing'::text, 'retired'::text, 'tombstoned'::text])))
 CONSTRAINT ck_claim_support_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_claim_support_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -7258,6 +7259,7 @@ snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
 snapshot jsonb NOT NULL
 snapshot jsonb NOT NULL,
 song uuid NOT NULL,
+sort text,
 sounds_from double precision NOT NULL,
 sounds_to double precision NOT NULL,
 source := 'messages';
