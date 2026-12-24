@@ -242,6 +242,30 @@ async def test_someone_who_opts_out_of_social_reading_is_no_longer_known_by_face
     assert await world.sighted("both") == ["bea"]
 
 
+async def _adas_choice_is_unreadable(among: Collection[str]) -> frozenset[str]:
+    if "ada" in among:
+        raise ConnectionError
+    return frozenset()
+
+
+async def test_one_unreadable_choice_stops_the_run_and_changes_nothing(world: World) -> None:
+    await world.learned("ada", "bea")
+    await world.post("dinner", "bea", world.picture("ada", "bea"))
+    await world.perception().tick()
+    held = await world.held()
+    assert await world.sighted("dinner") == ["ada", "bea"]
+    world.items = SqlHeldItems(
+        world.engine, opted_out=frozenset(), social_off=_adas_choice_is_unreadable)
+
+    assert await world.learning().run(FRIENDS) != "complete"
+
+    assert await world.held() == held
+    assert await world.sighted("dinner") == ["ada", "bea"]
+    # Her new post is looked at again later, not settled as one nobody had to look at.
+    await world.post("later", "ada", world.picture("ada"))
+    assert await world.naming.beside_reading("instagram", "later") == "unavailable"
+
+
 async def test_an_outage_of_the_choice_forgets_nobodys_face(world: World) -> None:
     await world.learned("ada")
     shown = {"instagram:old-ada-3"}

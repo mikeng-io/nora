@@ -26,9 +26,19 @@ async def who_is_off(social_off: SocialOff, posters: Collection[str]) -> tuple[s
 
 
 async def withheld(social_off: SocialOff, posters: Collection[str]) -> frozenset[str]:
-    """The posters nothing may be read of: off, or not known. Raises when nobody is known, so
-    an outage never reads as nothing posted."""
+    """The posters a read leaves out: off, or not known. Raises when nobody is known, so an
+    outage never reads as nothing posted. Only for showing less: what deletes, learns or settles
+    something asks `known_off`."""
     off, unknown = await who_is_off(social_off, posters)
     if posters and unknown == set(posters):
         raise RuntimeError("no poster's choice could be read")
     return frozenset(off | unknown)
+
+
+async def known_off(social_off: SocialOff, posters: Collection[str]) -> frozenset[str]:
+    """The posters who turned it off. Raises when anybody's choice is unknown: a part taken for
+    the whole would undo what the missing posts still support."""
+    off, unknown = await who_is_off(social_off, posters)
+    if unknown:
+        raise RuntimeError("a poster's choice could not be read")
+    return frozenset(off)

@@ -3,7 +3,7 @@ asked before every read. A read that did not ask raises, so none can leave someb
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
@@ -13,12 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.live import LiveSet
 from nora.domain.rollup import SocialInput
-from nora.domain.social_consent import SocialOff, withheld
+from nora.domain.social_consent import SocialOff, known_off, withheld
 from nora.domain.social_stream import RecordedItem
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.social_stream import (
-    SettledRead,
     SqlSocialStreamStore,
     Unperceived,
     readable_social_store,
@@ -38,12 +37,21 @@ class SqlSocialChoiceStore(SqlSocialStreamStore):
             engine, opted_out=LiveSet(_unasked), metrics=metrics, registration=registration)
         self._social_off = social_off
 
+    async def _posters(self, *which: sa.ColumnElement[bool]) -> set[str]:
+        async with self._engine.connect() as conn:
+            return set(await conn.scalars(sa.select(SOCIAL_ITEM.c.person).distinct().where(*which)))
+
+    async def _off_item(self, network: str, item_id: str) -> frozenset[str]:
+        """Who of an item's posters is off; raises when one of them cannot be asked."""
+        return await known_off(self._social_off, await self._posters(
+            SOCIAL_ITEM.c.network == network, SOCIAL_ITEM.c.item_id == item_id))
+
     async def _asked(self, among: Collection[str] | None = None) -> SqlSocialStreamStore:
         """The store for one read, without who may not be read of `among`, or of all posters."""
-        if among is None:
-            async with self._engine.connect() as conn:
-                among = set(await conn.scalars(sa.select(SOCIAL_ITEM.c.person).distinct()))
-        off = await withheld(self._social_off, among)
+        return self._without(await withheld(
+            self._social_off, await self._posters() if among is None else among))
+
+    def _without(self, off: frozenset[str]) -> SqlSocialStreamStore:
         return readable_social_store(
             self._engine, SimpleNamespace(social_off_ids=lambda: off),
             metrics=self._metrics, registration=self._registration)
@@ -60,12 +68,8 @@ class SqlSocialChoiceStore(SqlSocialStreamStore):
     async def unperceived(self, *, since: datetime, limit: int) -> list[Unperceived]:
         return await (await self._asked()).unperceived(since=since, limit=limit)
 
-    async def settled_reads(
-        self, *, require_perceived: bool, units: Mapping[str, tuple[str, ...]], since: datetime,
-    ) -> list[SettledRead]:
-        store = await self._asked(units)
-        return await store.settled_reads(
-            require_perceived=require_perceived, units=units, since=since)
+    async def still_readable(self, *, network: str, item_id: str, person: str) -> bool:
+        return not await self._off_item(network, item_id)
 
     async def items_of(
         self, *, persons: Sequence[str], start: datetime, end: datetime, limit: int,
@@ -73,11 +77,14 @@ class SqlSocialChoiceStore(SqlSocialStreamStore):
         store = await self._asked(persons)
         return await store.items_of(persons=persons, start=start, end=end, limit=limit)
 
-    async def record_perception(self, *, outcome: Any, **attempt: Any) -> None:
-        """A first successful reading raises the item, so only that one asks."""
-        if outcome != "ok":
-            return await super().record_perception(outcome=outcome, **attempt)
-        return await (await self._asked()).record_perception(outcome=outcome, **attempt)
+    async def record_perception(
+        self, *, network: str, item_id: str, outcome: Any, **attempt: Any,
+    ) -> None:
+        """A first successful reading raises the item, once: when nobody can say whether it may,
+        nothing is recorded and the item is read again."""
+        off = await self._off_item(network, item_id) if outcome == "ok" else frozenset()
+        await self._without(off).record_perception(
+            network=network, item_id=item_id, outcome=outcome, **attempt)
 
 
 def social_store(

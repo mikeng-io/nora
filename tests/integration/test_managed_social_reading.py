@@ -52,11 +52,13 @@ class Choices:
 
     social: dict[str, bool] = field(default_factory=dict)
     down: bool = False
+    #: People whose own choice cannot be read while the others' can.
+    unreadable: set[str] = field(default_factory=set)
 
     def app(self) -> web.Application:
         async def identity(request: web.Request) -> web.Response:
             person = request.match_info["id"]
-            if self.down:
+            if self.down or person in self.unreadable:
                 return web.json_response({}, status=503)
             if person not in self.social:
                 return web.json_response({}, status=404)
@@ -173,6 +175,25 @@ async def test_a_reading_of_somebody_who_is_off_wakes_nobody(managed: Managed) -
             origin="poll", outcome="ok", calls=1, at=SEEN)
     raised = await SqlGraphStimuli(store._engine).read("generated-unit")
     assert {row.identity for row in raised if row.occurrence == "media_reading"} == {OTHER}
+
+
+async def test_a_reading_nobody_may_raise_yet_is_not_recorded_and_so_is_read_again(
+    managed: Managed,
+) -> None:
+    store = managed.stores()["collector"]
+    reading = {"network": "instagram", "item_id": IGIDS[READER], "person": READER,
+               "units": ("generated-unit",), "origin": "poll", "outcome": "ok", "calls": 1,
+               "at": SEEN}
+    managed.choices.unreadable.add(READER)
+    with pytest.raises(RuntimeError, match="choice could not be read"):
+        await store.record_perception(**reading)
+
+    managed.choices.unreadable.clear()
+    waiting = await store.unperceived(since=SEEN, limit=10)
+    assert READER in {item.person for item in waiting}
+    await store.record_perception(**reading)
+    raised = await SqlGraphStimuli(store._engine).read("generated-unit")
+    assert {row.identity for row in raised if row.occurrence == "media_reading"} == {READER}
 
 
 async def test_a_read_the_managed_store_never_asked_for_raises() -> None:

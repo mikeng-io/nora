@@ -65,7 +65,9 @@ class PersonStanding:
 class HeldItems(Protocol):
     """The social items units hold, without any removed at its source, forgotten or opted out."""
 
-    async def item(self, network: str, item_id: str) -> HeldItem | None: ...
+    async def item(self, network: str, item_id: str) -> HeldItem | None:
+        """The item, or None when no unit holds it. Raises when its poster cannot be asked."""
+        ...
 
     async def posters(self, unit: str) -> frozenset[str]:
         """Whose posts the unit holds."""
@@ -75,7 +77,8 @@ class HeldItems(Protocol):
         self, unit: str, posters: Collection[str], *, limit: int,
     ) -> tuple[HeldItem, ...]:
         """The unit's items by `posters` with a held picture, newest first and shared evenly
-        between them, videos left out, at most `limit` pictures."""
+        between them, videos left out, at most `limit` pictures. Raises when one of them cannot
+        be asked whether they may be read: what is learned rests on all of them."""
         ...
 
     async def waiting(self, unit: str, known: str, *, limit: int) -> tuple[HeldItem, ...]:

@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.social_consent import SocialOff, who_is_off, withheld
+from nora.domain.social_consent import SocialOff, known_off, who_is_off, withheld
 from nora.infra.sql.held_media import held_media, readable
 from nora.infra.sql.schema import FACE_WEIGHED, SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.media.domain.recognition import HeldItem, HeldMedium, LookResult
@@ -33,9 +33,14 @@ class SqlHeldItems:
         self._opted_out = opted_out
         self._social_off = social_off
 
-    async def _posters(self) -> set[str]:
+    async def _posters(self, *which: sa.ColumnElement[bool]) -> set[str]:
         async with self._engine.connect() as conn:
-            return set(await conn.scalars(sa.select(_I.person).distinct()))
+            return set(await conn.scalars(sa.select(_I.person).distinct().where(*which)))
+
+    async def _media_by(self, posters: Collection[str]) -> sa.Subquery:
+        """What is held of `posters`, whole: raises when one of them cannot be asked."""
+        return held_media(self._opted_out if self._social_off is None
+                          else await known_off(self._social_off, posters))
 
     async def _media(self) -> sa.Subquery:
         return held_media(self._opted_out if self._social_off is None
@@ -59,7 +64,8 @@ class SqlHeldItems:
         ) for key, row in first.items())
 
     async def item(self, network: str, item_id: str) -> HeldItem | None:
-        m = await self._media()
+        m = await self._media_by(await self._posters(
+            _I.network == network, _I.item_id == item_id))
         found = await self._items(sa.select(m).where(
             m.c.network == network, m.c.item_id == item_id).order_by(m.c.unit, m.c.position))
         return found[0] if found else None
@@ -72,7 +78,7 @@ class SqlHeldItems:
     async def pictures(
         self, unit: str, posters: Collection[str], *, limit: int,
     ) -> tuple[HeldItem, ...]:
-        m = await self._media()
+        m = await self._media_by(posters)
         turn = sa.func.row_number().over(
             partition_by=m.c.person,
             order_by=(m.c.taken_at.desc(), m.c.item_id, m.c.position),

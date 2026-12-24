@@ -110,6 +110,8 @@ class SocialPerception:
             return
         used = await self._store.perception_used(since=since)
         for item in items:
+            if not await self._may_read(item):
+                continue
             units = await self._units_of(item.person)
             if item.expired:
                 # Its bytes went at the story bound before any read landed:
@@ -141,6 +143,17 @@ class SocialPerception:
             for u in units:
                 spent = used.setdefault(u, {})
                 spent[item.origin] = spent.get(item.origin, 0) + calls
+
+    async def _may_read(self, item: Unperceived) -> bool:
+        """Asked right before each item: a batch takes minutes, and a no holds at once."""
+        # An item left out here is not settled: it is listed again once its poster allows it.
+        try:
+            return await self._store.still_readable(
+                network=item.network, item_id=item.item_id, person=item.person)
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.warning("social perception: a poster's choice was not read: %s",
+                        type(exc).__name__)
+            return False
 
     def _calls_at_most(self, obj: MediaObject | None) -> int:
         """What reading one medium may cost, before it is read."""
