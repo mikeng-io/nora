@@ -8,9 +8,8 @@ import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.graph_revocation_schema import GRAPH_AGGREGATE_REVOCATION
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.schema import PRESENCE_STAYS, SOCIAL_ITEM, SOCIAL_ITEM_COUNT
+from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_ITEM_COUNT
 from nora.memory import WakeClaim, WakeClosed, WakeInput
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown
@@ -27,7 +26,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots
 from tests.infra.test_situation_staleness import intention
 from tests.infra.test_wake_claims import GROUP
-from tests.infra.test_wake_gatherings import _gathering_build, _gathering_spans
+from tests.infra.test_wake_gatherings import _taken_back_stay
 from tests.infra.test_wake_runner import WakeModel, _stored_message, observation, runner
 
 _WAKE_PASS = replace(CONTEXT, unit=UNIT, occasion="wake", writer="reflection")
@@ -379,19 +378,29 @@ async def test_of_two_stimuli_on_one_row_only_the_one_not_shown_is_given_back(sc
 async def test_a_stay_whose_input_was_taken_back_does_not_stop_the_rest(scenario):
     await pointers(scenario)
     await _stored_message(scenario, "readable", "Generated message.", at=AT)
-    build = await _gathering_build(scenario)
-    await _gathering_spans(scenario, build, "walk", (PERSON,), AT - timedelta(hours=1), AT)
-    async with scenario.engine.begin() as conn:
-        stay = (await conn.execute(sa.select(PRESENCE_STAYS).limit(1))).mappings().one()
-        await conn.execute(sa.insert(GRAPH_AGGREGATE_REVOCATION).values(
-            unit=UNIT, family="presence_stays", native_key=str(stay["id"]),
-            build_id=stay["build_id"], revoked_at=AT, restored=False,
-        ))
-    lost = replace(observation(stay["graph_id"]), kind="aggregate_crossing",
+    stay = await _taken_back_stay(scenario)
+    lost = replace(observation(stay), kind="aggregate_crossing",
                    source="presence_stays")
     wake = WakeClaim(GROUP, (lost, observation("readable")), await scenario.now(), "wake-stay")
     outcome = await runner(scenario, WakeModel([])).run(wake)
     assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+
+
+async def test_a_belief_that_cites_a_taken_back_stay_does_not_stop_a_reflection(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "readable", "Generated message.", at=AT)
+    await write_edge(scenario, "readable", "person-here", "about")
+    stay = await _taken_back_stay(scenario)
+    await scenario.claim("walk-belief", content={"text": "Generated walking habit"})
+    await write_edge(scenario, "walk-belief", "person-here", "about")
+    await write_edge(scenario, "walk-belief", stay, "cites")
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (observation("readable"),), await scenario.now(), "wake-belief")
+    assert await runner(scenario, model).run(wake) == WakeClosed()
+    prompt = model.prompt()
+    assert "Generated message." in prompt and "Generated walking habit" in prompt
+    assert 'status="partial"' in prompt and 'cause="aggregate_input_revoked"' in prompt
+    assert stay not in prompt
 
 
 async def test_an_old_row_whose_head_may_not_be_shown_is_given_back_alone(scenario):

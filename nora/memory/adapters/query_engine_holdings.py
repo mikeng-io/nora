@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Collection
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -48,6 +48,7 @@ MIN_BATCH = 251
 ROUNDS = 4
 
 Key = tuple[datetime, str]
+_T = TypeVar("_T")
 
 
 def _rooms(table: sa.Table, refs: tuple[str, ...], roomless: bool) -> list[Any]:
@@ -161,9 +162,12 @@ async def range_rows(
     next_batch: Callable[[Any, int], Any], last: Callable[[Any], Any],
 ) -> GraphReadResult[GraphRow]:
     """Admit batches of candidates in their order until `limit + 1` rows are kept, the
-    candidates run out, or the page's rounds are spent (partial)."""
+    candidates run out, or the page's rounds are spent (partial). A row it would keep but for its
+    withheld content is left out, and the answer names that cause (`rows_withheld`)."""
     batch, after = max(limit + 1, MIN_BATCH), None
     kept: list[GraphRow] = []
+    withheld: str | None = None
+    on_page: str | None = None
     for _ in range(ROUNDS):
         try:
             async with asyncio.timeout_at(session._deadline):
@@ -171,21 +175,37 @@ async def range_rows(
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         if not found:
-            return GraphReadResult("ok", tuple(kept))
+            return _but_withheld(tuple(kept), withheld)
         opened = await session.open_rows(tuple(last(key) for key in found))
-        if opened.status != "ok":
+        if opened.status != "ok" and not opened.rows_withheld:
             return GraphReadResult("unavailable", cause=opened.cause or "range_admission")
         rows = {row.graph_id: row for row in opened.values}
         for key in found:
             row = rows.get(last(key))
-            if row is not None and keep(row):
-                kept.append(row)
-                if len(kept) > limit:
-                    return GraphReadResult("ok", tuple(kept))
+            if row is None or not keep(row):
+                continue
+            if row.unavailable is not None:
+                withheld = withheld or row.unavailable
+                continue
+            kept.append(row)
+            if len(kept) == limit:
+                on_page = withheld
+            if len(kept) > limit:
+                # One left out past the page's last row is the next page's to name.
+                return _but_withheld(tuple(kept), on_page)
         if len(found) < batch:
-            return GraphReadResult("ok", tuple(kept))
+            return _but_withheld(tuple(kept), withheld)
         after = found[-1]
-    return GraphReadResult("partial", tuple(kept), GraphStop("range", "candidates"))
+    return _but_withheld(tuple(kept), withheld, GraphStop("range", "candidates"))
+
+
+def _but_withheld(
+    values: tuple[_T, ...], cause: str | None, stop: GraphStop | None = None,
+) -> GraphReadResult[_T]:
+    """What a read answers beside the rows it left out for `cause`, if any."""
+    if cause is not None:
+        return GraphReadResult("unavailable", values, cause=cause)
+    return GraphReadResult("partial" if stop else "ok", values, stop)
 
 
 async def window_rows(
@@ -229,6 +249,7 @@ async def holding_lines(
     kept: dict[str, list[GraphEdge]] = {source: [] for source in sources}
     examined, after = dict.fromkeys(sources, 0), dict.fromkeys(sources, "")
     walking, stop, cut, shown = list(sources), None, len(sources), 0
+    withheld: str | None = None
     try:
         async with asyncio.timeout_at(session._deadline):
             while walking and shown <= LINES_PER_PAGE:
@@ -243,7 +264,8 @@ async def holding_lines(
                     # At most a page's lines and a row's edges: one statement takes them.
                     piece = _piece(queue, by_source, LINES_PER_PAGE + 1 - shown)
                     ids = tuple(key for source in piece for key in by_source.get(source, ()))
-                    admitted = await _admitted_lines(session, ids)
+                    admitted, cause = await _admitted_lines(session, ids)
+                    withheld = withheld or cause
                     for source in piece:
                         keys = by_source.get(source, [])
                         examined[source] += len(keys)
@@ -270,11 +292,8 @@ async def holding_lines(
     lines = [edge for source in sources for edge in sorted(
         kept[source][:LINES_PER_ROW], key=lambda edge: (edge.type, edge.target))]
     if len(lines) > LINES_PER_PAGE:
-        return GraphReadResult("partial", tuple(lines[:LINES_PER_PAGE]),
-                               GraphStop("edges", "edges"))
-    if stop is not None:
-        return GraphReadResult("partial", tuple(lines), stop)
-    return GraphReadResult("ok", tuple(lines))
+        stop = GraphStop("edges", "edges")
+    return _but_withheld(tuple(lines[:LINES_PER_PAGE]), withheld, stop)
 
 
 def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list[str]:
@@ -287,14 +306,18 @@ def _piece(queue: list[str], by_source: dict[str, list[str]], need: int) -> list
     return piece
 
 
-async def _admitted_lines(session: _MemberSession, ids: tuple[str, ...]) -> dict[str, GraphEdge]:
-    """Each edge of `ids` the member may see with both its ends."""
+async def _admitted_lines(
+    session: _MemberSession, ids: tuple[str, ...],
+) -> tuple[dict[str, GraphEdge], str | None]:
+    """Each edge of `ids` the member may see with both ends, and why one to a sent row is not."""
     if not ids:
-        return {}
+        return {}, None
     admitted, ends = await session._admit_with_endpoints(ids)
     # A deleted source's tombstone says no more where it was said, and an end the read could
     # never send would say it exists: no line is drawn to either.
-    shown = {key for key, row in session._structural_rows(ends).items()
+    shown = {key: row.unavailable for key, row in session._structural_rows(ends).items()
              if not row.deleted_source and sent_as(row) is not None}
-    return {key: row.edge for key, row in session._structural_rows(admitted).items()
-            if row.edge is not None and row.state == "live" and row.edge.target in shown}
+    lines = {key: row.edge for key, row in session._structural_rows(admitted).items()
+             if row.edge is not None and row.state == "live" and row.edge.target in shown}
+    kept = {key: edge for key, edge in lines.items() if shown[edge.target] is None}
+    return kept, next((cause for edge in lines.values() if (cause := shown[edge.target])), None)

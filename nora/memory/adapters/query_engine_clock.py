@@ -49,6 +49,13 @@ def at_clock(
     return image
 
 
+def withheld_content(image: Mapping[str, Any]) -> str | None:
+    """Which of `ROW_UNAVAILABLE` withholds the content of an admitted row, or None."""
+    if not image.get("aggregate_unavailable"):
+        return None
+    return "aggregate_after_clock" if image.get("open_at_clock") else "aggregate_input_revoked"
+
+
 def shown_assertion(asserted: datetime | None, ceiling: datetime | None) -> datetime | None:
     """A row's assertion time as a read at `ceiling` may show it: never one after the clock
     (a fold that wrote an episode when it closed, later)."""
