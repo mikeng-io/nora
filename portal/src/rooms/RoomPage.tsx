@@ -16,7 +16,7 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
-import { NotThere, Waiting } from "../shell/states";
+import { first, NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
@@ -25,9 +25,6 @@ import { clock } from "../time";
 const FEW = 5;
 
 /** A room as Nora works in it: what is going on, what is planned, what she wrote, what was sent there as a file, and who is where. */
-/** Read for the first time. One that failed and is asked again is not: what stands on the page stays where it is. */
-const first = (read: { isLoading: boolean; isFetched: boolean }) => read.isLoading && !read.isFetched;
-
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
   const people = useQuery(q.roomPeople(id));

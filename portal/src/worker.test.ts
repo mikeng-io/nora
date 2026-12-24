@@ -45,15 +45,21 @@ test("what the API gives to be opened is never answered with the app", async () 
 
 /** The worker on a device: what it shows, which pages are open, and what it sends to Nora. */
 function device({ words = null as object | null, open = [] as { url: string; postMessage: () => void; focus: () => void }[], devices = [] as object[] } = {}) {
-  const heard: Record<string, (e: object) => void> = {}, shown: unknown[][] = [], sent: unknown[] = [];
-  const caches = { match: async (of: string, { cacheName }: { cacheName: string }) => (words && of === "/notice" && cacheName === "notice" ? new Response(JSON.stringify(words)) : undefined), open: async () => ({}), keys: async () => [] };
-  const clients = { matchAll: async () => open, openWindow: vi.fn() };
+  const heard: Record<string, (e: object) => void> = {}, shown: unknown[][] = [], sent: unknown[] = [], gone: string[] = [];
+  const caches = { match: async (of: string, { cacheName }: { cacheName: string }) => (words && of === "/notice" && cacheName === "notice" ? new Response(JSON.stringify(words)) : undefined), open: async () => ({}), keys: async () => ["notice", "app-0", "app-1"], delete: async (name: string) => void gone.push(name) };
+  const clients = { matchAll: async () => open, openWindow: vi.fn(), claim: vi.fn() };
   const registration = { showNotification: async (...all: unknown[]) => void shown.push(all), pushManager: { subscribe: async () => ({ endpoint: "https://push.example/new" }) } };
   const nora = async (to: string, init?: { body: string }) => { if (init) sent.push([to, JSON.parse(init.body)]); return new Response(JSON.stringify({ payload: { items: devices } })); };
   new Function("APP", "addEventListener", "caches", "fetch", "location", "clients", "registration", code)({ version: "1", files: [] }, (on: string, l: (e: object) => void) => { heard[on] = l; }, caches, nora, { origin: "https://nora.example" }, clients, registration);
   const tell = async (on: string, e: object = {}) => { let done: Promise<unknown> | undefined; heard[on]!({ ...e, waitUntil: (p: Promise<unknown>) => { done = p; } }); await done; };
-  return { tell, shown, sent, clients };
+  return { tell, shown, sent, gone, clients };
 }
+
+test("a version whose turn it is throws the older ones away, and has the page that brought it here in its care, so that the next one waits for it", async () => {
+  const { tell, gone, clients } = device();
+  await tell("activate");
+  expect([gone, clients.claim.mock.calls.length]).toEqual([["app-0"], 1]);
+});
 
 test("a notice says the same fixed words whatever came with it, in the language the page left them in", async () => {
   const data = { text: () => "Theo: the boiler is broken", json: () => ({ title: "Theo" }) };
