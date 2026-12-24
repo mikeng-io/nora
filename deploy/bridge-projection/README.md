@@ -100,7 +100,7 @@ tick, and the rooms still from the files ([Ory](../../docs/operations/ory.md#the
 | Route | Meaning |
 |---|---|
 | `GET /live` | Process liveness — always 200 while the process is up. |
-| `GET /ready` | 503 until config, policy and identity have loaded, and while managed grants cannot be read. Docker's healthcheck uses this, so a release that cannot read them is refused; an unreachable bridge does not turn it. |
+| `GET /ready` | 503 until config, policy and identity have loaded and, with managed identity, until the grants have answered; again while they cannot be read. Docker's healthcheck uses this, so a release that cannot read them is refused; an unreachable bridge does not turn it. |
 | `GET /health` | Authorization truth. Fleet mode: `{"ok": bool, "platforms": {p: status}}`, **200 only when every running publisher is fresh**. Single mode: that platform's status, 503 while stale. |
 | `GET /metrics` | Shared Prometheus registry. Each platform's failures degrade only its own projection. |
 

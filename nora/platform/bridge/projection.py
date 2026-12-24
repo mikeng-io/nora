@@ -21,11 +21,12 @@ from typing import Any, Literal
 
 import aiohttp
 
-from nora.config_reload import POLL_SECONDS, ReloadFiles
-from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders, SendersUnreadableError
+from nora.config_reload import ReloadFiles
+from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
+from nora.platform.bridge.grants import ManagedGrants, ReadSenders
 
 __all__ = [
     "DEFAULT_PROJECTION_DIR",
@@ -63,11 +64,6 @@ _DIRECTORY_TTL_SECONDS = 30.0
 #: load: time for a person to repair them, and an end to grants that nobody can check.
 KEEP_LAST_GOOD_SECONDS = 24 * 3600.0
 _CONFIRM_SECONDS = 60.0
-#: Past this the managed grants count as unreadable, so a hanging store leaves no old list standing.
-_GRANTS_SECONDS = 5.0
-
-#: Reads the managed grants for one platform: the loaded config, the live policy, the platform.
-ReadSenders = Callable[[Any, Any, str], Awaitable[AdmittedSenders]]
 
 ENV_PLATFORM = "NORA_BRIDGE_PLATFORM"
 ENV_ACCOUNT_KEY = "NORA_BRIDGE_ACCOUNT_KEY"
@@ -400,8 +396,7 @@ class ProjectionPublisher:
         self.metrics = metrics if metrics is not None else Metrics()
         self.self_url = self_url
         self._reads_url = reads_url
-        self._read_senders = read_senders
-        self._grants_unreadable = False
+        self._grants = ManagedGrants(platform, read_senders)
         self._self_token = self_token
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
@@ -425,9 +420,10 @@ class ProjectionPublisher:
 
     @property
     def ready(self) -> bool:
-        """Its settings are loaded and the managed grants readable. An unreachable bridge makes it
-        stale, never unready."""
-        return self._reloads is not None and not self._grants_unreadable
+        """Its settings are loaded and the managed grants have answered. An unreachable bridge makes
+        it stale, never unready."""
+        asks_nobody = not self._managed or self._disabled or self._key_mismatch
+        return self._reloads is not None and (asks_nobody or self._grants.answered)
 
     # ---- sources -----------------------------------------------------------
 
@@ -470,19 +466,7 @@ class ProjectionPublisher:
             return _file_senders(policy, self._reloads.persons, self.platform)
         if self._disabled:
             return AdmittedSenders(rooms={}, direct=())  # it grants nothing, so nothing is asked
-        try:
-            if self._read_senders is None:
-                raise SendersUnreadableError("no-reader")
-            async with asyncio.timeout(_GRANTS_SECONDS):
-                senders = await self._read_senders(self._cfg, policy, self.platform)
-        except Exception as exc:  # noqa: BLE001 — whatever it is, nobody may be admitted by it
-            if not self._grants_unreadable:
-                log.error("%s: the managed grants cannot be read (%s); nobody is admitted",
-                          self.platform, type(exc).__name__)
-            self._grants_unreadable = True
-            return None
-        self._grants_unreadable = False
-        return senders
+        return await self._grants.senders(self._cfg, policy)
 
     async def _refresh_self(self) -> None:
         """Clear fetched aliases on lookup failure because retained self IDs may have rotated."""
@@ -591,7 +575,8 @@ class ProjectionPublisher:
     def _confirm(self, revision: int) -> None:
         if self._managed:
             self._last_good.forget()
-        elif not any(f["stale"] for f in self._reloads.status().values()):
+        elif not (self._directory.stale
+                  or any(f["stale"] for f in self._reloads.status().values())):
             self._last_good.confirm(revision)
 
     async def _admitted(self) -> dict[str, Any]:
@@ -649,12 +634,12 @@ class ProjectionPublisher:
         dir_stale = self._directory.stale and not self._disabled
         any_stale = (
             file_stale or self._reloads is None or self._self_stale
-            or self._write_stale or self._key_mismatch or dir_stale or self._grants_unreadable
+            or self._write_stale or self._key_mismatch or dir_stale or self._grants.failing
         )
         return {
             "ok": not any_stale and self.last_write_ms is not None,
             "loaded": self._reloads is not None,
-            "grants_unreadable": self._grants_unreadable,
+            "grants_unreadable": self._grants.failing,
             "settings": self._settings,
             "stale": any_stale,
             "files": files,
@@ -688,7 +673,7 @@ class ProjectionPublisher:
                     raise
                 except Exception:
                     log.exception("projection tick failed")
-                await asyncio.sleep(POLL_SECONDS)
+                await asyncio.sleep(self._grants.pause())
         finally:
             if health is not None:
                 health.cancel()

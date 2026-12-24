@@ -93,7 +93,8 @@ authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
 [Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
 in private `secret.toml` as shown in the example. Before selecting `managed`, add
 `NORA_ACCESS_READER_DB_PASSWORD`: without it the bridges'
-[access list](ory.md#the-bridges-access-list) admits nobody and the deployment is refused.
+[access list](ory.md#the-bridges-access-list) could admit nobody, so the wrapper refuses to start
+the deployment.
 
 `[identity.managed] fresh_proof_seconds` (default 300, from 30 to 900) is how
 recent a person's [fresh proof](../design/web/sign-in.md#fresh-proof) must be before

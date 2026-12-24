@@ -607,8 +607,8 @@ build version and provenance.
 
 **Three health surfaces, deliberately split.** `/live` only says the process is
 up. `/ready`, which the Compose healthcheck polls, is 503 until config, policy and
-identity have loaded, and while managed grants cannot be read, so a deployment that
-breaks them is refused. `/health` says
+identity have loaded and managed grants have answered, and again while those cannot
+be read, so a deployment that breaks them is refused. `/health` says
 the published files reflect current authorization truth — it reports 503 while
 any platform is stale (unloaded config/policy, refused reload, unreachable
 `/v1/self`, unavailable guild directory, failed write, env/config leg
@@ -634,7 +634,7 @@ publisher died — `generated_ms` is the write-time check.
 | Leg mismatch | `key_mismatch` + `enabled:false` for one platform | align `<PLATFORM>_BRIDGE_ACCOUNT_KEY` with `platforms.<p>.account_key` |
 | Redis ACL refusal | bridge or app `NOPERM` on `nq:*` | the role passwords in `.env`/`secret.toml` must match the redis container's generated ACL — rotate together |
 | Settings do not load | the container is unhealthy; `/health` says `settings: kept` or `withheld` | read `config load refused` or `policy/identity load refused` in its log and repair the file; the next tick republishes. `kept` ends a day after the last confirmation; from then on, and at once when `withheld`, messages are dropped and counted in `nora_bridge_access_unknown_drops_total` |
-| Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); the next tick republishes |
+| Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); it asks again by itself and republishes |
 
 ## 5. "Which doctrine produced this reply?"
 

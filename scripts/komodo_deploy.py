@@ -180,6 +180,15 @@ def validate_ory_secrets(values: dict[str, str]) -> None:
             validate_ory_dsn(dsn, role)
 
 
+def validate_access_reader(values: dict[str, str], config: dict) -> None:
+    """The bridges' access list reads the account bindings with it, under managed identity only.
+    Its address is built from it in file mode too, so a malformed one is always refused."""
+    password = values.get('NORA_ACCESS_READER_DB_PASSWORD', '')
+    managed = config.get('identity', {}).get('backend') == 'managed'
+    if (password or managed) and not re.fullmatch(r'[A-Za-z0-9_-]+', password):
+        raise ValueError('missing or malformed NORA_ACCESS_READER_DB_PASSWORD')
+
+
 def validate_ory_dsn(dsn: str, role: str) -> None:
     try:
         parsed = urlsplit(dsn)
@@ -391,6 +400,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     ory, door = deploy_ory_enabled(settings), portal_settings(settings)
     if ory:
         validate_ory_secrets(source(runtime))
+        validate_access_reader(source(runtime), settings)
     prefix = [*prefix, *prepare(
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
     if ory:

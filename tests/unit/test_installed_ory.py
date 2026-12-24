@@ -374,6 +374,33 @@ def test_key_on_refuses_missing_or_malformed_credentials_before_pull(
     assert bad is None or bad not in str(error.value)
 
 
+@pytest.mark.parametrize("backend,deploy,password,refused", [
+    ("managed", "true", None, True),
+    ("managed", "true", "generated@unsafe", True),
+    ("file", "true", "generated@unsafe", True),  # its address would stop the publisher
+    ("managed", "true", "generated-safe", False),
+    ("file", "true", None, False),
+    ("file", "false", None, False),
+])
+def test_the_bridges_reader_password_is_judged_before_anything_is_touched(
+        transaction, tmp_path, monkeypatch, backend, deploy, password, refused):
+    prefix, manifest, runtime, calls, _ = transaction
+    monkeypatch.delenv("NORA_ACCESS_READER_DB_PASSWORD", raising=False)
+    (runtime / "config.toml").write_text(
+        f'[identity]\nbackend = "{backend}"\n[identity.managed]\ndeploy_ory = {deploy}\n')
+    if password is not None:
+        with (runtime / ".env").open("a") as env:
+            env.write(f"\nNORA_ACCESS_READER_DB_PASSWORD={password}\n")
+    if not refused:
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+        assert "recreate" in [stage for stage, _ in calls]
+        return
+    with pytest.raises(ValueError, match="NORA_ACCESS_READER_DB_PASSWORD") as error:
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert not calls and not (tmp_path / "release-attempt.json").exists()
+    assert password is None or password not in str(error.value)
+
+
 def test_key_off_removes_labelled_containers_detaches_db_and_reconciles(transaction):
     prefix, manifest, runtime, calls, state = transaction
     state.update(network="ory-transaction_ory", containers=["generated-kratos"], attached=True)

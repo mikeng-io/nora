@@ -45,6 +45,7 @@ from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.people import ManagedSenders, ory_session
+from nora.platform.bridge.grants import ReadSenders
 from nora.platform.bridge.projection import (
     DEFAULT_PROJECTION_DIR,
     ENV_ACCOUNT_KEY,
@@ -59,7 +60,6 @@ from nora.platform.bridge.projection import (
     ENV_TOKEN_FALLBACK,
     PLATFORMS,
     ProjectionPublisher,
-    ReadSenders,
     run_fleet,
 )
 
