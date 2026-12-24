@@ -15,7 +15,7 @@ const people = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
 const start = atTime(-1, 600), iso = (ms: number) => new Date(ms).toISOString();
 /** Everybody's trip on the same morning: four positions a minute apart, and after a long silence two more. */
 const trips = people.map((person, i): Schemas["Trip"] => ({
-  id: person.id, person, from_place: null, to_place: null, since: iso(start), until: iso(start + 5 * MINUTE + 2 * SILENCE), kind: "unknown",
+  id: person.id, person, from_place: null, to_place: null, since: iso(start), until: iso(start + 5 * MINUTE + 2 * SILENCE), quiet_since: null, kind: "unknown",
   line: [0, 1, 2, 3, 4 + (2 * SILENCE) / MINUTE, 5 + (2 * SILENCE) / MINUTE].map((min) => ({ latitude: 22.2 + i / 10, longitude: 114 + min / 1000, accuracy_m: null, taken_at: iso(start + min * MINUTE) })),
 }));
 const week = weekOf({ places: [], events: [], days: [{ date: dateOf(-1), part: "whole", stays: [], trips, together: [] }] }, null);
