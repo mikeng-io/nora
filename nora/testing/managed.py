@@ -132,11 +132,11 @@ class FakeBindingStore(BindingStore):
             if a.person_id == pid and a.state is AccountState.BOUND
         )
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
         self._up()
         return tuple(
             a.bound_account() for a in self.accounts.values()
-            if a.platform == platform and a.state is AccountState.BOUND
+            if a.platform in platforms and a.state is AccountState.BOUND
             and self.people[a.person_id].lifecycle is PersonLifecycle.ACTIVE
         )
 

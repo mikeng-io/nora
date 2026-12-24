@@ -81,14 +81,16 @@ async def stored_standings(
                 for row in rows}
 
 
-async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundAccount, ...]:
-    """Every bound account on one platform whose person is active, in one statement."""
+async def stored_accounts_on(
+    engine: AsyncEngine, platforms: Collection[str],
+) -> tuple[BoundAccount, ...]:
+    """Every bound account on these platforms whose person is active, in one statement."""
     a, i, p = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c, MANAGED_PERSON.c
     stmt = (
-        sa.select(a.account_id, a.person_id, a.label, i.kind, i.value)
+        sa.select(a.account_id, a.person_id, a.platform, a.label, i.kind, i.value)
         .join(MANAGED_IDENTIFIER, i.account_id == a.account_id)
         .join(MANAGED_PERSON, p.person_id == a.person_id)
-        .where(a.platform == platform, a.state == AccountState.BOUND.value,
+        .where(a.platform.in_(sorted(platforms)), a.state == AccountState.BOUND.value,
                p.lifecycle == PersonLifecycle.ACTIVE.value)
         .order_by(a.account_id)
     )
@@ -96,11 +98,12 @@ async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundA
         rows = (await conn.execute(stmt)).all()
     named: dict[str, set[Identifier]] = {}
     for row in rows:
-        named.setdefault(row.account_id, set()).add(Identifier(platform, row.kind, row.value))
+        named.setdefault(row.account_id, set()).add(
+            Identifier(row.platform, row.kind, row.value))
     owners = {row.account_id: row for row in rows}
     return tuple(
-        BoundAccount(owners[account_id].person_id, platform, frozenset(identifiers),
-                     label=owners[account_id].label)
+        BoundAccount(owners[account_id].person_id, owners[account_id].platform,
+                     frozenset(identifiers), label=owners[account_id].label)
         for account_id, identifiers in named.items())
 
 

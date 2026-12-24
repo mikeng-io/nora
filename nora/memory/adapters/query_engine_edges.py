@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
@@ -75,10 +75,13 @@ async def adjacent_structure(
         sa.select(endpoints.c.src_id, sa.false()),
         sa.select(endpoints.c.dst_id, sa.false()),
     ).subquery()
-    records = (await conn.execute(sa.select(wanted.c.key, wanted.c.edge_candidate))).all()
-    edges = {row.key: "edge" for row in records if row.edge_candidate}
+    r = REGISTRY.c
+    records = (await conn.execute(sa.select(
+        wanted.c.key, wanted.c.edge_candidate, r.table_name,
+    ).join(REGISTRY, (r.unit == unit) & (r.id == wanted.c.key)))).all()
     routes, versions = await read_live_structure(
-        conn, unit, tuple(row.key for row in records), time, sources=edges)
+        conn, unit, (), time, sources={row.key: row.table_name for row in records})
+    edges = {row.key for row in records if row.edge_candidate}
     return tuple(sorted(key for key in edges if key in routes)), routes, versions
 
 

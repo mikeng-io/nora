@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from itertools import islice
 from time import monotonic
 from typing import Any, cast
@@ -574,7 +575,10 @@ class SqlGraphRead:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
             unread = tuple(key for key in ids if key not in known)
-            routes, versions = await read_live_structure(self._conn, self._unit, unread, self._time)
+            tables = {} if reuse is None else reuse.tables
+            routes, versions = await read_live_structure(
+                self._conn, self._unit, unread, self._time,
+                sources={key: tables[key] for key in unread if key in tables})
             admitted = await self._admit(routes, versions)
             if reuse is not None:
                 reuse.remember_structure(admitted)
@@ -657,18 +661,13 @@ class SqlGraphRead:
         projection: ReadProjection,
     ) -> list[tuple[GraphRow, str | None]]:
         content_ids = chosen[: self._budget.rows] if projection == "content" else ()
-        payloads = await read_versions(
-            self._conn,
-            self._unit,
-            (
-                admitted[key][0]
-                for key in content_ids
-                if not admitted[key][0].tombstoned and not admitted[key][2]
-                and not admitted[key][1].get("aggregate_unavailable")
-            ),
-            self._time,
-            content=True,
-        )
+        wanted = [
+            admitted[key][0] for key in content_ids
+            if not admitted[key][0].tombstoned and not admitted[key][2]
+            and not admitted[key][1].get("aggregate_unavailable")]
+        load = partial(read_versions, self._conn, self._unit, time=self._time, content=True)
+        payloads = await (load(wanted) if self._reuse is None
+                          else self._reuse.contents(wanted, load))
         rows: list[tuple[GraphRow, str | None]] = []
         for key in chosen:
             route, image, removed = admitted[key]

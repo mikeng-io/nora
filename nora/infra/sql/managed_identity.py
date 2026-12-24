@@ -280,8 +280,8 @@ class SqlBindingStore(SqlClientSignIns):
         return tuple(account.bound_account()
                      for account in await self.bound_accounts((canonical,)))
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
-        return await stored_accounts_on(self._reads, platform)
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
+        return await stored_accounts_on(self._reads, platforms)
 
     async def identifiers_of(
         self, person_ids: Sequence[str],

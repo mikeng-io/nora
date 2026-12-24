@@ -9,10 +9,11 @@ returns them; masking coordinates and screening text is the consumer's job.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from types import MappingProxyType
-from typing import Any, Protocol, TypeVar
+from typing import Any, Literal, Protocol, TypeVar
 
 import sqlalchemy as sa
 
@@ -120,15 +121,11 @@ async def member_scope(
         raise RetrievalUnavailableError("member_access_unavailable")
     try:
         snapshot = await viewer_access(viewer)
-        family = await access.identity_ids(viewer)
-        if isinstance(snapshot, CheckResult) or family is None:
+        presented = await access.presented_by(viewer)
+        if isinstance(snapshot, CheckResult) or presented is None:
             raise RetrievalUnavailableError("member_access_unavailable")
+        family, mine = presented
         rooms, refs, direct_refs = await index.unit_room_index(unit)
-        mine: set[tuple[str, str]] = set()
-        for platform in sorted({room.platform for room in rooms}):
-            for person in dict.fromkeys((viewer, *family)):
-                values = await access.platform_ids(platform, person)
-                mine.update((platform, value) for value in values)
     except RetrievalUnavailableError:
         raise
     except Exception as exc:
@@ -182,6 +179,18 @@ class _MemberSession(SqlGraphRead):
         self._accounts = False
         self._sightings = False
         self.room_sightings = RoomSightings(conn, scope.unit, access)
+        self.reuse_retrieval_work()
+
+    @contextmanager
+    def _telling(self, what: Literal["_accounts", "_sightings"]) -> Iterator[None]:
+        """Rows admitted for what is told of them alone are never taken for rows to be shown."""
+        held, self._reuse = self._reuse, None
+        setattr(self, what, True)
+        try:
+            yield
+        finally:
+            setattr(self, what, False)
+            self._reuse = held
 
     def from_direct_room(self, row: GraphRow) -> bool:
         """Whether an admitted row was said in a direct room (its holder's own)."""
@@ -254,6 +263,10 @@ class _MemberSession(SqlGraphRead):
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
+        if self._reuse is not None:
+            self._reuse.tables.update(
+                (key, table) for table, ids in zip(("intention", "claim"), kinds, strict=True)
+                for key in ids)
         rows: list[GraphRow] = []
         partial = False
         for ids in kinds:
@@ -294,11 +307,8 @@ class _MemberSession(SqlGraphRead):
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         ids = tuple(served)
-        self._accounts = True
-        try:
+        with self._telling("_accounts"):
             opened = await self.open_rows(ids[:cap], projection=projection)
-        finally:
-            self._accounts = False
         accounts = tuple(
             _account(row, served[row.graph_id]) for row in opened.values
             if row.source == "graph_deed" and not row.deleted_source
@@ -317,16 +327,15 @@ class _MemberSession(SqlGraphRead):
         opened = await self.open_rows(posts, projection="structure")
         if opened.status != "ok":
             return GraphReadResult("unavailable", cause=opened.cause or "posts_unread")
-        self._sightings = True
         try:
-            async with asyncio.timeout_at(self._deadline):
-                people = await sighted_people(self, {row.graph_id: row for row in opened.values})
+            with self._telling("_sightings"):
+                async with asyncio.timeout_at(self._deadline):
+                    people = await sighted_people(
+                        self, {row.graph_id: row for row in opened.values})
         except RetrievalUnavailableError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        finally:
-            self._sightings = False
         return GraphReadResult("ok", tuple(
             (post, found["sighted"]) for post, found in people.items()))
 
@@ -351,8 +360,11 @@ class _MemberSession(SqlGraphRead):
         be told the skill, every row it was learned from, and what counts for or against it."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
+        with self._telling("_accounts"):
+            return await self._learned_skills()
+
+    async def _learned_skills(self) -> GraphReadResult[SkillAccount]:
         cap, now = min(self._budget.candidates, self._budget.rows), self._time.clock
-        self._accounts = True
         try:
             async with asyncio.timeout_at(self._deadline):
                 if not await any_live_skill(self._conn, self._unit):
@@ -378,8 +390,6 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        finally:
-            self._accounts = False
         return _capped(GraphReadResult("ok", tuple(accounts)), len(heads) > cap, "range")
 
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
@@ -494,13 +504,15 @@ class _MemberSession(SqlGraphRead):
                 items = await newest_room_items(
                     self._conn, self._unit, room, min(since), self._time.clock, cap + 1,
                 )
-                admitted = await self._open(tuple(key for key, _ in items[:cap]), "structure")
+                if self._reuse is not None:
+                    self._reuse.tables.update((key, table) for key, _, table in items[:cap])
+                admitted = await self._open(tuple(key for key, *_ in items[:cap]), "structure")
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         shown = {row.graph_id for row, _ in admitted if not row.deleted_source}
-        times = [at for key, at in items[:cap] if key in shown]
+        times = [at for key, at, _ in items[:cap] if key in shown]
         # Past the cap only what arrived after the oldest item read is counted whole.
         floor = items[cap - 1][1] if len(items) > cap else None
         totals = tuple(

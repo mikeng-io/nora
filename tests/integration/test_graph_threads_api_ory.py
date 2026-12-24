@@ -128,10 +128,10 @@ class _FailingDirectRooms(IdentityAccess):
         super().__init__(**kwargs)
         self.fail = False
 
-    async def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
+    async def presented_by(self, person_id: str) -> Any:
         if self.fail:
             raise TimeoutError("direct room lookup timed out")
-        return await super().platform_ids(platform, person_id)
+        return await super().presented_by(person_id)
 
 
 async def _change(statements: SqlStatementRecord, authority: AuthorityService, **change: Any):

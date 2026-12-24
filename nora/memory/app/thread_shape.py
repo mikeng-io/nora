@@ -55,12 +55,21 @@ async def linked(
     read: MemberRead, walk: Walk, ids: Collection[str], types: tuple[EdgeType, ...],
 ) -> tuple[list[GraphEdge], dict[str, GraphRow]]:
     """The links of these types that touch any of `ids`, and the rows at their ends."""
-    keys, links, ends = tuple(dict.fromkeys(ids)), [], {}
-    for at in range(0, len(keys), _LINKED):
-        rows, found = await read.edge_batch(keys[at:at + _LINKED], types)
-        links += [row.edge for row in walk.take(rows) if row.edge is not None]
-        ends |= found
-    return list(dict.fromkeys(links)), ends
+    keys, wanted = frozenset(ids), frozenset(types)
+    unread = tuple(key for key in dict.fromkeys(ids)
+                   if not wanted <= walk.linked.get(key, frozenset()))
+    for at in range(0, len(unread), _LINKED):
+        batch = unread[at:at + _LINKED]
+        rows, found = await read.edge_batch(batch, types)
+        walk.links |= {row.graph_id: row.edge for row in walk.take(rows) if row.edge is not None}
+        walk.ends |= found
+        if rows.status == "ok":
+            walk.linked |= {key: walk.linked.get(key, frozenset()) | wanted for key in batch}
+    links = [link for _, link in sorted(walk.links.items()) if link.type in wanted
+             and (link.source in keys or link.target in keys)]
+    return list(dict.fromkeys(links)), {
+        key: walk.ends[key] for link in links for key in (link.source, link.target)
+        if key in walk.ends}
 
 
 async def shape_of(

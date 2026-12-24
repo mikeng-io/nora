@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from nora.domain.managed import CheckResult
 from nora.memory.app.api_reads import ActivePerson, NotVisible, ReleaseGuard, Unsettled
+from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import (
+    GraphEdge,
     GraphReadBudget,
     GraphReadResult,
     GraphReadTime,
@@ -43,6 +45,11 @@ class Walk:
     """What one read reached, and whether any bound stopped it."""
 
     complete: bool = True
+    #: The links read so far by id, the rows at their ends, and for which rows all links of a type
+    #: were read, so that no step of one read asks for them again.
+    links: dict[str, GraphEdge] = field(default_factory=dict)
+    ends: dict[str, GraphRow] = field(default_factory=dict)
+    linked: dict[str, frozenset[EdgeType]] = field(default_factory=dict)
 
     def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
         if result.status == "unavailable" and not result.rows_withheld:

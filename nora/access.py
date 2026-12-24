@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from nora._empty_persons import EmptyPersons, SocialPreferenceUnavailableError
 from nora._file_access import check_file_scope
+from nora._managed_addresses import Presented, direct_on, presented_by
 from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
@@ -46,7 +47,6 @@ from nora.persons import (
     Life360Membership,
     Persons,
     _target_from_ids,
-    direct_account_target,
     sanitize_unmapped,
 )
 from nora.policy import Policy
@@ -214,14 +214,20 @@ class IdentityAccess:
     async def direct_addresses(self, platform: str) -> frozenset[str]:
         """Every direct-message address on `platform` belonging to a known
         ACTIVE person — the outbound DM allowlist."""
-        if platform == PORTAL:
-            return frozenset(ref.person_id for ref in await self.person_refs())
+        return (await self.direct_addresses_on({platform}))[platform]
+
+    async def direct_addresses_on(self, platforms: set[str]) -> dict[str, frozenset[str]]:
+        """`direct_addresses` of each of `platforms`, managed ones from one read."""
+        portal = {PORTAL: frozenset(ref.person_id for ref in await self.person_refs())
+                  } if PORTAL in platforms else {}
+        others = platforms - {PORTAL}
         if self._persons is not None:
-            return self._persons.direct_addresses(platform)
-        # Only active people's accounts: a suspended person's address is no sendable target.
-        return frozenset(target.conversation_id
-                         for account in await self._bindings.accounts_on(platform)
-                         if (target := direct_account_target(account)) is not None)
+            return portal | {p: self._persons.direct_addresses(p) for p in others}
+        return portal | (await direct_on(self._bindings, others) if others else {})
+
+    async def presented_by(self, person_id: str) -> Presented | None:
+        """A managed person's `identity_ids`, and every `(platform, value)` they present."""
+        return await presented_by(self._bindings, person_id)
 
     async def dm_address_allowed(self, platform: str, address: str) -> bool:
         """Whether a 1:1 to `address` may leave — the per-call read the
