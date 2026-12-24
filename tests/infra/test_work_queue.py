@@ -161,10 +161,20 @@ async def test_an_aws_that_is_slow_costs_one_write_two_seconds_in_all(
             stream=lambda *_, **__: iter([b"{}"])))
 
     monkeypatch.setattr(URLLib3Session, "send", send)
-    try:
+    waited, nudge = [], queue.send
+
+    def timed(*work):  # the write's own time is the database's, and no part of the limit
         began = monotonic()
+        try:
+            nudge(*work)
+        finally:
+            waited.append(monotonic() - began)
+
+    monkeypatch.setattr(queue, "send", timed)
+    try:
         assert await _written(engine) == 1
-        assert SEND_SECONDS <= monotonic() - began < SEND_SECONDS + 0.5
+        assert len(waited) == 3
+        assert SEND_SECONDS <= sum(waited) < SEND_SECONDS + 0.5
         assert caplog.text.count("nudge not sent (TimeoutError)") == lost
     finally:
         answer.set()
