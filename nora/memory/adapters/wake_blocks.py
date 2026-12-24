@@ -49,7 +49,7 @@ def wake_blocks(
     data: WakeInput, result: RetrievalResult, builder: GraphPresentationBlocks,
     anchors: tuple[str, ...],
     stimulus_heads: Mapping[str, str] = MappingProxyType({}),
-) -> tuple[tuple[ContextBlock, ...], frozenset[str], tuple[str, ...]]:
+) -> tuple[tuple[ContextBlock, ...], frozenset[str], tuple[GraphStimulus, ...]]:
     if result.status == "unavailable":
         return (), frozenset(), ()
     rows = {row.graph_id: row for row in result.rows if row.unavailable is None}
@@ -149,4 +149,4 @@ def wake_blocks(
     shown.update(key for s in stimuli for ref in (head_id(s), *s.item_refs)
                  for key in rows[ref].shown_ids())
     shown.update(key for row in previous for key in row.shown_ids())
-    return blocks, frozenset(shown), tuple(s.graph_id for s in stimuli)
+    return blocks, frozenset(shown), stimuli

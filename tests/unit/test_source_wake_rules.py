@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
+from nora.memory.adapters.retrieval_load import _ROLE
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.wake import (
     RuleTriggers,
@@ -269,3 +270,11 @@ def test_a_stimulus_that_names_no_event_kind_is_never_withheld():
         stimulus = arrival(source, 5000, kind=kind)
         assert decide((stimulus,), policy).reason is not None
         assert claim_batch((stimulus,), policy, "default") == (stimulus,)
+
+
+def test_every_item_source_names_the_role_of_the_people_it_is_about():
+    """A row whose people have no role cannot be shown, and stops the read it is part of."""
+    assert {
+        (source, column) for source, spec in ITEM_SOURCES.items()
+        for column in spec.identity_columns if column not in _ROLE
+    } == set()

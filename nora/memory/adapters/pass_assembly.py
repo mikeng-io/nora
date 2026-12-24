@@ -8,6 +8,7 @@ from time import monotonic
 
 from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.graph_registration import may_disclose
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.pass_anchors import AnchorRead, SqlPassAnchors
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
@@ -150,7 +151,7 @@ class PassAssembler:
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
         builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
-        agenda_stimuli: tuple[str, ...] = ()
+        agenda_stimuli: tuple[GraphStimulus, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
         if isinstance(data, ProactiveInput) and data.intention is not None:
             due, due_ids = builder.due_intention(
@@ -177,7 +178,7 @@ class PassAssembler:
         if clock is not None and isinstance(data, WakeInput):
             digests = {row.graph_id: row.input_digest for row in result.rows}
             observed = tuple(
-                (id_, digest) for id_ in agenda_stimuli
+                (id_, digest) for id_ in (stimulus.graph_id for stimulus in agenda_stimuli)
                 if (digest := digests.get(seeds.stimulus_heads.get(id_, id_)))
             )
         return AssembledPass(

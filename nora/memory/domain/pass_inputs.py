@@ -83,7 +83,7 @@ class AssembledPass:
     shown: frozenset[str] = frozenset()
     intention_visible: bool = True
     observed: tuple[tuple[str, str], ...] = ()
-    agenda_stimuli: tuple[str, ...] = ()
+    agenda_stimuli: tuple[GraphStimulus, ...] = ()
     review_due: tuple[tuple[str, datetime], ...] = ()
     review_next: ReviewCursor | None = None
 

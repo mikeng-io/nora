@@ -140,3 +140,21 @@ async def test_running_wakes_never_block_the_next_tick_or_exceed_capacity(scenar
     finally:
         finish.set()
         await poller.drain()
+
+
+async def test_a_stimulus_a_wake_could_not_show_is_given_back_alone_then_parked(scenario):
+    await stimulus(scenario, "readable")
+    await stimulus(scenario, "unreadable")
+    store = claim_store(scenario)
+    states = []
+    for wake in range(3):
+        now = AT + timedelta(hours=wake)
+        claim = await store.claim(GROUP, now, POLICY)
+        [left_out] = [s for s in claim.stimuli if s.graph_id == "unreadable"]
+        await store.settle(claim, WakeClosed(left_out=(left_out,)), now)
+        states.append({row["graph_id"]: (row["state"], row["attempts"])
+                       for row in await claim_rows(scenario)})
+    assert states == [
+        {"readable": ("closed", 0), "unreadable": (state, attempt)}
+        for attempt, state in enumerate(("released", "released", "parked"), 1)
+    ]

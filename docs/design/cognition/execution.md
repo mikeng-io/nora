@@ -199,6 +199,8 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - A late pass cannot close over work a later one has claimed.
 - Reaching a round, token or time bound is a failed pass, not a normal end.
   What was admitted stays durable and is safe to meet again on retry.
+- A claimed stimulus that a wake cannot show is given back alone and counted; the
+  wake goes on with the rest.
 - Input that repeatedly cannot be processed is parked for the operator, never
   silently consumed. An outage never deletes human input.
 

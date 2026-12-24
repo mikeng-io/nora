@@ -154,16 +154,17 @@ class WakePassRunner:
                 if assembled.status == "unavailable":
                     log.warning("Wake context unavailable: %s", assembled.cause)
                     return WakeFailed("error")
-                claimed_ids = tuple(stimulus.graph_id for stimulus in claimed.stimuli)
-                if assembled.agenda_stimuli != claimed_ids:
-                    left_out = sorted(
-                        f"{stimulus.source}:{stimulus.kind}" for stimulus in claimed.stimuli
-                        if stimulus.graph_id not in assembled.agenda_stimuli
-                    )
+                left_out = tuple(
+                    stimulus for stimulus in claimed.stimuli
+                    if stimulus not in assembled.agenda_stimuli
+                )
+                if left_out:
                     log.warning("Wake agenda left out %d of %d claimed stimuli (%s; read %s)",
-                                len(left_out), len(claimed_ids), ", ".join(left_out),
+                                len(left_out), len(claimed.stimuli),
+                                ", ".join(sorted(f"{s.source}:{s.kind}" for s in left_out)),
                                 assembled.status)
-                    return WakeFailed("error")
+                    if len(left_out) == len(claimed.stimuli):
+                        return WakeFailed("error")
                 seed_pass_shown(assembled.shown)
                 tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
                 lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()
@@ -194,7 +195,7 @@ class WakePassRunner:
                         if not busy and result.stop_reason == "end_turn":
                             writes = active.wake_writes
                             if writes is not None and await writes.confirmed():
-                                return WakeClosed(observed=assembled.observed)
+                                return WakeClosed(observed=assembled.observed, left_out=left_out)
                             return WakeFailed("error")
                 except TimeoutError:
                     if busy:
