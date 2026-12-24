@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
 from nora.memory.domain.admission_proposals import CreateClaim, Revise
+from nora.memory.domain.attributes import ATTRIBUTES, OTHER
 from nora.memory.domain.claim_parts import unknown_attribute
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from tests.infra.test_pass_leftovers import CONTEXT
@@ -56,3 +58,10 @@ def test_a_revision_without_parts_does_not_keep_the_old_ones():
     revised = _parsed(op="revise", base="claim:old")
     assert isinstance(revised, Revise)
     assert (revised.replacement.title, revised.replacement.summary) == (None, None)
+
+
+@pytest.mark.parametrize("language", ["en", "zh-Hant", "zh-Hans"])
+def test_the_page_has_a_label_for_every_word_of_the_vocabulary(language):
+    labels = (Path(__file__).parents[2] / "portal/src/i18n" / f"{language}.ts").read_text("utf-8")
+    assert [word for word in ATTRIBUTES if word != OTHER
+            and f'"you.attribute.{word}": ' not in labels] == []

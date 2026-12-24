@@ -25,13 +25,13 @@ export function firstClause(note: string): string {
   return `${(gap > cut.length / 2 ? cut.slice(0, gap) : cut).replace(/[\s,;:，；：]+$/, "")}…`;
 }
 
-type Noted = { short_name: string | null; text: string | null };
-/** Its short name, and until it has one the first clause of the note; null where Nora withholds both. */
-export const called = ({ short_name, text }: Noted): string | null => short_name ?? (text ? firstClause(text) : null);
+type Noted = { title: string | null; text: string | null };
+/** Its title, and until it has one the first clause of the note; null where Nora withholds both. */
+export const called = ({ title, text }: Noted): string | null => title ?? (text ? firstClause(text) : null);
 /** Whether a note tells more than the name it stands under. */
 export const saysMore = (note: string | null, name: string): boolean => !!note && note.replace(LAST, "") !== name;
 /** What a thread is called wherever it is named. */
-export const threadName = (thread: Pick<Schemas["ThreadItem"], "short_name" | "text">): string => called(thread) ?? t("threads.untitled");
+export const threadName = (thread: Pick<Schemas["ThreadItem"], "title" | "text">): string => called(thread) ?? t("threads.untitled");
 
 /** So many rooms name a group; the rest are only counted. */
 const ROOMS = 2;

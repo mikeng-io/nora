@@ -83,8 +83,9 @@ export function ThreadPage({ id }: { id: string }) {
             </span>
           </div>
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
-          {/* Her whole note, which a list only names. */}
-          {saysMore(head.text, title) && <p className="noted">{head.text}</p>}
+          {/* What holds now, which a list only names, and her whole note behind it. */}
+          {saysMore(head.summary ?? head.text, title) && <p className="noted">{head.summary ?? head.text}</p>}
+          {head.summary && saysMore(head.text, head.summary) && <details className="whole"><summary>{t("thread.note")}</summary><p className="noted">{head.text}</p></details>}
           <div className={event ? (asking && asking.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div className="matter">

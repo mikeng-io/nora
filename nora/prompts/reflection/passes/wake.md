@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 30
+version: 31
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -22,7 +22,8 @@ Search what you hold about the people and things involved before writing. Revise
 - **Fact.** Record what still holds about the subject and makes sense without saying when something happened. Record names, nicknames, gender, date of birth, home, work, occupation or title, languages, relationships, what they own and their instructions about themselves. A date of birth is a fact because the date is the attribute's value. Record an uncertain conclusion about identity at its actual confidence.
 - **Trait.** Record a stated like, dislike, interest or habit, or one you have seen at separate times.
 - **Guess.** Record a pattern on first sight or a proposed explanation for a pattern. Only guesses take `prediction` (what comes next) and `window_end` (by when). Supply both. If it happens again, write the trait citing both instances and retire the guess in the same call. Otherwise leave it for grading. A “yes” to your guess leaves it a guess.
-- **Situation.** If a claim only makes sense with the time it happened or is due, record it here. Record changing circumstances, open threads, plans and events with who, when and where. “Cycled last night” and “booked dinner for Saturday” are situations. A recurring pattern such as “cycles most weekends” is a trait. Link decisions, bookings and agreed splits to the room or unit. Set `valid_to` to the end when it is known. For a finished situation, use when it ended. A moved plan continues.
+- **Situation.** If a claim only makes sense with the time it happened or is due, record it here. Record changing circumstances, open threads, plans and events with who, when and where. “Cycled last night” and “booked dinner for Saturday” are situations. A recurring pattern such as “cycles most weekends” is a trait. Link decisions, bookings and agreed splits to the room or unit. Set `valid_to` whenever you know when it ends: for an event, its closing hour or the end of its last day; for something finished, when it ended; for a one-off exchange that leaves nothing open, when it took place. A moved plan continues with its new end.
+- **Write each claim in parts.** Put what holds now and what is still open in `content`, in plain sentences. The records you cite keep the quotes, the message times and who said them, so leave those out. Keep the dates and people that belong to the matter itself. Give every fact, trait, guess and situation a `title`, what the matter is called in a few words, and a `summary`, one or two sentences on where it stands. When a fact states one attribute of one subject, give `attribute` and `value`. Write all of these again with each revision.
 
 Resolve nicknames, “you” and familiar places from `<members>` names and aliases, reply targets, earlier usage and `<profiles>`. Record a resolved nickname as a member fact. If uncertain between members, record the best reading at low confidence. On a tie keep both open and attribute the activity to neither.
 

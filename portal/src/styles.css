@@ -1328,7 +1328,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .slip .why > div > :last-child { padding-bottom: 8px; }
 .noted { max-width: 70ch; line-height: 1.55; overflow-wrap: anywhere; }
 .noted + .small { margin-top: 8px; }
-.noted:has(+ .cols) { margin-bottom: 28px; }
+.noted + .noted { margin-top: 8px; }
+:is(.noted, .whole):has(+ .cols) { margin-bottom: 28px; }
+.whole { margin-top: 8px; }
+.whole > summary { width: fit-content; padding: 11px 0; font-size: 13px; line-height: 22px; color: var(--soft); cursor: pointer; }
+.whole > summary:hover { color: var(--ink); }
 .slip .whence { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .slip .whence svg.i { width: 14px; height: 14px; }
 .slip .whence .ago { margin-left: auto; white-space: nowrap; }

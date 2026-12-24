@@ -149,7 +149,7 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
       <Pull first={first} last={last} />
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
-          <h3 className={th.short_name || !th.text ? undefined : "clause"} style={{ viewTransitionName: titleName(th.id) }}>{threadName(th)}</h3>
+          <h3 className={th.title || !th.text ? undefined : "clause"} style={{ viewTransitionName: titleName(th.id) }}>{threadName(th)}</h3>
           {/* What comes at a time is told on the line above, so its words stand here only when it has none. */}
           {step?.text && !step.at && <span className="next soft">{step.text}</span>}
           <span className="meta">

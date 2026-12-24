@@ -184,7 +184,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
       {failure}
       <div className="why" data-open={open} inert={!open}>
         <div>
-          {saysMore(claim.text, glance) && <p className="noted">{claim.text}</p>}
+          {[claim.summary, claim.text].filter((said) => saysMore(said, glance)).map((said, i) => <p key={i} className={i ? "noted small soft" : "noted"}>{said}</p>)}
           <p className="small soft">{sure(claim)}</p>
           <p className="whence small soft">
             {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}

@@ -5,7 +5,6 @@ import { called } from "../threads/called";
 import { spanTime } from "../threads/when";
 
 type Claim = Schemas["ClaimItem"];
-type Attribute = NonNullable<Claim["attribute"]>;
 /** One belief as a line: the value where a label stands before it, else its name. */
 export type Said = { claim: Claim; glance: string; when: string | null };
 export type Kind = "facts" | "habits" | "now" | "guesses" | "past";
@@ -13,16 +12,20 @@ export type Kind = "facts" | "habits" | "now" | "guesses" | "past";
 export type Part = { kind: Kind; fields: { label: string | null; said: Said[] }[] };
 
 const KINDS: Kind[] = ["facts", "habits", "now", "guesses", "past"];
-/** The order of a card: who somebody is before what they have and ask for. */
-const ORDER: Attribute[] = ["home", "work", "education", "birthday", "languages", "relationship", "nickname", "diet", "owns", "request", "other"];
+/** The words Nora states an attribute in that this page has a label for, in the order of a card. One it does not know yet stands under its own title. */
+const LABELLED = ["alias", "home", "work", "role", "education", "birthday", "gender", "languages", "location", "status", "date", "constraint", "instruction"] as const;
+const labelled = (word: string | null): (typeof LABELLED)[number] | undefined => LABELLED.find((known) => known === word);
 
 function kindOf({ part, state, until }: Claim, now: number): Kind {
   if (state === "retired" || (part !== "guess" && until && Date.parse(until) <= now)) return "past";
   return part === "fact" ? "facts" : part === "trait" ? "habits" : part === "guess" ? "guesses" : "now";
 }
 
-/** The label a fact stands under. One of no kind this page knows is labelled by its own name. */
-const labelOf = (claim: Claim) => (!claim.attribute || !claim.value ? null : claim.attribute === "other" ? claim.short_name : t(`you.attribute.${claim.attribute}`));
+/** The label a fact stands under. */
+function labelOf({ attribute, value, title }: Claim) {
+  const word = labelled(attribute);
+  return !attribute || !value ? null : word ? t(`you.attribute.${word}`) : title;
+}
 
 export function profileOf(claims: Claim[], now: number): Part[] {
   return KINDS.flatMap((kind) => {
@@ -36,4 +39,7 @@ export function profileOf(claims: Claim[], now: number): Part[] {
     return held.length ? [{ kind, fields: [...fields].map(([label, said]) => ({ label, said })) }] : [];
   });
 }
-const place = ({ attribute, value }: Claim) => (attribute && value ? ORDER.indexOf(attribute) : ORDER.length);
+function place({ attribute, value }: Claim) {
+  const word = labelled(attribute);
+  return !attribute || !value ? LABELLED.length + 1 : word ? LABELLED.indexOf(word) : LABELLED.length;
+}

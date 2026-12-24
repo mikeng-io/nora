@@ -19,12 +19,12 @@ export type Event = {
   people: { person: Person; answer: Answer | null }[];
 };
 
-export function eventOf({ id, text, short_name, event, offer, people }: ThreadItem): Event | null {
+export function eventOf({ id, text, title, event, offer, people }: ThreadItem): Event | null {
   if (!event) return null;
   const { since, until, date, part_of_day, places, created_by } = event, invitation = offer?.kind === "invitation" ? offer : null;
   const said = (person: Person) => ANSWERS.find((a) => invitation?.options.some((o) => o.id === a && o.people.some((p) => p.id === person.id))) ?? null;
   return {
-    thread: id, title: called({ short_name, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
+    thread: id, title: called({ title, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
     places, by: created_by ?? null, invitation, people: (invitation?.people ?? people).map((person) => ({ person, answer: said(person) })),
   };
 }
