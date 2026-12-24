@@ -5,14 +5,16 @@ that tell what arrived."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import dataclass
 
 import pytest
 
-from scripts.komodo_deploy import Issuer
+from scripts.komodo_deploy import Issuer, app_frames
 from tests.infra.test_portal_files_server import (
     PAGE,
+    POLICY,
     RECIPE,
     Answer,
     Door,
@@ -24,6 +26,9 @@ from tests.infra.test_portal_files_server import (
 PORTAL, OWN = "portal.example", "auth.example"
 TOGETHER = Issuer(f"https://{PORTAL}", f"https://{PORTAL}")
 APART = Issuer(f"https://{OWN}", f"https://{PORTAL}", OWN)
+APPS = {"example-app": {"url": "https://app.example/enter",
+                        "redirect_url": "https://app.example/enter/back"},
+        "example-wiki": {"url": "https://wiki.example", "redirect_url": "https://wiki.example/b"}}
 
 
 @dataclass
@@ -37,13 +42,17 @@ class Shape:
         return self.server.get(path, **{"Host": self.issuer, **headers})
 
 
+def _frames(shape: Issuer) -> str:
+    return app_frames({"api": {"apps": APPS, "public": {"issuer_url": shape.url}}})
+
+
 @pytest.fixture(scope="module", params=[TOGETHER, APART], ids=["together", "apart"])
 def portal(tmp_path_factory, request):
     issuer = Door()
     threading.Thread(target=issuer.serve_forever, daemon=True).start()
     try:
         with serving(tmp_path_factory.mktemp("portal"), issuer=issuer.server_port,
-                     settings=request.param) as server:
+                     settings=request.param, frames=_frames(request.param)) as server:
             yield Shape(server, request.param.host or PORTAL)
     finally:
         issuer.shutdown()
@@ -56,7 +65,7 @@ def _asked(portal, path: str, **headers: str) -> tuple[str, dict[str, str]]:
     return said["path"], said["headers"]
 
 
-@pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-game&state=a%2Fb",
+@pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-app&state=a%2Fb",
                                   "/.well-known/openid-configuration", "/.well-known/jwks.json"])
 def test_what_an_apps_sign_in_uses_reaches_the_issuer_on_its_host(portal, path):
     forged = {"X_Forwarded_For": "203.0.113.7", "Cf_Connecting_Ip": "203.0.113.7",
@@ -85,13 +94,13 @@ def test_the_door_keeps_its_own_addresses(portal):
         for host in (PORTAL, "unknown.example"):
             assert portal.get("/.well-known/oauth-protected-resource", Host=host).status == 200
             assert portal.get("/v1/system/health", Host=host).status == 200
-        away = portal.get("/oauth2/auth?client_id=example-game")
+        away = portal.get("/oauth2/auth?client_id=example-app")
         assert away.status == 502 and PAGE not in away.body
     finally:
         server.docker("start", f"{server.container}-issuer")
 
 
-@pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-game", "/oauth2/token",
+@pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-app", "/oauth2/token",
                                   "/.well-known/openid-configuration", "/.well-known/jwks.json",
                                   "/oauth2/%61uth", "/oauth2/register"])
 @pytest.mark.parametrize("host", [PORTAL, "unknown.example", f"{PORTAL}.{OWN}", f"x.{OWN}"])
@@ -120,6 +129,37 @@ def test_a_host_of_the_issuers_own_has_no_page_and_nothing_of_the_api(portal, pa
 def test_the_portal_and_an_unknown_host_have_the_app(portal, host):
     assert portal.get("/sign-in/issuer/login?login_challenge=c", Host=host).body == PAGE
     assert portal.get("/admin/clients", Host=host).body == PAGE
+
+
+def _framing(portal, path: str) -> tuple[str, str, str]:
+    """What may stand in a frame on this page, who may frame it, and what an old browser is told."""
+    [policy] = (answer := portal.get(path, Host=PORTAL)).headers.get_all("Content-Security-Policy")
+    [frames] = re.findall(r"frame-src ([^;]+)", policy)
+    [ancestors] = re.findall(r"frame-ancestors ([^;]+)$", policy)
+    # Nothing else of the policy is any wider for an app.
+    assert policy == POLICY.replace("frame-src 'none'", f"frame-src {frames}").replace(
+        "frame-ancestors 'none'", f"frame-ancestors {ancestors}")
+    [old] = answer.headers.get_all("X-Frame-Options")
+    return frames, ancestors, old
+
+
+@pytest.mark.parametrize("path", [
+    "/sign-in/issuer/login", "/sign-in/issuer/login?login_challenge=%2F",
+    "/sign-in/issuer/consent?consent_challenge=c"])
+def test_only_the_portal_may_frame_the_two_pages_that_hand_somebody_on(portal, path):
+    assert _framing(portal, path)[1:] == ("'self'", "SAMEORIGIN")
+
+
+@pytest.mark.parametrize("path", [
+    "/", "/index.html", "/apps/example-app", "/sign-in", "/you", "/worker.js",
+    "/assets/index-1a2b3c4d.js", "/assets/gone-00000000.js", "/v1/breaks",
+    "/sign-in/issuer/error", "/sign-in/issuer/code", "/sign-in/issuer/login/",
+    "/sign-in/issuer/login/x", "/sign-in/issuer/loginx", "/sign-in/issuer/%6cogin",
+    "//sign-in/issuer/login", "/x/sign-in/issuer/login", "/?/sign-in/issuer/login"])
+def test_nobody_may_frame_any_other_page_and_each_frames_the_named_apps_alone(portal, path):
+    issuer = "https://portal.example" if portal.issuer == PORTAL else "https://auth.example"
+    assert _framing(portal, path) == (
+        f"'self' {issuer} https://app.example https://wiki.example", "'none'", "DENY")
 
 
 @pytest.mark.parametrize("cookie", [

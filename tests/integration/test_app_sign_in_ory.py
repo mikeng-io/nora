@@ -27,8 +27,8 @@ from tests.integration.test_public_door_process_ory import paused
 
 __all__ = ["pytestmark"]
 
-GAME = App("example-game", "Example Game", "https://game.example/enter",
-           "https://game.example/enter/back")
+APP = App("example-app", "Example App", "https://app.example/enter",
+           "https://app.example/enter/back")
 OTHER = App("example-wiki", "Example Wiki", "https://wiki.example/", "https://wiki.example/back")
 VERIFIER = "generated-verifier-0123456789-0123456789-0123456789"
 CHALLENGE = base64.urlsafe_b64encode(
@@ -131,9 +131,9 @@ async def test_the_issuer_signs_people_in_from_the_portals_origin_and_from_a_hos
             {"issuer_url": "https://auth.example"} if own else {})}}}
     issuer = komodo_deploy.installed_issuer(settings)
     assert issuer is not None
-    async with _world(tmp_path, apps=(GAME,), portal=portal,
+    async with _world(tmp_path, apps=(APP,), portal=portal,
                       told=issuer.environment()) as world, _browsing(world, world.alpha) as alpha:
-        _register(world, GAME)
+        _register(world, APP)
         await world.bindings.set_display_name(person_id="person_alpha", display_name="Alpha")
 
         async def follow(url: str) -> tuple[str, dict[str, str]]:
@@ -148,14 +148,14 @@ async def test_the_issuer_signs_people_in_from_the_portals_origin_and_from_a_hos
             assert status == 200, answered
             return str(answered["redirect_to"])
 
-        asked = _asks(world, GAME).replace(world.hydra.public_url, issuer.url, 1)
+        asked = _asks(world, APP).replace(world.hydra.public_url, issuer.url, 1)
         onward = await hand_on(*_step("login", await follow(asked)))
         onward = await hand_on(*_step("consent", await follow(onward)))
         back, said = await follow(onward)
-        assert (back, said["state"]) == (GAME.redirect_url, "generated-state")
+        assert (back, said["state"]) == (APP.redirect_url, "generated-state")
         status, got = await _token(
-            world, GAME, grant_type="authorization_code", code=said["code"],
-            redirect_uri=GAME.redirect_url, code_verifier=VERIFIER)
+            world, APP, grant_type="authorization_code", code=said["code"],
+            redirect_uri=APP.redirect_url, code_verifier=VERIFIER)
         assert status == 200, got
         claims = jwt.decode(got["id_token"], options={"verify_signature": False})
         assert (claims["iss"], claims["name"]) == (issuer.url, "Alpha")
@@ -178,14 +178,14 @@ async def _held_consents(world: _World) -> list[Any]:
 
 
 async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) -> None:
-    async with _world(tmp_path, apps=(GAME, OTHER)) as world, \
+    async with _world(tmp_path, apps=(APP, OTHER)) as world, \
             _browsing(world, world.alpha) as alpha, _browsing(world, world.beta) as beta:
-        for app in (GAME, OTHER):
+        for app in (APP, OTHER):
             _register(world, app)
         for person, name in (("person_alpha", "Alpha"), ("person_beta", "Beta")):
             await world.bindings.set_display_name(person_id=person, display_name=name)
 
-        claims, got = await _enter(world, alpha, GAME)
+        claims, got = await _enter(world, alpha, APP)
         assert claims["name"] == "Alpha"
         assert set(claims) == {"iss", "aud", "sub", "name", "nonce", "exp", "iat", "auth_time",
                                "at_hash", "rat", "jti", "sid"}
@@ -197,8 +197,8 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
         assert b"person_alpha" not in b"".join(opened) and "person_alpha" not in json.dumps(got)
 
         # The same number the next time; another for another person, and at another app.
-        again, _ = await _enter(world, alpha, GAME)
-        someone, _ = await _enter(world, beta, GAME)
+        again, _ = await _enter(world, alpha, APP)
+        someone, _ = await _enter(world, beta, APP)
         elsewhere, _ = await _enter(world, alpha, OTHER)
         assert again["sub"] == claims["sub"] and again["sid"] != claims["sid"]
         assert len({claims["sub"], someone["sub"], elsewhere["sub"]}) == 3
@@ -217,21 +217,21 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
         assert held == []
 
         # Any other way back, client, scope or audience gets no code, and no page asks anybody.
-        nobody = App("example-nobody", "Example Game", GAME.url, GAME.redirect_url)
+        nobody = App("example-nobody", "Example App", APP.url, APP.redirect_url)
         for url, where, why in (
-            (_asks(world, GAME, redirect_uri="https://game.example/enter/other"),
+            (_asks(world, APP, redirect_uri="https://app.example/enter/other"),
              "http://127.0.0.1:4455/sign-in/issuer/error", "invalid_request"),
             (_asks(world, nobody), "http://127.0.0.1:4455/sign-in/issuer/error", "invalid_client"),
-            (_asks(world, GAME, scope="openid offline_access"), GAME.redirect_url, "invalid_scope"),
-            (_asks(world, GAME, scope="openid profile"), GAME.redirect_url, "invalid_scope"),
-            (_asks(world, GAME, audience=world.server), GAME.redirect_url, "invalid_request"),
+            (_asks(world, APP, scope="openid offline_access"), APP.redirect_url, "invalid_scope"),
+            (_asks(world, APP, scope="openid profile"), APP.redirect_url, "invalid_scope"),
+            (_asks(world, APP, audience=world.server), APP.redirect_url, "invalid_request"),
         ):
             landed, said = await _lands(alpha, url)
             assert (landed, said["error"], "code" in said) == (where, why, False)
-        unproven = _asks(world, GAME, code_challenge=None, code_challenge_method=None)
+        unproven = _asks(world, APP, code_challenge=None, code_challenge_method=None)
         for url in (unproven,
-                    _asks(world, GAME, code_challenge=VERIFIER, code_challenge_method="plain"),
-                    _asks(world, GAME).replace(CHALLENGE, f"{CHALLENGE};x")):
+                    _asks(world, APP, code_challenge=VERIFIER, code_challenge_method="plain"),
+                    _asks(world, APP).replace(CHALLENGE, f"{CHALLENGE};x")):
             consent = await _consent(alpha, url)
             assert await alpha.post("consent", {"challenge": consent}) == (
                 403, {"error": "refused"})
@@ -239,13 +239,13 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
         consent = await _consent(alpha, unproven)
         landed, said = await _lands(alpha, await _accepted_without_nora(world, consent))
         assert (landed, said["error"], "code" in said) == (
-            GAME.redirect_url, "invalid_request", False)
+            APP.redirect_url, "invalid_request", False)
 
         # A code is worth nothing without its proof key, and nothing can be renewed.
-        code = await _code(world, alpha, GAME)
-        stolen = await _token(world, GAME, grant_type="authorization_code", code=code,
-                              redirect_uri=GAME.redirect_url, code_verifier="x" * 50)
-        renewed = await _token(world, GAME, grant_type="refresh_token",
+        code = await _code(world, alpha, APP)
+        stolen = await _token(world, APP, grant_type="authorization_code", code=code,
+                              redirect_uri=APP.redirect_url, code_verifier="x" * 50)
+        renewed = await _token(world, APP, grant_type="refresh_token",
                                refresh_token=got["access_token"])
         assert [(status, body["error"]) for status, body in (stolen, renewed)] == [
             (400, "invalid_grant"), (400, "unauthorized_client")]
@@ -254,9 +254,9 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
 async def test_only_the_registered_app_and_the_person_who_was_asked_get_through(
     tmp_path: Path,
 ) -> None:
-    async with _world(tmp_path, apps=(GAME,)) as world, \
+    async with _world(tmp_path, apps=(APP,)) as world, \
             _browsing(world, world.alpha) as alpha, _browsing(world, world.beta) as beta:
-        _register(world, GAME)
+        _register(world, APP)
 
         async def refused(url: str, client_id: str) -> None:
             consent = await _consent(alpha, url)
@@ -269,51 +269,51 @@ async def test_only_the_registered_app_and_the_person_who_was_asked_get_through(
 
         # A client that registered itself in the app's clothes has another id.
         dressed = await world.register(
-            client_name=GAME.name, grant_types=["authorization_code"], response_types=["code"],
-            redirect_uris=[GAME.redirect_url], scope="openid", subject_type="pairwise",
+            client_name=APP.name, grant_types=["authorization_code"], response_types=["code"],
+            redirect_uris=[APP.redirect_url], scope="openid", subject_type="pairwise",
             token_endpoint_auth_method="none", audience=[])  # noqa: S106 — a method's name
-        await refused(_asks(world, App(dressed["client_id"], *(GAME.name, GAME.url,
-                                                              GAME.redirect_url))),
+        await refused(_asks(world, App(dressed["client_id"], *(APP.name, APP.url,
+                                                              APP.redirect_url))),
                       dressed["client_id"])
 
         # The app's own registration, once it could learn or do more than an app, is no app.
         async with world.http.get(
-                f"{world.hydra.admin_url}/admin/clients/{GAME.client_id}") as resp:
+                f"{world.hydra.admin_url}/admin/clients/{APP.client_id}") as resp:
             registered = await resp.json()
         for wider in ({"subject_type": "public"},
                       {"subject_type": "public", "access_token_strategy": "jwt"},
                       {"grant_types": ["authorization_code", "refresh_token"]},
                       {"authorization_code_grant_id_token_lifespan": "8760h"}, {}):
             async with world.http.put(
-                    f"{world.hydra.admin_url}/admin/clients/{GAME.client_id}",
+                    f"{world.hydra.admin_url}/admin/clients/{APP.client_id}",
                     json={**registered, **wider}) as resp:
                 assert resp.status == 200, await resp.text()
             if wider:
-                await refused(_asks(world, GAME), GAME.client_id)
-        assert await _code(world, alpha, GAME)  # as it was registered, it gets through again
+                await refused(_asks(world, APP), APP.client_id)
+        assert await _code(world, alpha, APP)  # as it was registered, it gets through again
         # An access token that can be read would hold the person's id: the issuer itself lets no
         # client that is told a number have one, so no check of Nora's stands for it.
         async with world.http.put(
-                f"{world.hydra.admin_url}/admin/clients/{GAME.client_id}",
+                f"{world.hydra.admin_url}/admin/clients/{APP.client_id}",
                 json={**registered, "access_token_strategy": "jwt"}) as resp:
             assert resp.status == 400 and "pairwise is not supported" in await resp.text()
 
         # Somebody else signed in half-way cannot finish what alpha began.
-        consent = await _consent(alpha, _asks(world, GAME))
+        consent = await _consent(alpha, _asks(world, APP))
         assert await beta.post("consent", {"challenge": consent}) == (403, {"error": "refused"})
         assert (await alpha.post("consent", {"challenge": consent}, bearer=True))[0] == 401
         assert (await alpha.post("consent", {"challenge": consent},
-                                 origin="https://game.example"))[0] == 403
+                                 origin="https://app.example"))[0] == 403
 
         # Beta was lured to the page of a sign-in that alpha's browser began: beta's gets no code.
-        login = await alpha.follow(_asks(world, GAME), "login_challenge")
+        login = await alpha.follow(_asks(world, APP), "login_challenge")
         status, answered = await beta.post("login", {"challenge": login})
         assert status == 200
         landed, said = await _lands(beta, answered["redirect_to"])
         assert "code" not in said and "consent_challenge" not in said, (landed, said)
 
         # Somebody suspended is nobody at the next sign-in; an issuer that is away refuses no one.
-        login = await alpha.follow(_asks(world, GAME), "login_challenge")
+        login = await alpha.follow(_asks(world, APP), "login_challenge")
         await world.bindings.set_lifecycle(
             person_id="person_alpha", lifecycle=PersonLifecycle.SUSPENDED)
         assert (await alpha.post("login", {"challenge": login}))[0] == 401

@@ -73,6 +73,18 @@ one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in
   relay stands between, on both networks, and forwards the public port alone. It holds at most 100
   connections.
 
+## What a page may frame
+
+Nothing, and nobody may frame a page. Naming an [app](../../docs/operations/configuration.md#apps) changes two
+things, and the wrapper writes both from `config.toml` as `NORA_APP_FRAMES`:
+
+- **Every page may frame the apps that are named**, the issuer and the portal itself. An app's sign-in runs inside
+  its frame, through the issuer and two pages of the portal, and a browser holds each step to this list. It is on every
+  page because a browser keeps the policy of the first one it opened.
+- **Those two pages, `/sign-in/issuer/login` and `/sign-in/issuer/consent`, may be framed, by the portal alone.**
+  They are taken by the address exactly as it was sent. Every other page still answers `'none'` and `DENY`, so of the
+  portal itself nothing else can come up in a frame.
+
 ## What is kept apart
 
 The file server reads what strangers send, so it stands on `portal`, an isolated network with two others

@@ -209,6 +209,24 @@ def installed_issuer(config: dict) -> Issuer | None:
     return Issuer(url, portal, host)
 
 
+def app_frames(config: dict) -> str:
+    """What the file server lets the portal show in a frame: each app the settings name, and the
+    issuer and the portal's own hand-off pages, because an app's sign-in runs inside its frame."""
+    api = config.get('api', {})
+    apps, public = api.get('apps', {}), api.get('public', {})
+    if not apps:
+        return ''
+    named = [public.get('issuer_url') or public.get('url', ''),
+             *(app.get(key, '') for app in apps.values() for key in ('url', 'redirect_url'))]
+    origins = []
+    for url in named:
+        origin = re.match(r'https?://[A-Za-z0-9.-]+(:[0-9]+)?(?=[/?]|$)', url)
+        if not origin:
+            raise ValueError('[api.apps] needs addresses a browser can be told to frame')
+        origins.append(origin[0].lower())
+    return ' '.join(["'self'", *dict.fromkeys(origins)])
+
+
 def validate_issuer_secrets(values: dict[str, str]) -> None:
     require_secrets(values, (
         ('ORY_HYDRA_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
@@ -299,9 +317,13 @@ def passkey_settings(origin: str) -> dict[str, str]:
             prefix + 'CONFIG_RP_ID': host, prefix + 'CONFIG_RP_ORIGINS': json.dumps([origin])}
 
 
-def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, ory: bool) -> dict:
+def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, ory: bool,
+                   frames: str) -> dict:
     """The release's portal services for this host: the door gets the credentials config.toml
-    names for it and, with Ory installed, its network; Kratos learns the portal's origin."""
+    names for it and, with Ory installed, its network; Kratos learns the portal's origin, and the
+    file server what a page may show in a frame."""
+    if frames:
+        overlay['services']['portal']['environment'].append(f'NORA_APP_FRAMES={frames}')
     door = overlay['services']['public-door']
     # Compose reads literal dollars escaped.
     door['environment'].update(
@@ -326,9 +348,11 @@ def portal_images(overlay: dict, manifest: dict) -> dict[str, str]:
 
 
 def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[str, str],
-                 directory: Path, *, ory: bool, issuer: Issuer | None) -> tuple[dict, list[str]]:
+                 directory: Path, *, ory: bool, issuer: Issuer | None,
+                 frames: str) -> tuple[dict, list[str]]:
     """The web app's images and Compose files, with its way to the issuer where one is installed."""
-    overlay = portal_overlay(release[PORTAL_EXTENSION], origin, credentials, ory=ory)
+    overlay = portal_overlay(release[PORTAL_EXTENSION], origin, credentials, ory=ory,
+                             frames=frames)
     images = portal_images(overlay, manifest)
     options = overlay_file(overlay, 'portal', directory)
     if issuer is None:
@@ -505,7 +529,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     if portal:
         added, options = portal_parts(
             release, manifest, door.get('portal_origin', ''),
-            public_door_credentials(settings, source(runtime)), private, ory=ory, issuer=issuer)
+            public_door_credentials(settings, source(runtime)), private, ory=ory, issuer=issuer,
+            frames=app_frames(settings))
         images, prefix = {**images, **added}, [*prefix, *options]
     elif door:
         print('PORTAL: this release carries no web app; its services are removed', flush=True)

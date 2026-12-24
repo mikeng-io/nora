@@ -134,9 +134,10 @@ def portal(tmp_path_factory):
 
 @contextmanager
 def serving(folder: Path, issuer: int | None = None,
-            settings: Issuer | None = None) -> Iterator[Portal]:
+            settings: Issuer | None = None, frames: str = "") -> Iterator[Portal]:
     """The file server beside a stand-in for the door and, with the port of one on this host,
-    beside an issuer too, as a release adds the way there for those `settings`."""
+    beside an issuer too, as a release adds the way there for those `settings` and the apps'
+    `frames`."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -155,7 +156,8 @@ def serving(folder: Path, issuer: int | None = None,
     caddy = image_for_ci(re.findall(r"^FROM (\S+)$", RECIPE.read_text(), re.M)[-1])
     server.update(image=caddy, container_name=name, environment=[
         f"NORA_PUBLIC_DOOR=host.docker.internal:{door.server_port}",
-        *(settings.routes() if settings else [])],
+        *(settings.routes() if settings else []),
+        *([f"NORA_APP_FRAMES={frames}"] if frames else [])],
         volumes=[f"{CONFIG}:/etc/caddy/Caddyfile:ro", f"{files}:/srv:ro",
                  *(f"{file}:/etc/caddy/{file.name}:ro" for file in ISSUER_ROUTES)])
     # Only here is the server on `portal-front` too: its door runs on this host, not beside it.
@@ -219,7 +221,7 @@ def test_the_server_can_change_nothing_and_cannot_be_told_to(portal):
 
 @pytest.mark.parametrize("path", ["/", "/threads/no-such-thread", "/worker.js",
                                   "/assets/index-1a2b3c4d.js", "/assets/gone-00000000.js",
-                                  "/v1/breaks"])
+                                  "/sign-in/issuer/login?login_challenge=c", "/v1/breaks"])
 def test_everything_the_portal_sends_carries_the_security_headers(portal, path):
     headers = portal.get(path).headers
     assert headers["Content-Security-Policy"] == POLICY

@@ -1,7 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect } from "@tanstack/react-router";
 import { sampled } from "./api/demo";
 import { CirclePage } from "./circle/CirclePage";
-import { GamePage } from "./game/GamePage";
+import { AppPage } from "./apps/AppPage";
 import { Approve } from "./gate/Approve";
 import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
@@ -145,7 +145,16 @@ const pictures = createRoute({
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
 const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
-const game = createRoute({ getParentRoute: () => frame, path: "/game", staticData: { called: "nav.game" }, component: GamePage });
+/** The one page of every app that the installation names: another app is another id. */
+const app = createRoute({
+  getParentRoute: () => frame,
+  path: "/apps/$id",
+  staticData: { called: "read.app" },
+  component: function App() {
+    const { id } = app.useParams();
+    return <AppPage key={id} id={id} />;
+  },
+});
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
@@ -229,7 +238,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, game, documents, document_, file, sent, you, settings, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, app, documents, document_, file, sent, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({

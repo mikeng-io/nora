@@ -401,21 +401,21 @@ again once Hydra is back.
 
 ### Apps
 
-An [app](../design/api/callers.md#apps), such as a game on a site of its own, learns from the same
-issuer who somebody is, and nothing more. There is none by default. Each is one entry, named by its
+An [app](../design/api/callers.md#apps) on a site of its own learns from the same issuer who
+somebody is, and nothing more, and has a page in the portal. There is none by default. Each is one entry, named by its
 client id at the issuer:
 
 ```toml
-[api.apps.example-game]
-name = "Example Game"
-url = "https://game.example/enter"
-redirect_url = "https://game.example/enter/back"
+[api.apps.example-app]
+name = "Example App"
+url = "https://app.example/enter"
+redirect_url = "https://app.example/enter/back"
 ```
 
 | key | meaning |
 |---|---|
-| `name` | what people read on the portal's Game page, which is there once an app is named |
-| `url` | where that page leads, in the same tab: best the address at which the app begins its sign-in |
+| `name` | what the portal's menu calls it |
+| `url` | what its page in the portal shows, in a frame: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
@@ -431,7 +431,18 @@ redirect_url = "https://game.example/enter/back"
   response `code`, the scope `openid`, that one redirect address, and no audience or lifetimes of its
   own. Nora refuses a client that is registered with anything else, whatever it asks.
 
-The public door reads the entries when it starts, and so does Nora: give both the same file.
+- **Give the app, the portal and the issuer addresses under one domain of yours**, such as `app.`, `nora.` and
+  `auth.example.com`. To a browser they are then one site. Between two sites it keeps the app's cookies from it
+  inside a frame, and nobody stays signed in there. The app's page in the portal always offers the app's own
+  address too, where it works either way.
+- **The app must let the portal frame it.** Where it sends `X-Frame-Options` or a policy with
+  `frame-ancestors`, that has to name `portal_origin`, and best nothing else.
+- **What the app may do in there** is run, keep what is its own, hold the pointer, fill the screen, play sound and
+  open a link in a new tab. It gets no microphone, camera, place or clipboard. Two things are easy
+  to miss: a `form` in it is never submitted, not even to its own script, and `alert` and the like do nothing.
+
+A new version of an app needs nothing here. After a change of an entry, [apply](ory.md#letting-an-app-know-who-somebody-is):
+the public door, Nora and the file server each take the entries when they start.
 
 ### What the status read shows
 

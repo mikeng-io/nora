@@ -183,14 +183,17 @@ nothing more, so give exactly these options. With the release's Compose project 
 ```bash
 docker exec "$(docker ps -q --filter label=com.docker.compose.project=nora --filter label=com.docker.compose.service=hydra)" \
   hydra create oauth2-client --endpoint http://127.0.0.1:4445 \
-  --id example-game --name "Example Game" \
-  --redirect-uri https://game.example/enter/back \
+  --id example-app --name "Example App" \
+  --redirect-uri https://app.example/enter/back \
   --grant-type authorization_code --response-type code --scope openid \
   --subject-type pairwise --token-endpoint-auth-method none
 ```
 
-Then add the same id and address under [`[api.apps]`](configuration.md#apps) in `config.toml` and restart the
-public door. The portal shows its page Game from then on.
+Then add the same id and address under [`[api.apps]`](configuration.md#apps) in `config.toml` and apply with the
+wrapper, the installed one brought up to date first. The app is then a place in the portal's menu, under the
+name you gave it. The wrapper also tells the file server
+[which addresses the portal may frame](../../deploy/portal/README.md#what-a-page-may-frame). Without that the
+place is there, and its page shows an empty frame and the way to the app's own address.
 
 Give whoever runs the app three things: the issuer, which is your origin or
 [its own address](#two-addresses); the client id; and that it is a

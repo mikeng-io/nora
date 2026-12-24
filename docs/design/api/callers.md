@@ -178,13 +178,14 @@ portal's address is the web app, Nora's pages and her API; the issuer's own is t
 
 ## Apps
 
-An **app** is a site of its own, such as a game, where people come in as who they are at Nora.
+An **app** is a site of its own where people come in as who they are at Nora.
 It signs them in with standard OpenID Connect at the same [issuer](#client-sign-in), and learns
 who somebody is. It is not a caller: it asks Nora for nothing, and nothing it is given opens a
 door of hers.
 
 - **The installation names it**, in its settings: its id at the issuer, its name, the address of
-  its page and the one address people are sent back to. Another app is one more entry.
+  its page and the one address people are sent back to. Another app is one more entry, and no change
+  to Nora or the [portal](../web/apps.md), which shows each under its name.
 - **It is told two things.** A number made for this app out of the person's id, so that it is never
   that id and two apps cannot compare whom they know; and the name on their
   [identity record](../identity/identity.md#where-each-fact-is-held). No account, unit, room or
