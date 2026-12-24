@@ -163,7 +163,8 @@ only a sure match is named, beside its reading.
   that is opened later shows none.
 - **A group chat that one person shares with Nora alone is a group like any other.** Its pictures are
   looked at, and that person alone sees the names.
-- **Whoever may see the picture sees the name, and nobody else.** The name goes with the picture: when its
+- **Whoever may see the picture sees the name, and nobody else**, where [a chat may be told one](consent.md#who-hears-a-name)
+  at all. The name goes with the picture: when its
   message is deleted, hidden, forgotten or expired, and as everywhere by *not me*, turning recognition
   off or leaving the unit. Turning social reading off takes it from every read at once, and so does the
   operator's switch. Who is in a picture wakes nobody.

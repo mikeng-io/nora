@@ -15,12 +15,20 @@ from nora.app.api import recognition as wired_recognition
 from nora.app.composition_recognition import recognition_erasers
 from nora.config import RecognitionConfig
 from nora.domain.api import Caller, CallerKind, OperationOutcome
+from nora.domain.identity import Identifier
+from nora.domain.managed import (
+    AccountState,
+    IdentifierConflictError,
+    ManagedAccount,
+    ManagedPerson,
+    PersonLifecycle,
+)
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema import PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media.domain.recognition import PersonStanding
-from nora.people import RecognitionOperations
+from nora.people import RecognitionOperations, answered
 from tests.infra.recognition_world import FRIENDS, World, learn_here
 from tests.infra.test_recognition_learning import _loop
 
@@ -127,6 +135,35 @@ async def test_any_no_under_any_id_is_stronger_than_being_included(
     [found] = (await world.references.standings(FRIENDS, {"ada"})).values()
     assert found == PersonStanding(ADA, "nameable" if nameable else "off")
     assert await world.references.replace(FRIENDS, "ada", [face]) == int(nameable)
+
+
+async def test_an_unlinked_account_comes_back_only_as_whoever_said_no(
+    engine: AsyncEngine,
+) -> None:
+    """It stays theirs for good, so nobody registers it as somebody who never answered."""
+    bindings, world = SqlBindingStore(engine=engine), _world(engine)
+    phone = Identifier("signal", "phone", "+85200000001")
+
+    account = str(uuid4())
+
+    async def _register(person: str, account: str) -> None:
+        await bindings.register(
+            person=ManagedPerson(person, PersonLifecycle.ACTIVE),
+            account=ManagedAccount(
+                account, person, "signal", frozenset({phone}), AccountState.BOUND))
+
+    await _register("bea", account)
+    await world.choices.turn_off(("bea",), set_by="bea", erasers=recognition_erasers())
+    await bindings.revoke_binding(account=phone)
+    assert await bindings.resolve("signal", phone.value) is None
+
+    with pytest.raises(IdentifierConflictError):
+        await _register("somebody-new", str(uuid4()))
+    await _register("bea", account)
+    back = await bindings.resolve("signal", phone.value)
+    assert back is not None and back.person_id == "bea"
+    ids = await bindings.identity_ids("bea")
+    assert ids and answered(await world.choices.choices(ids), ids) == "off"
 
 
 async def test_an_id_linked_later_that_said_no_takes_what_was_learned_without_an_answer(

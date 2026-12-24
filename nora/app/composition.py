@@ -54,7 +54,7 @@ from nora.app.composition_platforms import (
     signal_link_delivery,
 )
 from nora.app.composition_proactive import build_proactive
-from nora.app.composition_recognition import room_picture_names
+from nora.app.composition_recognition import room_picture_names, with_member_lists
 from nora.app.composition_runtime import build_slots, tasks
 from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
@@ -490,7 +490,7 @@ async def _compose_dependencies(
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader
-    rosters = _platforms_policies.rosters
+    rosters = with_member_lists(access, _platforms_policies.rosters, registry)
     room_commands = _people_wire.room_management(_stores_managed.services, rosters=rosters)
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=_stores_managed.services,

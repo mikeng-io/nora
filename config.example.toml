@@ -286,7 +286,8 @@ members = "asked"          # "included": every member who could sign in to the w
                            # until they say no, and is learned before they answer. Restart Nora and
                            # the public door together when this changes
 group_pictures = false     # also names them in pictures sent in group rooms, never direct ones nor
-                           # rooms open to anyone; nobody is learned from those
+                           # rooms open to anyone; nobody is learned from those. Whatever is set here,
+                           # a chat with an unregistered account in it is told no name
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

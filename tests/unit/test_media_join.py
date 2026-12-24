@@ -664,7 +664,7 @@ class _Names:
         self.said = said
         self.asked: list[int] = []
 
-    async def beside(self, message_ids):
+    async def beside(self, message_ids, *, chat):
         self.asked.extend(message_ids)
         if self.said is None:
             raise RuntimeError("the database is away")

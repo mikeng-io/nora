@@ -291,6 +291,12 @@ class LiveRoom:
     available: bool = True
     degraded: bool = False
 
+    @property
+    def everybody_known(self) -> bool:
+        """Whether the whole list was read and every account on it is somebody registered."""
+        return (self.available and not self.degraded and not self.unnamed
+                and bool(self.person_ids))
+
 
 @dataclass(frozen=True, slots=True)
 class RenderRoom:

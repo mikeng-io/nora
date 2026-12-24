@@ -49,7 +49,8 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[RoomsWo
 
         access = managed_rooms(found)
         found.faces = wire.SqlRoomPictureNames(
-            found.engine, _unused, rooms=access.rooms_naming, social_off=access.social_off_ids)
+            found.engine, _unused, rooms=access.rooms_naming, social_off=access.social_off_ids,
+            tells=access.tells_faces)
         await found.door()
         await found.world.learned("ada", "bea")
         yield found

@@ -84,8 +84,10 @@ class Rooms:
             return await conn.scalar(sa.select(MEDIA_ITEM.c.graph_id).where(
                 MEDIA_ITEM.c.message_id == message))
 
-    async def said(self, message: int, path: JoinPath = "tag") -> str:
-        """The message as a transcript shows it."""
+    async def said(
+        self, message: int, path: JoinPath = "tag", chat: tuple[str, str] | None = None,
+    ) -> str:
+        """The message as a transcript shows it in `chat`, or else in its own."""
         async def name_of(person: str) -> str | None:
             return person.title()
 
@@ -94,11 +96,12 @@ class Rooms:
             store=self.world.media_objects, screen=lambda _: None, metrics=self.world.metrics,
             names=wire.SqlRoomPictureNames(
                 self.world.engine, name_of, rooms=self.world.access.rooms_naming,
-                social_off=self.world.access.social_off_ids))
+                social_off=self.world.access.social_off_ids,
+                tells=self.world.access.tells_faces))
         [row] = await join.enrich([TranscriptRow(
             message, "sender", None, 1, "look", False, DeliveryStatus.SENT, None,
             media_json=json.dumps([{"sha256": sha, "media_type": JPEG, "size": 9}]),
-        )], path=path)
+        )], path=path, chat=chat or ("signal", self.sent[message][0]))
         return (row.body or "").replace(sha[:6], "handle")
 
     async def opened(self, message: int, room: ReadingRoom | None = None) -> dict[str, Any] | None:

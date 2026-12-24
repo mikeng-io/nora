@@ -71,8 +71,10 @@ class JoinMetrics(Protocol):
 
 
 class PictureNames(Protocol):
-    async def beside(self, message_ids: Collection[int]) -> Mapping[tuple[int, str], str]:
-        """What to say of who is in the pictures of these messages, by message and digest."""
+    async def beside(
+        self, message_ids: Collection[int], *, chat: tuple[str, str] | None,
+    ) -> Mapping[tuple[int, str], str]:
+        """What to say in `chat` of who is in these messages' pictures, by message and digest."""
         ...
 
 
@@ -100,18 +102,23 @@ class MediaJoin:
 
     async def enrich(
         self, rows: Sequence[Row], *, path: JoinPath = "unknown",
+        chat: tuple[str, str] | None = None,
     ) -> tuple[Row, ...]:
         """Count lookup failures and preserve the turn even with a thinner prompt. Separate
         replay cost from live traffic because backfill would saturate the latency histogram.
+        `chat`: the platform and conversation Nora speaks in, which may be told who is in a
+        picture; without one nobody is named.
         """
         try:
-            return await self._enrich(rows, path=path)
+            return await self._enrich(rows, path=path, chat=chat)
         except Exception:
             log.exception("media join failed; rendering the message text")
             self._count(path, "unavailable", "error")
             return tuple(_without_media(row, frozenset(shas_in(row.media_json))) for row in rows)
 
-    async def _enrich(self, rows: Sequence[Row], *, path: str) -> tuple[Row, ...]:
+    async def _enrich(
+        self, rows: Sequence[Row], *, path: str, chat: tuple[str, str] | None,
+    ) -> tuple[Row, ...]:
         scoped = getattr(self._store, "for_audience", None)
         by_unit: dict[str | None, list[int]] = {}
         for index, row in enumerate(rows):
@@ -120,7 +127,7 @@ class MediaJoin:
         for unit, positions in by_unit.items():
             store = scoped(unit) if scoped is not None and unit is not None else self._store
             rendered = await self._enrich_scope(
-                [rows[i] for i in positions], store=store, path=path,
+                [rows[i] for i in positions], store=store, path=path, chat=chat,
             )
             for index, row in zip(positions, rendered, strict=True):
                 result[index] = row
@@ -128,6 +135,7 @@ class MediaJoin:
 
     async def _enrich_scope(
         self, rows: Sequence[Row], *, store: MediaObjectStore, path: str,
+        chat: tuple[str, str] | None,
     ) -> tuple[Row, ...]:
         # sha256 -> handle, from `media_json` ONLY (see the module docstring).
         wanted: dict[str, str] = {}
@@ -195,11 +203,11 @@ class MediaJoin:
         self._metrics.observe("nora_media_blobs_joined", len(wanted), path=path)
         self._count(path, "ok" if details else "nothing_found", "")
         held = frozenset(revoked)
-        who = await self._who(rows) if path in NAMED_PATHS else {}
+        who = await self._who(rows, chat) if path in NAMED_PATHS else {}
         return tuple(_with_details(_without_media(row, held), details, who) for row in rows)
 
     async def _who(
-        self, rows: Sequence[Row],
+        self, rows: Sequence[Row], chat: tuple[str, str] | None,
     ) -> Mapping[tuple[int, str], str]:
         """What to say of who is in each row's pictures: a failed read is never nobody."""
         if self._names is None:
@@ -207,7 +215,7 @@ class MediaJoin:
         sent = {row.id for row in rows if shas_in(row.media_json)}
         try:
             async with asyncio.timeout(self._timeout):
-                said = await self._names.beside(sorted(sent))
+                said = await self._names.beside(sorted(sent), chat=chat)
         except Exception as exc:  # noqa: BLE001 - the message may name a person
             log.warning("media join: who is in the pictures was not read: %s", type(exc).__name__)
             self._metrics.inc("nora_errors_total", stage="recognition")

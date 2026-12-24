@@ -797,6 +797,13 @@ asked for it, also after they had turned it off. Run it only when they asked: wi
 learned or named. It is refused where people sign in, because there only they may say yes, under You.
 What was learned of somebody before they turned it off stays erased.
 
+Before `members = "included"` or `group_pictures = true`, run `nora persons recognition-check` in
+Nora's container. It changes nothing and prints counts alone: how many group rooms hold an
+unregistered account, by platform, and how many members would be included. A room counts by its member
+list as Nora last recorded it, so one she never read says so. While such an account is there,
+she [tells no name](../design/media/consent.md#who-hears-a-name) in that room; a bot nobody
+registered is one too.
+
 Nora and the public door each read `[media.recognition]` when they start. When `members` changes,
 restart both together: until then one tells people that they are included while the other still asks
 them, or learns them while the web app has not told them.

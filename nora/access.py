@@ -66,6 +66,10 @@ def _ref(person: ManagedPerson) -> PersonRef:
     )
 
 
+async def _tells_nobody(platform: str, conversation_id: str) -> bool:
+    return False
+
+
 class IdentityAccess:
     """Use the same canonical grants and lifecycle checks everywhere. Only file mode can answer
     descriptive reads from local files."""
@@ -104,6 +108,8 @@ class IdentityAccess:
         self._account_holders: dict[tuple[str, str], str] = {}
         #: `[media.recognition] group_pictures`, set by whoever read the config.
         self.names_in_rooms = False
+        #: `nora.agent.face_names`, set by whoever reads member lists; until then no chat is told.
+        self.tells_faces: Callable[[str, str], Awaitable[bool]] = _tells_nobody
         self._alias_ts = 0.0
         self._known: tuple[PersonRef, ...] = ()
 
@@ -503,10 +509,13 @@ class IdentityAccess:
                 for scope, pair in zip(scopes, both, strict=True)}
 
     async def rooms_naming(self, rooms: Collection[tuple[str, str]]) -> frozenset[tuple[str, str]]:
-        """Of these group rooms, by platform and conversation id, those whose pictures may name
-        people: none that just anyone may see or speak in, and none while the operator has not
-        switched it on. Raises when it cannot be read."""
-        if not self.names_in_rooms or not rooms:
+        """`closed_rooms`, whose pictures may name people; none while that is not switched on."""
+        return await self.closed_rooms(rooms) if self.names_in_rooms else frozenset()
+
+    async def closed_rooms(self, rooms: Collection[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+        """Of these group rooms, by platform and conversation id, those that just anyone may neither
+        see nor speak in. Raises when it cannot be read."""
+        if not rooms:
             return frozenset()
         scopes = {Scope(ScopeKind.ROOM, room_scope_id(*room)): room for room in rooms}
         return frozenset(scopes[scope] for scope, shut in (await self._shut(tuple(scopes))).items()

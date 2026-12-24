@@ -190,7 +190,8 @@ class TranscriptInjection:
             transcript, platform=msg.platform, scope=self._room_scope(msg))
         if self._media_join is not None:
             transcript = await traced_read(
-                "media_join", "enrich", self._media_join.enrich(transcript, path="tag"),
+                "media_join", "enrich", self._media_join.enrich(
+                    transcript, path="tag", chat=(msg.platform, msg.conversation_id)),
             )
 
         shown = await self._with_abouts(self._shown(transcript, msg), msg, ref)

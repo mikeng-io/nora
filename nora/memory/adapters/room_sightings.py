@@ -1,11 +1,12 @@
-"""Which sightings in rooms' pictures a read may tell now: asked of the room and of the person on
-every read, because either may have changed since the name was written."""
+"""Which sightings a read may tell now: asked of whoever hears it, and of a picture's room and the
+person, on every read, because each may have changed since the name was written."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -15,26 +16,71 @@ from nora.domain.social_consent import who_is_off
 from nora.infra.sql.cognitive_graph_schema import EDGE, MEDIA_ITEM
 from nora.infra.sql.room_pictures import looked_at, named_in_rooms
 from nora.infra.sql.schema import FACE_WEIGHED, MESSAGES
-from nora.memory.domain.sightings import SIGHTING_PART
+from nora.memory.domain.sightings import NOT_TOLD, SIGHTING_PART
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.query_engine_session import _Audience
 
 log = logging.getLogger(__name__)
 
 Versions = Mapping[str, tuple[Mapping[str, Any], bool]]
 
 
-class RoomSightings:
-    """What one read of a unit asks of `access` about its rooms' pictures; without one it reads for
-    nobody, and nothing is kept back."""
+Chat = tuple[str, str]
 
-    def __init__(self, conn: AsyncConnection, unit: str, access: IdentityAccess | None) -> None:
+
+class RoomSightings:
+    """What one read of a unit asks of `access` about the sightings it holds; without one it reads
+    for nobody, and nothing is kept back. With neither `chat` nor `unit_pass` one person reads."""
+
+    def __init__(
+        self, conn: AsyncConnection, unit: str, access: IdentityAccess | None, *,
+        chat: Chat | None = None, unit_pass: bool = False,
+    ) -> None:
         self._conn = conn
         self._unit = unit
         self._access = access
+        self._chat = chat
+        self._unit_pass = unit_pass
+        self._tells: dict[Chat, bool] = {}
         #: Sightings that only a failed read keeps back.
         self.unread: set[str] = set()
+        #: Sightings kept back because of who would hear them.
+        self.not_told: set[str] = set()
+
+    @classmethod
+    def heard_by(
+        cls, conn: AsyncConnection, unit: str, audience: _Audience | None,
+    ) -> RoomSightings:
+        """For whoever is in the audience's chat, or for a pass over the whole unit."""
+        if audience is None:
+            return cls(conn, unit, None)
+        room = audience.reading
+        return cls(conn, unit, audience.access, unit_pass=room.whole_unit,
+                   chat=None if room.whole_unit else (room.platform, room.conversation_id))
+
+    async def told_here(self) -> bool:
+        """Whether whoever hears this read may be told a name from a face at all."""
+        return self._chat is None or bool(await self._telling({self._chat}))
+
+    async def _telling(self, rooms: Collection[Chat]) -> set[Chat]:
+        """Which of `rooms` may be told: each is asked once in a read."""
+        if self._access is None:
+            return set(rooms)
+        new = [room for room in rooms if room not in self._tells]
+        self._tells.update(zip(new, await asyncio.gather(
+            *(self._access.tells_faces(*room) for room in new)), strict=True))
+        return {room for room in rooms if self._tells[room]}
+
+    async def _hears(self, named: Collection[Chat]) -> Collection[Chat]:
+        """Of the rooms of pictures, those whose names this read may tell."""
+        # A pass over the unit speaks in none, but what it writes of a picture returns to its room.
+        if self._unit_pass:
+            return await self._telling(named)
+        return named if await self.told_here() else ()
 
     async def untold(self, versions: Versions) -> set[str]:
-        """The sightings in rooms' pictures that this read may not tell now."""
+        """The sightings, in posts and in rooms' pictures, that this read may not tell now."""
         people = {key: frozenset(image.get("identities") or ())
                   for key, (image, revoked) in versions.items()
                   if not revoked and image.get("part") == SIGHTING_PART}
@@ -47,20 +93,24 @@ class RoomSightings:
             MEDIA_ITEM, sa.and_(i.unit == e.unit, i.graph_id == e.dst_id),
         ).join(MESSAGES, m.id == i.message_id)).where(
             e.unit == self._unit, e.type == "cites", e.src_id.in_(sorted(people))))).all()
+        rooms = {row.src_id: (row.platform, row.conversation_id) for row in rows}
+        posts = set() if await self.told_here() else people.keys() - rooms.keys()
+        self.not_told |= posts
         named = await _named(self._access, rows)
         if named is None:
-            self.unread |= {row.src_id for row in rows}
-            return {row.src_id for row in rows}
-        told = {row.src_id for row in rows if (row.platform, row.conversation_id) in named}
+            self.unread |= rooms.keys()
+            return posts | rooms.keys()
+        heard = await self._hears(named)
+        self.not_told |= {key for key, room in rooms.items() if room in named and room not in heard}
+        told = {key for key, room in rooms.items() if room in heard}
         off, unknown = await who_is_off(
             self._access.social_off_ids, frozenset().union(*(people[key] for key in told)))
         self.unread |= {key for key in told if people[key] & unknown and not people[key] & off}
-        return {row.src_id for row in rows} - {
-            key for key in told if not people[key] & (off | unknown)}
+        return posts | rooms.keys() - {key for key in told if not people[key] & (off | unknown)}
 
     async def looks(self, pictures: Collection[str]) -> dict[str, str]:
-        """Of rooms' `pictures`, `waiting` for one she is still to look at, and `unavailable` for
-        one that was not all checked."""
+        """Of rooms' `pictures`, `waiting` for one she is still to look at, `unavailable` for one
+        that was not all checked, and `NOT_TOLD` for each where who is in it may not be heard."""
         if self._access is None:
             return {}
         w = FACE_WEIGHED.c
@@ -76,9 +126,18 @@ class RoomSightings:
         named = await _named(self._access, rows)
         if named is None:
             return {row.graph_id: "unavailable" for row in rows}
-        return {row.graph_id: "unavailable" if row.unseen else "waiting" for row in rows
-                if (row.platform, row.conversation_id) in named
-                and (row.unseen or (row.unseen is None and row.waits))}
+        heard = await self._hears(named)
+        found = {}
+        for row in rows:
+            waits = row.unseen is None and row.waits
+            if (room := (row.platform, row.conversation_id)) not in named:
+                continue
+            if room not in heard:  # Also where nobody was found: it gives away nothing.
+                if waits or row.unseen is not None:
+                    found[row.graph_id] = NOT_TOLD
+            elif waits or row.unseen:
+                found[row.graph_id] = "waiting" if waits else "unavailable"
+        return found
 
 
 async def _named(

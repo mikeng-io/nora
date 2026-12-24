@@ -110,7 +110,7 @@ class SqlGraphRead:
         self._closed = False
         self._room_key_ready: bool | None = None
         self._social: dict[str, bool] = {}
-        self.room_sightings = RoomSightings(conn, unit, audience.access if audience else None)
+        self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
 
     def reuse_retrieval_work(self) -> None:

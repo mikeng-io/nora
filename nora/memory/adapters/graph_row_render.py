@@ -26,7 +26,7 @@ from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow, edge_cause
-from nora.memory.domain.sightings import SIGHTING_PART
+from nora.memory.domain.sightings import NOT_TOLD, SIGHTING_PART
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
 
@@ -79,7 +79,7 @@ def render_graph_content(value: object, now: datetime | None = None) -> str:
 def _said_beside(data: Mapping[str, Any]) -> str:
     faces = data.get("faces")  # Of a post also what a look found.
     return said_beside(data.get("sighted") or (), looked=faces not in ("unavailable", "waiting"),
-                       waits=faces == "waiting")
+                       waits=faces == "waiting", told=faces != NOT_TOLD)
 
 
 def _item(row: RetrievedRow, now: datetime) -> str:

@@ -3,6 +3,7 @@ only where they can sign in to turn it off."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from types import SimpleNamespace
 from typing import Any
@@ -10,12 +11,14 @@ from typing import Any
 import pytest
 
 from nora.access import IdentityAccess
+from nora.agent.face_names import tells_faces
 from nora.app.composition_recognition import (
     included_members,
     names_in_rooms,
     recognition,
     room_picture_names,
     ways_in,
+    with_member_lists,
 )
 from nora.config import RecognitionConfig
 from nora.domain.access_contract import ANYONE, Action, Effect, Statement
@@ -32,6 +35,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import AuthorityService
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.testing.fakes import FakeRosterSource
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
@@ -58,9 +62,10 @@ async def _access(
         bindings.people[person] = ManagedPerson(
             person, PersonLifecycle.SUSPENDED if person == "sus" else PersonLifecycle.ACTIVE)
         platform, kind = KNOWN_BY.get(person, ("signal", "phone"))
+        known_by = Identifier(platform, kind, f"id-{person}")
         bindings.accounts[person] = ManagedAccount(
-            person, person, platform, frozenset({Identifier(platform, kind, f"id-{person}")}),
-            AccountState.BOUND)
+            person, person, platform, frozenset({known_by}), AccountState.BOUND)
+        bindings.owners[known_by] = person
         await registry.ensure_identity(
             external_id=person, traits={"social": person != social_off})
         for room in rooms:
@@ -193,3 +198,44 @@ async def test_a_closed_room_of_a_unit_names_people_in_its_pictures_and_its_open
         grants.down = True
         with pytest.raises(RuntimeError, match="cannot be read"):
             await access.rooms_naming(rooms)
+
+
+KNOWN = (frozenset({"id-ada"}), frozenset({"id-bea", "bea-other-form"}), frozenset({"nora"}))
+STRANGER = frozenset({"id-of-nobody"})
+
+
+@pytest.mark.parametrize("action", [Action.SPEAK, Action.VIEW])
+async def test_a_chat_is_told_names_only_while_it_is_closed_and_everybody_there_is_known(
+    action: Action,
+) -> None:
+    access, grants = await _access(action)
+    chat, opened, unknown = (("signal", f"room-{n}") for n in (0, 1, 9))
+    assert not await access.tells_faces(*chat), "nobody reads member lists yet"
+    lists = FakeRosterSource(groups={room: KNOWN for _, room in (chat, opened, unknown)})
+    registry = SimpleNamespace(self_aliases=lambda: frozenset({"nora"}))
+    assert with_member_lists(access, {"signal": lists}, registry) == {"signal": lists}
+
+    assert await access.tells_faces(*chat)
+    assert await access.tells_faces("signal", "id-ada"), "a direct chat is its holder's alone"
+    assert not await access.tells_faces(*opened), "somebody else may see or write there"
+    assert not await access.tells_faces(*unknown)
+    assert not await access.tells_faces("telegram", "room-0"), "its members cannot be listed"
+    for there in ((*KNOWN, STRANGER), (), (frozenset({"nora"}),)):
+        lists.groups[chat[1]] = there
+        assert not await access.tells_faces(*chat)
+    lists.groups[chat[1]] = KNOWN
+    lists.fail = True
+    assert not await access.tells_faces(*chat)
+    lists.fail, grants.down = False, True
+    assert not await access.tells_faces(*chat)
+
+
+async def test_a_member_list_that_does_not_come_tells_no_name_and_holds_nobody_up() -> None:
+    access, _ = await _access()
+
+    class _Stuck:
+        async def scope(self) -> Any:
+            await asyncio.Event().wait()
+
+    told = tells_faces(access, lambda platform, chat: _Stuck(), seconds=0.01)  # type: ignore[arg-type, return-value]
+    assert not await told("signal", "room-0")

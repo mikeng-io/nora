@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
+from nora.app.composition_recognition import with_member_lists
 from nora.app.social_perception import SocialPerception
 from nora.doctrine.loader import Doctrine
 from nora.domain.faces import FoundFace
@@ -46,7 +47,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeBlobStore
 from nora.testing.faces import FakeFaceFinder
-from nora.testing.fakes import FakeMediaInterpreter
+from nora.testing.fakes import FakeMediaInterpreter, FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from tests.unit.face_fixtures import Album
@@ -60,6 +61,13 @@ READING = "four people around a hotpot"
 class _Revisions:
     def current(self) -> dict[str, str]:
         return {f"rev_{key}": f"test-{key}" for key in ("code", "config", "policy", "identity")}
+
+
+class _NoAccount:
+    """Scaffolding: Nora holds no account in the generated chats."""
+
+    def self_aliases(self) -> frozenset[str]:
+        return frozenset()
 
 
 class _Frames:
@@ -119,7 +127,7 @@ class World:
     engine: AsyncEngine
     access: IdentityAccess = field(default_factory=lambda: IdentityAccess(
         file_persons=Persons({p: PersonRef(p, p.title()) for p in ("ada", "bea", "cy", "dee")},
-                             {}),
+                             {("signal", p): p for p in ("ada", "bea", "cy", "dee")}),
         file_policy=policy_of(MEMBERS)))
     album: Album = field(default_factory=Album)
     finder: FakeFaceFinder = field(default_factory=FakeFaceFinder)
@@ -136,6 +144,11 @@ class World:
     def __post_init__(self) -> None:
         self.policy = policy_of(MEMBERS)
         self.persons = self.access.persons_view()
+        #: Who is in each unit's chat now, by account: at first exactly whom its room lists.
+        self.lists = FakeRosterSource(groups={
+            f"room-{unit}": tuple(frozenset({p}) for p in people)
+            for unit, people in MEMBERS.items()})
+        with_member_lists(self.access, {"signal": self.lists}, _NoAccount())
         registration = SqlItemRegistration(
             RegistrationScope(self.policy, self.persons), _Revisions())
         self.engine = self.engine.execution_options(item_registration=registration)

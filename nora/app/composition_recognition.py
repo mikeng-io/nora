@@ -9,6 +9,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from nora.agent.face_names import tells_faces
+from nora.agent.room import Room
 from nora.domain.live import LiveSet
 from nora.persons import DIRECT_PLATFORMS
 
@@ -65,6 +67,14 @@ def names_in_rooms(cfg: Any, services: Any) -> Any:
     return services
 
 
+def with_member_lists(access: Any, rosters: Any, registry: Any) -> Any:
+    """`rosters`, by which `access` now knows whether a chat may be told a name from a face."""
+    access.tells_faces = tells_faces(access, lambda platform, chat: Room(
+        platform=platform, conversation_id=chat, roster_source=rosters.get(platform),
+        access=access, self_ids=registry.self_aliases()))
+    return rosters
+
+
 def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:
     """Who is in the pictures of group rooms, for the transcripts. None while they are not named."""
     if not (cfg.media.recognition.enabled and cfg.media.recognition.group_pictures):
@@ -76,7 +86,8 @@ def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:
         return person.display_name if person else None
 
     return importlib.import_module("nora.memory").wire.SqlRoomPictureNames(
-        engine, name_of, rooms=access.rooms_naming, social_off=access.social_off_ids)
+        engine, name_of, rooms=access.rooms_naming, social_off=access.social_off_ids,
+        tells=lambda platform, chat: access.tells_faces(platform, chat))
 
 
 def recognition_off(cfg: Any, engine: Any, access: Any) -> Any:

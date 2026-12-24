@@ -90,7 +90,8 @@ one browser, the older sign-in's notices can go on until you remove its device o
   you, she can name you to people who may see the picture. Where the operator switched
   it on, that includes pictures sent in group chats, never in private ones nor in
   a group that just anyone can see or write in; from those
-  she learns nobody's face. To find those she may
+  she learns nobody's face. In a group chat she names nobody from a picture or a post
+  while somebody she does not know is in the chat. To find those she may
   recognise she has to measure every face in the
   pictures she holds, yours too, and compare it with theirs, and while learning she
   compares all the faces in their posts with each other, in memory. Of any other face

@@ -1,6 +1,6 @@
 ---
 class: design
-subject: whether Nora may recognise somebody in pictures, who decides it, and what is measured of everybody else
+subject: whether Nora may recognise somebody in pictures, who decides it, who hears the name, and what is measured of everybody else
 owns:
   - consent to recognition: "a person's own yes or no to being recognised, or, where the operator includes members, that they have not said no"
 area: media
@@ -43,6 +43,7 @@ An operator may decide for a unit's members instead of asking them. The price is
   takes it back. Neither a restart, another id of theirs, a link nor a restore includes them again. A restore
   gives a no to every id its person had by then, and does not run past the no of somebody the dump
   does not know, unless the operator goes back to asking. One that fails leaves the live answers as they were.
+  An account that was unlinked stays its person's, so it never comes back as somebody who has not answered.
   Somebody who comes back under an account that nothing links to them is somebody new to her.
 - **Only whoever could sign in here**, since nobody is included who has no place to turn it off: they are known
   by an account that [first opens the web app](../web/sign-in.md), by a way that is on. Whoever is known by
@@ -60,7 +61,31 @@ An operator may decide for a unit's members instead of asking them. The price is
 **[Pictures sent in group rooms](recognition.md#in-pictures-people-send-in-a-group-room) come under the same answer.** Where the operator
 switches them on, the question and the notice say so. Whoever had said yes, or was told, before that is
 told once more, with the way to turn it off beside it, and is named there meanwhile. In a group that
-just anyone may see or speak in nobody is named, not even whoever said yes.
+just anyone may see or speak in nobody is named, not even whoever said yes, nor in a chat
+[while a stranger is in it](#who-hears-a-name).
+
+## Who hears a name
+
+What Nora says in a chat is heard by everybody in it, whoever asked. So a name she has from a face,
+in a post or in a room's picture, reaches what she reads for a chat only while **everybody there is
+registered**. Otherwise a stranger in a closed group could send a photo of somebody and read from
+her who they are.
+
+- **The live member list decides**, read for that look, never the list on paper alone. One account she
+  does not know, a list that cannot be read or comes too late, or an empty one: no name. A platform
+  that lets nobody list a group's members, as Telegram does, has none in its groups.
+- **A room that just anyone may see or speak in is told none**, whoever is in it now.
+- **A member may be named in a chat of their unit that they are not in**: in one unit everybody knows
+  each other.
+- **The chat that hears it counts, not the room a picture is from.** A pass over the whole unit speaks in
+  no chat, but what it writes of a room's picture is shown in that room, so it reads those names only
+  while that room may be told them. It reads the names in posts, and what it concludes from one is a
+  claim like any other, under [its own limits](../cognition/boundaries.md#scope).
+- **She reads that it is not told in this chat**, the same beside every picture that was looked at. It
+  is neither *nobody* nor *could not look*, and says nothing of whether she knows somebody in this one.
+- **It holds back what is said, not what is known.** The look and the sighting go on, so the names are
+  there once the stranger has left. A direct chat with somebody registered, and the
+  [gallery](../web/gallery.md), where one member looks alone, hear them.
 
 ## What is measured of everybody else
 

@@ -22,21 +22,27 @@ class SqlRoomPictureNames:
     def __init__(
         self, engine: AsyncEngine, name_of: Callable[[str], Awaitable[str | None]], *,
         rooms: Callable[[Collection[tuple[str, str]]], Awaitable[Collection[tuple[str, str]]]],
-        social_off: SocialOff,
+        social_off: SocialOff, tells: Callable[[str, str], Awaitable[bool]],
     ) -> None:
         """`rooms`: which of these may have people named in their pictures; `social_off`: who
-        turned social reading off, and is named in none."""
+        turned social reading off, and is named in none; `tells`: whether a chat may be told."""
         self._engine = engine
         self._name_of = name_of
         self._rooms = rooms
         self._social_off = social_off
+        self._tells = tells
 
-    async def beside(self, message_ids: Collection[int]) -> Mapping[tuple[int, str], str]:
-        """What to say beside each picture of these messages that a room still shows, by message
-        and digest. Somebody whose name cannot be told is left out."""
+    async def beside(
+        self, message_ids: Collection[int], *, chat: tuple[str, str] | None,
+    ) -> Mapping[tuple[int, str], str]:
+        """What to say in `chat` beside each picture of these messages that a room still shows, by
+        message and digest. Somebody whose name cannot be told is left out."""
         if not message_ids:
             return {}
         rows, off, unread = await self._read(MEDIA_ITEM.c.message_id.in_(message_ids))
+        if rows and (chat is None or not await self._tells(*chat)):
+            return {(row.message_id, row.sha256): said_beside((), told=False) for row in rows
+                    if row.unseen is not None or row.waits}
         names = {person: await self._name_of(person)
                  for person in {person for row in rows for person in row.identities or ()} - off}
         people: dict[tuple[int, str], set[str]] = defaultdict(set)
