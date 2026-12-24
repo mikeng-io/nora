@@ -20,10 +20,13 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 COPY nora/ ./nora/
+COPY plugins/ ./plugins/
 COPY deploy/discord-bridge/entry.py /app/entry.py
 ARG NORA_VERSION=""
 ENV OTEL_SERVICE_VERSION=${NORA_VERSION}
-RUN uv sync --frozen --no-dev \
+# The plugin too: this process validates the same config.toml as Nora, and a config
+# that enables a plugin does not load where the plugin is not installed.
+RUN uv sync --frozen --no-dev --extra hk \
  && mkdir -p /data/bridge && chown -R nora:nora /data /app
 
 USER nora

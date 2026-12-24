@@ -24,8 +24,11 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 COPY nora/ ./nora/
+COPY plugins/ ./plugins/
 COPY deploy/bridge-projection/entry.py /app/entry.py
-RUN uv sync --frozen --no-dev \
+# The plugin too: this process validates the same config.toml as Nora, and a config
+# that enables a plugin does not load where the plugin is not installed.
+RUN uv sync --frozen --no-dev --extra hk \
     && mkdir -p /bridge-projection && chown nora:nora /bridge-projection
 
 USER nora

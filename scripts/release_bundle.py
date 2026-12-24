@@ -50,10 +50,10 @@ REUSE_RECIPES = {
     'voice-wake': 'f5b69b959ef94c4b53eaad0cf8b12bd65e75e9ae63ccb8839a2191fbe2d93635',
     'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',
     'signal-bridge': '6a3accf1747617a9894c694d9d2235ecd1dc202f54c46912d76b9492983512dd',
-    'discord-bridge': '0c7bb5990a3d21471e70b8fed628b64f20abf5df4c40b9fe0147adbe03ca6fb9',
+    'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
     'whatsapp-bridge': '076dd48027782745daec772543832fadee9c42499e14dc6a534e4c9ffeab989f',
     'instagram-bridge': '3e43341bd6150a3764a1e36b67d0c24aafea7331ad87c3af55f1a2b571fcbf11',
-    'bridge-projection': 'f1322f859b371d8f1220012e1fd4c9acc116e6a83e4c79b0ada9bdc8984ac7d5',
+    'bridge-projection': 'dc8e93be51dfd31ae2c21ad60aa1c82dbcb884c4de9689471806242bdaa47301',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a
@@ -473,6 +473,13 @@ def build_inputs(name: str, commit: str, external: dict | None = None) -> dict:
     workflow = run('git', 'rev-parse', f'{workflow_ref}:.github/workflows/release-images.yml')
     if name in PYTHON_ENTRIES:
         tree = _closure_fingerprint(commit, PYTHON_ENTRIES[name])
+        if b'\nCOPY plugins/ ' in recipe_bytes:
+            # Entry points name a plugin's modules, no import does. The plugin's own imports
+            # are not followed: the image keeps its nora tree, and only the plugin's settings
+            # must match the config.
+            files = [line for line in run('git', 'ls-tree', '-r', commit, 'plugins').splitlines()
+                     if '/tests/' not in line]
+            tree += ':plugins:' + hashlib.sha256('\n'.join(files).encode()).hexdigest()
     else:
         tree = run('git', 'rev-parse', f'{commit}:' + ('' if context == '.' else context))
     return {'context': tree, 'dockerfile': hashlib.sha256(recipe_bytes).hexdigest(),
