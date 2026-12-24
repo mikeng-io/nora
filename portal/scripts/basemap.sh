@@ -9,7 +9,8 @@ set -euo pipefail
 
 BOX=${1:-113.80,22.12,114.52,22.60}
 OUTLINE=5
-BUILD=20261221
+# Protomaps deletes a daily build after about a week, so none can be named here: the newest is taken.
+BUILDS=https://build-metadata.protomaps.dev/builds.json
 ASSETS=028c18f713baecad011301ff7a69acc39bcc2ae7
 HILLS=https://s3.amazonaws.com/elevation-tiles-prod/terrarium
 
@@ -23,7 +24,8 @@ if command -v pmtiles >/dev/null; then
 else
   tiles() { docker run --rm -v "$work:/work" -w /work protomaps/go-pmtiles "$@"; }
 fi
-planet="https://build.protomaps.com/$BUILD.pmtiles"
+build=$(curl -fsS --retry 3 "$BUILDS" | grep -oE '[0-9]{8}\.pmtiles' | sort | tail -n 1)
+planet="https://build.protomaps.com/$build"
 tiles extract "$planet" world.pmtiles --maxzoom="$OUTLINE"
 tiles extract "$planet" detail.pmtiles --bbox="$BOX" --minzoom=$((OUTLINE + 1)) --maxzoom=15
 tiles merge world.pmtiles detail.pmtiles city.pmtiles
@@ -46,4 +48,6 @@ git clone --quiet --filter=blob:none --no-checkout https://github.com/protomaps/
 git -C "$letters" sparse-checkout set "fonts/Noto Sans Medium" "fonts/Noto Sans Italic"
 git -C "$letters" checkout --quiet "$ASSETS"
 cp -R "$letters/fonts/." "$out/fonts/"
+# curl makes its folders private, and the file server reads them as nobody.
+chmod -R a+rX "$out"
 echo "the map is ready in $out"

@@ -17,8 +17,8 @@ the first-install bootstrap below is not the normal production deploy procedure.
    dispatch can rebuild an already-published stable tag. The separate default-off
    **Deploy master** entry selects current master without a formal release. Both
    entries share the existing complete-bundle publisher and installed route.
-2. Hosted AMD64 runners account for all twelve artifacts named by the root Compose file:
-   Nora, app, HTTP egress, STT, voice sidecar/wake, the face recogniser,
+2. Hosted AMD64 runners account for all thirteen artifacts named by the root Compose file:
+   Nora, app, the web app with its file server, HTTP egress, STT, voice sidecar/wake, the face recogniser,
    Signal/Discord/WhatsApp/Instagram bridges and the bridge projection publisher,
    with Signal's signed tarball preparation retained. The
    Nora manifest must name the exact selected source and truthful version. CI gets registry
@@ -50,10 +50,30 @@ The owned cohort is every repository-built service, plus `presence` and
 change independently.
 Third-party database, object storage, embedder and monitoring images are excluded
 from automatic recreation; `--no-deps` prevents implicit upgrades. A built service
-behind an opt-in profile (`face-recogniser`, the release's `OPT_IN`) is pinned in
+behind an opt-in profile (`face-recogniser`) is pinned in
 its Compose file but absent from `services`, so the deploy never pulls, starts or
 verifies it; start it with its profile. The separately
 managed computer service is outside this root Compose project.
+
+## The web app and its door
+
+A release also describes the public API door, the [web app's file server](../portal/README.md) and its
+relay, in the extension `x-nora-portal`, which Compose ignores. While the host's `config.toml` has
+`[api.public] enabled = true`, the installed wrapper adds them to the cohort: it checks the door's
+settings in the candidate image before it changes anything, pulls, starts and verifies the three with
+the rest, and a door that does not get ready blocks the attempt like any other service. The door runs
+Nora's own image, so the two are always one version. With Ory installed, it joins that network and
+Kratos is given the portal's origin.
+
+- **Off**, nothing of them is pulled or made, and what an earlier apply made is removed: the
+  containers and networks labelled `io.nora.release.portal=true`.
+- **The installed files come first.** `komodo_deploy.py` and `secret_delivery.py` of this
+  version must be installed together before the setting does anything; an older wrapper applies the
+  release and starts none of the three. The new `komodo_deploy.py` beside an old `secret_delivery.py`
+  stops every deployment before it changes anything, also with the setting off.
+- **Changing the setting is not a new release,** so the poller does not see it: run `DeployStack`.
+- **A release from before the web app** still applies, for rollback. The wrapper says so and removes the three.
+- Komodo's own service list does not name them, as with the Ory services.
 
 ## Manual Deploy master
 
@@ -114,7 +134,7 @@ This source requires a one-time reviewed update of `komodo_deploy.py` and
 attempts and private diagnostics. Parent/operator installation and live acceptance
 remain separate from local disposable proof. No master-deploy flag change is needed.
 
-The complete manifest contains thirteen services and twelve artifacts. Its top-level
+The complete manifest contains thirteen services and thirteen artifacts. Its top-level
 version/source/channel describes the **selected release**; `artifacts` records each
 immutable image's **original** version/source/channel and build inputs. Reuse copies
 that artifact record verbatim, without a build, new tag or rewritten OCI labels.
@@ -151,6 +171,9 @@ recipe still installs after copying source/stamp, and formal releases change bot
 Python dependency manifests too. Layer caching does not promise dependency-install
 hits for Nora; no manifest normalization or new staging environment is introduced.
 
+The web app's image is built for every release, since it carries the release's number. Its map is a
+layer of its own that is fetched again only when `portal/scripts/basemap.sh` changes or that cache is gone.
+
 The context hash deliberately overcounts ignored files. In particular Nora and the
 bridges built from the repository root have root contexts, so an unrelated root change
 can rebuild them. There is no Dockerfile/ignore parser or list of selected COPY paths.
@@ -186,7 +209,7 @@ The wrapper derives readers from the resolved owned-service mounts, reconciles t
 normal cohort, then force-recreates only those readers. Infrastructure stays excluded.
 With the current Compose file, config selects Nora/presence/analytics/STT/voice-wake/voice-sidecar/
 Discord bridge/bridge projection; identity selects Nora/app/presence/analytics/bridge projection;
-policy selects Nora/presence/analytics/bridge projection. Re-derive this from the Compose revision being
+policy selects Nora/presence/analytics/bridge projection. The public API door reads all three while it runs. Re-derive this from the Compose revision being
 deployed: a mount identifies a possible reader, not how it applies the change. Read back the
 process-loaded value and start time, not just the mounted file.
 

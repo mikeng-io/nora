@@ -156,7 +156,8 @@ in Nora's own colours. `src/map/` is that drawing and knows nothing of people; `
 puts one moment of the room's week on it.
 
 The tiles, the hills and the letters are served from the portal's own origin, so no map
-provider learns who looks where. They are not in git; fetch them once with
+provider learns who looks where. A release's [image](../deploy/portal/README.md) has them, for Hong Kong. They
+are not in git; for your own build, fetch them once with
 
 ```
 scripts/basemap.sh

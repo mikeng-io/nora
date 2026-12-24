@@ -30,6 +30,7 @@ from nora.domain.ports import MediaDescription
 from nora.domain.social_stream import SocialItem
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import SOCIAL_PERCEPTION, STIMULUS
+from nora.infra.sql.social_choice_store import SqlSocialChoiceStore
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.ingest.comprehension import MediaComprehension
 from nora.obs.metrics import Metrics
@@ -45,6 +46,10 @@ ADA = "10000001"
 _CDN = "https://scontent.cdninstagram.com/v/t51"
 #: Ada is listed in two units' rooms, Bea in one; Cy opted out.
 UNITS = {"ada": ("friends", "family"), "bea": ("friends",), "cy": ("friends",)}
+
+
+async def _units_of(person: str) -> tuple[str, ...]:
+    return UNITS.get(person, ())
 
 
 @pytest.fixture(scope="module")
@@ -90,7 +95,7 @@ class World:
         return SocialPerception(
             store=self.store, media_objects=self.media_objects,
             comprehension=self.comprehension() if comprehension else None,
-            units=UNITS, daily_cap=cap, tz=HK,
+            units_of=_units_of, daily_cap=cap, tz=HK,
             chunk_seconds=90, chunk_max=10, tick_seconds=600, metrics=self.metrics,
             batch=batch, clock=self.clock,
         )
@@ -196,6 +201,32 @@ async def test_an_item_is_perceived_once_and_told_what_it_is(world) -> None:
     posted = (world.clock.now - timedelta(days=1, hours=1)).astimezone(HK)
     assert f"posted {posted:%Y-%m-%d %H:%M}" in context
     assert world.metrics.get("nora_perception_total", source="social", outcome="ok") == 1
+
+
+@pytest.mark.parametrize("answer", ["off", "unreadable"])
+async def test_a_choice_that_changes_during_a_batch_holds_for_the_rest_of_it(
+    world, answer,
+) -> None:
+    """Bea's answer changes while Ada's picture, the newer one, is being read."""
+    settled = False
+
+    async def social_off(among):
+        if "bea" not in among or not world.interpreter.calls or settled:
+            return frozenset()
+        if answer == "unreadable":
+            raise ConnectionError
+        return frozenset({"bea"})
+
+    world.store = SqlSocialChoiceStore(world.engine, social_off=social_off)
+    await world.seed("a1", person="ada", ago=timedelta(hours=1))
+    await world.seed("b1", person="bea", ago=timedelta(hours=2))
+    await world.perception().tick()
+    assert len(world.interpreter.calls) == 1
+    assert await world.attempts() == [("a1", "ok", 1)], "nothing is settled about Bea's"
+
+    settled = True
+    await world.perception().tick()
+    assert await world.attempts() == [("a1", "ok", 1), ("b1", "ok", 1)]
 
 
 async def test_a_frame_whose_bytes_expired_unread_is_failed_as_expired_with_no_call(world) -> None:

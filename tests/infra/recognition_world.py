@@ -110,6 +110,10 @@ async def remove(references: SqlFaceReferences, person: str, reference: UUID) ->
         return await references.remove(conn, ids, reference)
 
 
+async def _units_of(person: str) -> tuple[str, ...]:
+    return tuple(unit for unit, people in MEMBERS.items() if person in people)
+
+
 @dataclass
 class World:
     engine: AsyncEngine
@@ -199,8 +203,7 @@ class World:
             comprehension=MediaComprehension(
                 blobs=self.blobs, store=self.media_objects, metrics=self.metrics, spawn=spawn,
                 interpreter=FakeMediaInterpreter(READING)),
-            units={person: tuple(u for u, people in MEMBERS.items() if person in people)
-                   for person in ("ada", "bea", "cy", "dee")},
+            units_of=_units_of,
             daily_cap=10_000, tz=ZoneInfo("Asia/Hong_Kong"), chunk_seconds=90, chunk_max=10,
             tick_seconds=600, metrics=self.metrics, naming=self.naming if naming else None,
             batch=500, clock=lambda: self.now,
