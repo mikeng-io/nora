@@ -90,7 +90,7 @@ async def test_the_newest_items_of_a_room_are_found_by_its_time_and_not_among_al
         sent.clear()
         found = await newest_room_items(
             conn, UNIT, (READ.conversation_id, "another-name"), AT - timedelta(days=365), AT, 3)
-        assert [key for key, _ in found] == ["template", "many-1", "many-2"]
+        assert [key for key, *_ in found] == ["template", "many-1", "many-2"]
     assert await _pages(scenario, *sent[0]) < 150
 
 

@@ -730,9 +730,9 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
         held -= 1
 
     class _Access(IdentityAccess):
-        async def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
-            asked.append(("platform_ids", held))
-            return await super().platform_ids(platform, person_id)
+        async def presented_by(self, person_id: str) -> Any:
+            asked.append(("presented_by", held))
+            return await super().presented_by(person_id)
 
         async def direct_holder(self, platform: str, address: str) -> str | None:
             asked.append(("direct_holder", held))
@@ -754,7 +754,7 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
     finally:
         sa.event.remove(scenario.engine.sync_engine, "checkout", checkout)
         sa.event.remove(scenario.engine.sync_engine, "checkin", checkin)
-    assert {name for name, _ in asked} >= {"platform_ids", "person"}
+    assert {name for name, _ in asked} >= {"presented_by", "person"}
     assert [(name, open_) for name, open_ in asked if open_] == []
 
 

@@ -272,21 +272,23 @@ async def open_anchor_ids(
 async def newest_room_items(
     conn: AsyncConnection, unit: str, refs: tuple[str, ...], since: datetime,
     until: datetime, cap: int,
-) -> tuple[tuple[str, datetime], ...]:
-    """A room's items after `since`, newest first, at most `cap` of them, with their times."""
+) -> tuple[tuple[str, datetime, str], ...]:
+    """A room's items after `since`, newest first, at most `cap` of them, with their times and
+    tables."""
     queries = []
     for name in ITEM_SOURCES:
         item, at = METADATA.tables[name].c, row_time(METADATA.tables[name])
         marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
         # A read for each name of the room is in time order by its index, and ends at `cap`.
-        queries += [sa.select(item.graph_id, at.label("at")).where(
+        table = sa.literal_column(f"'{name}'", sa.Text).label("table_name")
+        queries += [sa.select(item.graph_id, at.label("at"), table).where(
             item.unit == unit, item.origin_room == ref, item.graph_id.is_not(None),
             at > since, at <= until, *marker,
         ).order_by(at.desc()).limit(cap) for ref in dict.fromkeys(refs)]
     union = sa.union_all(*queries).subquery()
-    statement = sa.select(union.c.graph_id, union.c.at).order_by(
+    statement = sa.select(union.c.graph_id, union.c.at, union.c.table_name).order_by(
         union.c.at.desc(), union.c.graph_id).limit(cap)
-    return tuple((key, at) for key, at in await conn.execute(statement))
+    return tuple((await conn.execute(statement)).tuples())
 
 
 async def recorded_room_kinds(
