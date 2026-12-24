@@ -20,8 +20,7 @@ from nora.infra.external_files.parse import parse_isolated
 
 
 def _slow_pdf(pages: int = 400, mb: float = 1.0) -> bytes:
-    """Many pages sharing one large content stream: about 84 KB that pypdf
-    takes more than eight seconds over."""
+    """Pages sharing one large stream: 84 KB that pypdf reads for over eight seconds."""
     unit = b"BT /F1 1 Tf 0 0 Td ET\n"
     comp = zlib.compress(unit * int(mb * (1 << 20) / len(unit)), 9)
     kids = " ".join(f"{4 + i} 0 R" for i in range(pages)).encode()
