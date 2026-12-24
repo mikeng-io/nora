@@ -1080,7 +1080,9 @@ to delegate management authority to the approved canonical person at the
 chosen workspace or unit. Switch the backend to managed after bootstrap.
 
 The coordinated backup includes PostgreSQL dumps of `nora`, `kratos` and
-`keto`, the cluster globals (including role ownership and password verifiers),
+`keto`, and of `hydra` with its system secret and pairwise salt where the
+issuer is installed (with another salt every person is a stranger to every
+app), the cluster globals (including role ownership and password verifiers),
 and matching configuration, schema, OPL and pinned images. Stop identity
 writers, provisioning and reconciliation before capture. Bindings, aliases,
 consent, journals, revisions, restrictions and holds stay in one backup set.
