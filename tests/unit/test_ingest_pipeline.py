@@ -395,15 +395,7 @@ async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_
     assert metrics.get("nora_speech_transcriptions_total", status="ok") == 1
 
 
-# ---------------------------------------------------------------------------
-# WHAT AN INGEST REPORTS, AND WHERE (R-76): its trace says how one message went, and
-# `nora_ingest_outcomes_total` says how many went that way.
-#
-# These drive the REAL pipeline and read what it ACTUALLY EXPORTED and ACTUALLY
-# COUNTED. Nothing here asserts that a helper was called: a test of that shape
-# would stay green while `_outcome` is called on some exits and never on the
-# one that runs a thousand times a day.
-# ---------------------------------------------------------------------------
+# What an ingest reports: its trace says how one message went, the counter how many went so.
 
 
 @pytest.fixture
@@ -627,12 +619,7 @@ def _all_drivers(monkeypatch, metrics):
 
 
 async def test_an_ingest_exports_complete_with_its_kind(exported_spans):
-    """Each message keeps its whole trace, an ambient one too, and the root says that it holds a
-    message's way and not a model call.
-
-    POSITIVE CONTROLS: the ingest really ran (recorded outcome on the counter),
-    and every stage span exported under the one root carrying the hint.
-    """
+    """An ambient message keeps its whole trace too, under a root that says what it holds."""
     metrics = Metrics()
     result = await _drive_recorded(metrics)
 
@@ -674,12 +661,7 @@ async def test_every_ingest_exit_exports_with_its_hint(exported_spans, monkeypat
 async def test_an_ingest_is_one_trace_that_says_how_it_ended(
     unfiltered_spans,
 ):
-    """One message, one complete and correctly parented trace.
-
-    PROBE: delete the `with span("ingest", ...)` wrapper in `run` and this
-    reddens on the parenting; delete `_outcome`'s `annotate` and it reddens on
-    the outcome.
-    """
+    """One message, one complete and correctly parented trace."""
     await _drive_engaged()
 
     exported = unfiltered_spans.get_finished_spans()

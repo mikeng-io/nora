@@ -8,11 +8,12 @@ from pathlib import Path
 
 from aiohttp import web
 
+from facerec.log_line import write_log_lines
 from facerec.server import Recogniser, app
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    write_log_lines("face-recogniser")
     recogniser = Recogniser(
         Path(os.environ.get("FACE_MODELS_DIR", "/app/models")),
         concurrency=int(os.environ.get("FACE_CONCURRENCY", "2")),
@@ -20,8 +21,7 @@ def main() -> None:
         timeout_seconds=float(os.environ.get("FACE_TIMEOUT_SECONDS", "10")),
     )
     logging.getLogger("facerec").info("ready %s", recogniser.version["fingerprint"])
-    # No access log: a request line is harmless, but nothing per request is needed beyond
-    # the one line the handler writes.
+    # No access log: the caller's span has each request's time and end.
     web.run_app(app(recogniser), host=os.environ.get("FACE_LISTEN_HOST", "0.0.0.0"),  # noqa: S104
                 port=int(os.environ.get("FACE_LISTEN_PORT", "8000")), access_log=None, print=None)
 

@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import functools
 import logging
-import sys
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -84,6 +83,7 @@ async def build_app(
         raise StartupError(str(exc)) from exc
 
     setup_logging(
+        service="nora",
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format,
         secrets=cfg.redaction_values(),
@@ -477,10 +477,11 @@ async def work_door_process(
 
 
 async def _work_door(args: argparse.Namespace) -> int:
+    setup_logging(service="nora", level="INFO", format="json", secrets=[])
     try:
         await run_until_stopped(await work_door_process(Path(args.config), port=args.port))
     except StartupError as exc:
-        print(f"work door not started: {exc}", file=sys.stderr)
+        log.error("work door not started: %s", exc)
         return 1
     return 0
 
@@ -496,6 +497,8 @@ def main() -> int:
     if getattr(args, "func", None) is not None:
         return cli.run(args)
 
+    setup_logging(service="nora", level="INFO", format="json", secrets=[])
+
     async def _run() -> None:
         app = await build_app(Path(args.config))
         await run_until_stopped(app)
@@ -503,7 +506,7 @@ def main() -> int:
     try:
         asyncio.run(_run())
     except StartupError as exc:
-        print(f"startup failed: {exc}", file=sys.stderr)
+        log.error("startup failed: %s", exc)
         return 1
     return 0
 

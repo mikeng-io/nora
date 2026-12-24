@@ -564,8 +564,7 @@ class TestProducerTelemetry:
         assert metrics.get("nora_bridge_queue_events_total", event="replayed") == 1
         assert metrics.get("nora_bridge_queue_events_total", event="enqueued") == 0
         assert exported_spans.get_finished_spans() == ()
-        assert [r.getMessage() for r in caplog.records] == [
-            "journal handed over again after the start: 1 entries"]
+        assert caplog.messages == ["journal handed over again after the start: 1 entries"]
 
     async def test_a_repeat_that_fails_is_told_once_and_traced(
             self, tmp_path, exported_spans, caplog, monkeypatch):
@@ -794,9 +793,7 @@ class TestComposeTracingContract:
                 for e in compose["services"][service].get("environment", [])}
 
     def test_signal_bridge_forwards_the_wrapper_env_contract(self):
-        """`start_tracing_from_environment` reads exactly `NORA_TRACING_{ENABLED,EXPORTER,
-        ENDPOINT,HEADERS_ENV}` — every name must arrive through the rendered
-        service env or the deployment can never turn tracing on."""
+        """Every name `start_tracing_from_environment` reads arrives through the service's env."""
         env = self._env("signal-bridge")
         for name in ("NORA_TRACING_ENABLED", "NORA_TRACING_EXPORTER",
                      "NORA_TRACING_ENDPOINT", "NORA_TRACING_HEADERS_ENV"):
@@ -845,11 +842,8 @@ class TestBootstrap:
     @pytest.mark.parametrize("enabled", ["1", ""])
     def test_an_environment_turns_tracing_on_and_its_absence_leaves_it_off(self, enabled):
         """For the bridges that read no `config.toml`, in a process of its own."""
-        code = textwrap.dedent("""
-            import os
-            from nora.obs.bootstrap import start_tracing_from_environment
-            start_tracing_from_environment(os.environ, service_name="signal-bridge")
-        """)
+        code = ("import os; from nora.obs import bootstrap; "
+                "bootstrap.start_tracing_from_environment(os.environ, service_name='signal-bridge')")
         proc = self._run(code, env_over={
             "NORA_TRACING_ENABLED": enabled, "NORA_TRACING_EXPORTER": "console"})
         assert proc.returncode == 0, proc.stderr

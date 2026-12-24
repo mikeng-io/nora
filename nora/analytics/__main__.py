@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -110,6 +109,7 @@ async def _tick(
 async def _run(config_path: Path, *, rebuild: bool = False) -> None:
     cfg = config.load(config_path, require_secrets=False)
     setup_logging(
+        service="analytics",
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format, secrets=cfg.redaction_values(),
     )
@@ -183,10 +183,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    setup_logging(service="analytics", level="INFO", format="json", secrets=[])
     try:
         asyncio.run(_run(Path(args.config), rebuild=args.command == "rebuild"))
     except (ConfigError, AnalyticsStartupError) as exc:
-        print(f"analytics startup failed: {exc}", file=sys.stderr)
+        log.error("analytics startup failed: %s", exc)
         return 1
     return 0
 

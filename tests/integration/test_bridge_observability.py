@@ -412,10 +412,7 @@ async def _insert_work(engine, *, platform=PLATFORM, kind="turn",
     return int(row[0])
 
 
-# ---------------------------------------------------------------------------
-# The lifecycle: app-absent enqueue → attempt A → reclaim B → deliver → ACK,
-# read back as ONE trace from Jaeger — never from the exporter.
-# ---------------------------------------------------------------------------
+# Enqueue → attempt A → reclaim B → deliver → ACK, read back as one trace from Jaeger.
 
 class TestLinkedLifecycle:
     async def test_enqueue_reclaim_ack_exports_one_trace(
@@ -1101,11 +1098,8 @@ def _obs_message():
 class TestRealCaptureBoundary:
     async def test_capture_freezes_context_then_publishes_in_its_trace(
             self, otlp, redis_server, tmp_path):
-        """`DiscordBridge._capture_message` → `JournalCaptureSink` →
-        `Journal` → `JournalPublisher` → `StreamProducer` on a REAL
-        `redis.asyncio` client. Jaeger proves: the envelope's traceparent IS
-        the exported capture root (frozen before fsync), and the publish
-        stands under it."""
+        """From `_capture_message` to a real Redis: the envelope names the exported capture
+        root, and the publish stands under it."""
         import redis.asyncio as aioredis
 
         from nora.platform.bridge.envelope import Envelope

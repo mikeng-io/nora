@@ -1,16 +1,5 @@
-/**
- * Positive controls for the bounded trace contract:
- *   - `bridge.capture` is the producer span the envelope's traceparent names —
- *     the same context in the journal record and the stream payload.
- *   - custody/publish/receipt spans are children of the capture, an action
- *     attempt a child of its caller, and a retry links the attempt before it:
- *     one message is one trace.
- *   - errors are bounded reason strings; no raw exception material reaches
- *     an exported span or a lifecycle log.
- *   - the OTLP/HTTP exporter really ships protobuf to a live sink.
- *
- * Run: node --test tracing.test.mjs
- */
+// The bounded trace contract tracing.js describes, read back as exported spans.
+// Run: node --test tracing.test.mjs
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, rmSync } from 'node:fs';

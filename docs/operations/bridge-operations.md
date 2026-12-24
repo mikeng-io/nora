@@ -37,33 +37,31 @@ Use a bounded paged snapshot inspector for the initial low volume; if cap/timeou
 
 ## Per-event structured lifecycle logs
 
-Required by the operator, in addition to metrics. Reuse the stdlib/structlog pipeline, numeric severity and configured secret redaction in `nora/obs/logging.py`; bridge runtimes emit the same JSON field contract. Every transition logs a closed `event` name: captured, enqueued, duplicate_suppressed, claimed, reclaimed, attempt_started, deferred, attempt_failed, delivery_started, delivery_confirmed, delivery_uncertain, completed, intentional_silence, failed_retained, acked, ack_failed, set_aside. A duplicate record says which prior event/action was reused; it must not imply a second send occurred.
+Required by the operator, in addition to metrics. Reuse the stdlib/structlog pipeline, numeric severity and configured secret redaction in `nora/obs/logging.py`; bridge runtimes emit the same JSON field contract. Every transition logs a closed `event` name: captured, enqueued, replayed, duplicate_suppressed, claimed, reclaimed, attempt_started, deferred, attempt_failed, delivery_started, delivery_confirmed, delivery_uncertain, completed, intentional_silence, failed_retained, acked, ack_failed, set_aside. A duplicate record says which prior event/action was reused; it must not imply a second send occurred.
 
-Safe fields: opaque event_id, Redis entry ID (no private stream key), random attempt_id, action_id, stable tag_id when available, owner generation, platform, phase, bounded reason/outcome, source/receive/enqueue/attempt times, queue_wait_ms, duration_ms, trace_id/span_id and linked producer/previous-attempt span IDs. Source identity is hashed/canonicalized privately before telemetry; random account/conversation correlation tokens may be persisted privately if needed, never raw platform IDs. Do not log envelope/raw/body, filenames/URLs, peer names, credentials, request/response dumps or unsanitized SDK exception messages. Safe error type/reason is sufficient; private durable receipts hold bounded reconciliation evidence under existing storage access rules.
+Safe fields: opaque event_id, Redis entry ID (no private stream key), random attempt_id, action_id, stable tag_id when available, owner generation, platform, phase, bounded reason/outcome, source/receive/enqueue/attempt times, queue_wait_ms, duration_ms, trace_id/span_id. A bridge that starts hands its whole journal over again; what the queue already has is one `replayed` count and one summary line, not a line and a span for each entry. Source identity is hashed/canonicalized privately before telemetry; random account/conversation correlation tokens may be persisted privately if needed, never raw platform IDs. Do not log envelope/raw/body, filenames/URLs, peer names, credentials, request/response dumps or unsanitized SDK exception messages. Safe error type/reason is sufficient; private durable receipts hold bounded reconciliation evidence under existing storage access rules.
 
 Persist attempt identity/state and original/previous attempt traceparent in the private work receipt before the work; telemetry failure never prevents enqueue, completion, recovery or ACK. Logs are searchable JSON via existing container/host log access, with bounded rotation. DB event/work/action records reconstruct truth if logs rotated or spans were dropped; neither trace export nor a log line is an execution fence.
 
-## Short linked OTel operations and routing amendment
+## One trace for each message
 
-`nora/obs/tracing.py` declares three root kinds, `generation`, `plumbing` and `queue`, as a retention hint. Its source sampler records and exports every root, and children inherit that decision; retention is the backend collector's, read from the hint ([how a span reaches a collector](observability.md#how-a-span-reaches-a-collector)). Start queue roots with the `queue` kind at creation, not annotate later.
+The kinds a root declares are in [how a span reaches a collector](observability.md#how-a-span-reaches-a-collector). A bridge's kind is `queue`, set when the span starts.
 
-Producer creates one short `queue.enqueue` span for capture/publication; its validated W3C context rides the envelope and durable receipt. If the producer retries later, new bounded span links to the original context. Consumer creates a fresh root per attempt with **SpanKind.CONSUMER**, explicit empty parent and links to producer plus previous attempt when known. The span covers one active phase only, never the queue wait or an entire deferred lifetime. Claim/reclaim/ACK and bridge send attempts are bounded queue operations linking the same event/action; no span stays open over a deployment. Use existing capture/attach helpers extended to expose safe link/parent support, and reset contextvars in finally. A linked remote parent is not installed as an unrelated active context.
-
-When model work starts, its existing engagement/fire generation root stays a **separate trace**, linked to the relevant consumer attempt and carrying safe event/attempt identity and queue timing. Do not make it a child of a queue trace: a queue attempt and a model turn have distinct lifetimes. Model stages remain children of their existing turn root with current doctrine/tag provenance; queue attempt and turn trace cross-reference IDs. The queue attempt need not span the whole model turn: close handoff and open a linked completion operation when the turn ends.
+The bridge opens the root when a message arrives: `queue.capture`, or `bridge.capture` in the two bridges that are not Python. Its W3C context goes with the envelope and into the journal, and everything after it is a child: the handing over to the queue, the claim, each attempt, the reading, the engagement, the reply through the bridge and the acknowledgement. A child may start long after its parent ended, so no span is held open across the wait or a deployment. A second attempt is a child of the capture as well and links to the attempt before it. An envelope without a valid context gets a root of its own. Contexts are reset in `finally`, so one message never runs in another's trace.
 
 Python producer/consumer uses OTel SDK through the existing provider setup; Go/Node producers need minimal OTLP SDK initialization/export and the same resource/kind/field contract. Export queue OTLP/HTTP to the existing collector, with bridge service.name reflecting service names. No hand-written GenAI attributes and no Strands wrapper around bridge operations. The queue span helper records only allowlisted error type/reason/status, not the existing generic helper’s automatic exception message/stack capture; exceptions still propagate unchanged to the work seam. Test this with a synthetic secret-bearing SDK error. Export setup/timeout/failure remains best effort.
 
 **Collector contract:** the
 [SigNoz design](observability.md#accepted-direction-self-hosted-signoz)
 owns backend selection and whole-trace retention. Queue operations and complete
-model traces go to it, with their separate roots and links retained. The queue
+model traces go to it. The queue
 root kind is a semantic classification, not a destination. Installed collector
 configuration/readback remains a separately owned prerequisite.
 
 Synthetic readback must inspect exported span documents in the selected backend
-and lifecycle JSON, not merely local exporter counts. Verify links, actual attempt
+and lifecycle JSON, not merely local exporter counts. Verify that one message is one trace, actual attempt
 IDs, queue timing, terminal failed-retained versus silence and absence of sensitive
-fields. Verify queue traces and complete model traces in SigNoz. Collector outage must leave delivery behavior identical;
+fields. Verify a message's trace from its capture to the reply in SigNoz. Collector outage must leave delivery behavior identical;
 inspection during outage is unavailable, never “zero traces proves none ran.”
 Use the observability design's durable log path once installed; container log
 capture alone does not prove retention after recreation.

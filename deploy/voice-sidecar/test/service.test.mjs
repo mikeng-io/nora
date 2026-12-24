@@ -17,8 +17,8 @@ import { createJoinVoice, loadConfiguredGuilds } from '../src/service.mjs';
 function makeSeams() {
   const pumps = [];
   const joined = [];
-  // [level, fields] — level is the POSITIONAL arg (what routes console.log
-  // vs console.error in service.mjs's log()); fields.event, if present,
+  // [level, fields] — level is the POSITIONAL arg (what makes a line an
+  // error in service.mjs's log()); fields.event, if present,
   // overrides the rendered event name. Kept as tuples, not a flattened
   // object, so a test can tell "logged at error level" apart from "the
   // rendered event name happens to be 'subscribe_failed'" — collapsing

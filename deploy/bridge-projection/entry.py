@@ -66,6 +66,8 @@ from nora.platform.bridge.projection import (
 #: Managed identity only: the address of the role that reads the account bindings.
 ENV_ACCESS_DATABASE_URL = "NORA_ACCESS_DATABASE_URL"
 
+log = logging.getLogger("nora.bridge.projection")
+
 
 def _platform_env(platform: str, suffix: str) -> str | None:
     """`<PLATFORM>_BRIDGE_<SUFFIX>` — the per-platform env family compose sets."""
@@ -213,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _single(args: argparse.Namespace) -> int:
     """The original one-platform shape — explicit env leg or rc=2."""
     if args.platform is None:
-        print("--platform (or NORA_BRIDGE_PLATFORM) is required", file=sys.stderr)
+        log.error("--platform (or NORA_BRIDGE_PLATFORM) is required")
         return 2
     account_key = (
         _platform_env(args.platform, "ACCOUNT_KEY")
@@ -223,11 +225,11 @@ def _single(args: argparse.Namespace) -> int:
         # The account leg is authoritative and opaque — required by the stream
         # name and the app's reader; there is nothing honest to publish
         # without it, so refuse rather than write a guessed leg.
-        print(f"{ENV_ACCOUNT_KEY} is required and must be non-empty", file=sys.stderr)
+        log.error("%s is required and must be non-empty", ENV_ACCOUNT_KEY)
         return 2
     token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
     setup_logging(
-        level="INFO", format="json",
+        service="bridge-projection", level="INFO", format="json",
         secrets=[v for v in (token, account_key) if v],
     )
     senders = _managed_senders()
@@ -242,9 +244,9 @@ def _single(args: argparse.Namespace) -> int:
             reads_url=args.reads_url or _reads_url(args.platform),
         )
     except ValueError as exc:
-        print(exc, file=sys.stderr)
+        log.error("%s", exc)
         return 2
-    logging.getLogger("nora.bridge.projection").info(
+    log.info(
         "bridge projection publisher starting: platform=%s dir=%s",
         args.platform, args.projection_dir,
     )
@@ -256,7 +258,8 @@ def _single(args: argparse.Namespace) -> int:
 def _all(args: argparse.Namespace) -> int:
     """One process, every platform: each leg's failure denies only itself."""
     token = os.environ.get(ENV_API_TOKEN) or os.environ.get(ENV_TOKEN_FALLBACK)
-    setup_logging(level="INFO", format="json", secrets=[token] if token else [])
+    setup_logging(service="bridge-projection", level="INFO", format="json",
+                  secrets=[token] if token else [])
     metrics = Metrics()
     cfg = _boot_config(Path(args.config))
     senders = _managed_senders()
@@ -265,7 +268,7 @@ def _all(args: argparse.Namespace) -> int:
         out_dir=Path(args.projection_dir), metrics=metrics,
         read_senders=_read_senders(senders),
     )
-    logging.getLogger("nora.bridge.projection").info(
+    log.info(
         "bridge projection fleet starting: platforms=%s dir=%s",
         [p.platform for p in publishers], args.projection_dir,
     )
@@ -277,6 +280,7 @@ def _all(args: argparse.Namespace) -> int:
 
 def main() -> int:
     args = build_parser().parse_args()
+    setup_logging(service="bridge-projection", level="INFO", format="json", secrets=[])
     if args.all:
         return _all(args)
     return _single(args)

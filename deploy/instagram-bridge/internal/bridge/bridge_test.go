@@ -1348,12 +1348,8 @@ func TestReceiptFinishFailureResolvesUncertain(t *testing.T) {
 	}
 }
 
-// The capture span mints the envelope's trace identity, and the exported
-// OTLP span proves it: a real otlptracehttp exporter posting real protobuf
-// to an actual OTLP sink. Assert the exported `bridge.capture` span's
-// trace_id equals the traceparent inside the queued envelope and that it
-// carries nora.trace_kind=queue; every later step must be a child of that
-// capture, not sit under a different lineage.
+// What a real exporter posts to a real OTLP sink: the capture's span is the
+// one the queued envelope names, and every later step is its child.
 func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	var mu sync.Mutex
 	var captured []*collectortracepb.ExportTraceServiceRequest

@@ -107,14 +107,15 @@ function mirrorLog(text) {
 }
 
 function log(event, fields = {}) {
-  const line = { event, ts: new Date().toISOString(), ...fields };
-  const out = `[voc] ${JSON.stringify(line)}`;
-  mirrorLog(JSON.stringify(line));
-  if (event === 'error' || event === 'stream-failed' || event === 'event_delivery_failed') {
-    console.error(out);
-  } else {
-    console.log(out);
-  }
+  // The record docs/design/obs/README.md describes under "What a log line is".
+  const failed = event === 'error' || event === 'stream-failed' || event === 'event_delivery_failed';
+  const line = JSON.stringify({
+    event, ...fields, timestamp: new Date().toISOString(),
+    level: failed ? 'ERROR' : 'INFO', severity_number: failed ? 17 : 9,
+    'service.name': 'voice-sidecar', logger: 'voice-sidecar', message: fields.event ?? event,
+  });
+  mirrorLog(line);
+  console.log(line);
 }
 
 // The real joinVoice seam: pump + discord.js join + AudioPlayer, one per
@@ -310,7 +311,7 @@ async function main() {
     // The health endpoint IS the liveness contract (HEALTHCHECK curls it); if
     // it cannot bind, liveness is genuinely unavailable — die with a clear
     // log line and let the container's restart policy retry.
-    console.error(`[voc] ${JSON.stringify({ event: 'error', error: `health endpoint failed on ${HOST}:${PORT}: ${err.message}` })}`);
+    log('error', { event: 'health_endpoint_failed', error: `${HOST}:${PORT}: ${err.message}` });
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
@@ -389,7 +390,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Checked here, not at module scope: test/service.test.mjs imports this file,
   // and a module-level exit would take the whole test run down with it.
   if (!BRIDGE_TOKEN) {
-    console.error('[voc] NORA_BRIDGE_TOKEN is not set; refusing to start an unauthenticated audio controller');
+    log('error', { event: 'refused_to_start', error: 'NORA_BRIDGE_TOKEN is not set' });
     process.exit(2);
   }
   await main();

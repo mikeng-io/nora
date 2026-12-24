@@ -1,33 +1,6 @@
-/**
- * Bounded OpenTelemetry trace surface for the durable capture path.
- *
- * THE CONTRACT (what makes a trace proof rather than decoration):
- *   - `bridge.capture` is the queue producer span: it is started before the
- *     journal fsync, its exported span context becomes `env.trace`, and it
- *     ends right after the append — the envelope's traceparent names a span
- *     that actually shipped, never a fabricated id. No span is held across
- *     the queue wait or a deployment gap.
- *   - Every later operation (custody, enqueue attempt + retries, receipt)
- *     is a CHILD of the capture, however late it runs, and an action attempt
- *     a child of its caller: one message is one trace. A retry links to the
- *     attempt before it.
- *   - `nora.trace_kind` is a CREATION attribute, not a post-hoc label.
- *   - Errors are a bounded reason string, never the raw exception —
- *     `recordException` would leak SDK messages, stacks and any private
- *     material the error text carries.
- *   - `setAttribute` runs an allowlist, not arbitrary k/v.
- *
- * The exporter is the OTLP/HTTP span exporter under a BatchSpanProcessor:
- * finished spans leave on the processor's queue, so an exporter outage
- * drops spans, never events, and never blocks durable capture. Sampler and
- * collector routing are parent-owned — this side only emits to the
- * configured endpoint. When no endpoint is configured the whole surface is
- * a null object — the same callsites run against `?.` guards.
- *
- * Env: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT (preferred) or
- * OTEL_EXPORTER_OTLP_ENDPOINT (+ /v1/traces); OTEL_SERVICE_NAME overrides
- * the default `whatsapp-bridge` resource name.
- */
+// Spans of the durable capture path, over OTLP/HTTP; a null object without an endpoint
+// (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, or OTEL_EXPORTER_OTLP_ENDPOINT and /v1/traces).
+// docs/operations/bridge-operations.md has the contract: one message is one trace.
 import { context, trace, SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { NodeTracerProvider, BatchSpanProcessor } from '@opentelemetry/sdk-trace-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -152,12 +125,7 @@ export function initTracing({ serviceName, endpoint, exporter, env } = {}) {
 
   return {
     provider,
-    /**
-     * Start a bounded span.
-     *   parent     — traceparent string of the span this one belongs under
-     *   links      — traceparent strings to attach as SpanLinks
-     *   attributes — allowlisted creation-time attributes
-     */
+    // `parent` and `links` are traceparent strings; `attributes` pass an allowlist.
     startSpan(name, { parent = null, links = [], attributes = {}, kind = 'internal' } = {}) {
       const spanCtx = parseTraceparent(parent);
       const ctx = spanCtx ? trace.setSpanContext(ROOT, spanCtx) : ROOT;

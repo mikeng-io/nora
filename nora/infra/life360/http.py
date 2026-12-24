@@ -81,9 +81,7 @@ def _blocking_request(
             status = http_error.code
             raw = http_error.read().decode("utf-8", "replace")
     except Exception as exc:  # noqa: BLE001
-        # Broad and never re-raised: this runs inside the collector loop, and a
-        # transport failure must degrade to a value the loop classifies, not take
-        # the daemon down. urllib raises URLError, socket.timeout, ssl.SSLError.
+        # Never raised: the collector's loop classifies a transport failure and must go on.
         # The address names a circle, so only the kind of error is said.
         log.warning("life360 %s unreachable: %s", method, type(exc).__name__)
         return HttpResult(ok=False, status=0, json=None, text="")

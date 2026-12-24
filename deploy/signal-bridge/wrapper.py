@@ -536,13 +536,7 @@ class Bridge:
 
     async def _receipt(self, canonical_id: str, msg: Any, emoji: str,
                        *, env: Envelope) -> str:
-        """Queued-receipt with durable intent: reserve → effect → terminal —
-        the shared `run_owned` lane bound to the canonical event id, so a
-        rotation replay resolves to the SAME action and never double-fires.
-        Returns the typed phase: "unavailable" (ledger unreachable — retry;
-        nothing was started), a persisted terminal, "started"/"conflict".
-
-        The effect is in the message's own trace."""
+        """Reserve, act and settle under the canonical event id, so a replay never acts twice."""
         target = msg.target()
         return await self._actions.run_owned(
             action_id=self._receipt_action_id(canonical_id),
@@ -750,11 +744,11 @@ async def supervise() -> None:
     )
     replay_task = asyncio.ensure_future(bridge.replay_journal())
     child = await asyncio.create_subprocess_exec(
-        # signal-cli's raw JSON-RPC binds LOOPBACK only: co-networked
-        # containers reach the protected /v1 API (token-authed), never the
-        # unauthenticated daemon socket. on-start/Java25 untouched.
-        "/usr/local/bin/signal-cli", "--account", cfg.signal_account,
-        "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start")
+        # The daemon asks for no token, so it listens on loopback only. Without the two log
+        # options it writes each message it receives, and numbers, into the container's log.
+        "/usr/local/bin/signal-cli", "--scrub-log", "--account", cfg.signal_account,
+        "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start",
+        "--no-receive-stdout")
     try:
         app = bridge.routes()
         runner = web.AppRunner(app, access_log=None)
@@ -776,7 +770,7 @@ async def supervise() -> None:
 
 
 def main() -> None:
-    setup_logging(level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
+    setup_logging(service="signal-bridge", level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=_bootstrap_secrets())
     start_tracing_from_environment(os.environ, service_name="signal-bridge")
     asyncio.run(supervise())

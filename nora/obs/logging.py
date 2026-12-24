@@ -10,6 +10,7 @@ import logging
 import re
 import sys
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -64,6 +65,22 @@ def _make_redactor(secrets: list[str]) -> _Processor:
         return event_dict
 
     return redact
+
+
+def _timestamp(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict:
+    """RFC 3339, UTC, with milliseconds."""
+    now = datetime.now(UTC).isoformat(timespec="milliseconds")
+    event_dict["timestamp"] = now.replace("+00:00", "Z")
+    return event_dict
+
+
+def _named(service: str) -> _Processor:
+    """State on each line which process wrote it, under the name its spans carry."""
+    def name(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+        event_dict["service.name"] = service
+        return event_dict
+
+    return name
 
 
 # Use numeric OTel severity because alphabetical level order does not reflect urgency. Each level
@@ -138,7 +155,7 @@ def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
     return event_dict
 
 
-def _shared_processors(secrets: list[str]) -> list[_Processor]:
+def _shared_processors(service: str, secrets: list[str]) -> list[_Processor]:
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
@@ -146,8 +163,8 @@ def _shared_processors(secrets: list[str]) -> list[_Processor]:
         _uppercase_level,
         _trace_ids,
         structlog.stdlib.ExtraAdder(),
-        # Use RFC 3339 with an explicit UTC offset for machine sorting and windowing.
-        structlog.processors.TimeStamper(fmt="%Y-%m-%dT%H:%M:%SZ", utc=True, key="ts"),
+        _timestamp,
+        _named(service),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
         # Split after format_exc_info creates the exception text or the derived fields will be
@@ -164,8 +181,8 @@ _QUERY = re.compile(r"(https?://[^\s?\"']+)\?[^\s\"']*")
 
 
 class _DropUrlQueries(logging.Filter):
-    """Strip query strings on the httpx logger so every handler gets a clean record. Signed URLs
-    grant access to anyone who reads the log."""
+    """Strip query strings on the HTTP clients' loggers so every handler gets a clean record.
+    Signed URLs grant access to anyone who reads the log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
@@ -178,24 +195,28 @@ class _DropUrlQueries(logging.Filter):
 
 
 def drop_http_client_url_queries() -> None:
-    """Install `_DropUrlQueries` on the `httpx` logger, once however often it is called."""
-    target = logging.getLogger("httpx")
-    if not any(isinstance(f, _DropUrlQueries) for f in target.filters):
-        target.addFilter(_DropUrlQueries())
+    """Install `_DropUrlQueries` on the loggers that write a line for each request, once however
+    often it is called."""
+    for name in ("httpx", "httpx2"):
+        target = logging.getLogger(name)
+        if not any(isinstance(f, _DropUrlQueries) for f in target.filters):
+            target.addFilter(_DropUrlQueries())
 
 
 #: SDK loggers whose DEBUG lines print whole signed AWS requests: headers, sign-in and words.
 _NEVER_DEBUG = ("botocore", "strands.models.bedrock")
 
 
-def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
+def setup_logging(*, service: str, level: str, format: str, secrets: list[str]) -> None:
+    """Write every line as the record docs/design/obs/README.md describes under "What a log line
+    is"."""
     # `format` mirrors LoggingConfig.format. Only JSON exists, so it is a
     # validated precondition rather than an accepted-and-ignored parameter:
     # anything but "json" raises instead of silently doing nothing.
     if format != "json":
         raise ValueError(f"unsupported obs.logging.format: {format!r} (only 'json' exists)")
 
-    shared = _shared_processors(secrets)
+    shared = _shared_processors(service, secrets)
     structlog.configure(
         processors=[*shared, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),

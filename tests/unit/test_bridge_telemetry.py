@@ -267,7 +267,7 @@ class TestFieldValuesAreSanitized:
         from nora.obs.logging import setup_logging
         root = logging.getLogger()
         saved = root.handlers[:]
-        setup_logging(level="INFO", format="json", secrets=[])
+        setup_logging(service="nora", level="INFO", format="json", secrets=[])
         try:
             bt.lifecycle(None, "enqueued", platform=PLATFORM,
                          event_id="ev-json", stream_id="1-7",

@@ -92,7 +92,7 @@ async def test_each_request_has_one_span_that_says_neither_who_nor_what(
     assert len(calls) == len(everything) - len(spans)
     requests = {s.context.trace_id for s in spans}
     assert {s.context.trace_id for s in calls} <= requests
-    assert {"SELECT", "GET"} <= {s.name for s in calls}
+    assert {"SELECT", "GET /sessions/whoami"} <= {s.name for s in calls}
     assert found["trace"] == f"{spans[0].context.trace_id:032x}"
     said = "".join(s.to_json() for s in everything)
     for secret in ("planted", "ab" * 16, world.person, world.token, str(world.document)):

@@ -13,6 +13,8 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from nora.obs.logging import setup_logging
+
 from .alerts import FanOutSink, LogSink
 from .cookies import read_cookies
 from .decide import NETWORKS
@@ -44,7 +46,7 @@ def config_from_env(env: dict[str, str] | None = None) -> ProbeConfig:
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    setup_logging(service="nora-session-probe", level="INFO", format="json", secrets=[])
     cfg = config_from_env()
     probe = Probe(
         cfg,

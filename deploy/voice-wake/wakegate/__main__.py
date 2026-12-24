@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 
 from .config_toml import DEFAULT_PATH, load_sections
+from .log_line import write_log_lines
 from .service import Config, WakeService
 
 log = logging.getLogger(__name__)
@@ -59,10 +60,7 @@ def build_config(config_path: Path = DEFAULT_PATH, env: dict[str, str] | None = 
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    write_log_lines("voice-wake")
     cfg = build_config()
     log.info(
         "effective config: model=%s threshold=%.2f stt=%s/%s lang=%s end-of-speech=%s "

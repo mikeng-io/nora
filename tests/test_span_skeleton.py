@@ -291,10 +291,7 @@ def test_capture_context_degrades_to_an_empty_context(monkeypatch):
         pass          # must not raise
 
 
-# ---------------------------------------------------------------------------
-# R-76: every root is kept whole, whatever it holds. The sampler is composed under
-# `ParentBased`, so a child never decides for itself.
-# ---------------------------------------------------------------------------
+# Every root is kept whole, whatever it holds, and a child never decides for itself.
 
 
 @pytest.mark.parametrize("kind", get_args(TraceKind))

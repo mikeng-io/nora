@@ -274,10 +274,7 @@ async def main() -> None:
 
 
 def _bootstrap_obs(config_path: str) -> None:
-    """The same observability bootstrap `nora/__main__.py` runs — structured
-    JSON logging with the deployment's own redaction values, then tracing
-    when `[obs.tracing].enabled`. The bridge reads the SAME config.toml the
-    app does, so its lifecycle lines and spans land in the same pipeline."""
+    """Logging and tracing as `nora/__main__.py` starts them, from the same config.toml."""
     try:
         cfg = config.load(Path(config_path), require_secrets=False)
     except Exception:  # noqa: BLE001 — logging must still come up on a bad config
@@ -285,11 +282,11 @@ def _bootstrap_obs(config_path: str) -> None:
     from nora.obs.logging import setup_logging
 
     if cfg is not None:
-        setup_logging(level=cfg.obs.logging.level,
+        setup_logging(service="discord-bridge", level=cfg.obs.logging.level,
                       format=cfg.obs.logging.format,
                       secrets=cfg.redaction_values())
     else:
-        setup_logging(level="INFO", format="json", secrets=[])
+        setup_logging(service="discord-bridge", level="INFO", format="json", secrets=[])
     if cfg is None:
         return
     from nora.obs.bootstrap import start_tracing
