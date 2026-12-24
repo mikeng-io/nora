@@ -260,7 +260,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Nine changes independent of Ory are allowed only forward, from a base that predates them.
+    # Ten changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -295,6 +295,13 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     if not old_db.get("command"):
         assert new_db.pop("shm_size")
         new_db["command"] = old_db.get("command")
+    # What a page waits for is never swapped, and the embedder has room for what it holds.
+    for name in ("nora", "db", "presence", "embedder"):
+        before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
+        for limit in ("mem_limit", "memswap_limit"):
+            if limit in after:
+                after.pop(limit)
+                before.pop(limit, None)
     old_check, new_check = (model["services"]["bridge-projection"]["healthcheck"]
                             for model in (old_model, new_model))
     if "/ready" not in " ".join(old_check["test"]):

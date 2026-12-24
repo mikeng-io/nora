@@ -76,6 +76,8 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("system", "installations"): "there is one, and it is the whole list",
+    ("system", "setups"): "there is one, and it is the whole list",
+    ("presence", "statistics"): "one answer for one person",
     ("system", "queues"): "answers the whole list in one page",
     ("files", "media", "marks"): "answers the whole list in one page",
     ("files", "references"): "answers the whole list in one page",
@@ -202,11 +204,12 @@ async def _room_people(env: dict[str, Any], path: str) -> list[Page]:
         authored()))
     reach = PeopleInReach(topology=topology, authority=authority, reads=_Listed(),
                           room_label=lambda _platform, _room: "")
-    looks: Any = None
+    looks: Any = None  # neither how people are drawn nor who is in a room is asked here
     client = await env["aiohttp_client"](build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, topology=topology, authority=authority,
-            room_label=lambda _platform, _room: "", people=DoorPeople(reach, looks, {})),
+            room_label=lambda _platform, _room: "", people=DoorPeople(
+                reach, looks, {}, looks)),
         metrics=Metrics(), bindings=bindings, sessions=sessions))
     room = room_handle(room_key("signal", "conv-hikers"))
     return await _follow(_over_http(client, path.format(room=room), HEADERS_A_READS))

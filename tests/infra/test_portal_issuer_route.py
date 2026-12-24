@@ -103,7 +103,7 @@ def test_the_image_carries_the_way_to_the_issuer_where_the_release_names_it():
     assert name == "NORA_ISSUER_ROUTES"
     folder, _, file = route.rpartition("/")
     [copied] = [line.split()[1:] for line in RECIPE.read_text().splitlines()
-                if line.startswith("COPY deploy/portal/")]
+                if line.startswith("COPY deploy/portal/") and line.endswith(f" {folder}/")]
     assert copied == ["deploy/portal/Caddyfile", f"deploy/portal/{file}", f"{folder}/"]
     kept = RECIPE.with_name("Dockerfile.dockerignore").read_text().splitlines()
     assert f"!deploy/portal/{file}" in kept
