@@ -36,9 +36,9 @@ export function RoomPage({ id }: { id: string }) {
   const documents = useQuery(q.documentsOf(id));
   const names = useNames();
   const peopleHead = useRef<HTMLHeadingElement>(null);
-  const r = room.data?.payload;
   // The menu's rooms say it sooner than the room's own read.
-  const unit = useQuery(q.rooms).data?.payload?.items.find((o) => o.id === id)?.unit ?? r?.unit;
+  const listed = useQuery(q.rooms).data?.payload?.items.find((o) => o.id === id);
+  const r = room.isPending ? listed : room.data?.payload, unit = listed?.unit ?? r?.unit;
   const inRoom = useQuery({ ...q.roomThreads(unit ?? "", id), enabled: !!unit }), threads = inRoom.data?.payload?.items ?? [];
   const events = week.events.filter((c) => threads.some((th) => th.id === c.event.thread));
   const members = people.data?.payload?.items ?? [];
@@ -50,7 +50,7 @@ export function RoomPage({ id }: { id: string }) {
         {t("nav.circle")}
       </Link>
       <ReadNotice error={room.error} what={t("read.room")} />
-      {room.isPending && <Waiting what={t("read.room")} like="page" many={4} />}
+      {room.isPending && !r && <Waiting what={t("read.room")} like="page" many={4} />}
       {room.data?.outcome === "nothing_found" && <NotThere>{t("room.notThere")}</NotThere>}
       {r && (
         <>

@@ -47,7 +47,7 @@ const tabs = () => [...box.querySelectorAll("nav.groups a")].map((a) => a.textCo
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  for (const seen of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(seen, class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("EventSource", class { static CLOSED = 2; onmessage = (_: { data: string }) => {}; constructor() { stream = this; } close() {} });
   askAgain();
   present({ person: people.you, operator: false });

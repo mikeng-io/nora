@@ -96,7 +96,9 @@ drawn (`Near`), until a reader comes near it or it is put on paper. `src/cards/r
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
 given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
-`src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
+`src/api/changes.ts` listens for Nora's notices while the page is looked at; as long as they come, what they
+speak for (`src/api/noticed.ts`) is not asked for again by going from page to page. `src/shell/ahead.ts` asks for a page's reads on the way to it,
+and `src/shell/calm.ts` has what stands beside the first page wait for it. What a message cannot carry
 yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
 Files go to `PUT /v1/files/blobs/{key}` when they are chosen (`src/api/uploads.ts`), and the message then names their keys. `files.ts` holds
@@ -112,8 +114,9 @@ The sample plays invented tunes on a list that follows the same rules as hers (`
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
-kept once one has been seen. The worker never keeps an answer from `/v1`, and answers with the kept page where
-the server, or what stands before it, says that it is away. `theme.js` sets light or dark before anything is drawn, and
+kept once one has been seen. The worker never keeps an answer from `/v1`. It opens every page from the device at once, and the
+browser looks for a newer version meanwhile, which the next opening has. `theme.js` sets light or dark before anything is drawn, `asker.js`
+asks who is signed in while the rest of the app still loads (`src/api/early.ts` hands the answer on), and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
 where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.

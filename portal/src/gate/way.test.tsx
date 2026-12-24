@@ -100,7 +100,7 @@ test("a session that ends by itself says so and leads back; whoever comes after 
   await signIn();
   await sees(() => expect([at(), box.querySelector("h1")?.textContent]).toEqual(["/settings", "Settings"]));
 
-  await act(async () => void (await router.navigate({ to: "/you" })));
+  await act(async () => void (await router.navigate({ to: "/you", search: { view: "control" } })));
   await sees(() => expect(button("Sign out")).toBeDefined());
   await press("Sign out");
   await sees(() => expect(at()).toBe("/sign-in"));

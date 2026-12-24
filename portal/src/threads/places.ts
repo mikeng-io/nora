@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import type { ThreadItem } from "../api/client";
 import type { MapPlace } from "../api/proposed";
+import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
 import { eventOf, placesOf } from "./event";
 
@@ -7,6 +9,8 @@ import { eventOf, placesOf } from "./event";
     `toCome` counts its places while the places are still read, so that what will show them can be left room. */
 export function useThreadPlaces(thread: ThreadItem | undefined): { places: MapPlace[]; toCome: number } {
   const week = useWeek(), event = thread ? eventOf(thread) : null, ids = event ? placesOf(event) : [];
+  // The page itself draws them, so they do not wait as what stands beside a page does.
+  useQuery({ ...q.mapPlaces, enabled: ids.length > 0 });
   return { places: ids.flatMap((id) => week.placeOf(id) ?? []), toCome: week.places === "waits" ? ids.length : 0 };
 }
 

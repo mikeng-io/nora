@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useOffline } from "./online";
 import { listen } from "../api/changes";
 import { sampled } from "../api/demo";
@@ -34,6 +34,6 @@ export function useLiveChanges() {
   );
   useEffect(() => (sampled ? undefined : listen(client)), [client]);
   // What could not be read while there was no way to Nora is read again when there is.
-  const offline = useOffline();
-  useEffect(() => { if (!offline) void client.invalidateQueries(); }, [offline, client]);
+  const offline = useOffline(), away = useRef(false);
+  useEffect(() => { if (offline) away.current = true; else if (away.current) { away.current = false; void client.invalidateQueries(); } }, [offline, client]);
 }

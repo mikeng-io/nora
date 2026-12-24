@@ -14,6 +14,7 @@ import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
@@ -81,6 +82,8 @@ const threads = createRoute({
   path: "/",
   staticData: { called: "nav.threads" },
   validateSearch: ofUnit,
+  loaderDeps: ({ search: { unit } }) => ({ unit }),
+  loader: ({ deps }) => toThreads(deps.unit),
   component: function Threads() {
     return <ThreadsPage unit={threads.useSearch().unit} />;
   },
@@ -89,6 +92,7 @@ const thread = createRoute({
   getParentRoute: () => frame,
   path: "/threads/$id",
   staticData: { called: "nav.threads" },
+  loader: ({ params }) => toThread(params.id),
   component: function Thread() {
     const { id } = thread.useParams();
     return <ThreadPage key={id} id={id} />;
@@ -98,6 +102,7 @@ const circle = createRoute({
   getParentRoute: () => frame,
   path: "/circle",
   staticData: { called: "nav.circle" },
+  loader: toCircle,
   validateSearch: texts("who", "place", "event", "at"),
   component: function Circle() {
     return <CirclePage search={circle.useSearch()} />;
@@ -119,6 +124,7 @@ const person = createRoute({
   getParentRoute: () => frame,
   path: "/people/$id",
   staticData: { called: "nav.circle" },
+  loader: ({ params }) => toPerson(params.id),
   component: function Person() {
     const { id } = person.useParams();
     return <PersonPage key={id} id={id} />;
@@ -128,6 +134,7 @@ const room = createRoute({
   getParentRoute: () => frame,
   path: "/rooms/$id",
   staticData: { called: "nav.circle" },
+  loader: ({ params }) => toRoom(params.id),
   component: function Room() {
     const { id } = room.useParams();
     return <RoomPage key={id} id={id} />;
@@ -145,14 +152,15 @@ const pictures = createRoute({
     return <PicturesPage search={pictures.useSearch()} />;
   },
 });
-const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
-const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
+const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, loader: toNora, component: NoraPage });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loaderDeps: ({ search: { unit } }) => ({ unit }), loader: ({ deps }) => { toMusic(deps.unit); return MusicPage.preload?.(); }, component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
 const game = createRoute({ getParentRoute: () => frame, path: "/game", staticData: { called: "nav.game" }, component: GamePage });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
   staticData: { called: "nav.documents" },
-  loader: () => DocumentsPage.preload?.(),
+  loaderDeps: ({ search: { tab, room } }) => ({ tab, room }),
+  loader: ({ deps }) => { toDocuments(deps.tab, deps.room); return DocumentsPage.preload?.(); },
   validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined, room: typeof s.room === "string" && s.room ? s.room : undefined }),
   component: function Documents() {
     const { tab = "documents", room } = documents.useSearch();
@@ -164,7 +172,7 @@ const file = createRoute({
   getParentRoute: () => frame,
   path: "/artifacts/$id",
   staticData: { called: "files.tab" },
-  loader: () => FilePage.preload?.(),
+  loader: ({ params }) => { toFile(params.id); return FilePage.preload?.(); },
   component: function File() {
     const { id } = file.useParams();
     return <FilePage key={id} id={id} />;
@@ -175,7 +183,7 @@ const sent = createRoute({
   getParentRoute: () => frame,
   path: "/files/$id",
   staticData: { called: "files.tab" },
-  loader: () => FilePage.preload?.(),
+  loader: ({ params }) => { toFile(params.id, true); return FilePage.preload?.(); },
   component: function Sent() {
     const { id } = sent.useParams();
     return <FilePage key={id} id={id} sent />;
@@ -185,7 +193,7 @@ const document_ = createRoute({
   getParentRoute: () => frame,
   path: "/documents/$id",
   staticData: { called: "nav.documents" },
-  loader: () => DocumentPage.preload?.(),
+  loader: ({ params }) => { toDocument(params.id); return DocumentPage.preload?.(); },
   validateSearch: readingOf,
   component: function Document() {
     const { id } = document_.useParams();
@@ -197,6 +205,7 @@ const you = createRoute({
   getParentRoute: () => frame,
   path: "/you",
   staticData: { called: "nav.you" },
+  loader: toYou,
   validateSearch: (s: Record<string, unknown>): { view?: "control" | undefined } => ({ view: s.view === "control" ? s.view : undefined }),
   component: function You() {
     const go = you.useNavigate();
@@ -209,13 +218,13 @@ const manage = createRoute({
   getParentRoute: () => frame,
   path: "/manage",
   staticData: { called: "nav.manage" },
-  loader: () => ManagePage.preload?.(),
+  loader: () => { toManage(); return ManagePage.preload?.(); },
   validateSearch: (s: Record<string, unknown>): { view?: View } => ({ view: VIEWS.find((v) => v === s.view && v !== "people") }),
   component: function Manage() {
     return <ManagePage view={manage.useSearch().view ?? "people"} />;
   },
 });
-const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => StatusPage.preload?.(), component: () => <StatusPage /> });
+const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
 const other = createRoute({
@@ -236,6 +245,11 @@ const routeTree = root.addChildren([
 
 export const router = createRouter({
   routeTree,
+  // A hand that rests on the way to a page, or a finger that touches it, has the page's code and what it reads asked for.
+  defaultPreload: "intent",
+  defaultPreloadDelay: 80,
+  // Whether what was read is still true is the cache's to say (src/api/cache.ts).
+  defaultPreloadStaleTime: 0,
   // A step that stays on the page, as opening the conversation over it is, is no change of pages.
   defaultViewTransition: { types: ({ hrefChanged }) => (hrefChanged ? [] : false) },
   defaultNotFoundComponent: () => <main><NoPage /></main>,

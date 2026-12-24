@@ -30,7 +30,13 @@ test("outside of a condition no plain name is laid out twice, for every page sha
 });
 
 test("the question about faces is not seen beside a window that asks something else", () => {
-  expect(rules(css).find(({ of }) => of.includes(":root:has(dialog[open]) .faceask"))?.sets).toContain("visibility: hidden");
+  expect(rules(css).find(({ of }) => of.includes(".faceask[data-under]"))?.sets).toContain("visibility: hidden");
+});
+
+test("no rule on the screen looks through all of the page from its top, for then whatever is added anywhere has all of it styled anew", () => {
+  const paper = css.indexOf("@media print"), found = [...css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)).matchAll(/(?::root|html|body)(?:\[[^\]]*\])*:has\((?!\s*>)/g)].map((m) => m.index);
+  // On paper nothing is added any more, and there it is used.
+  expect([found.filter((at) => at < paper), found.length > 0]).toEqual([[], true]);
 });
 
 test("what says that a part was not ready for paper is hidden on the screen, and nowhere else", () => {

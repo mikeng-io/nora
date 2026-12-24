@@ -1,5 +1,7 @@
 import { InfiniteQueryObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { calm } from "../shell/calm";
+import { newCache } from "./cache";
 import { listen, live } from "./changes";
 
 class Stream {
@@ -223,6 +225,93 @@ test("a page that listens again reads again, and waits longer each time it is re
   expect(Stream.all).toHaveLength(2);
   vi.advanceTimersByTime(1_000);
   expect(Stream.all).toHaveLength(3);
+});
+
+test("the first time, what was answered before the notices is read again once the page has what it shows, and what was answered after they began is not", () => {
+  calm.set(false);
+  Stream.all[0]!.onopen();
+  expect([live.get(), stale(line("a")), stale(["claims"])]).toEqual([true, false, false]);
+  vi.advanceTimersByTime(300);
+  client.setQueryData(["claims"], "newer");
+  calm.set(true);
+  return vi.waitFor(() => expect([stale(line("a")), stale(["claims"])]).toEqual([true, false]));
+});
+
+/** What is asked for on a page that shows this, with the cache as the portal has it. */
+function onPage(key: string[]) {
+  stop();
+  client = newCache();
+  const read = vi.fn(async () => "held"), leave = new QueryObserver(client, { queryKey: key, queryFn: read }).subscribe(() => {});
+  stop = listen(client);
+  return { read, leave };
+}
+
+test("who comes back to the page has what it shows read once, by the notices that begin again, and without them when they do not come", async () => {
+  client.mount();
+  const { read, leave } = onPage(["threads", "unit"]);
+  Stream.all.at(-1)!.onopen();
+  await vi.advanceTimersByTimeAsync(20_000);
+  const first = read.mock.calls.length;
+  look(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  look(false);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(read.mock.calls.length).toBe(first);
+  Stream.all.at(-1)!.onopen();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(read.mock.calls.length).toBe(first + 1);
+  look(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  look(false);
+  // No word of them, neither yes nor no.
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(read.mock.calls.length).toBe(first + 2);
+  leave();
+  client.unmount();
+});
+
+test("while notices come, what they speak for is not asked for again by going from page to page, and all else is as before", () => {
+  const cache = newCache(), old = (key: string[]) => { cache.setQueryData(key, "held", { updatedAt: Date.now() - 60_000 }); return new QueryObserver(cache, { queryKey: key, queryFn: () => "new" }).getCurrentResult().isStale; };
+  live.set(false);
+  expect([old(["threads", "unit"]), old(["sessions"])]).toEqual([true, true]);
+  live.set(true);
+  expect([old(["threads", "unit"]), old(["sessions"])]).toEqual([false, true]);
+  void cache.invalidateQueries({ queryKey: ["threads"] });
+  expect(new QueryObserver(cache, { queryKey: ["threads", "unit"], queryFn: () => "new" }).getCurrentResult().isStale).toBe(true);
+});
+
+test("what no page shows does not outlast five minutes without notices, for nobody would have told that it may not be seen any more", () => {
+  const { leave } = onPage(["threads", "unit"]);
+  client.setQueryData(["claims", "unit"], "held");
+  Stream.all.at(-1)!.onopen();
+  const held = () => client.getQueryData(["claims", "unit"]);
+  vi.advanceTimersByTime(10 * 60_000);
+  expect(held()).toBe("held");
+  look(true);
+  vi.advanceTimersByTime(60_000);
+  expect(held()).toBeUndefined();
+  // A device that slept has not counted meanwhile: it is looked at before anything else is.
+  client.setQueryData(["claims", "unit"], "held", { updatedAt: Date.now() - 6 * 60_000 });
+  look(false);
+  Stream.all.at(-1)!.onopen();
+  expect(held()).toBeUndefined();
+  leave();
+});
+
+test("a group that talks has its threads read every few seconds and not at every notice, and the last of them is not missed", async () => {
+  const { read, leave } = onPage(["threads", "unit"]);
+  await vi.advanceTimersByTimeAsync(100);
+  const first = read.mock.calls.length, tell = () => Stream.all.at(-1)!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"content_changed"}' });
+  tell();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read.mock.calls.length).toBe(first + 1);
+  for (let i = 0; i < 9; i++) { tell(); await vi.advanceTimersByTimeAsync(1_000); }
+  const during = read.mock.calls.length;
+  expect(during).toBeLessThanOrEqual(first + 4);
+  tell();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(read.mock.calls.length).toBeGreaterThan(during);
+  leave();
 });
 
 test("where no notices are served a page asks for them only now and then", () => {

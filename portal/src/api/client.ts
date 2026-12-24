@@ -1,6 +1,7 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./contract.gen";
 import { sampled } from "./demo";
+import { askedEarly } from "./early";
 import type { Act } from "./proposed";
 import { sampleFetch } from "./sample/fetch";
 
@@ -14,8 +15,9 @@ export type ThreadDeed = Schemas["ThreadDeed"];
 
 /** How long an answer may take. One that never comes must not hold up what waits behind it. */
 const PATIENCE = 20_000;
+const patient = (request: Request) => askedEarly(request)?.catch(() => asking(request)) ?? asking(request);
 /** Anything given beside a request undoes what it says of the referrer, so that is said again. */
-const patient = (request: Request) => fetch(request, { referrerPolicy: request.referrerPolicy, signal: AbortSignal.any([request.signal, AbortSignal.timeout(PATIENCE)]) });
+const asking = (request: Request) => fetch(request, { referrerPolicy: request.referrerPolicy, signal: AbortSignal.any([request.signal, AbortSignal.timeout(PATIENCE)]) });
 
 export const api = createClient<paths>({
   baseUrl: location.origin,

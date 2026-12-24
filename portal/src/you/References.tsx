@@ -10,7 +10,7 @@ import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { Ask, Rows, useEachHere } from "./parts";
 
-const referencesQuery = (unit: string) => queryOptions({ queryKey: ["references", unit], queryFn: () => read(api.GET("/v1/files/references", { params: { query: { unit } } })) });
+export const referencesQuery = (unit: string) => queryOptions({ queryKey: ["references", unit], queryFn: () => read(api.GET("/v1/files/references", { params: { query: { unit } } })) });
 const DOOR = "/v1/intake/operations";
 
 /** The pictures Nora learned their face from, for each of their groups, and how to take one away. `off`: that was the last, so Nora recognises them no more. */

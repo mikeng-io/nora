@@ -52,7 +52,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     flags: all("event", (el) => ({ el, body: el.querySelector<HTMLElement>("span")!, stem: el.querySelector<HTMLElement>("u")!, at: week().placeOf(el.dataset.event!)!.at, width: 0 })),
     drop: root.querySelector<HTMLElement>(".drop"),
   });
-  let marks = read();
+  let marks = read(), wide = root.clientWidth;
   /** What the camera should turn to is still being read. */
   let missing = false;
   /** React has drawn the marks again. What to turn to may only now be there; the first of it is shown at once, for until then there was only the city. */
@@ -220,7 +220,8 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const glide = reduce ? 1 : 1 - Math.exp(-dt / 110);
     // A replay is quick, and now goes at the pace of life: they make room and turn as gently.
     const gently = reduce ? 1 : v.live ? 1 - Math.exp(-dt / 320) : glide;
-    const edge = root.clientWidth;
+    // Its width is noted when it changes: to ask for it in a frame would have the whole page laid out.
+    const edge = wide;
     /** How far words of this width move to stay on the map while what they name is on it. */
     const inward = (x: number, w: number) => (x < 0 || x > edge ? 0 : Math.max(0, w / 2 + 6 - x) + Math.min(0, edge - x - w / 2 - 6));
     const at = new Map([...where].flatMap(([id, s]) => (s ? [[id, city.project(s.at)] as const] : [])));
@@ -338,6 +339,6 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     turn() { following = true; compose(false, true); },
     /** A hand on the map: the camera stays where they put it. */
     letGo() { following = false; },
-    resized() { if (following) compose(false); },
+    resized() { wide = root.clientWidth; if (following) compose(false); },
   };
 }

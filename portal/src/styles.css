@@ -621,15 +621,19 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .will .pulled circle { fill: var(--copper); stroke: var(--copper); }
 .line.threads > li::before, .line.threads > li::after { display: none; }
 .threads .row { z-index: 0; transition: border-color .2s var(--in); }
+.threads[data-moves] .row { view-transition-name: var(--row); }
+/* A row, a belief or a sheet that is far away is neither styled nor laid out until it comes near; what it holds stays findable and is read out. What it lifts under a hand reaches past its box. */
+.threads > .row, .slip, .leaf { content-visibility: auto; overflow-clip-margin: 48px; }
+.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 150px; } .leaf { contain-intrinsic-size: auto 330px; }
 .threads :is(.open, .ans) { transition: opacity .24s var(--in); }
-.threads .thumb { background: var(--canvas); }
+.threads .thumb { background: var(--canvas); } .thumb .bk-near { height: 100%; }
 .row .ans > p { margin-top: 8px; }
 .threads .threadr { position: relative; transition: transform .28s var(--in); }
 .threads .threadr::before { content: ""; position: absolute; z-index: -1; inset: 3px -14px 5px -12px; border-radius: 18px; background: var(--raised); box-shadow: var(--shadow), inset 0 0 0 1px var(--p6); opacity: 0; transform: scale(.985); transition: opacity .2s var(--in), transform .28s var(--in); }
 .threads .thumb .picture { transition: scale .5s var(--in), opacity .24s var(--in); }
 .threads .avs .av + .av { transition: margin .28s var(--in); }
 @media (hover: hover) {
-  .threads:has(.row:hover) .row:not(:hover) :is(.open, .ans, .thumb .picture) { opacity: .55; }
+  .threads:hover .row:not(:hover) :is(.open, .ans, .thumb .picture) { opacity: .55; }
   .threads .row:hover { border-color: transparent; }
   .row:hover .threadr { transform: translateX(8px); }
   .row:hover .threadr::before { opacity: 1; transform: none; }
@@ -1382,7 +1386,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 
 /* whether Nora may learn a face: over the foot of a page, or in its place under You */
 .faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); max-height: calc(100dvh - 104px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; overflow-y: auto; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
-:root:has(dialog[open]) .faceask { visibility: hidden; }
+.faceask[data-under] { visibility: hidden; }
 .faceask header { display: flex; align-items: center; gap: 10px; }
 .faceask header > .i { color: var(--soft); }
 .faceask h2 { flex: 1; font-size: 18px; line-height: 1.25; }
@@ -1396,12 +1400,12 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .yesno .b { min-height: 44px; }
 @media (max-width: 639px) { .faceask { bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0 16px calc(84px + env(safe-area-inset-bottom)); } }
 /* What the keyboard comes to is brought above it. */
-:root:has(.faceask) { scroll-padding-bottom: 340px; }
-@media (max-width: 639px) { :root:has(.faceask) { scroll-padding-bottom: calc(430px + env(safe-area-inset-bottom)); } }
+:root[data-asks] { scroll-padding-bottom: 340px; }
+@media (max-width: 639px) { :root[data-asks] { scroll-padding-bottom: calc(430px + env(safe-area-inset-bottom)); } }
 /* On a short screen, or one drawn very large, it takes the lower half at most and is scrolled in itself. */
 @media (max-height: 600px) {
   .faceask { bottom: 8px; max-height: 50dvh; margin-bottom: 8px; }
-  :root:has(.faceask) { scroll-padding-bottom: calc(50dvh + 16px); }
+  :root[data-asks] { scroll-padding-bottom: calc(50dvh + 16px); }
 }
 @media (max-height: 600px) and (max-width: 639px) { .faceask { width: auto; margin: 0 88px 8px 8px; padding: 12px 14px 14px; } }
 

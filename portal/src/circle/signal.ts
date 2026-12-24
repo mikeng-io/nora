@@ -7,6 +7,7 @@ import type { LngLat, Person } from "../api/proposed";
 import { DAYS, q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { nameOf } from "../shell/people";
+import { useLater } from "../shell/calm";
 import { store } from "../shell/store";
 import { still } from "../thread/pace";
 import { dateOf, startOf } from "./moment";
@@ -54,7 +55,7 @@ export function usePeople() {
 
 /** Asks for positions. Mounted once, beside every page. */
 export function useSignalRead() {
-  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, refetchInterval: () => ASK / pace() });
+  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, ...useLater(), refetchInterval: () => ASK / pace() });
   const late = useLate(dataUpdatedAt);
   // While a first answer is asked for again, the last failure still stands.
   const failed = isError || (!data && errorUpdateCount > 0);

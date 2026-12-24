@@ -48,6 +48,8 @@ const type = (field: HTMLInputElement, words: string) => act(async () => { Objec
 const again = () => box.querySelector<HTMLButtonElement>(".note.bad button");
 
 beforeEach(() => {
+  // Nor does the device know from the test before which groups they are in.
+  localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // Somebody comes near every small sheet of a document, which is read only then, and near nothing else.
   vi.stubGlobal("IntersectionObserver", class { constructor(private readonly tell: (e: object[]) => void) {} observe(el: Element) { if (el.matches(".leaf .paper")) this.tell([{ isIntersecting: true }]); } unobserve() {} disconnect() {} });
@@ -99,9 +101,10 @@ type Say = { late: string[][]; nothing: string[]; unread: string[] };
 /** Of each page: what stands for it while it is read, when there is nothing and when it cannot be read; then the same of the parts that come after what `main` reads. */
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
-    page: "threads", draw: () => <ThreadsPage />,
-    // Where a thread takes place is read once it is there, and has the shape of a small map until then.
-    whole: { late: [["Threads"], Array<string>(4).fill("The map")], nothing: ["What is still open, Nora keeps here."], unread: ["Words waiting for your yes", "Threads"] },
+    page: "threads", draw: () => <ThreadsPage />, main: /^(rooms|threads|draft)/,
+    // Where a thread takes place is read beside it, and has the shape of a small map while it comes later.
+    whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Words waiting for your yes", "Threads"] },
+    parts: { late: [Array<string>(4).fill("The map")], nothing: [], unread: [] },
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
@@ -127,7 +130,8 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
-    whole: { late: [["This room"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    // The list of rooms, which is there sooner, has its name.
+    whole: { late: [["Threads", "Documents", "Files", "The map", "People"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
     parts: { late: [["Threads", "Documents", "Files", "The map", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
@@ -226,6 +230,8 @@ test("where the rooms themselves are not read yet, what hangs on them is still t
   // Nothing is read while it is in doubt who is here. Set on TanStack itself, it would be undone by the next page that opens.
   const reads = async (draw: () => ReactNode, shapes: string[]) => {
     doubt();
+    // Nor does the device know yet which groups they are in.
+    localStorage.clear();
     await show(draw);
     await act(async () => void (await new Promise((go) => setTimeout(go, 50))));
     expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] });
@@ -335,6 +341,8 @@ test("beside the map it is said that the rooms cannot be read", async () => {
 test("the shape of a whole page and of a document is announced, and that of a part is not", async () => {
   demo.answers.set("late");
   const announced = () => [...box.querySelectorAll("[role=status]")].filter((e) => e.matches(".waiting, .tacked span")).map((e) => e.textContent!.replace("Still loading: ", ""));
+  // The list of rooms has its name, so the whole page is only waited for while that is read as well.
+  held(/\/v1\/management\/rooms$/, []);
   await show(() => <RoomPage id="room-hikers" />);
   expect(announced()).toEqual(["This room"]);
   await act(async () => root.unmount());

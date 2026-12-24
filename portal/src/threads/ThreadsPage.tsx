@@ -1,10 +1,11 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { MessageCircle, Search } from "lucide-react";
 import type { ThreadItem } from "../api/client";
 import { q } from "../api/queries";
+import { Near } from "../blocks/shared";
 import { CityPicture } from "../circle/CityPicture";
 import { WaitingDrafts } from "../cards/Drafts";
 import { OfferChips, useAsked, useWaits } from "../cards/OfferChips";
@@ -30,6 +31,8 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   // Words that wait stand above the list, so neither is shown before both have been read once: whichever came late would move the other.
   // Both are handed down: a second asker that came after a failure would ask it all over again.
   const drafts = useQuery(q.drafts), list = useThreads(unit?.id);
+  // What the small maps of the rows are drawn from, beside the list and not once it shows that it is needed.
+  useQuery(q.mapPlaces);
   const came = useRef(false);
   came.current ||= !drafts.isLoading && (unit ? !list.isLoading : answered || !!error);
   return (
@@ -71,9 +74,15 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
     if (threads.data && (held?.ids.join("\n") !== shownKey || held.pages !== pages.length)) setHeld({ ids: shownKey ? shownKey.split("\n") : [], pages: pages.length });
   }, [threads.data, held, shownKey, pages.length]);
 
+  const list = useRef<HTMLOListElement>(null);
   const takeNewOrder = () => {
     const apply = () => flushSync(() => setHeld({ ids: [...byId.keys()], pages: pages.length }));
-    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Only now is each row a picture of its own. On the way to another page they would all be taken, and that is felt.
+      const rows = list.current!;
+      rows.dataset.moves = "";
+      void document.startViewTransition(apply).finished.finally(() => delete rows.dataset.moves);
+    }
     else apply();
   };
 
@@ -82,7 +91,7 @@ function UnitThreads({ threads }: { threads: ReturnType<typeof useThreads> }) {
   const partly = threads.data?.pages.some((page) => page.payload?.complete === false);
 
   /** How many threads there were when more were asked for. The keyboard goes on at the first that came, since the button may be gone by then. */
-  const list = useRef<HTMLOListElement>(null), asker = useRef<HTMLButtonElement>(null), before = useRef<number | null>(null);
+  const asker = useRef<HTMLButtonElement>(null), before = useRef<number | null>(null);
   useEffect(() => {
     if (before.current === null || items.length <= before.current) return;
     if ([document.body, asker.current].includes(document.activeElement as HTMLButtonElement)) list.current!.children[before.current]!.querySelector<HTMLElement>(".open")!.focus({ preventScroll: true });
@@ -134,7 +143,7 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
   const { places, toCome } = useThreadPlaces(th), onMap = useOnMap(th.id, places);
   const [step] = stepsOf(th, now);
   return (
-    <li className={`row${step?.at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
+    <li className={`row${step?.at ? " will" : ""}`} style={{ "--row": `row-${titleName(th.id)}` } as CSSProperties}>
       <Pull first={first} last={last} />
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
@@ -151,7 +160,8 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
         </Link>
         {places.length > 0 ? (
           <Link className="thumb" to="/circle" search={onMap} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
-            <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
+            {/* Drawn once somebody comes near it: a long list has many. */}
+            <Near high={110}><CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} /></Near>
           </Link>
         ) : toCome > 0 && <span className="thumb waits" aria-hidden="true"><Waiting what={t("read.map")} like="map" /></span>}
         {offer && <div className="ans"><OfferChips key={offer.id} id={offer.id} given={offer} /></div>}

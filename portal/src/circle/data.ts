@@ -6,6 +6,7 @@ import { Unserved, type Schemas, type ThreadItem } from "../api/client";
 import type { MapPlace, Person, Read, Whole } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
+import { useLater } from "../shell/calm";
 import { nameOf } from "../shell/people";
 import { nowMs } from "../now";
 import { eventOf, type Event } from "../threads/event";
@@ -141,7 +142,9 @@ const three = (all: Answer<unknown>[]) => all.map(({ data, error }) => ({ data, 
 export function useWeek(shown: readonly number[] = [], visited: readonly number[] = []): Week {
   useToday();
   const { people } = usePeople();
-  const [places, events] = [useQuery(q.mapPlaces), useQuery(q.mapEvents)];
+  // Beside a page that is not about a day they are an extra, and its own reads go first.
+  const later = useLater(), when = shown.length > 0 ? {} : later;
+  const [places, events] = [useQuery({ ...q.mapPlaces, ...when }), useQuery({ ...q.mapEvents, ...when })];
   const dates = [...new Set([...shown, ...visited].filter((n) => n <= 0).map(dateOf))], whole = shown.map(dateOf);
   const read = useQueries({ queries: dates.flatMap((date) => [q.stays(date), ...[q.trips(date), q.together(date)].map((more) => ({ ...more, enabled: whole.includes(date) }))] as never[]), combine: three }) as Answer<unknown>[];
   const key = dates.join(), shownKey = whole.join();
