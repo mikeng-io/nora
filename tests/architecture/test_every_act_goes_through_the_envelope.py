@@ -272,6 +272,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                            'RoomRoutedTool.stream target.stream': 1},
  'agent/tool_deps.py': {'ToolDeps._keep_fetched_media self.blob_store.put': 1},
  'agent/unsent.py': {'UnsentWords.send h.send': 1},
+ 'app/clean_notes_cli.py': {"apply notes.put one['kind']": 1},
  'app/compute_poller.py': {'ComputeJobPoller._keep self._blobs.put': 1},
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
