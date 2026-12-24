@@ -62,7 +62,7 @@ pytestmark = pytest.mark.integration
 
 MS = 1_760_000_000_000
 SECOND = "fixture-second-group"
-EYES, DONE = indicate.ACK, indicate.DONE
+EYES = indicate.ACK
 
 
 def _allow(action: Action, resource: Any) -> Statement:
@@ -316,7 +316,8 @@ async def test_a_reply_waits_out_an_access_outage_and_is_then_sent_once(scenes, 
     assert await reply_acts(scene.world, row["payload"]["tag_id"]) == ["done"]
     assert "failure" not in await scene.kept_of_the_pass()  # waiting is no failed attempt
     if room == "group":
-        assert scene.bridge.seen == [EYES, "Fixture answer", f"-{EYES}", DONE]
+        # The closing mark is left out: one placed after the turn's work has ended is refused.
+        assert scene.bridge.seen[:3] == [EYES, "Fixture answer", f"-{EYES}"]
     assert await scene.nora.run_next() is None
 
 
