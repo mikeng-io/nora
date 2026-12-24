@@ -36,10 +36,12 @@ def _recorded_ms(at: Any) -> Any:
 
 
 def _healthy(unit: str, source: str, scope: str, outcome: str) -> Any:
+    """How far the newest such reading reaches. Only that one is read: a source is asked every few
+    seconds, and its history is long."""
     h = SOURCE_HEALTH.c
-    return sa.select(sa.func.max(sa.func.greatest(h.at_ms, _recorded_ms(h.recorded_at)))).where(
+    return sa.select(sa.func.greatest(h.at_ms, _recorded_ms(h.recorded_at))).where(
         admitted_to(unit), h.source == source, h.scope == scope, h.outcome == outcome,
-    ).scalar_subquery()
+    ).order_by(h.at_ms.desc(), h.id.desc()).limit(1).scalar_subquery()
 
 
 def _presence_frontier(unit: str, circle: str, people: tuple[str, ...]) -> sa.Select[Any]:
