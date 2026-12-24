@@ -27,6 +27,7 @@ from nora.config_identity import IdentityBackendConfig
 from nora.domain.past_days import AudienceSpan, RecordedRoom, RoomKey
 from nora.domain.ports import Roster, RosterSource
 from nora.domain.presence_circles import CircleSharers
+from nora.infra.sql.engine import reading
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_roster import ROOM_ROSTER, RosterState, SqlRoomRosterStore, roster_state
 from nora.infra.sql.schema import CONFIG_REVISION, REVISION_BLOB
@@ -125,12 +126,12 @@ class RecordedRosterAt:
         self, engine: AsyncEngine, platform: str, clock: Callable[[], datetime],
     ) -> None:
         self.platform = platform
-        self._engine = engine
+        self._reads = reading(engine)
         self._clock = clock
 
     async def roster(self, *, conversation_id: str) -> Roster:
         try:
-            async with self._engine.connect() as conn:
+            async with self._reads.connect() as conn:
                 found = await SqlRoomRosterStore.roster_at(
                     conn, platform=self.platform, conversation_id=conversation_id,
                     at=self._clock())
@@ -224,7 +225,7 @@ class AudienceHistory:
     fetched and read once."""
 
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._reads = reading(engine)
         self._said: dict[tuple[str, str], Any] = {}
 
     async def __call__(
@@ -232,7 +233,7 @@ class AudienceHistory:
     ) -> tuple[AudienceSpan, ...]:
         """One span for each stretch of `[from_ms, to_ms)` in which no record changed."""
         since, until = (_EPOCH + timedelta(milliseconds=ms) for ms in (from_ms, to_ms))
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             loads = (await conn.execute(_config_loads(since, until))).all()
             rosters = (await conn.execute(
                 _roster_loads(rooms, since, until))).all() if rooms else []

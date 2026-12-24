@@ -8,6 +8,8 @@ resolves by read-back (`GET /admin/identities/by/external/{id}`).
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -217,6 +219,12 @@ def _parse_session_token(body: Any) -> str | None:
     return None
 
 
+def _state(identity: KratosIdentity) -> CheckResult:
+    if identity.state == "active":
+        return CheckResult(Verdict.ALLOWED)
+    return check_denied(f"state:{identity.state}")
+
+
 def _path(base: str, *segments: str) -> URL:
     url = URL(base)
     encoded = "/".join(quote(segment, safe="").replace(".", "%2E") for segment in segments)
@@ -319,9 +327,29 @@ class KratosClient:
             if outcome.detail == "absent":
                 return unknown_scope("identity-absent")
             return check_unavailable(outcome.detail)
-        if identity.state == "active":
-            return CheckResult(Verdict.ALLOWED)
-        return check_denied(f"state:{identity.state}")
+        return _state(identity)
+
+    async def states_of(self, people: Mapping[str, str | None]) -> dict[str, CheckResult]:
+        """`state_of` each person named with the id their identity had when it was recorded: one
+        `GET /admin/identities?ids=…` for all. Whoever it does not answer for is asked alone."""
+        known = {kratos_id: person for person, kratos_id in people.items() if kratos_id}
+        found: dict[str, CheckResult] = {}
+        if len(known) > 1:  # ponytail: the service takes 500 ids at most; more fail and ask alone
+            result = await request(
+                self.session, "GET",
+                _path(self.admin_url, "admin", "identities").with_query(
+                    [("ids", kratos_id) for kratos_id in sorted(known)]),
+                api_key=self.api_key, timeout_seconds=self.timeout_seconds,
+                expected={200: HttpStatus.OK})
+            listed = result.body if result.status is HttpStatus.OK else ()
+            for identity in map(_parse_identity, listed if isinstance(listed, list) else ()):
+                # Only one that still answers to this very person says anything about them.
+                if identity is not None and identity.external_id is not None and known.get(
+                        identity.kratos_identity_id) == identity.external_id:
+                    found[identity.external_id] = _state(identity)
+        left = [person for person in people if person not in found]
+        found.update(zip(left, await asyncio.gather(*map(self.state_of, left)), strict=True))
+        return found
 
     async def set_state(self, *, kratos_identity_id: str, active: bool) -> Outcome:
         """`PATCH /admin/identities/{id}` — JSON-patch `state`."""

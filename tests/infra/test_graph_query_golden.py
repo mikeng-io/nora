@@ -23,7 +23,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.memory import wire
-from nora.memory.adapters.query_engine_rows import _KIND_TABLES, ROUTE_UNIT, live_route_statement
+from nora.memory.adapters.query_engine_rows import (
+    ROUTE_UNIT,
+    ROUTED,
+    live_route_statement,
+    read_live_structure,
+)
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_store import SqlRetrieval, _EngineRetrieval
 from nora.memory.domain.query_engine import (
@@ -32,7 +37,6 @@ from nora.memory.domain.query_engine import (
     GraphReadTime,
     GraphStop,
 )
-from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.policy import Conversation
 from tests.fixtures.graph_query_measurements import _statement_count
@@ -141,11 +145,10 @@ async def test_graph_query_audience_golden_parity(scenario, record_property):
 
 
 def test_cached_live_route_template_compiles_like_fresh_for_all_routes():
-    routes = (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)
-    cached = live_route_statement()
-    fresh = live_route_statement.__wrapped__()
-    assert cached is live_route_statement() and cached is not fresh
-    assert live_route_statement.cache_info().maxsize == 1
+    routes = ROUTED
+    cached = live_route_statement(frozenset(routes))
+    fresh = live_route_statement.__wrapped__(frozenset(routes))
+    assert cached is live_route_statement(frozenset(routes)) and cached is not fresh
     assert cached._generate_cache_key().key == fresh._generate_cache_key().key
     for route in routes:
         selector = REGISTRY.c.table_name == route
@@ -194,7 +197,27 @@ async def test_shared_live_route_template_keeps_concurrent_units_separate(scenar
     assert first in a and second not in a
     assert second in b and first not in b
     current_cache = live_route_statement.cache_info()
-    assert current_cache.currsize == 1 and current_cache.hits > warm_cache.hits
+    assert current_cache.currsize == warm_cache.currsize and current_cache.hits > warm_cache.hits
+
+
+async def test_a_read_sends_only_the_projections_of_the_kinds_it_opens(scenario):
+    keys = [f"generated-sent-{n}" for n in range(6)]
+    for key in keys:
+        await scenario.item(key)
+    sent: list[str] = []
+
+    def _statement(_conn, _cursor, statement, *_):
+        if "content_hash" in statement:
+            sent.append(statement)
+
+    sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", _statement)
+    async with scenario.engine.connect() as conn:
+        for some in (keys[:1], keys[:4], keys):
+            routes, versions = await read_live_structure(conn, UNIT, tuple(some))
+            assert set(routes) == set(versions) == set(some)
+        assert await read_live_structure(conn, UNIT, ("generated-never-registered",)) == ({}, {})
+    assert len(sent) == 3 and len(set(sent)) == 1, "one text, however many ids are asked"
+    assert "messages" in sent[0] and "graph_exchange" not in sent[0]
 
 
 async def test_warm_live_route_template_honours_a_forget_between_reads(scenario):

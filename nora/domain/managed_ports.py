@@ -367,6 +367,13 @@ class IdentityRegistry(Protocol):
         `CheckResult(UNKNOWN_SCOPE)` — when absent."""
         ...
 
+    async def identity_states(
+        self, people: Mapping[str, str | None],
+    ) -> dict[str, CheckResult]:
+        """`identity_state` of each person, named with the id the service gave their identity
+        where it is known, so that a service that can answers for all of them at once."""
+        return {person: await self.identity_state(external_id=person) for person in people}
+
     async def identity_traits(
         self, *, external_id: str
     ) -> tuple[Outcome, dict[str, Any] | None]:

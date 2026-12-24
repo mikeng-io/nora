@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Any, cast
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -47,12 +47,15 @@ from nora.memory.domain.registration import (
     ITEM_SOURCES,
 )
 
-_KIND_TABLES = ("entity", "claim", "intention", "edge")
+KIND_TABLES = ("entity", "claim", "intention", "edge")
+ROUTED = (*KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)
 ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
 #: True under a replay ceiling, where a touch is judged without its parent's hide.
 ROUTE_REPLAY = sa.bindparam("graph_route_replay", False, type_=sa.Boolean())
 #: The replay clock, NULL live: what changed after it is withheld (`clock_*` below).
 ROUTE_CLOCK = sa.bindparam("graph_route_clock", None, type_=sa.DateTime(timezone=True))
+#: One value however many ids, so the statement is prepared once and not for each number of them.
+_ROUTE_IDS = sa.any_(sa.bindparam("graph_route_ids", type_=ARRAY(sa.Text)))
 _PLANES = (
     "unit",
     "kind",
@@ -102,7 +105,7 @@ def _check_source(source: str | None, kind: str) -> str:
         return source
     if kind == "aggregate" and source in AGGREGATE_FAMILIES:
         return source
-    if source in _KIND_TABLES and source == kind:
+    if source in KIND_TABLES and source == kind:
         return source
     raise GraphReadError("registry_route_unavailable")
 
@@ -614,28 +617,37 @@ def route_params(unit: str, time: GraphReadTime | None) -> dict[str, object]:
 
 async def read_live_structure(
     conn: AsyncConnection, unit: str, ids: tuple[str, ...], time: GraphReadTime | None = None,
+    *, sources: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
-    if not ids:
+    """The route and structure of each id, and of those whose table `sources` names already."""
+    r, sources = REGISTRY.c, dict(sources or {})
+    if left := [key for key in ids if key not in sources]:
+        sources.update((await conn.execute(
+            sa.select(r.id, r.table_name).where(r.unit == ROUTE_UNIT, r.id == _ROUTE_IDS),
+            {ROUTE_UNIT.key: unit, "graph_route_ids": left})).tuples().all())
+    if not sources:
         return {}, {}
-    selected = live_route_statement().where(REGISTRY.c.id.in_(ids))
-    return live_route_values(await conn.execute(selected, route_params(unit, time)))
+    selected = live_route_statement(frozenset(sources.values())).where(r.id == _ROUTE_IDS)
+    return live_route_values(await conn.execute(
+        selected, {**route_params(unit, time), "graph_route_ids": list(sources)}))
 
 
-@lru_cache(maxsize=1)
-def live_route_statement() -> sa.Select[Any]:
-    """One immutable SQL template for all live routes, bound on execution."""
+@lru_cache(maxsize=64)
+def live_route_statement(sources: frozenset[str]) -> sa.Select[Any]:
+    """One immutable SQL template for the live routes into `sources`, bound on execution. Every
+    table has a projection of its own, so a template of them all is slow to send and to plan."""
     r = REGISTRY.c
-    paths = {source: _structure_at_route(source)
-             for source in (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)}
-    image_at_route = sa.case(paths, value=r.table_name)
+    paths = {source: _structure_at_route(source) for source in ROUTED if source in sources}
     # A native version already checks revocation of both keys. Only a route
     # without a version needs a separate check of its registry key.
     route_only = sa.func.jsonb_build_array(
         sa.null(), sa.func.nora_graph_revoked(r.unit, r.id), type_=JSONB,
     )
+    version = sa.func.coalesce(sa.case(
+        (r.state != "tombstoned", sa.case(paths, value=r.table_name))), route_only,
+    ) if paths else route_only
     return sa.select(
-        r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash,
-        sa.func.coalesce(sa.case((r.state != "tombstoned", image_at_route)), route_only),
+        r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash, version,
     ).where(r.unit == ROUTE_UNIT)
 
 
