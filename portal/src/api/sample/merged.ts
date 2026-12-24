@@ -78,7 +78,7 @@ export function claims(now = clockNow()): S["claims.list"] {
 }
 
 export function held(now = clockNow()): S["ClaimItem"][] {
-  const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, since: null, until: null, title: null, summary: null, attribute: null, value: null, confidence: "high" as const };
+  const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, since: null, until: null, title: null, summary: null, attribute: null, value: null, under: null, confidence: "high" as const };
   const ines = { id: you.id, name: you.name }, day = 86_400_000, inDays = (days: number) => new Date(now.getTime() + days * day).toISOString();
   /** A fact as a card tells it, with the one message it was told in. */
   const told = (id: string, attribute: string, value: string, title: string, days: number, summary: string, note: string, words: string): S["ClaimItem"] => ({
@@ -104,6 +104,18 @@ export function held(now = clockNow()): S["ClaimItem"][] {
       text: "Your left knee is sore, so no steep descents this month. It was sore in spring as well and passed after some weeks. Stairs are to be asked about first.",
       asserted_at: ago(24 * 5, now), from_direct_room: true, room: null,
       sources: [{ text: "knee is playing up again, no more stairs for me till january", sent_at: ago(24 * 5, now), sent_by: ines, attached: [] }],
+    },
+    {
+      ...base, id: "claim-print", part: "situation", reasoning: "told", title: "Print night at Mei's studio", until: inDays(6),
+      summary: "Mei opens her studio for an evening of printing; the paper is still missing.", text: "Mei opens her studio for an evening of printing. Two people come so far, and the paper is still missing.",
+      asserted_at: ago(24 * 6, now), from_direct_room: false, room: roomRef(rooms.hikers),
+      sources: [{ text: "monday! put me down", sent_at: ago(24 * 6, now), sent_by: ines, attached: [] }],
+    },
+    {
+      ...base, id: "claim-print-paper", under: "claim-print", part: "situation", reasoning: "told", title: "Who brings the paper", summary: "You asked who brings the paper; Theo may pass the shop.",
+      text: "You asked who brings the paper, for Mei has only ten sheets. Theo may pass the shop on Monday.",
+      asserted_at: ago(24 * 5.5, now), from_direct_room: false, room: roomRef(rooms.hikers),
+      sources: [{ text: "do we bring anything?", sent_at: ago(24 * 5.5, now), sent_by: ines, attached: [] }],
     },
     {
       ...base, id: "claim-kyoto", part: "situation", reasoning: "told", confidence: "medium", since: inDays(74), until: inDays(81),

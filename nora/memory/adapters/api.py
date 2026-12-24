@@ -109,6 +109,8 @@ class ClaimItem(BaseModel):
         "not said."))
     verdict: ClaimVerdict | None = None
     disputed_at: datetime | None = None
+    under: str | None = Field(None, description=(
+        "The matter it is a part of, by its `id` in this list; null for what stands by itself."))
     room: RoomRef | None = None
     from_direct_room: bool
     sources: list[ClaimSource]
@@ -141,6 +143,7 @@ def _to_item(shown: ShownClaim) -> ClaimItem:
         until=shown.until,
         verdict=shown.verdict,
         disputed_at=shown.disputed_at,
+        under=shown.under,
         room=room_ref(shown.room),
         from_direct_room=shown.from_direct_room,
         sources=[

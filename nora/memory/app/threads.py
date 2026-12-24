@@ -47,7 +47,7 @@ from nora.memory.app.member_reads import (
 from nora.memory.app.sent_things import Sent, said_in, screened, sent_with
 from nora.memory.app.thread_events import each_once, event_of, held_event, lies_in, span
 from nora.memory.app.thread_evidence import NORA, author_of, evidence_of, form_of, shows
-from nora.memory.app.thread_shape import chains_of, linked, shape_of
+from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
 from nora.memory.domain.events import Event, EventKey, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.matters import stated_sort
@@ -322,16 +322,20 @@ class ThreadReads:
                 raise NotVisible
             held = walk.take(await read.anchor_candidates(key, with_event=coming))
             candidates = tuple(row for row in held if is_open(row) and (
-                not coming or lies_in(row, walk, since, until)))
+                not coming or lies_in(row, held_event(row, walk), walk, since, until)))
             now = self._guard.read_clock()
-            shape = await shape_of(read, walk, candidates, now)
-            # What is coming is told of each event, whatever matter it is a step of.
+            if coming:  # A matter is told by its own name, though only a part says the day.
+                candidates, shape = await with_matters(read, walk, candidates, now, key)
+            else:
+                shape = await shape_of(read, walk, candidates, now)
             stands = shape.anchors if coming else shape.listed
             anchors = tuple(row for row in candidates if stands(row, now))
+            drafts = await _assemble(read, walk, anchors, now)
             if coming:
-                anchors = each_once(anchors, shape, walk)
-            drafts = sorted(await _assemble(read, walk, anchors, now),
-                            key=lambda draft: place(draft).sort())
+                alone = each_once({d.anchor.graph_id: d.event for d in drafts}, anchors, shape, now)
+                drafts = [d for d in drafts if d.anchor.graph_id in alone
+                          and lies_in(d.anchor, d.event, walk, since, until)]
+            drafts.sort(key=lambda draft: place(draft).sort())
             if after is not None:
                 drafts = [d for d in drafts if place(d).sort() > after]
             return drafts[:limit], len(drafts) > limit, walk.complete
@@ -606,7 +610,8 @@ async def _assemble(
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
         address = thread_address(read.scope.unit, key)
-        event = event_of(anchor, (k for k in kids[key] if is_open_intention(k)), walk)
+        event = event_of(anchor, (k for k in kids[key] if is_open_intention(k)), parts[key],
+                         walk, now)
         named = (anchor, *parts[key], *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*evidence[key], *own_closers.values())

@@ -625,6 +625,19 @@
       "description": "What it is called, in a few words; null while it has no title.",
       "title": "Title"
      },
+     "under": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The matter it is a part of, by its `id` in this list; null for what stands by itself.",
+      "title": "Under"
+     },
      "unit": {
       "title": "Unit",
       "type": "string"

@@ -15,9 +15,10 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.memory import wire
 from nora.memory.adapters.threads_api import _to_item
 from tests.infra.test_graph_propose import about, claim_payload, propose, wake_scope
-from tests.infra.test_graph_threads import GROUP_KEY, ROOM, UNIT, A, _Graph, _reads
+from tests.infra.test_graph_threads import GROUP_KEY, ROOM, UNIT, A, B, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
+from tests.infra.test_retrieval_scope import OTHER_ROOM
 
 TODAY = datetime.now(HKT).date()
 DAY, NEXT = TODAY + timedelta(days=3), TODAY + timedelta(days=4)
@@ -39,15 +40,16 @@ async def _plan(world, key: str, title: str, **fields) -> str:
     return key
 
 
-async def _threads(world, **asked) -> list:
+async def _threads(world, viewer: str = A, **asked) -> list:
     read = await _reads(_Graph(world.scenario), clock=lambda: datetime.now(UTC)).list_threads(
-        A, unit=UNIT, **asked)
+        viewer, unit=UNIT, **asked)
     assert read.outcome is ReadOutcome.OK and read.payload.complete, read
     return [_to_item(thread) for thread in read.payload.items]
 
 
-async def _coming(world) -> list:
-    return [thread.title or thread.text for thread in await _threads(world, since=_start(TODAY))]
+async def _coming(world, viewer: str = A) -> list:
+    return [thread.title or thread.text
+            for thread in await _threads(world, viewer, since=_start(TODAY))]
 
 
 async def _claims(scenario) -> dict:
@@ -127,7 +129,44 @@ async def test_one_dinner_is_coming_once(world, scenario):
     assert (thread.event.date, [p.name for p in thread.event.places]) == (DAY, ["The pier"])
     assert await _coming(world) == ["Dinner", "Breakfast after it"]
     await says(since=(_start(DAY) + timedelta(hours=19)).isoformat())
-    assert await _coming(world) == ["Book a table", "Breakfast after it"]
+    assert await _coming(world) == ["Dinner", "Breakfast after it"]
+
+
+async def test_a_matter_takes_the_day_and_the_hour_its_parts_agree_on(world, scenario):
+    dinner = await _plan(world, "claim:dinner", "Dinner", identities=[A])
+    seven = _start(DAY) + timedelta(hours=19)
+    for key, fields in {
+        "names": {"valid_from": _start(DAY), "part_of_day": "evening", "identities": [B]},
+        "table": {"valid_from": seven}, "soup": {"valid_from": _start(DAY)},
+        "breakfast": {"valid_from": _start(NEXT)},
+        "hidden": {"valid_from": seven - timedelta(hours=1), "identities": ["person-hidden"],
+                   "origin_room": f"signal:{OTHER_ROOM}"},
+    }.items():
+        ends = _end(NEXT if key == "breakfast" else DAY)
+        await _plan(world, f"claim:{key}", key, **{"valid_to": ends, **fields})
+        if key != "breakfast":
+            await world.edge(f"claim:{key}", dinner, "draws_on")
+    [listed] = [t for t in await _threads(world) if t.title == "Dinner"]
+    [first, second] = await _threads(world, since=_start(TODAY))
+    assert (first.title, second.title) == ("Dinner", "breakfast"), "once, by its own name"
+    for told in (listed, first):
+        assert (told.anchor, told.event.since, told.event.date) == (dinner, seven, None)
+        assert {p.id for p in told.people} == {A, B}, "nobody of a part they may not see"
+    page = await _reads(_Graph(scenario)).get_thread(A, thread_id=listed.id)
+    assert page.payload.event.since == seven
+
+    # Parts of two days settle no day, and each is then told by itself.
+    await world.edge("claim:breakfast", dinner, "draws_on")
+    [listed] = await _threads(world)
+    assert (listed.title, listed.event) == ("Dinner", None)
+    assert await _coming(world) == ["names", "soup", "table", "breakfast"]
+
+
+async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(world):
+    dinner = await _plan(world, "claim:dinner", "Dinner", origin_room=f"signal:{OTHER_ROOM}")
+    names = await _plan(world, "claim:names", "Names", valid_from=_start(DAY), valid_to=_end(DAY))
+    await world.edge(names, dinner, "draws_on")
+    assert (await _coming(world), await _coming(world, B)) == (["Names"], ["Dinner"])
 
 
 async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_back(

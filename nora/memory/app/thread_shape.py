@@ -9,6 +9,7 @@ from datetime import datetime
 
 from nora.memory.app.member_reads import Walk
 from nora.memory.domain.graph import EdgeType
+from nora.memory.domain.member_scope import place_room
 from nora.memory.domain.query_engine import GraphEdge, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 from nora.memory.domain.threads import (
@@ -16,6 +17,7 @@ from nora.memory.domain.threads import (
     is_listed,
     is_open_matter,
     is_situation,
+    matters_over,
     was_anchor,
 )
 
@@ -49,6 +51,31 @@ class Shape:
         key = row.graph_id
         return self.anchors(row, now) and is_listed(
             row, self.behind.get(key, ()), self.above.get(key, ()), self.resting, now)
+
+    def inside(self, row: GraphRow, now: datetime) -> Rows:
+        """The matters that go on and that it is a step or a part of."""
+        key = row.graph_id
+        return matters_over(
+            row, (*self.behind.get(key, ()), *self.above.get(key, ())), self.resting, now)
+
+
+async def with_matters(
+    read: MemberRead, walk: Walk, rows: Rows, now: datetime, room: str | None,
+) -> tuple[Rows, Shape]:
+    """`rows` with the matters they are inside of, two links up: a step of a part of a matter.
+    With `room`, a room's key, only the matters of that room."""
+    shape = await shape_of(read, walk, rows, now)
+    for _ in range(2):
+        known = {row.graph_id for row in rows}
+        over = {
+            matter.graph_id: matter for row in rows for matter in shape.inside(row, now)
+            if matter.graph_id not in known and (
+                room is None or place_room(read.scope, matter.origin_room or "") == (room, None))}
+        if not over:
+            break
+        rows = (*rows, *over.values())
+        shape = await shape_of(read, walk, rows, now)
+    return rows, shape
 
 
 async def linked(

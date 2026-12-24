@@ -274,7 +274,7 @@ test("a device whose end Nora did not confirm stays, and the next try is the sam
 /* What its person says about a belief. */
 
 const belief = (id: string, text: string, day: number, more: Partial<Schemas["ClaimItem"]> = {}): Schemas["ClaimItem"] => ({
-  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, since: null, until: null, title: null, summary: null, attribute: null, value: null, confidence: "high",
+  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, since: null, until: null, title: null, summary: null, attribute: null, value: null, under: null, confidence: "high",
   sources: [{ text: "as they said it", sent_at: `2026-11-${day}T09:00:00Z`, sent_by: null, attached: [] }], ...more,
 });
 const TEA = belief("tea", "You drink tea", 20), RUN = belief("run", "You run on Tuesdays", 15), CAT = belief("cat", "You have a cat", 10);
@@ -572,6 +572,19 @@ test("a belief is a line of a profile: a fact under its label, what goes on with
   expect([...fold.querySelectorAll(".noted")].map((p) => p.textContent)).toEqual([DIET.summary, DIET.text]);
   expect(fold.textContent).toContain("as they said it");
   expect([slip("Vegetarian"), slip("Hill walks"), slip("Prefers mornings")].map((s) => s.querySelector(".noted + p:not(.noted)")!.textContent)).toEqual(["You told her, and she is sure", "She worked it out, and she is fairly sure", "She only guesses it, and she is not very sure"]);
+});
+
+test("a matter that goes on is one line, and its parts are read inside it", async () => {
+  const soon = new Date(Date.now() + 5 * 86_400_000).toISOString(), over = "2026-11-02T00:00:00Z";
+  const going = (id: string, title: string, day: number, more: object = {}) => belief(id, `${title}, as noted.`, day, { part: "situation", title, ...more });
+  await open(off, [], [going("names", "Who comes", 20, { under: "dinner" }), going("dinner", "Dinner", 19, { until: soon }), going("old", "Who came last time", 18, { under: "dinner", until: over }), going("lone", "Who pays", 17, { under: "elsewhere" })]);
+  const lines = (kind: string) => [...box.querySelectorAll(`[data-kind=${kind}] > div > .slips > .slip > .glance .belief`)].map((b) => b.textContent);
+  expect([lines("now"), lines("past")]).toEqual([["Dinner", "Who pays"], ["Who came last time"]]);
+  expect(slip("Who comes").closest("[inert]")).not.toBeNull();
+  await press(opener("Dinner"));
+  expect([slip("Who comes").parentElement!.closest(".slip"), slip("Who comes").closest("[inert]")]).toEqual([slip("Dinner"), null]);
+  await press(opener("Who comes"));
+  expect(slip("Who comes").textContent).toContain("Who comes, as noted.");
 });
 
 /* The two sides of the page, and where the keyboard goes. */

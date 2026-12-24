@@ -17,6 +17,8 @@ export const titleOf = ({ title }: Pick<Event, "title">) => title ?? t("threads.
 
 /** "Tonight, 20:00", "Wednesday, 19:30", "Tuesday, in the morning", "Friday to Sunday", or the day alone while no more is known. */
 export function eventTime({ event, day }: Coming): string {
+  // Once it has begun on an earlier day, only its end is still to come.
+  if (day < 0 && event.to) return t("span.until", { time: dayOrClock(event.to) });
   const at = beginsAt({ event, day });
   const which = day ? dayLabel(startOf(day)) : t(event.from && minuteOf(at) >= 18 * 60 ? "event.tonight" : "circle.today");
   const ends = event.to && Date.parse(event.to), later = !!ends && calendar.dateAt(ends) !== event.date;

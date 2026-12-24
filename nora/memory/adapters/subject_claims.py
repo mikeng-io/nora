@@ -18,7 +18,9 @@ from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.query_engine_holdings import media_shown
 from nora.memory.app.subject_claims import _SHOWN_PARTS
+from nora.memory.domain.matters import MATTERS
 from nora.memory.domain.operations import MemoryOperationKind
+from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.sightings import SIGHTING_PART
 
@@ -129,7 +131,7 @@ class SqlSubjectClaims:
                 CLAIM.c.id, CLAIM.c.part, CLAIM.c.content, CLAIM.c.reasoning,
                 CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade, CLAIM.c.confidence,
-                CLAIM.c.valid_from, CLAIM.c.valid_to,
+                CLAIM.c.valid_from, CLAIM.c.valid_to, CLAIM.c.sort,
                 CLAIM.c.title, CLAIM.c.summary, CLAIM.c.attribute, CLAIM.c.value,
                 _is_dm_origin(unit).label("room_kinds"),
             ).select_from(rows.source).where(
@@ -141,11 +143,16 @@ class SqlSubjectClaims:
         if not visible or acting is not None:
             return tuple({"id": claim["id"]} for claim, _ in visible)
         chosen = visible
-        if newest is not None:
-            chosen = sorted(visible, key=lambda row: row[0]["id"])
-            chosen = sorted(chosen, key=lambda row: row[0]["asserted_at"], reverse=True)[:newest]
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
+            under = await _under(conn, unit, [claim for claim, _ in visible])
+            # A matter is as new as what was last said in it, so it is never cut off its parts.
+            said = {claim["id"]: claim["asserted_at"] for claim, _ in visible}
+            for part, matter in under.items():
+                said[matter] = max(said[matter], said[part])
+            if newest is not None:
+                chosen = sorted(visible, key=lambda row: (row[0]["id"] in under, row[0]["id"]))
+                chosen = sorted(chosen, key=lambda row: said[row[0]["id"]], reverse=True)[:newest]
             ids = tuple(claim["id"] for claim, _ in chosen)
             citations = (await conn.execute(
                 _citations(unit, ids, viewer_rooms))).mappings().all()
@@ -172,6 +179,7 @@ class SqlSubjectClaims:
         return tuple({
             **{k: v for k, v in claim.items() if k not in ("room_kinds", "lineage")},
             "dm_origin": origin_is_dm,
+            "under": under.get(claim["id"]), "last_said": said[claim["id"]],
             "evidence": by_claim.get(claim["id"], []),
             "content": _content_text(claim["content"]),
             "grade": grades.get(claim["id"], claim["grade"]),
@@ -206,6 +214,29 @@ class SqlSubjectClaims:
             else:
                 visible.append((claim, origin_is_dm))
         return visible
+
+
+async def _under(
+    conn: AsyncConnection, unit: str, claims: Sequence[sa.RowMapping],
+) -> dict[str, str]:
+    """The open matter among `claims` that each open situation of them hangs under, one step deep,
+    as in the list of threads."""
+    now = await conn.scalar(sa.select(sa.func.now()))
+    open_ones = {row["id"] for row in claims if row["part"] == DATED_PART and row["state"] == "live"
+                 and row["sort"] in MATTERS and (row["valid_to"] is None or row["valid_to"] > now)}
+    if len(open_ones) < 2:
+        return {}
+    e, later = EDGE.c, CLAIM.alias("later").c
+    # A link stays with the version of the matter that it was made to.
+    hung = sa.select(e.src_id.label("part"), e.dst_id.label("id")).where(
+        e.unit == unit, e.src_id.in_(open_ones), e.type == HANGS_BY, e.state == "live",
+        visible_to_reads(EDGE)).cte("hung", recursive=True)
+    hung = hung.union(sa.select(hung.c.part, later.id).where(
+        later.unit == unit, later.replaces == hung.c.id))
+    rows = (await conn.execute(sa.select(hung.c.part, hung.c.id).where(
+        hung.c.id.in_(open_ones), hung.c.id != hung.c.part).order_by(hung.c.id))).all()
+    parts = {row.part for row in rows}
+    return {row.part: row.id for row in reversed(rows) if row.id not in parts}
 
 
 def _claim_rooms(origin: str | None, raw_lineage: Any) -> tuple[str, ...]:

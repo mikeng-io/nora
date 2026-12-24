@@ -125,9 +125,10 @@ function Beliefs({ unit, named, none, tell }: { unit: string; named: string | nu
           <h2>{t(`you.part.${kind}`)}</h2>
           {kind === "guesses" && <p className="small soft">{t("you.guessesNote")}</p>}
           {fields.map(({ label, said }) => {
-            const lines = said.map((s) => (
-              <Belief key={s.claim.id} said={s} wrong={!!kept.get(s.claim.id)?.wrong} keep={(wrong, begins = false) => keep(s.claim, wrong, begins)} />
-            ));
+            const line = (s: Said): ReactNode => (
+              <Belief key={s.claim.id} said={s} wrong={!!kept.get(s.claim.id)?.wrong} keep={(wrong, begins = false) => keep(s.claim, wrong, begins)}>{s.parts.map(line)}</Belief>
+            );
+            const lines = said.map(line);
             return <div className={label ? "labelled" : undefined} key={label ?? ""}>{label && <h3>{label}</h3>}<ul className="slips">{lines}</ul></div>;
           })}
         </section>
@@ -142,7 +143,7 @@ const sure = ({ part, reasoning, confidence }: Claim) => parts([
 ]);
 
 /** One belief: what it says at a glance, and under it her whole note with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
-function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wrong: boolean; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
+function Belief({ said: { claim, glance, when }, wrong, keep, children }: { said: Said; wrong: boolean; /** The parts of the same matter, each a belief of its own. */ children: ReactNode[]; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
   const roomName = useRoomName();
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
@@ -162,7 +163,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
     if (answer === "unavailable") unheard.current.add(kind);
     else if (answer === "complete" || answer === "rejected") unheard.current.delete(kind);
     if (done) {
-      const slips = [...document.querySelectorAll(".slip")], at = slips.indexOf(slip.current!);
+      const slips = [...document.querySelectorAll(".slip")].filter((s) => s === slip.current || !s.parentElement!.closest(".why[inert]") && !slip.current!.contains(s)), at = slips.indexOf(slip.current!);
       const next = kind === "dispute" ? last.current : (slips[at + 1] ?? slips[at - 1])?.querySelector<HTMLElement>("[aria-expanded]") ?? document.querySelector<HTMLElement>("main button");
       // Nora said that she hides it, so it is not shown again either where she cannot be read right after.
       client.setQueryData(q.claims(claim.unit).queryKey, without(claim.id));
@@ -187,6 +188,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
       <div className="why" data-open={open} inert={!open}>
         <div>
           {beyond(claim, glance).map((said, i) => <p key={i} className={i ? "noted small soft" : "noted"}>{said}</p>)}
+          {children.length > 0 && <ul className="slips inside">{children}</ul>}
           <p className="small soft">{sure(claim)}</p>
           <p className="whence small soft">
             {claim.room ? <UsersRound className="i" aria-hidden="true" /> : <Lock className="i" aria-hidden="true" />}
