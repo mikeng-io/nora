@@ -1,9 +1,10 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { MessageCircle, Search } from "lucide-react";
 import type { ThreadItem } from "../api/client";
+import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { WaitingDrafts } from "../cards/Drafts";
 import { OfferChips, useAsked, useWaits } from "../cards/OfferChips";
@@ -26,6 +27,10 @@ import { UnitChoice } from "./UnitChoice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   const { units, unit, again, answered, complete, error } = useGroup(chosen);
+  // Words that wait stand above the list, so neither is shown before both have been read once: whichever came late would move the other.
+  const drafts = useQuery(q.drafts), list = useInfiniteQuery({ ...threadsQuery(unit?.id ?? ""), enabled: !!unit });
+  const came = useRef(false);
+  came.current ||= !drafts.isLoading && (unit ? !list.isLoading : answered || !!error);
   return (
     <div className="in wide">
       <div className="top">
@@ -36,11 +41,15 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         <button className="ib seeks" onClick={() => jump.set(true)} aria-label={t("jump.label")}><Search className="i" aria-hidden="true" /></button>
         {!again && units.length > 1 && <UnitChoice to="/" units={units} current={unit} />}
       </div>
-      <WaitingDrafts />
-      <ReadNotice error={error} what={t("read.rooms")} />
-      {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
-      {unit && <UnitThreads key={unit.id} unit={unit} />}
-      {answered && units.length === 0 && <NoRooms complete={complete} />}
+      {came.current ? (
+        <>
+          <WaitingDrafts />
+          <ReadNotice error={error} what={t("read.rooms")} />
+          {!answered && !again && !error && <Waiting what={t("read.threads")} like="rows" />}
+          {unit && <UnitThreads key={unit.id} unit={unit} />}
+          {answered && units.length === 0 && <NoRooms complete={complete} />}
+        </>
+      ) : <Waiting what={t("read.threads")} like="rows" />}
     </div>
   );
 }
@@ -120,7 +129,7 @@ function UnitThreads({ unit }: { unit: Unit }) {
 function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: number; first: boolean; last: boolean }) {
   const offer = useAsked(th.offer), waits = useWaits(offer);
   const names = useNames();
-  const places = useThreadPlaces(th), onMap = useOnMap(th.id, places);
+  const { places, toCome } = useThreadPlaces(th), onMap = useOnMap(th.id, places);
   const [step] = stepsOf(th, now);
   return (
     <li className={`row${step?.at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
@@ -138,11 +147,11 @@ function ThreadRow({ thread: th, now, first, last }: { thread: ThreadItem; now: 
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>
         </Link>
-        {places.length > 0 && (
+        {places.length > 0 ? (
           <Link className="thumb" to="/circle" search={onMap} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
             <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
           </Link>
-        )}
+        ) : toCome > 0 && <span className="thumb waits" aria-hidden="true"><Waiting what={t("read.map")} like="map" /></span>}
         {offer && <div className="ans"><OfferChips key={offer.id} id={offer.id} given={offer} /></div>}
       </div>
     </li>

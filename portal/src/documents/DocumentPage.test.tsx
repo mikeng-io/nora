@@ -104,6 +104,16 @@ test("an older version says that it is one, and leads to the one that holds now"
   expect([at(), box.querySelector(".note.old")]).toEqual(["/documents/doc-hill", null]);
 });
 
+test("an older version keeps its room and its mark while the newest cannot be read", async () => {
+  const newest: Parameters<typeof answers.routes.unshift>[0] = ["GET", /\/v1\/files\/documents\/doc-hill$/, () => new Response(JSON.stringify({ outcome: "unavailable", when: new Date().toISOString(), payload: null }), { status: 503 })];
+  answers.routes.unshift(newest);
+  try {
+    await open("/documents/doc-hill?version=1");
+    await shows(() => expect(box.querySelector(".note.old")?.textContent).toContain("version 1"));
+    await shows(() => expect([box.querySelector(".tools .tag")?.textContent, [...box.querySelectorAll(".side li")].map((li) => li.querySelector(".tag")?.textContent ?? "")]).toEqual(["Sunday hikers", ["Current", "", ""]]));
+  } finally { answers.routes.splice(answers.routes.indexOf(newest), 1); }
+});
+
 test("what is not there, cannot be read or is refused is said, each in its own words", async () => {
   await open("/documents/doc-none");
   await shows(() => expect(box.textContent).toContain("This document is not there for you."));

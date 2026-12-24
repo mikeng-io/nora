@@ -28,7 +28,8 @@ export const start = ({ at, place }: Fix, now: number): Play => ({ way: { line: 
 /** With the newest position in it. They are there at once where nobody can have gone, or nobody could see them go. */
 export function take(play: Play, { at, place }: Fix, now: number): Play {
   const { way: { line, at: when, run }, cut } = play, last = when.length - 1, was = when[last]!, far = metres(line[last]!, place);
-  if (at === was) return play;
+  // Nora may tell another place for the same moment; they are there.
+  if (at === was) return far > ROUND * 2 ? start({ at, place }, now) : play;
   const unseen = now - play.now > AWAY || (now - play.began < AWAY && now - was > MOST);
   if (at - was > SILENCE || unseen || far * 1000 > FASTEST * (at - was)) return start({ at, place }, now);
   // Whoever has come to the last one stood there, so they may as well set off from it later.

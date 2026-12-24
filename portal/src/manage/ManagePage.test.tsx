@@ -567,6 +567,19 @@ test("what is not in force yet is marked wherever it reaches, and said", async (
   expect(box.querySelector(".kept")!.textContent).toContain("Not in force yet");
 });
 
+test("where only one of the two waits in a room, it is not said of the whole of it", async () => {
+  await open("people", { statements: only({ "room-flat": [says("Lin", "view"), says("Lin", "speak", { in_force: false })] }) });
+  expect(row("Lin").querySelector("td[data-pending]")!.textContent).toContain("Talking not in force yet");
+  await press(row("Lin").querySelector("button"));
+  expect(box.querySelector(".person1 .sum")!.textContent).toContain("Talking is not in force yet.");
+  expect(at("Flat 12").textContent).toContain("Talking not in force yet");
+});
+
+test("the heading over the words for a room says no more than the words do", async () => {
+  await real({ places: (all) => all.map((p) => ({ ...p, actions: ["manage_grants"] })), statements: only({ "place-crag": both("Jonas") }), people: (all) => all.map((p) => (p.id === "person-you" ? { ...p, ready: false } : p)) });
+  expect([box.querySelector(".another h2")!.textContent, [...box.querySelectorAll(".tell > [lang=en]")].map((l) => l.textContent)]).toEqual(["Add or remove somebody", ["!!!member add @name", "!!!member remove @name"]]);
+});
+
 test("another unit has its own people, and takes nothing along that was begun in the first", async () => {
   const other: Place = { ...WORK, id: "place-other", kind: "unit", name: "Work", actions: ["delegate", "manage_grants", "manage_members"] };
   const { manage } = await open("people", { places: (all) => [...all, other], people: (all, within) => all.filter((m) => within !== "place-other" || ["Ines", "Lin"].includes(m.name!)) });

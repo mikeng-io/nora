@@ -8,8 +8,8 @@ import { listed, parts, t, type MessageKey } from "../i18n";
 import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, effective, given, inTree, LOOKS_AFTER, looksAfter, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
-import { around, called, GIVEN, nameOf, partly, told } from "./Board";
+import { above, ALLOWS, effective, given, inTree, LOOKS_AFTER, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { around, called, GIVEN, nameOf, notYet, partly, told } from "./Board";
 import { Changes } from "./Changes";
 import { Sure, toNew, useManage, type Plan } from "./parts";
 
@@ -203,6 +203,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
 }
 
 const SAID = ["talk", "speak", "look", "beneath", "shut", "mute", "blind"] as const;
+const WAITS = { all: "manage.sum.waits", speak: "manage.sum.waits.speak", view: "manage.sum.waits.view" } as const;
 /** With more places than this only the first is named. */
 const NAMED = 6;
 /** Where the names go in, for they are set apart: a room may be called "general". */
@@ -215,15 +216,15 @@ function Sum({ who, unit, places, stands }: { who: Who; unit: Place; places: Pla
     const { all, own } = effective(stands, who, places, place);
     return { place, own, beneath: all.length > 0 && !own.length };
   });
-  const lines = SAID.flatMap((is) => [false, true].flatMap((waits) => {
-    const at = each.filter(({ own, beneath }) => own.some((s) => !s.in_force) === waits && (is === "beneath" ? beneath : given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
+  const lines = SAID.flatMap((is) => ([null, "speak", "view", "all"] as const).flatMap((waits) => {
+    const at = each.filter(({ own, beneath }) => pending(own) === waits && (is === "beneath" ? beneath : given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
     const names = at.map(({ place }) => (place.kind === "room" ? told(places, place) : t("manage.sum.all", { place: nameOf(place) })));
     return names.length ? [{ key: `${is} ${waits}`, waits, says: t(`manage.sum.${is}`, { places: GAP }), at: names.length > NAMED ? t("manage.andMore", { place: names.at(-1)!, count: names.length - 1 }) : listed(names) }] : [];
   }));
-  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: false, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
+  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: null, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
   // Where some of it is not theirs to read, it is not said that there is nothing.
-  if (!lines.length && places.every((p) => readable(p) && !stands(who, p.id).length)) lines.push({ key: "none", waits: false, says: t("manage.sum.none"), at: "" });
-  return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at }) => <p key={key}>{says.split(GAP)[0]}{at && <b>{at}</b>}{says.split(GAP)[1]}{waits && <span className="soft"> {t("manage.sum.waits")}</span>}</p>)}</div>;
+  if (!lines.length && places.every((p) => readable(p) && !stands(who, p.id).length)) lines.push({ key: "none", waits: null, says: t("manage.sum.none"), at: "" });
+  return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at }) => <p key={key}>{says.split(GAP)[0]}{at && <b>{at}</b>}{says.split(GAP)[1]}{waits && <span className="soft"> {t(WAITS[waits])}</span>}</p>)}</div>;
 }
 
 /** Where what stands comes from and since when, a deny before all else, and whether it is in force. */
@@ -236,7 +237,7 @@ function Since({ own, places }: { own: Statement[]; places: Place[] }) {
   return (
     <>
       <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from ? nameOf(from) : "" })}</span>
-      {own.some((s) => !s.in_force) && <span className="small">{t("manage.notYet")}</span>}
+      {pending(own) && <span className="small">{notYet(own)}</span>}
     </>
   );
 }
