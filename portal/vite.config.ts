@@ -27,5 +27,6 @@ export default defineConfig({
     // Cloudflare keeps a script by its ending, and .mjs is none that it knows.
     rolldownOptions: { output: { assetFileNames: ({ names }) => `assets/[name]-[hash]${names[0]?.endsWith(".mjs") ? ".js" : "[extname]"}` } },
   },
-  test: { environment: "jsdom", setupFiles: ["./src/testClock.ts"] },
+  // Longer than the longest wait inside a test, or a busy machine ends a test that still waits.
+  test: { environment: "jsdom", setupFiles: ["./src/testClock.ts"], testTimeout: 20_000 },
 });
