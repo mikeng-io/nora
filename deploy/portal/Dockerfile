@@ -1,0 +1,31 @@
+# The portal's files and the Caddy that sends them. The context is the repository's root, because
+# the app takes its document catalogue and icons from app/ and its emblem from assets/.
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS map
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/protomaps/go-pmtiles:v1.31.2@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3 /go-pmtiles /usr/local/bin/pmtiles
+WORKDIR /portal
+# Fetched again only when this script changes: the publisher keeps the layer in its cache.
+COPY portal/scripts/basemap.sh scripts/
+RUN scripts/basemap.sh
+
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS app
+WORKDIR /nora/portal
+COPY portal/package.json portal/package-lock.json ./
+RUN npm ci
+COPY .release-please-manifest.json /nora/
+COPY assets/nora-emblem.svg assets/nora-emblem-small.svg /nora/assets/
+COPY app/src/ /nora/app/src/
+COPY app/public/icons/ /nora/app/public/icons/
+COPY portal/ ./
+# Without this the app shows invented people.
+ENV VITE_NORA_DATA=api
+RUN npm run build
+
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+COPY deploy/portal/Caddyfile /etc/caddy/Caddyfile
+COPY --from=map /portal/public/basemap /srv/basemap
+COPY --from=app /nora/portal/dist /srv
+USER 65532:65532
+EXPOSE 8080
