@@ -156,8 +156,8 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    healthy, and then recreates Nora. While `[api.public]` is enabled it also joins the public door to the
    issuer and opens [the way to it](../../deploy/portal/README.md#the-way-to-the-issuer) at its
    address. A `nora public-door` you run yourself you join to `ory-issuer` yourself.
-5. **Check it** from outside. The first line it prints must be your origin, or the
-   issuer's own, and nothing more:
+5. **Check it** from outside, at the issuer's address: your origin, or `issuer_url` where that is
+   [another](#two-addresses). The first line it prints must be that same address, and nothing more:
 
    ```bash
    curl -s https://nora.example/.well-known/openid-configuration | jq -r .issuer

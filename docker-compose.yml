@@ -2195,6 +2195,9 @@ x-nora-issuer:
 
 # The way from the web app to the issuer, which the wrapper adds while both are installed. A section
 # of its own: an installed wrapper takes each section it knows whole, and an older one knows no issuer.
+# Says that this release's file server can also keep the issuer on a host of its own.
+x-nora-issuer-host: true
+
 x-nora-portal-issuer:
   services:
     public-door:
