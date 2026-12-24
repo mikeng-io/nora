@@ -249,7 +249,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "record_for", "record_observation", "record_operation",
         "release_identity_hold", "revoke_binding", "scoped_name_for",
         "set_display_name", "set_lifecycle", "set_membership",
-        "set_scoped_name", "tell_in_force", "that_brought", "update_operation",
+        "rosters_of", "set_scoped_name", "standings_of", "tell_in_force", "that_brought",
+        "update_operation",
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",

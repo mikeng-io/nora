@@ -125,8 +125,7 @@ class ManagedPresenceAccounts:
             for circle in observations}
 
     async def _owners(self, member_ids: Collection[str]) -> dict[str, str]:
-        """The active person behind each of these accounts, all asked together; an account of
-        nobody is left out. People who changed meanwhile are asked once more."""
+        """The active person behind each account that has one; asked again if any changed."""
         for _ in range(2):
             held = {identifier.value: account.person_id
                     for account in await self._bindings.accounts_on("life360")

@@ -153,9 +153,7 @@ class FakeBindingStore(BindingStore):
                      if a.person_id in person_ids and a.state is AccountState.BOUND)
 
     async def canonical_person(self, person_id: str) -> str | None:
-        self._up()
-        pid = self._canonical(person_id)
-        return pid if pid in self.people else None
+        return (await self.identity_ids(person_id) or (None,))[0]
 
     async def identity_ids(self, person_id: str) -> tuple[str, ...] | None:
         self._up()
@@ -213,9 +211,7 @@ class FakeBindingStore(BindingStore):
     async def record_for(self, *, account: Identifier) -> ManagedAccount | None:
         self._up()
         held = self.accounts.get(self.owners.get(account, ""))
-        if held is None or held.state is not AccountState.BOUND:
-            return None
-        return held
+        return held if held is not None and held.state is AccountState.BOUND else None
 
     async def register(
         self, *, person: ManagedPerson, account: ManagedAccount,
@@ -479,27 +475,18 @@ class FakeBindingStore(BindingStore):
 
     async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
         self._up()
-        found = {}
-        for asked in person_ids:
-            if (person := await self.person(asked)) is not None:
-                found[asked] = PersonStanding(
-                    person, await self.identity_ids(asked) or (person.person_id,),
-                    await self.identity_held(asked))
-        return found
+        return {asked: PersonStanding(person, await self.identity_ids(asked) or (),
+                                      await self.identity_held(asked))
+                for asked in person_ids if (person := await self.person(asked)) is not None}
 
-    async def rosters_of(
-        self, scopes: Collection[Scope],
-    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
-        self._up()
+    async def rosters_of(self, scopes: Collection[Scope]) -> dict[Scope, tuple[
+            ManagedMembership, ...]]:
         return {scope: await self.members_of(scope) for scope in scopes}
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         self._up()
-        return tuple(
-            self._with_sources(m)
-            for (_, s), m in self.memberships.items()
-            if s == scope and m.state is MembershipState.MEMBER
-        )
+        return tuple(self._with_sources(m) for (_, s), m in self.memberships.items()
+                     if s == scope and m.state is MembershipState.MEMBER)
 
     async def consolidate(self, *, survivor: str, former: str) -> Outcome:
         self._up()
