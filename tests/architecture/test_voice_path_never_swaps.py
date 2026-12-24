@@ -43,9 +43,18 @@ def test_the_services_are_found_so_the_checks_below_can_fail():
         assert _service(name).get("container_name") == name
 
 
-@pytest.mark.parametrize("name", NO_SWAP_SERVICES)
-def test_a_voice_path_service_has_a_memory_limit_and_no_swap_beyond_it(name: str):
-    service = _service(name)
+def _limited(name: str) -> dict:
+    parsed = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    return {**parsed["x-nora-portal"]["services"], **parsed["services"]}[name]
+
+
+#: What a page of the web app waits for, and the collector it shows.
+PAGE_PATH = ("nora", "public-door", "db", "presence")
+
+
+@pytest.mark.parametrize("name", NO_SWAP_SERVICES + PAGE_PATH)
+def test_a_service_somebody_waits_for_has_a_memory_limit_and_no_swap_beyond_it(name: str):
+    service = _limited(name)
     assert "mem_limit" in service, f"{name} has no mem_limit"
     assert "memswap_limit" in service, f"{name} may swap: no memswap_limit"
     assert _bytes(service["memswap_limit"]) == _bytes(service["mem_limit"]), (
