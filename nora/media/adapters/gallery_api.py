@@ -158,6 +158,10 @@ class MediaDetail(MediaItem):
         "its key when its bytes still hold such notes."))
     reading: str | None = None
     caption: str | None = None
+    faces_sought: bool = Field(description=(
+        "Whether Nora looks for faces in a picture like this one when its `marks` are read. False "
+        "for a video and for what was sent in a room: marks that are then not complete are no "
+        "fault, and never say that nobody is there."))
 
 
 def _person(found: Named) -> PersonRef:
@@ -213,7 +217,8 @@ def _full(shown: ShownItem) -> MediaFile | None:
 def _to_detail(shown: ShownItem) -> MediaDetail:
     return MediaDetail(
         **_fields(shown), reading=shown.reading, full=_full(shown),
-        caption=shown.caption if isinstance(shown, ShownMedium) else None)
+        caption=shown.caption if isinstance(shown, ShownMedium) else None,
+        faces_sought=isinstance(shown, ShownMedium) and not shown.medium.is_video)
 
 
 def mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:

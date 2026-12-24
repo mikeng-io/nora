@@ -153,5 +153,5 @@ export function sayOfFace({ kind, subject }: { kind: Schemas["FaceOperationItem"
 }
 export function mediaItem(id: string) {
   const found = all.find((h) => h.item.id === id), one = found && inWords(found);
-  return one ? ok({ ...shown(one.item), caption: one.caption, reading: one.reading, /** The sample has no film to play. */ full: one.item.kind === "video" ? null : { key: `${id}/whole`, hash: "b".repeat(64), media_type: "image/svg+xml", size: 240_000, width: one.size[0], height: one.size[1] } }) : nothing();
+  return one ? ok({ ...shown(one.item), caption: one.caption, reading: one.reading, faces_sought: one.item.kind === "picture", /** The sample has no film to play. */ full: one.item.kind === "video" ? null : { key: `${id}/whole`, hash: "b".repeat(64), media_type: "image/svg+xml", size: 240_000, width: one.size[0], height: one.size[1] } }) : nothing();
 }

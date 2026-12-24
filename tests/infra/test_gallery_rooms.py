@@ -95,6 +95,10 @@ async def test_a_picture_sent_in_a_room_is_shown_with_its_room_and_nobodys_name(
     marks = await world.marks(item["id"])
     assert marks["outcome"] == "ok"
     assert (marks["payload"]["items"], marks["payload"]["complete"]) == ([], False)
+    assert detail["faces_sought"] is False, "which is by design, not for want of an answer"
+    await world.post("dinner", ago=0.5)
+    [post, _] = await world.items()
+    assert (await world.one(post["id"]))["payload"]["faces_sought"] is True
 
 
 async def test_whoever_joined_a_room_later_sees_what_was_sent_before(world: RoomsWorld) -> None:

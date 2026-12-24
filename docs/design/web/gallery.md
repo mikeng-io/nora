@@ -29,7 +29,7 @@ thing, room, time or words. A picture whose bytes have expired leaves it.
 - **A direct room's picture is its line's.** It is here as long as the conversation shows its holder
   the line, and the picture itself is opened there.
 - **Nobody is named in a room's picture**, because recognition looks at posts alone. Its marks say that
-  she did not look.
+  she did not look, and the picture that she never does, so that nobody is told of a fault.
 - **A shared room's video is a still with its length** and cannot be played here: the file may say
   where it was filmed. What else is held back is in [custody](../media/custody.md#files-people-sent).
 

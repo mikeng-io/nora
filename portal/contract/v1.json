@@ -2894,6 +2894,11 @@
       "default": null,
       "title": "Caption"
      },
+     "faces_sought": {
+      "description": "Whether Nora looks for faces in a picture like this one when its `marks` are read. False for a video and for what was sent in a room: marks that are then not complete are no fault, and never say that nobody is there.",
+      "title": "Faces Sought",
+      "type": "boolean"
+     },
      "full": {
       "anyOf": [
        {
@@ -3024,7 +3029,8 @@
      "kind",
      "shared_at",
      "source",
-     "people"
+     "people",
+     "faces_sought"
     ],
     "title": "MediaDetail",
     "type": "object"
