@@ -23,7 +23,7 @@ from requests.adapters import HTTPAdapter
 
 from nora.app.startup import StartupError
 from nora.config import TracingConfig
-from nora.obs.bootstrap import start_tracing
+from nora.obs.bootstrap import _FrozenBetweenAnswers, start_tracing
 from nora.obs.health import serve
 from nora.obs.tracing import instrument_aiohttp_app
 from tests.integration.test_work_door import make as make
@@ -94,6 +94,22 @@ def tracing(monkeypatch, registered_trace_providers):
         monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
 
     monkeypatch.setattr(trace, "set_tracer_provider", registered)
+
+
+@pytest.fixture
+def waits(monkeypatch) -> list[float]:
+    """How long each answer waited for its spans, without the work around it: how fast that goes
+    is the runner's."""
+    took: list[float] = []
+    leave = _FrozenBetweenAnswers.leave
+
+    async def timed(self) -> None:
+        began = time.monotonic()
+        await leave(self)
+        took.append(time.monotonic() - began)
+
+    monkeypatch.setattr(_FrozenBetweenAnswers, "leave", timed)
+    return took
 
 
 def _started(**settings) -> None:
@@ -172,23 +188,25 @@ async def test_the_spans_of_a_piece_of_work_have_left_when_it_is_answered(
 
 
 async def test_a_store_that_does_not_answer_delays_a_piece_of_work_by_its_bound_only(
-    make, model, store, tracing,
+    make, model, store, tracing, waits,
 ):
     world = make(llm={"base_url": model.url}, obs=_obs())
     async with world.door() as door:
         await record(door.deps.bridge_runtime.store, message(41, "nora hello"))
         store.answers.clear()
-        began = time.monotonic()
+        waits.clear()
         assert await door.work("room", KEY) == {"state": "done"}
-        took = time.monotonic() - began
         assert store.calls and world.bridge.said == ["generated reply"]
-    assert 2.0 <= took < 5.0  # the bound, and the work itself
+        [took] = waits  # once, before the one answer
+    assert 1.9 <= took < 3.5
 
 
-async def test_more_spans_than_one_call_takes_wait_no_longer(store, tracing):
+async def test_more_spans_than_one_call_takes_wait_no_longer(store, tracing, waits):
     _started()
     store.answers.clear()
-    assert 2.0 <= await _answered(_app(spans=1_500)) < 3.5  # three calls of two seconds each
+    await _answered(_app(spans=1_500))
+    [took] = waits
+    assert 1.9 <= took < 3.5  # three calls of two seconds each
 
 
 async def test_without_a_sign_in_nothing_leaves_and_the_answer_does(store, tracing, monkeypatch):
