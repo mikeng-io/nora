@@ -116,6 +116,11 @@ class GraphReadResult(Generic[_Row]):
         if (self.status == "unavailable") != (self.cause is not None):
             raise ValueError("an unavailable graph read names its cause")
 
+    @property
+    def rows_withheld(self) -> bool:
+        """Unavailable for single rows only: its other values are the rest of the answer."""
+        return self.status == "unavailable" and self.cause in ROW_UNAVAILABLE
+
 
 @dataclass(frozen=True, slots=True)
 class GraphRow:
@@ -142,6 +147,8 @@ class GraphRow:
     part: str | None = None
     #: When an intention ended; a structure read carries it, so an order never needs content.
     ended_at: datetime | None = None
+    #: Which of `ROW_UNAVAILABLE` withholds this row's content; a structure read says it too.
+    unavailable: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

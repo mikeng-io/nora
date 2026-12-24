@@ -242,9 +242,9 @@ class Walk:
     complete: bool = True
 
     def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
-        if result.status == "unavailable":
+        if result.status == "unavailable" and not result.rows_withheld:
             raise Unsettled
-        if result.status == "partial":
+        if result.status != "ok":
             self.complete = False
         return result.values
 
@@ -716,7 +716,7 @@ async def _counts(
 
 def _shows(read: MemberRead, row: GraphRow) -> bool:
     """A reached row a thread may show: no pass output, and a direct room's words stay in it."""
-    if row.source not in _SHOWN_SOURCES or row.deleted_source:
+    if row.source not in _SHOWN_SOURCES or row.deleted_source or row.unavailable:
         return False
     return not (row.source in _RAW_WORDS and read.from_direct_room(row))
 

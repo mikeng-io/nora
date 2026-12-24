@@ -1113,9 +1113,6 @@
  "tests/unit/test_external_files.py": {
   "internal_docstrings": 1
  },
- "tests/unit/test_external_files_parse_worker.py": {
-  "internal_docstrings": 1
- },
  "tests/unit/test_file_fetch_tool.py": {
   "internal_docstrings": 1
  },
