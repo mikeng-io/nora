@@ -7,7 +7,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 
-from nora.agent.toolkit.results import HELD, _send_status
+from nora.agent.toolkit.results import HELD, _send_status, held_note
 from nora.computer.adapters.tools.shared import (
     _COMPUTER_OFF,
     _COMPUTER_UNRECORDED,
@@ -633,7 +633,8 @@ async def _computer_export__deliver_chat(c):
             None,
             {
                 "status": "held_for_review",
-                "note": "The file is ready. Delivery is on hold. Do not send it again.",
+                "note": "The file is ready. " + held_note(
+                    c.deliverer, "Delivery is on hold. Do not send it again."),
             },
         )
     return (False, None, None)

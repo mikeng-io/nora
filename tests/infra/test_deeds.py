@@ -124,7 +124,7 @@ def _deliverer(*, ok: bool = True) -> SimpleNamespace:
             sent.append(text)
         return ok
 
-    return SimpleNamespace(deliver=deliver, held_count=0, sent_texts=sent)
+    return SimpleNamespace(deliver=deliver, held_count=0, last_outcome="sent", sent_texts=sent)
 
 
 def _send_deps(deliverer: SimpleNamespace) -> SimpleNamespace:

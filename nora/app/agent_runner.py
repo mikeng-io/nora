@@ -57,6 +57,13 @@ def _stop_reason_of(result: Any) -> str | None:
     return reason if isinstance(reason, str) else None
 
 
+def _ended(result: Any, guard: ReplyGuard) -> tuple[str | None, str]:
+    """How the loop stopped, and its prose; where the guard gave up, as at the limit of calls."""
+    if guard.gave_up:
+        return "limit_turns", ""
+    return _stop_reason_of(result), factory.final_text(result)
+
+
 _REPLY_REPAIR_INSTRUCTION = (
     "You wrote your answer as prose instead of sending it. Call message_send now "
     "with only text, preserving the wording and meaning. Leave room out."
@@ -215,8 +222,7 @@ class LiveAgentRunner:
         baseline = len(agent.messages)
         try:
             result = await factory.invoke(agent, tag_message, invocation_state={}, limits=limits)
-            stop_reason = _stop_reason_of(result)
-            text = factory.final_text(result)
+            stop_reason, text = _ended(result, guard)
             followed_up = False
             # `end_turn` ONLY: the one stop that means she finished on her own. A
             # cap, a guardrail, a stop sequence or an unreadable reason is not a
@@ -229,8 +235,7 @@ class LiveAgentRunner:
                     result = await factory.invoke(
                         agent, message, invocation_state={}, limits=remaining or {},
                     )
-                    stop_reason = _stop_reason_of(result)
-                    text = factory.final_text(result)
+                    stop_reason, text = _ended(result, guard)
             repaired = await self._repair_owed_reply(
                 agent, guard, limits, force_reply_send, followed_up, stop_reason, text)
             if repaired is not None:
@@ -239,6 +244,7 @@ class LiveAgentRunner:
             drafted = False
             if (not followed_up and stop_reason in _BUDGET_STOP_REASONS and not text.strip()
                     and not guard.words_unsent):
+                guard.loop_ended()
                 text = await factory.draft_from_exhausted_loop(
                     agent,
                     timeout_seconds=self._draft_timeout_seconds,
