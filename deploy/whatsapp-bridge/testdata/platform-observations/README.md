@@ -9,11 +9,11 @@ synthetic placeholder-shaped data (`55501` fiction range, repeated/zero digits,
 
 ## Pinned source
 
-- **SDK**: `@whiskeysockets/baileys` `7.0.0-rc13` (`deploy/whatsapp-bridge/package.json`;
+- **SDK**: `@whiskeysockets/baileys` `7.3.0` (`deploy/whatsapp-bridge/package.json`;
   `package-lock.json` resolved tarball sha is the integrity pin).
 - **Event union**: `node_modules/@whiskeysockets/baileys/lib/Types/Events.d.ts`
   — `BaileysEventMap`. All upstream evidence enters through `sock.ev.on(...)`.
-- **Payload shapes**: `WAProto/WAProto.proto` — `Message.pollCreationMessage`
+- **Payload shapes**: `protococktail` (`node_modules/protococktail/index.d.ts`) — `Message.pollCreationMessage`
   (V2/V3/V5 aliases), `pollUpdateMessage`, `pollResultSnapshotMessage` (V3
   alias), `reactionMessage`, `pinInChatMessage`, `eventMessage`,
   `encEventResponseMessage`; `WebMessageInfo.reactions` (41), `.pollUpdates`
@@ -22,16 +22,16 @@ synthetic placeholder-shaped data (`55501` fiction range, repeated/zero digits,
 - **Vote decryption**: `lib/Utils/process-message.js` — `decryptPollVote`
   (exported, live) needs `{pollCreatorJid, pollMsgId, pollEncKey, voterJid}`;
   `pollEncKey` = the creation message's `messageContextInfo.messageSecret`.
-  The analogous `pollUpdateMessage → messages.update{pollUpdates}` emit block
-  is COMMENTED OUT in rc13, so live votes are decrypted at the stanza by
-  `observations.js`; `encEventResponseMessage` decryption is live and works
-  now that `getMessage` answers from the recent-message cache.
+  Live votes are decrypted at the stanza by `observations.js`. Baileys decrypts
+  them too and emits `messages.update{pollUpdates}`; both carry the same
+  upstream key, so a vote is one event. `encEventResponseMessage` is decrypted
+  by Baileys alone, with the secret it keeps in memory or `getMessage`'s answer.
 - **Group surfaces**: `groups.update` → `Partial<GroupMetadata>[]`,
   `group-participants.update` → `{id, author, participants, action}`,
   `groups.upsert` → `GroupMetadata[]`, `messaging-history.set` →
   `{chats, contacts, messages, pastParticipants, isLatest, progress, syncType}`
   (`lib/Types/Events.d.ts`, `lib/Types/GroupMetadata.d.ts`, stub enum in
-  `WAProto.proto` `WebMessageInfo.StubType`).
+  `protococktail`'s `WebMessageInfo.StubType`).
 
 ## Capture route (post-binding)
 
@@ -74,7 +74,7 @@ field carries it), receipts/presence/newsletter families.
 | `event-group-participants-update.json` | `group-participants.update` payloads incl. empty `author` | not subscribed |
 | `event-groups-upsert-snapshot.json` | `groups.upsert` full + partial | not subscribed |
 | `event-messaging-history-set.json` | `messaging-history.set` payload | not subscribed; `append` upserts also dropped |
-| `event-messages-update-poll.json` | `messages.update` `{pollUpdates}` | not subscribed; rc13 live-vote emit commented out |
+| `event-messages-update-poll.json` | `messages.update` `{pollUpdates}` | captured; the same event as the vote's stanza |
 
 ## Identity and revision constraints (for the binding lane)
 

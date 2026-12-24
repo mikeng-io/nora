@@ -51,7 +51,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import {
   DEFAULT_CONNECTION_CONFIG, DisconnectReason, decryptPollVote, downloadMediaMessage,
-  fetchLatestBaileysVersion, makeWASocket, proto, useMultiFileAuthState,
+  fetchLatestWaWebVersion, makeWASocket, proto, useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
 import { createClient } from 'redis';
 import pg from 'pg';
@@ -90,6 +90,7 @@ import {
   getMessageContent,
   decryptSecretEdit,
   invertLidMap,
+  isBesideConversation,
   isGroupJid,
   isValidTargetJid,
   jidUserDigits,
@@ -98,6 +99,7 @@ import {
   renderQr,
   resolveIdentity,
   timestampMs,
+  withoutMessageSecrets,
 } from './bridge_helpers.js';
 
 // -- CLI args ---------------------------------------------------------------
@@ -327,8 +329,9 @@ async function startSocket() {
   let source = 'sdk-default';
   let reason;
   try {
+    // `fetchLatestBaileysVersion` answers the library's own constant and calls it the latest.
     const fetched = await Promise.race([
-      fetchLatestBaileysVersion(),
+      fetchLatestWaWebVersion(),
       new Promise((resolve) => { deadline = setTimeout(() => resolve(null), 15000); }),
     ]);
     if (fetched === null) {
@@ -353,7 +356,7 @@ async function startSocket() {
 
   const socket = makeWASocket({
     ...(version ? { version } : {}),
-    auth: state,
+    auth: { ...state, keys: withoutMessageSecrets(state.keys) },
     logger: baileysLogger,
     printQRInTerminal: false,
     browser: ['Nora', 'Chrome', '120.0'],
@@ -441,7 +444,7 @@ async function startSocket() {
       // messageContextInfo.messageSecret of a poll/event CREATION is the
       // decrypt key a later vote/response needs, and a stub stanza with no
       // `message` must not be dropped before its service evidence runs.
-      if (!msg?.key?.id) continue;
+      if (!msg?.key?.id || isBesideConversation(msg)) continue;
       recentMessages.remember(msg);
       let source = msg;
       if (getMessageContent(msg)?.secretEncryptedMessage) {
