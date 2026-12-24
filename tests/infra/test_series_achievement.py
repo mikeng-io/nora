@@ -144,7 +144,7 @@ async def test_a_look_that_has_told_starts_no_later_pass_before_it_is_ended(
     due = await SqlProactiveClaims(engine).due_intentions(second)
     assert [row.occurrence for row in due] == ([] if prior else [second.isoformat()])
     evidence = await SqlDeliveryHistory(engine).read(
-        _UNIT, "series", f"signal:{_ROOM}", occurrence=second.isoformat())
+        _UNIT, "series", {f"signal:{_ROOM}"}, occurrence=second.isoformat())
     assert evidence is not None and evidence.current
     assert evidence.prior == prior
 

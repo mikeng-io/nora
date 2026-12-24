@@ -46,7 +46,7 @@ async def test_only_the_answer_settles_a_delivery(scenario, progress):
             result={"content": [{"text": json.dumps(result)}]},
         ))
         assert guard.reply_still_owed is bool(arguments.get("heads_up"))
-        evidence = await history.read(UNIT, scheduled, f"signal:{ROOM}")
+        evidence = await history.read(UNIT, scheduled, {f"signal:{ROOM}"})
         assert evidence.current and evidence.prior == expected_prior
         [claim] = await claim_rows(scenario)
         assert claim["state"] == state
