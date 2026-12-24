@@ -188,10 +188,11 @@ class Process:
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
              access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
              graph_tools: Any = None, asked_about: Any = None, custody: Custody | None = None,
-             cards: Any = None) -> Process:
+             cards: Any = None, platform: Any = None) -> Process:
     """One Nora process over the world's database. It reads the portal room's `lines`, what a
     message was `asked_about` and files with `custody`; `graph` and `graph_tools` are what its
-    pass and its registry use of the graph, and `cards` what grounds a card."""
+    pass and its registry use of the graph, and `cards` what grounds a card. The group is on
+    `platform`, or on a sink."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -205,8 +206,9 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         **(graph_tools or {}))
     media = SqlMediaObjectStore(world.engine) if custody else None
     _, engagement, background = build_offline_pipeline(
-        world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
-        runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
+        world.cfg, adapter=platform or sink, audit=store, access=access,
+        doctrine_store=world.doctrine, runner=model, metrics=metrics,
+        room_policy=world.policy, tool_registry=registry,
         portal_lines=lines or SqlTranscriptHistory(world.engine), graph=graph,
         asked_about=asked_about, holds=SqlRoomHolds(world.engine),
         media_join=MediaJoin(
@@ -223,7 +225,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     runner = WorkRunner(
         store=bridge, redis=None, ingest=ingest, engagement=engagement,
         slots=engagement._slots,
-        adapters={sink.platform: sink, PORTAL: PortalSurface(
+        adapters={sink.platform: platform or sink, PORTAL: PortalSurface(
             hold_files=portal_custody(world.engine, blobs=custody and custody.blobs),
             record_step=bridge.record_step)},
         metrics=metrics,

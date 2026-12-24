@@ -23,7 +23,7 @@ from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
-from nora.agent.reply_access import ACCESS_UNAVAILABLE, ReplyAccess
+from nora.agent.reply_access import Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
 from nora.agent.toolkit.results import send_message_text
 from nora.domain import audience as audience_names
@@ -61,6 +61,7 @@ from nora.tag import Debounce
 from .graph_context import EngagementGraph
 from .mentions import MentionRenderer
 from .portal_records import PortalRoomRecords, note_prompt
+from .run_again import RunAgain
 from .slots import ConversationSlots, Key
 from .stages import admission, command, deliver, indicate, invoke
 from .stages.admission import Admission
@@ -141,11 +142,6 @@ def _turn_ids(message: NormalizedMessage, ctx: TagContext) -> tuple[str | None, 
             ctx.tagger.person_id if ctx.tagger else None)
 
 
-def _nothing_answered(handle: Any) -> bool:
-    """A heads-up leaves the answer outstanding even after a successful send."""
-    # An unresolved send vetoes: a send killed mid-wire may already be in the room.
-    return (bool(handle.guard.answer_still_owed)
-            and not getattr(handle.deliverer, "send_unresolved", False))
 
 class EngagementPipeline:
     def __init__(
@@ -183,9 +179,11 @@ class EngagementPipeline:
         clock: Callable[[], datetime] | None = None,
         room_commands: Any = None,
         portal_lines: Any = None,
+        pause: Pause = asyncio.sleep,
     ) -> None:
         # Replies must leave on the originating platform.
         self._adapters = adapters
+        self._pause = pause
         self._audit, self._persons = audit, persons
         self._portal_lines = portal_lines
         self._access = access or IdentityAccess.for_files(persons, policy)
@@ -300,6 +298,7 @@ class EngagementPipeline:
         persisted_admission: dict[str, Any] | None = None,
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
         queue_link: dict[str, Any] | None = None, slot_key: Key | None = None,
+        again: bool = False,
     ) -> str:
         """The durable claim owns the slot. Await admission persistence before any
         effect so retries cannot debounce themselves. Link a separate generation
@@ -339,7 +338,7 @@ class EngagementPipeline:
                 return "rejected"
             if verdict is Admission.QUEUE_FULL:
                 return "queue_full"
-            indicator = self._begin_indicator(request, adapter=adapter)
+            indicator = self._begin_indicator(request, adapter=adapter, again=again)
             # Under the DB slot the caller already holds the room: QUEUED and
             # RUN_NOW both run now — a bridge work row left "queued" has no
             # dispatcher to free it.
@@ -348,8 +347,12 @@ class EngagementPipeline:
                                      adapter=adapter, disposition=disposition, slot_key=slot_key)
             return disposition.get("value", "handler_error")
 
-    def _begin_indicator(self, request: EngagementRequest,
-                         adapter: Any = None) -> Indicator | None:
+    async def take_mark_back(self, request: EngagementRequest, adapter: Any) -> None:
+        """Take back the progress mark of a turn that waited and may not run again."""
+        await indicate.take_back(self._begin_indicator(request, adapter=adapter, again=True))
+
+    def _begin_indicator(self, request: EngagementRequest, adapter: Any = None,
+                         again: bool = False) -> Indicator | None:
         """Start progress feedback only when reactions are enabled, on a platform that has them."""
         if not self._reactions or request.message.platform in _WITHOUT_REACTIONS:
             return None
@@ -357,7 +360,7 @@ class EngagementPipeline:
             adapter=adapter or self._adapter_for(request.message.platform),
             message=request.message, tag_id=request.tag_id,
             metrics=self._metrics, spawn=self._spawn,
-            delivery_acts=getattr(self._audit, "delivery_acts", None),
+            delivery_acts=getattr(self._audit, "delivery_acts", None), again=again,
         )
 
     async def _run_queued(
@@ -410,13 +413,19 @@ class EngagementPipeline:
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter, disposition=disposition)
             else:
-                permit = ReplyAccess.of_sender(self._access, request.message, self._metrics)
+                again = RunAgain(
+                    ReplyAccess.of_sender(self._access, request.message, self._metrics,
+                                          pause=self._pause),
+                    durable=disposition is not None,
+                    keeps_lines=request.message.platform == PORTAL)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
-                                     disposition=disposition, permit=permit,
-                                     steps=step_watch.begin(adapter, self._spawn))
-                if disposition is not None and permit.waits:
-                    # However the turn ended, it is owed again: nothing of it left.
-                    disposition["value"] = ACCESS_UNAVAILABLE
+                                     disposition=disposition, again=again,
+                                     steps=(again, *step_watch.begin(adapter, self._spawn)))
+                if disposition is not None:
+                    disposition["value"] = again.disposition(
+                        disposition.get("value", "handler_error"))
+                if again.permit.refused and not again.waits:
+                    await indicate.take_back(indicator)
 
     async def _run_room_command(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -438,7 +447,7 @@ class EngagementPipeline:
     async def _run_turn(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None, *,
-        permit: ReplyAccess, steps: tuple[Any, ...] = (),
+        again: RunAgain, steps: tuple[Any, ...] = (),
     ) -> None:
         msg = request.message
         started = time.perf_counter()
@@ -486,7 +495,7 @@ class EngagementPipeline:
             location_trusted = convo.location if convo is not None else False
             handle = deliver.build(
                 store=self._audit, adapter=adapter or self._adapter_for(msg.platform),
-                target=msg.target(), send_permitted=permit.allowed,
+                target=msg.target(), send_permitted=again.permit.allowed,
                 doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
                 # Use this platform's resolved primary ID to identify Nora on outbound records.
                 nora_sender_id=identity.primary,
@@ -514,6 +523,7 @@ class EngagementPipeline:
                 ),
                 content_checks=self._tool_registry.content_checks,
             )
+            again.handle = handle
             # Share a lazy roster across tools so unused membership reads cost no platform call.
             room = Room(
                 platform=msg.platform, conversation_id=msg.conversation_id,
@@ -575,13 +585,13 @@ class EngagementPipeline:
                 # Attribute the stop reason to invocation because the turn can still recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
             said = await deliver.send_unsent_words(handle)
-            if not ok and not (said and not _nothing_answered(handle)):
+            if not ok and not (said and not deliver.nothing_answered(handle)):
                 # A failed invocation may already have delivered replies. Preserve
                 # partial delivery and avoid duplicate sends. No canned fallback: it would
                 # forge a partial reply. A max_tokens salvage delivers her own words.
                 salvable = (
                     stop_reason == "max_tokens"
-                    and _nothing_answered(handle)
+                    and deliver.nothing_answered(handle)
                     and final_text.strip()
                 )
                 if salvable:
@@ -614,7 +624,7 @@ class EngagementPipeline:
             # must remain silent.
             cut_off_before_reply = (
                 stop_reason in deliver.BUDGET_STOP_REASONS
-                and _nothing_answered(handle)
+                and deliver.nothing_answered(handle)
             )
             # Track the delivery path separately because successful delivery alone
             # cannot identify recovered text.
@@ -650,7 +660,7 @@ class EngagementPipeline:
                 # A cancelled call carries the guard's veto text. Never deliver it as
                 # authored prose.
                 and not handle.guard.cancelled_model_call
-                and _nothing_answered(handle)
+                and deliver.nothing_answered(handle)
                 and final_text.strip()
                 and await send_message_text(handle.deliverer, final_text, source="recovered")
             ):
@@ -722,12 +732,12 @@ class EngagementPipeline:
             trace = None
         finally:
             await _settle_turn_pass(
-                failure_reason=failure_reason, handle=handle,
+                failure_reason=None if again.waits else failure_reason, handle=handle,
                 act_scope=act_scope, tag_id=request.tag_id,
             )
             # Settle the indicator on every exit, including timeouts and guard vetoes.
-            indicate.resolve(indicator=indicator, delivered=delivered, spawn=self._spawn,
-                             marked=not permit.refused)
+            indicate.resolve(indicator=None if again.permit.refused else indicator,
+                             delivered=delivered, spawn=self._spawn)
             total = time.perf_counter() - started
             if trace is not None and self._tag_trace_store is not None:
                 source = msg.platform + ":" + msg.conversation_id

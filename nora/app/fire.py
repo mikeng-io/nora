@@ -26,7 +26,7 @@ from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.relay import failed_as
-from nora.agent.reply_access import asked_by
+from nora.agent.reply_access import Pause, asked_by
 from nora.agent.room import Room
 from nora.agent.toolkit.results import send_message_text
 from nora.doctrine.loader import DoctrineStore
@@ -89,12 +89,7 @@ from nora.memory import (
     seed_pass_shown,
     settle_pass,
 )
-from nora.obs.determination import (
-    Determination,
-    Verdict,
-    log_determination,
-    window_from,
-)
+from nora.obs.determination import Determination, Verdict, log_determination, window_from
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, span, trace_attributes
@@ -258,7 +253,9 @@ class FirePath:
         # Share unit state with tag turns so both paths see the same evidence.
         shared: Callable[..., Awaitable[SharedView]] | None = None,
         access: Any = None,  # `nora.access.IdentityAccess`; `None` → file `Persons` reads
+        pause: Pause = asyncio.sleep,
     ) -> None:
+        self._pause = pause
         self._tag_trace_store = tag_trace_store
         self._shared_reader = shared
         # Bound storage waits because the heartbeat holds the conversation slot throughout the turn.
@@ -565,7 +562,7 @@ class FirePath:
             handle = deliver.build(
                 store=self._records, adapter=bound_adapter,
                 target=ctx.message.target(), doctrine=doctrine, canary=self._canary,
-                send_permitted=asked_by(self._access, occasion, self._metrics),
+                send_permitted=asked_by(self._access, occasion, self._metrics, self._pause),
                 tag_id=ctx.tag_id, nora_sender_id=identity.primary,
                 conversation_id=occasion.conversation_id,
                 budgets=self._registry.budgets(),

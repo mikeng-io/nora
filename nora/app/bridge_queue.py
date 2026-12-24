@@ -31,16 +31,10 @@ from nora.app.bridge_payloads import (
     _person_from_dict,
     _queue_wait_ms,
 )
-from nora.app.bridge_reader import (
-    READER_NS as READER_NS,
-)
-from nora.app.bridge_reader import (
-    StreamReader as StreamReader,
-)
+from nora.app.bridge_reader import READER_NS as READER_NS
+from nora.app.bridge_reader import StreamReader as StreamReader
 from nora.app.bridge_reader import set_aside_counts
-from nora.app.bridge_reader import (
-    stream_name as stream_name,
-)
+from nora.app.bridge_reader import stream_name as stream_name
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
@@ -64,6 +58,10 @@ SILENT_OUTCOMES = frozenset({
     "scope_refused", "edit_orphaned", "edit_absorbed", "reaction_recorded",
     "delete_recorded", "sender_not_allowed", "recorded",
 })
+def _waited_for_access(work: BridgeWork) -> bool:
+    return (work.result or {}).get("waiting_for") == "sender_unavailable"
+
+
 # Typed failures that consume retry attempts. `sender_unavailable` is handled
 # separately via uncounted repark so an access outage never drops a message.
 FAILURE_OUTCOMES = frozenset({"audit_refused", "extraction_refused"})
@@ -580,7 +578,7 @@ class WorkRunner:
                 message = message_from_dict(envelope.message)
                 hook = self._make_ingest_hook(work, envelope)
                 result = await self._ingest.run(
-                    message=message, tx_hook=hook, durable=True, waited=turn_access.waited(work))
+                    message=message, tx_hook=hook, durable=True, waited=_waited_for_access(work))
                 if result.outcome == "sender_unavailable":
                     await self._repark(work, seconds=None, waiting_for=result.outcome)
                     return
@@ -912,7 +910,8 @@ class WorkRunner:
         # an action may already have effected it — retain uncertainty instead
         # of running a second model turn.
         prior = await self._store.owner_actions("work", f"w-{work.id}")
-        if any(a["state"] in ("started", "confirmed", "uncertain") for a in prior):
+        again = turn_access.owed_again(work)
+        if not again and any(a["state"] in ("started", "confirmed", "uncertain") for a in prior):
             if await self._finish(
                     work, "uncertain",
                     {"reason": "prior attempt started an action"}):
@@ -929,12 +928,13 @@ class WorkRunner:
             occasion=payload.get("occasion", "tag"),
             message_row_id=payload.get("message_row_id"),
         )
-        if not await turn_access.may_run(self, work, request.message):
-            return
         adapter = self._adapters.get(work.platform)
         bound = (adapter.bind_owner(owner)
                  if adapter is not None and hasattr(adapter, "bind_owner")
                  else adapter)
+
+        if not await turn_access.may_run(self, work, request, bound):
+            return
 
         async def sink(verdict: str) -> None:
             # AWAITED inside run_durable before any effect: the verdict is
@@ -955,7 +955,8 @@ class WorkRunner:
             }
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
-            admission_sink=sink, queue_link=queue_link, slot_key=slot_key)
+            admission_sink=sink, queue_link=queue_link, slot_key=slot_key,
+            again=again)
         if disposition == turn_access.ACCESS_UNAVAILABLE:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
@@ -967,6 +968,8 @@ class WorkRunner:
         if disposition in ("message_send", "recovered", "silent", "vetoed"):
             state, result = "done", {"tag_id": payload["tag_id"],
                                      "disposition": disposition}
+        elif disposition == turn_access.UNANSWERED:
+            state, result = "failed_retained", {"disposition": disposition}
         elif disposition in ("rejected", "queue_full"):
             state, result = "intentional_skip", {"admission": disposition}
         elif hold is not None and hold.lost:

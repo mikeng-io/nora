@@ -9,9 +9,10 @@ from typing import Any
 import pytest
 
 from nora.access import IdentityAccess
+from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.guards import Deliverer
 from nora.agent.registry import ToolRegistry
-from nora.agent.reply_access import ReplyAccess
+from nora.agent.reply_access import ASK_AGAIN_AFTER, ReplyAccess
 from nora.app.fire import FAILED_ERROR, SENT
 from nora.config_reload import LivePersons, LivePolicy
 from nora.doctrine.loader import Doctrine
@@ -24,6 +25,7 @@ from nora.domain.managed import (
 )
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.domain.ports import EngageDecision, OutboundAttachment, OutboundQuote, SendResult
+from nora.engagement.run_again import may_last
 from nora.engagement.stages import indicate
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -89,10 +91,18 @@ class _Access:
         return answer
 
 
+async def _no_time(_: float) -> None:
+    """Stands for the wait between two questions."""
+
+
+#: The questions of one send that gets no answer: the first, and one after each wait.
+UNANSWERED = 1 + len(ASK_AGAIN_AFTER)
+
+
 def _turn(*answers: CheckResult | Exception) -> tuple[Deliverer, _Platform, _Access, ReplyAccess]:
     access, platform, metrics = _Access(*answers), _Platform(), Metrics()
     permit = ReplyAccess(access, platform="signal", conversation_id="room", sender_id="sender",
-                         metrics=metrics)
+                         metrics=metrics, pause=_no_time)
     deliverer = Deliverer(
         store=FakeRecordStore(), adapter=platform,
         target=ConversationTarget("signal", "room", "group"), doctrine=DOCTRINE, canary="CANARY",
@@ -116,10 +126,11 @@ async def test_every_kind_of_act_leaves_after_one_question_and_only_on_a_yes(act
     await ACTS[act](deliverer)
     assert (platform.left, access.asked) == ([act], 1)
 
-    for answer in (check_denied(), check_unavailable(), RuntimeError("generated outage")):
+    for answer, asked in ((check_denied(), 1), (check_unavailable(), UNANSWERED),
+                          (RuntimeError("generated outage"), UNANSWERED)):
         deliverer, platform, access, _ = _turn(answer)
         await ACTS[act](deliverer)
-        assert (platform.left, access.asked) == ([], 1)
+        assert (platform.left, access.asked) == ([], asked)
 
 
 async def test_a_refusal_stands_for_the_rest_of_the_turn():
@@ -127,32 +138,45 @@ async def test_a_refusal_stands_for_the_rest_of_the_turn():
     for act in ACTS.values():
         await act(deliverer)
     assert (platform.left, access.asked) == ([], 1)
-    assert permit.refused and not permit.waits
+    assert permit.refused and not permit.unanswered
 
 
-async def test_an_outage_before_anything_left_stops_the_turn_so_that_it_can_run_again_whole():
-    deliverer, platform, _, permit = _turn(check_unavailable(), allowed())
+async def test_an_answer_that_comes_after_a_moment_lets_the_send_go():
+    deliverer, platform, access, permit = _turn(check_unavailable(), check_unavailable(), allowed())
+    assert await deliverer.deliver("hello")
+    assert (platform.left, access.asked) == (["text"], 3)
+    assert not permit.refused
+
+
+async def test_an_outage_that_outlasts_the_wait_stops_the_rest_of_the_turn():
+    deliverer, platform, access, permit = _turn(*[check_unavailable()] * UNANSWERED, allowed())
     assert not await deliverer.deliver("first")
-    assert not await deliverer.deliver("in other words")
-    assert platform.left == []
-    assert permit.waits
-
-
-async def test_an_outage_after_a_message_left_keeps_back_only_what_it_met():
-    deliverer, platform, _, permit = _turn(allowed(), check_unavailable(), allowed())
-    assert await deliverer.deliver("a heads-up")
-    assert not await deliverer.deliver("the answer")
     assert deliverer.last_outcome == "access_unavailable"
-    assert await deliverer.deliver("the answer")
-    assert platform.left == ["text", "text"]
-    assert not permit.waits  # a run again would say the heads-up twice
+    assert not await deliverer.deliver("in other words")
+    assert (platform.left, access.asked) == ([], UNANSWERED)
+    assert permit.unanswered
+
+
+@pytest.mark.parametrize("tool", sorted(NATIVE_TOOLS))
+def test_a_tool_that_may_change_something_keeps_the_turn_from_running_again(tool):
+    asks_first = tool in ("message_send", "poll_create", "poll_vote")
+    changes = NATIVE_TOOLS[tool].side_effect_state != "none"
+    assert may_last(tool, {}) == (changes and not asks_first)
+    if not NATIVE_TOOLS[tool].read_only and tool != "skills":
+        assert changes  # a tool that writes and says it changes nothing would be repeated
+
+
+def test_words_for_another_room_and_an_outside_servers_tool_count_as_lasting():
+    assert may_last("message_send", {"text": "hello", "room": "room:other"})
+    assert not may_last("message_send", {"text": "hello"})
+    assert may_last("demo_server_status", {})
 
 
 async def test_a_person_blocked_until_a_change_is_confirmed_is_refused_not_waited_for():
     deliverer, platform, _, permit = _turn(check_unavailable(AUTHORITY_BLOCKED))
     assert not await deliverer.deliver("hello")
     assert platform.left == []
-    assert permit.refused and not permit.waits
+    assert permit.refused and not permit.unanswered
 
 
 @pytest.mark.parametrize(("answer", "status"), [
@@ -223,10 +247,10 @@ async def test_a_turn_that_brings_a_finished_job_asks_about_who_started_it(
         runner=FakeAgentRunner([ScriptedTurn(
             tool_calls=[("message_send", {"text": "it is done"})], final_text="it is done")]))
     access = _Access(answer)
-    path._access.permitted = access.permitted
+    path._access.permitted, path._pause = access.permitted, _no_time
     assert await path.speak(_job_occasion()) == outcome
     assert adapter.texts == said
-    assert access.asked == 1
+    assert access.asked == (UNANSWERED if answer.must_wait else 1)
 
 
 class _Reacts(_FakeAdapter):
@@ -243,7 +267,7 @@ class _Reacts(_FakeAdapter):
 async def test_a_refused_turn_takes_its_progress_mark_back_and_leaves_no_other(answer):
     adapter = _Reacts()
     pipeline, *_, background = _build_pipeline(adapter=adapter, runner=_ReloadsFirst(None))
-    pipeline._access.permitted = _Access(answer).permitted
+    pipeline._access.permitted, pipeline._pause = _Access(answer).permitted, _no_time
     await pipeline.run(_request())
     await _drain(background)
     assert adapter.texts == []
