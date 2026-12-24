@@ -7271,6 +7271,20 @@
       "title": "Id",
       "type": "string"
      },
+     "not_seen_since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the stay or trip before this stay ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
+      "title": "Not Seen Since"
+     },
      "person": {
       "$ref": "#/components/schemas/PersonRef"
      },
@@ -7289,20 +7303,6 @@
      "point": {
       "$ref": "#/components/schemas/Coordinate",
       "description": "The middle of the stay, for the map to draw it at, with or without a place; `accuracy_m` is how far the stay reached around it."
-     },
-     "quiet_since": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "Set where half an hour or more lies between this stay and the stay or trip before it, and in all of it the person shared with the signed-in person, their circle was read and only no position came: when the last position before it was received, which is when that stay or trip ended. Null in every other case, and it never says why.",
-      "title": "Quiet Since"
      },
      "since": {
       "format": "date-time",
@@ -8403,10 +8403,7 @@
       "description": "The positions received, in order, and none between: of a trip read by id, and of every trip where one `date` is asked for. Null in a list of any other window.",
       "title": "Line"
      },
-     "person": {
-      "$ref": "#/components/schemas/PersonRef"
-     },
-     "quiet_since": {
+     "not_seen_since": {
       "anyOf": [
        {
         "format": "date-time",
@@ -8417,8 +8414,11 @@
        }
       ],
       "default": null,
-      "description": "Set where half an hour or more lies between this trip and the stay or trip before it, and in all of it the person shared with the signed-in person, their circle was read and only no position came: when the last position before it was received, which is when that stay or trip ended. Null in every other case, and it never says why.",
-      "title": "Quiet Since"
+      "description": "When the stay or trip before this trip ended, where half an hour or more lies between them. It follows from the two alone, whatever the reason was, and nothing says which. Null after a shorter time, for a stay that had begun before the window, and where the day before the window has none.",
+      "title": "Not Seen Since"
+     },
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
      },
      "since": {
       "format": "date-time",

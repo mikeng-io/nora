@@ -4,16 +4,13 @@ computed stays and trips with what each location circle saw of them."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Protocol
 
 from nora.domain.presence import PresenceFix, WireState
 
 RoomKey = tuple[str, str]
 Interval = tuple[int, int]
-#: From here on a time without a position is told as one. A shorter one is not: that a mark is
-#: missing would hint at a short pause of sharing, which nobody else could have noticed.
-QUIET_MS = 1_800_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,8 +62,6 @@ class Readings:
     #: While the circle received the person's positions. A quiet between two of them parts it
     #: only where another circle received one inside: that somebody was elsewhere is not told.
     seen: Mapping[tuple[str, str, str], tuple[Interval, ...]]
-    #: From one position the circle received to the very next, where that took `QUIET_MS` or more.
-    quiet: Mapping[tuple[str, str, str], tuple[Interval, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

@@ -80,11 +80,11 @@ class DayParams(BaseModel):
         return self.since, self.until
 
 
-_QUIET_SINCE = (
-    "Set where half an hour or more lies between {what} and the stay or trip before it, and in "
-    "all of it the person shared with the signed-in person, their circle was read and only no "
-    "position came: when the last position before it was received, which is when that stay or "
-    "trip ended. Null in every other case, and it never says why.")
+_NOT_SEEN_SINCE = (
+    "When the stay or trip before {what} ended, where half an hour or more lies between them. "
+    "It follows from the two alone, whatever the reason was, and nothing says which. Null after a "
+    "shorter time, for a stay that had begun before the window, and where the day before the "
+    "window has none.")
 
 
 class Stay(BaseModel):
@@ -103,7 +103,8 @@ class Stay(BaseModel):
     since: datetime
     until: datetime = Field(description=(
         "When they left, or the last position there: a stay that goes on is not marked."))
-    quiet_since: datetime | None = Field(None, description=_QUIET_SINCE.format(what="this stay"))
+    not_seen_since: datetime | None = Field(
+        None, description=_NOT_SEEN_SINCE.format(what="this stay"))
 
 
 class TripPoint(Coordinate):
@@ -128,7 +129,8 @@ class Trip(BaseModel):
     line: list[TripPoint] | None = Field(None, description=(
         "The positions received, in order, and none between: of a trip read by id, and of every "
         "trip where one `date` is asked for. Null in a list of any other window."))
-    quiet_since: datetime | None = Field(None, description=_QUIET_SINCE.format(what="this trip"))
+    not_seen_since: datetime | None = Field(
+        None, description=_NOT_SEEN_SINCE.format(what="this trip"))
 
 
 class TimeTogether(BaseModel):
@@ -174,21 +176,22 @@ def map_routes(
     def at(ms: int) -> datetime:
         return datetime.fromtimestamp(ms / 1000, tz=ZoneInfo(sources.timezone))
 
-    def quiet_since(shown: ShownStay | ShownTrip) -> datetime | None:
-        return None if shown.quiet_from is None else at(shown.quiet_from)
+    def not_seen_since(shown: ShownStay | ShownTrip) -> datetime | None:
+        return None if shown.unseen_from is None else at(shown.unseen_from)
 
     def stay(shown: ShownStay) -> Stay:
         return Stay(id=shown.id, person=_person(shown.person), place=place_ref(shown.place),
                     point=Coordinate(latitude=shown.row.lat, longitude=shown.row.lng,
                                      accuracy_m=shown.row.radius_m),
                     since=at(shown.from_ms), until=at(shown.to_ms),
-                    quiet_since=quiet_since(shown))
+                    not_seen_since=not_seen_since(shown))
 
     def trip(shown: ShownTrip) -> Trip:
         return Trip(
             id=shown.id, person=_person(shown.person), from_place=place_ref(shown.from_place),
             to_place=place_ref(shown.to_place), since=at(shown.from_ms), until=at(shown.to_ms),
-            kind="unknown", quiet_since=quiet_since(shown), line=None if shown.line is None else [
+            kind="unknown", not_seen_since=not_seen_since(shown),
+            line=None if shown.line is None else [
                 TripPoint(latitude=fix.lat, longitude=fix.lng, accuracy_m=fix.accuracy_m,
                           taken_at=at(fix.ts))
                 for fix in shown.line])

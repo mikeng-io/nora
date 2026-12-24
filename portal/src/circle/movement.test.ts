@@ -11,9 +11,9 @@ const person = { id: "p", name: "P" };
 const who = (p: { id: string }): Person => ({ id: p.id, name: "P" });
 const coordinate = ([longitude, latitude]: LngLat) => ({ latitude, longitude, accuracy_m: null });
 const named = (name: string) => ({ id: name, name, kind: null });
-const stay = (place: string, point: LngLat, from: number, to: number): Schemas["Stay"] => ({ id: `${place}${from}`, person, place: named(place), point: coordinate(point), since: iso(from), until: iso(to), quiet_since: null });
+const stay = (place: string, point: LngLat, from: number, to: number): Schemas["Stay"] => ({ id: `${place}${from}`, person, place: named(place), point: coordinate(point), since: iso(from), until: iso(to), not_seen_since: null });
 const trip = (from: number, to: number, heard: [number, LngLat][] | null): Schemas["Trip"] => ({
-  id: `trip${from}`, person, from_place: named("home"), to_place: null, since: iso(from), until: iso(to), quiet_since: null, kind: "unknown", line: heard && heard.map(([s, p]) => ({ ...coordinate(p), taken_at: iso(s) })),
+  id: `trip${from}`, person, from_place: named("home"), to_place: null, since: iso(from), until: iso(to), not_seen_since: null, kind: "unknown", line: heard && heard.map(([s, p]) => ({ ...coordinate(p), taken_at: iso(s) })),
 });
 const QUIET = SILENCE / 1000;
 /** Home for ten minutes, away from then on, heard of `after` seconds on the way in between. They come newest first, as Nora lists them. */
