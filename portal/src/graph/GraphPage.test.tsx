@@ -380,10 +380,10 @@ test.each<[string, Holding, string[]]>([
   expect(headOf()).toEqual(says);
 });
 
-/** A conversation of so many messages, one a minute, Ann and Ben in turn. */
-const talked = (many: number) => {
-  const said = Array.from({ length: many }, (_, i) => row(`m-${i}`, "item", "message", 5 - i / 60, { by: i % 2 ? "ben" : "ann" }));
-  return [...said, row("talk", "aggregate", "exchange", 5 - (many - 1) / 60, sent("words of m-0", { people: [{ id: "ann", name: "Ann" }, ben], lines: line("cites", ...said.map((r) => r.id)) }))];
+/** A conversation of so many messages, one a minute, Ann and Ben in turn, begun so many hours ago. */
+const talked = (many: number, ago = 5) => {
+  const said = Array.from({ length: many }, (_, i) => row(`m-${i}`, "item", "message", ago - i / 60, { by: i % 2 ? "ben" : "ann" }));
+  return [...said, row("talk", "aggregate", "exchange", ago - (many - 1) / 60, sent("words of m-0", { people: [{ id: "ann", name: "Ann" }, ben], lines: line("cites", ...said.map((r) => r.id)) }))];
 };
 const bubbles = () => [...box.querySelectorAll(".gself .bub")].map((b) => b.textContent);
 
@@ -391,8 +391,9 @@ test("a conversation is read from its first message on, folded after some, with 
   const home = zone.get();
   onTestFinished(() => zone.set(home));
   zone.set("UTC");
-  await open(talked(8), { row: "talk" });
-  expect(find(".gself > .small").textContent).toBe("8 messages, 07:00–07:07");
+  await open(talked(8, 53), { row: "talk" });
+  // The day is said once, above them.
+  expect(find(".gself > .small").textContent).toBe("8 messages, Fri 07:00–07:07");
   expect([...box.querySelectorAll(".gabout a")].map((a) => a.textContent)).toEqual(["Ann", "You", "Room"]);
   expect(bubbles()).toEqual([0, 1, 2, 3, 4, 5].map((i) => `words of m-${i}`));
   expect([...box.querySelectorAll(".gself .from")].slice(0, 2).map((p) => p.textContent)).toEqual(["Ann07:00", "You07:01"]);
