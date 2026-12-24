@@ -31,7 +31,7 @@ from nora.domain.resource_registry import unit_address
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import WakeClaim, WakeClosed, WakeInput, wire
+from nora.memory import WakeClaim, WakeClosed, WakeFailed, WakeInput, wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
@@ -268,8 +268,8 @@ async def test_an_input_left_out_beside_others_spends_no_attempt_while_members_a
     access = _ManagedOutage(file_persons=scenario.persons, file_policy=scenario.policy)
     await tick(_poller(scenario, WakeModel([]), Metrics(), now + timedelta(seconds=5),
                        access=access))
-    assert sorted((r["state"], r["attempts"]) for r in await claim_rows(scenario)) == [
-        ("closed", 0), ("released", 0)]
+    assert sorted((r["state"], r["attempts"], r["deferred"])
+                  for r in await claim_rows(scenario)) == [("closed", 0, 0), ("released", 0, 1)]
 
 
 _GUILD = "100000000000000001"
@@ -396,6 +396,135 @@ async def test_an_outage_of_access_parks_nothing_and_its_input_is_reflected_on_o
     assert len(model.seen) == 1 and "Generated private words." in model.prompt()
     assert metrics.get("nora_cognition_wake_outcomes_total", outcome="access_unread") == 6
     assert not metrics.get("nora_wake_stimulus_parked_total")
+
+
+async def test_a_waiting_input_spends_no_attempt_beside_one_closed_for_good(scenario):
+    """Nothing can be shown: one input was hidden once claimed, the other waits for an answer."""
+    await pointers(scenario)
+    await _dropped(scenario, "played", {"lineage": (PLAY, PERSON)}, {})
+    now = await scenario.now()
+    await _verify(scenario, now)
+    [waits] = await SqlGraphStimuli(scenario.engine).read(UNIT)
+    await scenario.claim("hidden", state="hidden")
+    gone = GraphStimulus(UNIT, "dependency", "hidden", now, "claim")
+    access = _ManagedOutage(file_persons=scenario.persons, file_policy=scenario.policy)
+    outcome = await runner(scenario, WakeModel([]), access=access).run(
+        WakeClaim(GROUP, (waits, gone), now, "settled"))
+    assert outcome == WakeClosed(left_out=(waits,), unreadable=(gone,), access_unread=True)
+
+
+class _Faulty(_ManagedOutage):
+    """An access layer with a programming fault, which no waiting mends."""
+
+    def __init__(self, scenario, read):
+        super().__init__(file_persons=scenario.persons, file_policy=scenario.policy)
+        self.down, self.read = False, read
+
+    async def direct_addresses(self, platform):
+        if self.read == "rights":
+            raise RuntimeError("fixture fault")
+        return await super().direct_addresses(platform)
+
+    async def lineage_snapshot(self, scopes):
+        if self.read == "members":
+            raise RuntimeError("fixture fault")
+        return await super().lineage_snapshot(scopes)
+
+
+@pytest.mark.parametrize("read", ["rights", "members"])
+async def test_a_fault_in_the_access_layer_is_counted_like_any_other(scenario, read):
+    await scenario.item("said")
+    wake = WakeClaim(GROUP, (observation("said"),), await scenario.now(), "settled")
+    outcome = await runner(scenario, WakeModel([]), access=_Faulty(scenario, read)).run(wake)
+    assert outcome == WakeFailed("error")
+
+
+async def test_a_wake_cut_off_by_a_restart_takes_its_input_up_again_at_once(scenario):
+    await pointers(scenario)
+    store, now = claim_store(scenario), await scenario.now()
+    await scenario.item("said")
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "said", now, "messages", ORIGIN, PERSON))
+    policy = wake_policy(CognitionConfig(quiet_seconds=1, batch_min=1))
+    at = now + timedelta(seconds=5)
+    for pause in (0, 300, 600, 1200):  # each outage doubles the input's own pause
+        at += timedelta(seconds=pause)
+        await store.settle(await store.claim(GROUP, at, policy), WakeFailed("access_unread"), at)
+    at += timedelta(seconds=2400)
+    assert await store.claim(GROUP, at, policy) is not None
+    await store.recover(at + timedelta(hours=2), timedelta(hours=1))
+    assert await store.claim(GROUP, at + timedelta(hours=2, seconds=300), policy) is not None
+
+
+async def _said(scenario, graph_id, at, *, private=False):
+    """A message said at `at` in the unit's shared room, or in `OTHER`'s portal room."""
+    room, person = (room_key(PORTAL, OTHER), OTHER) if private else (ORIGIN, PERSON)
+    where = {"room": OTHER, "dm": True, "direct_owner": OTHER} if private else {}
+    await scenario.item(graph_id, f"Generated words {graph_id}.", at=at, person=person,
+                        origin_room=room, **where)
+    if private:
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.update(MESSAGES).values(platform=PORTAL).where(
+                MESSAGES.c.graph_id == graph_id))
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", graph_id, at, "messages", room, person))
+
+
+async def _live(scenario, services, *, hours, plan):
+    """How long each message `plan` has said at an hour waits, at the default pauses."""
+    start = await scenario.now()
+    clock, sent = [start], {}
+    model = WakeModel([])
+    poller = _poller(scenario, model, Metrics(), clock, access=services.access,
+                     cooldown_seconds=300)
+    for step in range(hours * 12):
+        clock[0] = start + timedelta(minutes=5 * step)
+        for graph_id, private in await plan(step / 12):
+            sent[graph_id] = clock[0]
+            await _said(scenario, graph_id, clock[0], private=private)
+        for _ in range(3):  # the poller looks every half minute
+            await tick(poller)
+            clock[0] += timedelta(seconds=30)
+    return {r["graph_id"]: r["settled"] - sent[r["graph_id"]] for r in await claim_rows(scenario)
+            if r["state"] == "closed" and r["graph_id"] in sent}
+
+
+async def test_a_private_message_after_an_outage_is_reflected_on_while_the_unit_is_busy(scenario):
+    """An hourly shared message never restarts the pause of what waits in the private room."""
+    rooms = scenario.policy.rooms()
+    scenario.policy = Policy(rooms, _primary=UNIT,
+                             _by_id={(r.platform, r.primary_id): r for r in rooms})
+    services = await _managed(scenario)
+
+    async def plan(hour):
+        services.grants.down = hour < 3
+        said = [(f"shared-{hour:.0f}", False)] if hour == int(hour) else []
+        return said + {0: [("before", True)], 4.5: [("after", True)]}.get(hour, [])
+
+    waited = await _live(scenario, services, hours=7, plan=plan)
+    assert set(waited) == {"before", "after", *(f"shared-{hour}" for hour in range(7))}
+    assert waited.pop("before") <= timedelta(hours=6)
+    assert max(waited.values()) <= timedelta(minutes=5)
+
+
+async def test_an_input_waiting_for_an_answer_holds_no_other_back(scenario):
+    """One identity stays on hold; the play input that needs its answer waits by itself."""
+    await pointers(scenario)
+    await _dropped(scenario, "played", {"lineage": (PLAY, PERSON)}, {})
+    await _verify(scenario, await scenario.now())
+    services = await _managed(scenario)
+    services.bindings.people["generated-stranger"] = ManagedPerson(
+        "generated-stranger", PersonLifecycle.ACTIVE, display_name="Generated stranger")
+    await services.bindings.hold_identity(
+        person_id="generated-stranger", operation_id="generated-hold")
+
+    async def plan(hour):
+        return [(f"shared-{hour:.0f}", False)] if hour and hour == int(hour) else []
+
+    waited = await _live(scenario, services, hours=10, plan=plan)
+    assert len(waited) == 9 and max(waited.values()) <= timedelta(minutes=5)
+    assert [(r["state"], r["attempts"]) for r in await claim_rows(scenario)
+            if r["graph_id"] not in waited] == [("released", 0)]
 
 
 async def test_only_access_that_cannot_be_read_spares_the_attempt(scenario):

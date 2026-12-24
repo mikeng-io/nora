@@ -6,7 +6,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from nora.access import IdentityAccess
+from sqlalchemy.exc import SQLAlchemyError
+
+from nora.access import IdentityAccess, SocialPreferenceUnavailableError
 from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
 from nora.domain.lineage import (
     MESSAGE,
@@ -22,7 +24,7 @@ from nora.domain.lineage import (
     social_subjects,
     split_room,
 )
-from nora.domain.managed import room_scope_id
+from nora.domain.managed import AccessUnreadError, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
@@ -179,7 +181,13 @@ class RetrievalAccess:
         except RetrievalUnavailableError:
             raise
         except Exception as exc:
-            raise RetrievalUnavailableError("access_view_unavailable") from exc
+            raise RetrievalUnavailableError(read_cause(exc)) from exc
+
+
+def read_cause(exc: Exception, outage: str = "access_view_unavailable") -> str:
+    """The cause of a failed access read: `outage`, or a fault that waiting will not mend."""
+    down = (OSError, SQLAlchemyError, AccessUnreadError, SocialPreferenceUnavailableError)
+    return outage if isinstance(exc, down) else "access_view_failed"
 
 
 def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: Any) -> bool:
@@ -219,7 +227,7 @@ async def scoped_names(
             if (person := await access.person_ref(ref, scope=chosen)) is not None:
                 names[person.person_id] = person.name
     except Exception as exc:
-        raise RetrievalUnavailableError("anchor_identity_unavailable") from exc
+        raise RetrievalUnavailableError(read_cause(exc, "anchor_identity_unavailable")) from exc
     return names
 
 

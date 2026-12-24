@@ -205,8 +205,9 @@ writes are admitted to the copy as usual; outside the graph it holds only the
   given back, as is any other that cannot be shown: alone and counted. The wake goes
   on with the rest.
 - A wake that ends because rights or membership cannot be read has tried nothing: it
-  gives its input back uncounted and tries again, with growing pauses, for as long as
-  the outage lasts.
+  gives its input back uncounted and tries again, for as long as the outage lasts.
+  The growing pause belongs to each input that waits: it holds back no other input, in
+  the same room or elsewhere in the unit.
 - A stimulus that names several records is shown with those the scope may read, and
   says how many are withheld.
 - Input that repeatedly cannot be processed is parked for the operator, never

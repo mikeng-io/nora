@@ -6114,7 +6114,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "ed69cb655b4231ba5f7d"
+      "owner": "7ab4319210e913b638bc"
     }
   },
   {
@@ -6196,7 +6196,7 @@
     "symbol": "SqlWakeClaims.next_look",
     "fingerprint": "d1c878d9d0ff4538a8d2",
     "count": 1,
-    "owner": "75585e53e8b2e72939d9",
+    "owner": "419c025d9b25fbe58dd0",
     "tables": "graph_stimulus_claim",
     "guard": "excused",
     "excuse": "wake-bookkeeping",
@@ -6208,7 +6208,7 @@
     "symbol": "SqlWakeClaims.next_look",
     "fingerprint": "812d64b77f5241a5dd62",
     "count": 1,
-    "owner": "75585e53e8b2e72939d9",
+    "owner": "419c025d9b25fbe58dd0",
     "tables": "graph_stimulus, graph_stimulus_claim",
     "guard": "guarded",
     "reachable_from": null,
@@ -6217,14 +6217,14 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_available",
-    "fingerprint": "009a6f4169b02a18f377",
+    "fingerprint": "43511d7de338058230d5",
     "count": 1,
     "tables": "graph_stimulus + graph_stimulus_claim",
     "purpose": "Pending join by unit and occurrence; age/attempt policies. **Cross-unit workflow.** Each mechanical wake caller supplies its current unit, including group discovery.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replacement_reason": "Tries that an outage of access ended are added to the attempts, so the pause grows; the scope and visibility guards are unchanged.",
+    "replacement_reason": "Also reads when a claim was given back and how often an outage of access ended it, for the input's own pause; the scope and visibility guards are unchanged.",
     "replaces": "a8ef356e3c9ecba040cd"
   },
   {

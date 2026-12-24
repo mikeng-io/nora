@@ -185,8 +185,9 @@ class WakePassRunner:
                     return failed
                 left_out, unreadable = _not_shown(claimed, assembled)
                 if not assembled.agenda_stimuli:
-                    return (WakeClosed(left_out=left_out, unreadable=unreadable) if unreadable
-                            else failed)
+                    return failed if not unreadable else WakeClosed(
+                        left_out=left_out, unreadable=unreadable,
+                        access_unread=assembled.access_unread)
                 seed_pass_shown(assembled.shown)
                 tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
                 lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()

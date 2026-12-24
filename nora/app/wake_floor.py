@@ -581,10 +581,10 @@ class WakeRoomFloor:
 
 
 async def _rights(read: Awaitable[_T]) -> _T:
-    """What `read` tells of rights or membership; a failed source is unread, not a refusal."""
+    """What `read` tells of rights or membership; a store that is down is unread, not a refusal."""
     try:
         return await read
-    except (OSError, RuntimeError, SQLAlchemyError) as exc:
+    except (OSError, SQLAlchemyError) as exc:
         raise AccessUnreadError(type(exc).__name__) from exc
 
 
