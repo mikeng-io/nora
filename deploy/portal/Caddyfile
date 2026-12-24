@@ -4,9 +4,9 @@
 	auto_https off
 	persist_config off
 	# Another address of the same site, such as an app's, can set cookies that a browser sends here
-	# too. This holds all that a browser keeps for a site, so they cannot lock anybody out.
+	# too. This leaves room for about thirty of the longest before anybody is locked out.
 	servers {
-		max_header_size 1MB
+		max_header_size 128KB
 	}
 	# Requests are not logged. A fault is, without the request, because its address may name a person.
 	log {

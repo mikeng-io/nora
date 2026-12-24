@@ -1453,7 +1453,7 @@ x-nora-portal:
       cap_drop: [ALL]
       security_opt: [no-new-privileges:true]
       pids_limit: 512
-      mem_limit: 2g  # 400 callers, each with a header of 1 MB, take up to 4.5 MB apiece
+      mem_limit: 512m
       healthcheck:
         # The files alone: whether the door answers is the door's own readiness.
         test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]

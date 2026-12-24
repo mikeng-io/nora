@@ -108,7 +108,7 @@ That network needs Docker Engine 28 or later.
 The relay holds **at most 400 connections; further callers wait** until one is free. An open page keeps one
 for live changes and takes a few more while it loads. Without that bound, or with the kernel's own
 buffers, a few hundred callers use up a container's processes or memory, it restarts, and everybody is cut off.
-The number, the buffers, the longest header (1 MB) and both containers' limits belong together: raise one and
+The number, the buffers, the longest header (128 KB) and both containers' limits belong together: raise one and
 measure all again, with callers who start a large download and read nothing, and with callers who send the longest
 header and stay. Somebody who holds all 400 still keeps others
 waiting; it is for the tunnel in front to stop one caller from taking so many.
@@ -126,10 +126,10 @@ waiting; it is for the tunnel in front to stop one caller from taking so many.
 - **The door's answers keep the door's own headers**, which are stricter for a person's files.
 - **Requests are not logged**, and a fault is logged without the request, because addresses name people
   and rooms by their ids.
-- **Cookies of other addresses under your domain arrive here too,** an app's among them, and there can be a lot of
-  them. So this takes a header of up to 1 MB, which is more than a browser keeps for one site, and hands the door
-  only the session's cookie. What stands in front has a limit of its own, often far lower, and an app that fills it
-  still locks people out there until they clear their cookies.
+- **Cookies of other addresses under your domain arrive here too,** an app's among them. This takes a header of up
+  to 128 KB, about thirty of the longest cookies, and hands the door only the session's. An app on a sibling host
+  that sets more than that locks the person out until its cookies are cleared; the remedy is to remove the app
+  from the settings. What stands in front has a limit of its own, which may be lower.
 - **The door sees the relay's address, never the caller's.** Anyone can write `X-Forwarded-For`, `Forwarded`,
   `CF-Connecting-IP` and the like, so they are dropped, and Caddy names what it saw itself: the relay, and
   `http`. The door reads none of them today. If it ever must know the caller behind a tunnel, Caddy has
