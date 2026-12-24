@@ -330,7 +330,11 @@ def _noted(kind: str) -> bytes:
     out, image, exif = BytesIO(), Image.new("RGB", (40, 30), "olive"), Image.Exif()
     exif[0x010F] = "Generated Camera"
     exif.get_ifd(0x8825).update({1: "N", 2: (1.0, 2.0, 3.0)})
-    if kind == "PNG-XMP":
+    if kind == "PNG-TEXT":  # As ImageMagick writes them, in the open.
+        text = PngImagePlugin.PngInfo()
+        text.add_text("exif:GPSLatitude", "1/1, 2/1, 3/1")
+        image.save(out, format="PNG", pnginfo=text)
+    elif kind == "PNG-XMP":
         text = PngImagePlugin.PngInfo()
         text.add_itxt("XML:com.adobe.xmp", "<generated/>")
         image.save(out, format="PNG", pnginfo=text)
@@ -339,7 +343,7 @@ def _noted(kind: str) -> bytes:
     return out.getvalue()
 
 
-@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP", "PNG-XMP"])
+@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP", "PNG-XMP", "PNG-TEXT"])
 async def test_a_picture_that_still_says_where_it_was_taken_is_not_sent_whole(
     world: RoomsWorld, kind: str,
 ) -> None:

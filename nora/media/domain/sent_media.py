@@ -3,7 +3,6 @@ one row for each, under the key of the file it is, and one order over both."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -11,6 +10,7 @@ from typing import Generic, Protocol, TypeVar
 from uuid import UUID
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
+from nora.domain.media import PICTURE_NOTES
 from nora.media.domain.attachments import FileKey, FilePlace, FileScope, SentFile, decode_file
 from nora.media.domain.gallery import GalleryPlace, MediumKey, Size, SmallCopy
 
@@ -21,22 +21,14 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _FIRST_FILE = FileKey("", 0)
 _LAST_POST = MediumKey(UUID(int=2**128 - 1), 2**31 - 1)
 
-#: What a picture's bytes hold where its camera or an editor wrote notes, which may say where it
-#: was taken. A small part of the clean ones hold one by chance, and are then not sent whole.
-_NOTES = {
-    "image/jpeg": re.compile(rb"Exif\x00\x00|http://ns\.adobe\.com/|Photoshop 3\.0"),
-    "image/png": re.compile(rb"eXIf|XML:com\.adobe\.xmp|Raw profile type"),
-    "image/webp": re.compile(rb"EXIF|XMP "),
-    "image/gif": re.compile(rb"XMP DataXMP"),
-}
 #: The most of one mark that two pieces of a file can part.
 NOTE_BYTES = 32
 
 
 def holds_notes(media_type: str, piece: bytes) -> bool:
     """Whether a piece of a picture holds the beginning of such notes; any other type always may."""
-    notes = _NOTES.get(media_type)
-    return notes is None or notes.search(piece) is not None
+    notes = PICTURE_NOTES.get(media_type)
+    return notes is None or any(mark in piece for mark in notes)
 
 
 @dataclass(frozen=True, slots=True)

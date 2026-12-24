@@ -250,6 +250,15 @@ def sniff_media_type(data: bytes) -> str:
     return ""
 
 
+#: What a picture's bytes hold where a camera or an editor wrote notes, which may say where it was
+#: taken, by the type its own beginning proves. A clean one can hold a short mark by chance.
+PICTURE_NOTES: Mapping[str, tuple[bytes, ...]] = {
+    "image/jpeg": (b"Exif\x00\x00", b"http://ns.adobe.com/", b"Photoshop 3.0"),
+    "image/png": (b"eXIf", b"XML:com.adobe.xmp", b"Raw profile type", b"exif:"),
+    "image/webp": (b"EXIF", b"XMP "),
+    "image/gif": (b"XMP DataXMP",),
+}
+
 #: Endings that name a picture or a video, whatever type its sender's app gave it.
 PICTURE_ENDINGS = (
     "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "heic", "heif", "avif", "tif", "tiff",
