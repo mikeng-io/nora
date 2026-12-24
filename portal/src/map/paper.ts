@@ -5,12 +5,12 @@ import type { Extent } from "./library";
 /** The city in Nora's own paper and night colours (docs/design/appearance/colour.md). */
 const DAY = {
   sea: "#DEDACF", land: "#FAF9F4", green: "#ECEEE0", street: "#E3DED2", main: "#D8D1C3", rail: "#BFB6A5",
-  block: "#FDF9F1", low: "#F3EEE4", word: "#6B6253", sea2: "#908572", halo: "#FAF9F4",
+  block: "#FDF9F1", low: "#F3EEE4", word: "#6B6253", lit: "#324575", sea2: "#908572", halo: "#FAF9F4",
   slope: "#A79C88", crest: "#FFFFFF", shade: "#DFDAD0", haze: "#F4F1EA",
 };
 const NIGHT: typeof DAY = {
   sea: "#0D0E12", land: "#171A23", green: "#17201F", street: "#262C3E", main: "#2D344B", rail: "#4C597F",
-  block: "#2A3146", low: "#202533", word: "#9AA5BE", sea2: "#525B6C", halo: "#11131B",
+  block: "#2A3146", low: "#202533", word: "#9AA5BE", lit: "#A1B7E8", sea2: "#525B6C", halo: "#11131B",
   slope: "#05060A", crest: "#2D344B", shade: "#0B0D12", haze: "#121417",
 };
 const NOTHING = { type: "FeatureCollection" as const, features: [] };
@@ -87,8 +87,8 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         paint: { "line-color": c.main, "line-width": width(0.8, 2.6, 13) },
       },
       { id: "rail", type: "line", source: "city", "source-layer": "roads", minzoom: 13, filter: SURFACE_RAIL, paint: { "line-color": c.rail, "line-width": 1, "line-dasharray": [3, 3] } },
-      { id: "ring", type: "fill", source: "ring", paint: { "fill-color": c.word, "fill-opacity": 0.12 } },
-      { id: "ring-edge", type: "line", source: "ring", paint: { "line-color": c.word, "line-width": 1.5 } },
+      { id: "ring", type: "fill", source: "ring", paint: { "fill-color": ["case", ["get", "lit"], c.lit, c.word], "fill-opacity": ["case", ["get", "lit"], 0.3, 0.12] } },
+      { id: "ring-edge", type: "line", source: "ring", paint: { "line-color": ["case", ["get", "lit"], c.lit, c.word], "line-width": 1.5 } },
       {
         id: "blocks", type: "fill-extrusion", source: "city", "source-layer": "buildings", minzoom: 12.5,
         filter: ["!=", ["get", "kind"], "address"],

@@ -24,6 +24,7 @@ import { first, NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
+import { Statistics } from "./Statistics";
 
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
@@ -89,6 +90,7 @@ export function PersonPage({ id }: { id: string }) {
             </div>
             <div className="side">
               {track && <Today week={week} track={track} />}
+              {track && <Statistics person={id} />}
               {places.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.places")}</h2>

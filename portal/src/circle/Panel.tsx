@@ -19,13 +19,15 @@ import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
+import { whichPlace } from "./here";
 import { NotThere, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { known, knownTogether, metAt, REACH, useReach, useWeek, type Part, type Week } from "./data";
+import { Statistics } from "../people/Statistics";
+import { known, knownTogether, metAt, useReach, useWeek, type Part, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
 import { placesOf } from "../threads/event";
 import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
-import { legAt, metres, type Leg, type Track } from "./movement";
+import { legAt, type Leg, type Track } from "./movement";
 import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName, WhereToCome } from "./parts";
 import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
 import { dayWords, guessesOf, legName, spanOf, useWhereNow, whereabouts } from "./words";
@@ -250,20 +252,9 @@ export function PlaceRow({ place, here, linked = false }: { place: MapPlace; her
   );
 }
 
-/** Those known to be at a place at a moment: now by their positions, before by the record, which knows none that somebody saved for their group. Nobody is put there by a position that has gone quiet. */
-function peopleAt(week: Week, place: MapPlace, ms: number, day: number, live: boolean): Person[] {
-  const { heard } = signal.get();
-  if (day > 0) return [];
-  const there = (tr: Track) => {
-    const newest = heard.get(tr.person.id);
-    if (!live) return legAt(tr, Math.min(ms, knownUntil(tr.person.id)))?.place === place.id;
-    if (newest!.driving) return false;
-    const at = week.placeNow(newest!)?.id;
-    // A stay in no place that the record knows is told by its street alone.
-    return at ? at === place.id : !!place.unit && metres(newest!.place, place.at) <= (place.radius_m ?? REACH);
-  };
-  return week.tracks(day).filter((tr) => placed(tr.person.id, ms) && (!live || heard.has(tr.person.id)) && there(tr)).map((tr) => tr.person);
-}
+/** Those known to be at a place at a moment. */
+const peopleAt = (week: Week, place: MapPlace, ms: number, day: number, live: boolean): Person[] =>
+  week.tracks(day).filter((tr) => whichPlace(week, tr, { ms, day, live }) === place.id).map((tr) => tr.person);
 
 function PersonRow({ week, track }: { week: Week; track: Track }) {
   const ms = useInstant();
@@ -348,6 +339,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           );
         })}
       </ol>}
+      {day === 0 && <Statistics person={id} />}
       <div className="acts">
         <Link className="b" to="/people/$id" params={{ id: track.person.id }}>{t("circle.aboutPerson", { name })}</Link>
       </div>

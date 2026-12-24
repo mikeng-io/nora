@@ -468,10 +468,11 @@ def reaching(
 
 def staying_now(
     holding: Sequence[StayRow], ended: Sequence[StayRow], times: Told, at_ms: int, *,
-    reached: int | None,
+    reached: int | None, from_ms: int,
 ) -> tuple[StayingNow | None, bool]:
     """The newest stay `holding` the position received at `at_ms`, back as far as it may be told
-    without a break, and whether none could be told although there may be one."""
+    without a break and `from_ms` at most, and whether none could be told although there may be
+    one."""
     def parts(row: StayRow) -> list[Interval]:
         first = row.seen_from
         return [] if first is None else [
@@ -484,8 +485,13 @@ def staying_now(
         since = next((a for a, b in merged(part for row in rows for part in parts(row))
                       if a <= at_ms <= b), None)
         if since is not None:
-            return StayingNow(
-                _place(rows), datetime.fromtimestamp(since / 1000, tz=UTC)), False
+            # Read off what may be told alone: that a stay began in a time that may not is not said.
+            before = since - DWELL_CAP_MS
+            seen = before >= from_ms and any(
+                g.from_ms <= before and since <= g.to_ms for g in times.grants
+                if any((g.circle_id, g.unit) == (row.circle_id, row.unit) for row in rows))
+            return StayingNow(_place(rows), datetime.fromtimestamp(since / 1000, tz=UTC),
+                              longer=not seen), False
     unsure = any(row.held for row in (*holding, *ended)) or any(
         a <= at_ms <= b for a, b in times.unknown) or any(
         a <= row.ended_ms <= b for row in (*holding, *ended) if row.ended_ms < at_ms

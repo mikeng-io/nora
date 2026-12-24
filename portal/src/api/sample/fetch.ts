@@ -4,6 +4,7 @@ import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
+import { sampleStatistics } from "./statistics";
 import { approve, draftItem, draftList } from "./drafts";
 import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
@@ -169,6 +170,10 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/presence\/(stays|trips|times-together)$/, (m, _r, url) => {
     const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
     return day ? json(ok({ ...page(day.items, "since desc,id"), complete: day.complete })) : json({ ...nothing(), outcome: "unavailable" }, 503);
+  }],
+  ["GET", /^\/v1\/presence\/statistics$/, (_m, _r, url) => {
+    const asked = (name: string) => url.searchParams.get(name)!, found = sampleStatistics(asked("person"), asked("since"), asked("until"));
+    return json(ok({ ...page(found ? [found.read] : [], "person"), complete: found?.complete !== false }));
   }],
   ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active", undefined, url.searchParams.get("room")))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],

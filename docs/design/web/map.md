@@ -35,7 +35,7 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
 | **events** | open threads whose [event](../agenda/README.md#an-event) is coming | a flag at the place, which opens who asked for it, when, and what each person answered; a place not settled yet has a flag at each candidate. One with no place the viewer may see on the map is in the list alone |
-| **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is, which opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
+| **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is. While somebody is there it is lit: their pictures stand on it as one group, and under it are its name, theirs and how long each has been there. It opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
 **It opens near.** It opens on the area the installation chose, framed on the people in it
@@ -54,12 +54,12 @@ trip a picture goes from one received position to the next; over a longer quiet 
 on the way it stands at the last one, and that stretch of the route is not drawn unless one
 [train ride](#trains) fits it. Where
 somebody is now and since when is told with their position, because the record of a day runs
-behind it: the stay that the position is in goes on up to it, and any other has ended where the
+behind it: it says how long they have been there, counted up by the shared clock, or that it is at least so long where the beginning is not known. An old position counts up no more and says when it was last seen. The stay that the position is in goes on up to it, and any other has ended where the
 record ends it. Of one that could not be told the page says only when they were last seen
 there. Wherever the portal says where somebody is, it says how old that is.
 
 **One person's route at a time.** Choosing a person follows them while they move and
-opens their day, newest first. Only then is their route drawn, up to the moment shown.
+opens their day, newest first, and under it how they [spent the last days](../location/README.md#the-map-read). Only then is their route drawn, up to the moment shown.
 Everyone's routes are never drawn together: that is a rule of the page, which is given
 the lines of the whole day.
 

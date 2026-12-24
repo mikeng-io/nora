@@ -20,6 +20,13 @@ const seeds: S["PlaceItem"][] = Object.entries(PLACES).map(([id, { name, kind = 
 export const samplePlaces = (): S["PlaceItem"][] => [...new Map<string, S["PlaceItem"] | null>([...seeds.map((p) => [p.id, p] as const), ...sampleState.places]).values()].filter((p) => p !== null);
 export const samplePlace = (id: string): MapPlace => ({ ...seeds.find((p) => p.id === `place-${id}`)!, at: PLACES[id]!.at });
 
+/** The saved place whose radius holds a point, the nearest of several. */
+export function groundAt(at: LngLat): S["PlaceRef"] | null {
+  const away = ({ coordinate: c }: S["PlaceItem"]) => metres([c.longitude, c.latitude], at);
+  const found = samplePlaces().filter((p) => p.radius_m && away(p) <= p.radius_m).sort((a, b) => away(a) - away(b))[0];
+  return found ? { id: found.id, name: found.name, kind: null } : null;
+}
+
 /** A way as it was heard of between two moments, and whether the phone knew that they drove. */
 type Way = { heard: (from: number, to: number) => [at: number, place: LngLat][]; driving: boolean };
 /** How often a phone is heard of. */
@@ -166,6 +173,8 @@ export function sampleDay<K extends keyof Lists>(list: K, date: string | null): 
   return { items: LISTS[list](told).sort((a, b) => Date.parse(b.since) - Date.parse(a.since)), complete: offset !== PARTLY };
 }
 
+/** The dates of the sample from one moment to another, oldest first. */
+export const datesIn = (since: string, until: string) => Array.from({ length: KEPT + 1 }, (_, i) => i - KEPT).filter((n) => dayStart(n + 1) > Date.parse(since) && dayStart(n) < Date.parse(until)).map(dateOf);
 const iso = (ms: number) => new Date(ms).toISOString();
 export const coordinate = ([longitude, latitude]: LngLat) => ({ longitude, latitude, accuracy_m: 20 });
 

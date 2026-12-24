@@ -428,10 +428,10 @@ def public_routes(
                 "must be provided together"
             )
         routes.extend(map_routes(
-            past_days=past_days, store=presence, bindings=bindings,
+            past_days=past_days, store=presence, bindings=bindings, location_unit=location_unit,
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=topology, authority=authority),
-            current_circles=presence_circles, location_unit=location_unit,
+            current_circles=presence_circles, grounds=places.reads.grounds if places else None,
         ))
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:

@@ -58,7 +58,7 @@ of several owners; a collection is never shared by two.
 | | | `name_own_face`, `refuse_name` and `remove_reference`, what a person says of [their own face](../media/recognition.md#where-references-come-from) | media |
 | | | `save_place`, `rename_place`, `remove_place`: a [saved place](../location/README.md#place-resolution) of a unit | location |
 | | `unplaced-events` | `event`, `woken_utterance`, `roster_observation`, `reading` from a source | the source's area |
-| `presence` | `positions`, `stays`, `trips`, `places`, `times-together` | none | location |
+| `presence` | `positions`, `stays`, `trips`, `places`, `times-together`, [`statistics`](../location/README.md#the-map-read) | none | location |
 | | `activity` | none | people |
 | `files` | `documents`, with their `revisions` as a sub-collection | `publish`, `revise`, `restore`, `archive`, `delete` | documents |
 | | `exports`, what the computer made | none | computer |
