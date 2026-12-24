@@ -10,6 +10,7 @@ half-written file behind.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,26 @@ def test_validate_bad_toml(tmp_path: Path, capsys):
     p.write_text("this is = = not toml", encoding="utf-8")
     rc = run_cli("config", "validate", "--config", str(p))
     assert rc != 0
+
+
+@pytest.mark.parametrize(("key", "default"), [
+    ("[doctrine] dir", "nora/doctrine"), ("[dreamer] dir", "nora/prompts/reflection"),
+])
+def test_validate_refuses_an_instruction_folder_this_version_does_not_have(
+    cfg_path: Path, capsys, key: str, default: str,
+):
+    text = cfg_path.read_text(encoding="utf-8")
+    assert text.count(f'dir = "{default}"') == 1
+    cfg_path.write_text(text.replace(f'dir = "{default}"', 'dir = "nora/removed"'), "utf-8")
+    assert run_cli("config", "validate", "--config", str(cfg_path)) != 0
+    err = capsys.readouterr().err
+    assert all(part in err for part in (key, "nora/removed", default))
+
+
+def test_validate_accepts_a_copy_of_the_file_away_from_the_installed_folders(cfg_path: Path):
+    """The deploy check mounts the host's file alone into the release image."""
+    shutil.rmtree(cfg_path.parent / "nora")
+    assert run_cli("config", "validate", "--config", str(cfg_path)) == 0
 
 
 # ── set ────────────────────────────────────────────────────────────────────

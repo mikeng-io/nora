@@ -27,13 +27,15 @@ def _person_dict(person: Any) -> dict[str, Any] | None:
             "aliases": list(person.aliases)}
 
 
+def _known(record: type[Any], data: dict[str, Any]) -> dict[str, Any]:
+    """The keys its type still has: a removed field leaves its key in old rows."""
+    names = {f.name for f in fields(record)}
+    return {k: v for k, v in data.items() if k in names}
+
+
 def _person_from_dict(data: dict[str, Any]) -> PersonRef:
-    """A `PersonRef` from a queued handoff, dropping keys a removed field left in old rows."""
-    # ponytail: drops ANY unknown key, so a malformed row rebuilds where it
-    # raised; filtering by field name is what keeps the retired name out of
-    # this file, and a missing REQUIRED key still raises.
-    known = {f.name for f in fields(PersonRef)}
-    return PersonRef(**{k: v for k, v in data.items() if k in known})
+    """A `PersonRef` from a queued handoff."""
+    return PersonRef(**_known(PersonRef, data))
 
 
 def _decision_dict(decision: Any) -> dict[str, Any] | None:
@@ -49,7 +51,11 @@ def _decision_dict(decision: Any) -> dict[str, Any] | None:
 
 
 def _decision_from_dict(data: dict[str, Any]) -> EngageDecision:
-    return EngageDecision(**data)
+    """An `EngageDecision` from a queued turn or handoff."""
+    # `relevance_gate` is the ambient grant's name in rows saved up to v7.21.54.
+    if "relevance_gate" in data:
+        data = {"ambient": data["relevance_gate"], **data}
+    return EngageDecision(**_known(EngageDecision, data))
 
 
 def _payload_trace(payload: dict[str, Any]) -> dict[str, Any]:
