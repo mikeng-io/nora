@@ -1,0 +1,13 @@
+# The issuer's public side, on the portal's own origin: what an app's sign-in uses, and nothing else
+# of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
+@issuer path /oauth2/auth /oauth2/token /.well-known/openid-configuration /.well-known/jwks.json
+handle @issuer {
+	import afresh
+	# A person's session is for the door alone; the issuer asks Nora who is signed in.
+	request_header Cookie "__Host-nora_session=[^;]*" ""
+	reverse_proxy portal-issuer:4444
+}
+@closed path /oauth2 /oauth2/*
+handle @closed {
+	respond 404
+}

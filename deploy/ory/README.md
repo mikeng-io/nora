@@ -43,8 +43,9 @@ Hydra is the issuer of client sign-ins (`docs/design/api/callers.md`).
 registration endpoint and points login, consent and the device code at the
 portal's pages, which post each hand-off to Nora's public door. Its system
 secret is a published development value. Hydra's image runs as `nonroot`
-(65532), so its data service hands the volume to that user. This stack is the
-only place Hydra runs: no installed release carries it yet.
+(65532), so its data service hands the volume to that user. The installed one is
+[set up differently](../../docs/operations/ory.md#the-issuer): there nobody registers a client but
+the operator.
 
 ```bash
 docker compose -f deploy/ory/compose.yaml up -d --wait   # migrate, then serve
@@ -80,7 +81,10 @@ bootstrap and the managed backend switch. Kratos and Keto each own a dedicated
 database with a scoped login on Nora's Postgres and publish no host ports.
 The internal Ory network admits only the setup containers, both Ory servers,
 `db`, `nora`, `presence` and `analytics`. Its membership controls access to
-Kratos admin and Keto write. See the
+Kratos admin and Keto write.
+[The issuer](../../docs/operations/ory.md#the-issuer), Hydra, is a second extension on a
+network with `db` and `nora` alone, installed once `[identity.managed] hydra_admin_url`
+names it. See the
 [installed services procedure](../../docs/operations/ory.md#installed-release-services)
-for credentials, backup of all three databases and globals, Postgres move-out
+for credentials, backup of all the databases and globals, Postgres move-out
 and the ordered teardown before rolling back to a release without the key.

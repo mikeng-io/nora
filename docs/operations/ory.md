@@ -1,6 +1,6 @@
 ---
 class: operations
-subject: the pinned Ory Kratos and Keto surfaces the managed identity backend runs against
+subject: the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against
 owns: [Ory pinned surface]
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -88,6 +88,85 @@ NOR-143 owns installation of the updated wrapper, a read-only census of
 existing non-superuser login roles before provisioning, and adding Ory services
 to Komodo's `ignore_services` if service discovery ever includes them.
 
+## The issuer
+
+Ory Hydra is the [issuer](../design/api/callers.md#client-sign-in): it tells an
+[app](../design/api/callers.md#apps) who somebody is, and holds client sign-ins. It is installed behind
+the same `deploy_ory`, once Nora is pointed at it. An installation that does not name it runs none and
+needs no new credential.
+
+It stands on a network of its own, `ory-issuer`, with Nora and the database: whoever reaches its admin
+port can answer for anybody, and so can whoever reaches Kratos's, so neither is on the other's network.
+It keeps to the `hydra` role and database, and nobody but you registers a client at it.
+
+1. **Update the installed wrapper first**, `komodo_deploy.py` with `secret_delivery.py`, as
+   [Komodo's page](../../deploy/komodo/README.md) says. An older one leaves the issuer out without a word.
+2. **Add its credentials** to `secret.toml`, each made on its own with `openssl rand -hex 32`:
+   `ORY_HYDRA_DB_PASSWORD`, `ORY_HYDRA_SECRET_SYSTEM`, `ORY_HYDRA_SECRET_COOKIE` and
+   `ORY_HYDRA_PAIRWISE_SALT`. The apply refuses a missing or short one before it pulls anything.
+   **Keep the salt for good and in your backup**: every number an app was told is made with it, so with
+   another one everybody is a stranger to every app.
+3. **Name it** in `config.toml`. Its public side is on the portal's origin, over `https`:
+
+   ```toml
+   [identity.managed]
+   deploy_ory = true
+   hydra_admin_url = "http://hydra:4445"
+
+   [api.public]
+   portal_origin = "https://nora.example"
+   url = "https://nora.example"
+   ```
+
+4. **Apply with the wrapper.** It makes the role and the database, migrates, waits until the issuer is
+   healthy, and then recreates Nora. `nora public-door` needs the admin address too: join it to
+   `ory-issuer` as you did to `ory`, and restart it.
+5. **Open the way to it** on the portal's origin, from the checkout that runs the file server:
+
+   ```bash
+   docker compose -f deploy/portal/compose.yaml -f deploy/portal/issuer.compose.yaml up -d
+   ```
+
+   [Its page](../../deploy/portal/README.md#the-way-to-the-issuer) says which addresses pass. The release's
+   project is taken to be `nora`; for another, set `NORA_ISSUER_NETWORK` to `<project>_ory-issuer`.
+6. **Check it** from outside. The first line it prints must be your origin and nothing more:
+
+   ```bash
+   curl -s https://nora.example/.well-known/openid-configuration | jq -r .issuer
+   ```
+
+Back up the `hydra` database with the other three; to move it, set `ORY_HYDRA_DSN` as for theirs. To remove
+the issuer, stop the file server's way to it first, since a network that something else still uses is not
+removed. Then unset `hydra_admin_url`, `url` and the apps, and apply: its containers and network go, and its
+database stays.
+
+### Letting an app know who somebody is
+
+One command registers the app, and one entry names it. Nora consents only where the two agree and ask for
+nothing more, so give exactly these options. With the release's Compose project `nora`:
+
+```bash
+docker exec "$(docker ps -q --filter label=com.docker.compose.project=nora --filter label=com.docker.compose.service=hydra)" \
+  hydra create oauth2-client --endpoint http://127.0.0.1:4445 \
+  --id example-game --name "Example Game" \
+  --redirect-uri https://game.example/enter/back \
+  --grant-type authorization_code --response-type code --scope openid \
+  --subject-type pairwise --token-endpoint-auth-method none
+```
+
+Then add the same id and address under [`[api.apps]`](configuration.md#apps) in `config.toml` and restart the
+public door. The portal shows its page Game from then on.
+
+Give whoever runs the app three things: the issuer, which is your origin; the client id; and that it is a
+public client with PKCE (`S256`) and the scope `openid`. The app reads `sub` and `name` from the ID token. It
+exchanges the code from its own server, because the issuer answers no other site's page.
+
+| to | do |
+|---|---|
+| change the redirect address | `hydra delete oauth2-client <id>` in the same container, create it again, change the entry; on another host everybody is a stranger to the app |
+| take the app away | delete the client and the entry; whoever is in the app stays there until its own session ends |
+| see why somebody is refused | `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
+
 ## On AWS
 
 The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of
@@ -114,7 +193,8 @@ body and the headers Nora sets. She finds that role as she does
 - **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
   answer is unavailable, never that a person is signed out or unknown.
 - **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
-- **What is missing.** The stack runs no Hydra, so there are no client sign-ins.
+- **What is missing.** The stack runs no Hydra, so there are no client sign-ins, and no
+  [app](../design/api/callers.md#apps) learns who somebody is.
 - **The first admin.** The two commands that
   [hand people over and make the first admin](../engineering/managed-identity-handoff.md) sign the
   same way when they are given `--region`, with a role that has `SignInAdminPolicy`.

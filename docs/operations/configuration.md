@@ -365,8 +365,9 @@ any more, so turning notifications off and on, or a long stop, rings nobody for 
 
 ### Client sign-ins
 
-They are off, and no installed release carries the issuer, Ory Hydra, yet. A door with
-them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
+They are off until the [issuer](ory.md#the-issuer), Ory Hydra, is installed. The installed one
+serves [apps](#apps) alone so far: it lets no client register itself, and the portal has no page yet
+where a person approves one. A door with them off refuses every client's token, answers `GET /v1/management/client-sign-ins`
 as unavailable and names no issuer.
 
 They need `[api.public] url` and `[identity.managed] hydra_admin_url`, Hydra's private
@@ -414,11 +415,12 @@ redirect_url = "https://game.example/enter/back"
 - **Each app has a host of its own**, and never the portal's. The issuer makes the number an app is
   told out of the host and port of `redirect_url`, so two apps on one would be told the same, and one
   that moves meets everybody as a stranger.
-- The issuer must hold the same client: public, `pairwise`, the grant `authorization_code`, the
+- The issuer must hold the same client, which [one command](ory.md#letting-an-app-know-who-somebody-is)
+  registers: public, `pairwise`, the grant `authorization_code`, the
   response `code`, the scope `openid`, that one redirect address, and no audience or lifetimes of its
   own. Nora refuses a client that is registered with anything else, whatever it asks.
 
-The public door reads the entries when it starts.
+The public door reads the entries when it starts, and so does Nora: give both the same file.
 
 ### What the status read shows
 

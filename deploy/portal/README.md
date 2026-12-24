@@ -9,8 +9,7 @@ For whoever runs Nora and will one day open the [portal](../../portal/README.md)
 
 **It is off, and running it is not yet enough to open the portal.** Only the
 [Compose file](compose.yaml) here names the service, which no release carries. The public door has no
-Compose service yet, and [signing clients in](../../docs/design/api/callers.md#client-sign-in) needs
-Hydra's own addresses, which are not passed on. Opening the portal to anybody is the operator's decision.
+Compose service yet. Opening the portal to anybody is the operator's decision.
 
 ## Run it on this machine
 
@@ -33,6 +32,25 @@ answers 502. Fetch the
 | `NORA_PUBLIC_DOOR` | none; the start is refused | the name and port of `nora public-door` on that network |
 | `PORTAL_FILES` | `portal/dist` | the built app; the start is refused when the folder is missing |
 
+## The way to the issuer
+
+An installation that runs the [issuer](../../docs/operations/ory.md#the-issuer) adds
+[`issuer.compose.yaml`](issuer.compose.yaml) as a second `-f`. Without it nothing here knows of one. It
+passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, on the portal's own origin:
+
+| address | is |
+|---|---|
+| `/oauth2/auth` | where an app sends the browser |
+| `/oauth2/token` | where an app's server exchanges its code |
+| `/.well-known/openid-configuration`, `/.well-known/jwks.json` | how an app finds both, and the issuer's keys |
+
+- **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
+  out. `/userinfo` is closed too, though the issuer's metadata names it: an ID token already says it all.
+- **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
+- **The file server reaches no admin port.** Hydra has its public and its admin side in one container, so a
+  relay stands between, on both networks, and forwards the public port alone. It holds at most 100
+  connections.
+
 ## What is kept apart
 
 The file server reads what strangers send, so it stands on `inside`, an isolated network with two others
@@ -46,7 +64,8 @@ only forwards bytes.
   on all addresses. On both it leads to the internet.
 - **The relay is on an ordinary network as well,** because nothing on `inside` can publish a port. So all
   of that is open to the relay.
-- **What joins `inside` is within the file server's reach.** Put nothing there but the door.
+- **What joins `inside` is within the file server's reach.** Put nothing there but the door and, with an
+  issuer, the relay to it.
 
 ## How many it lets in
 

@@ -3,25 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
 
 import aiohttp
+import jwt
 import pytest
 import yaml
 
-from nora.infra.ory import KratosProviderClient
+from nora.domain.authentication import App
+from nora.infra.ory import HydraClient, KratosProviderClient
+from nora.people.app.client_sign_in import is_app
 from scripts import komodo_deploy
 from scripts.ci_images import image_for_ci
+from tests.integration.test_app_sign_in_ory import CHALLENGE, VERIFIER
 from tests.unit.test_installed_ory import (
+    ISSUER,
+    ISSUER_SECRETS,
     ORY_SECRETS,
     ROOT,
+    WITH_ISSUER,
     base_sha,
     compose,
     git,
@@ -51,12 +59,13 @@ class InstalledOry:
         self.config = self.runtime / "config.toml"
         self.set_switch(False)
         self.values = today_env(git("show", f"{base_sha()}:docker-compose.yml"), self.runtime)
-        self.values.update(ORY_SECRETS)
+        self.values.update(ORY_SECRETS | ISSUER_SECRETS)
         self.env = write_env(self.runtime / ".env", self.values)
         source = (ROOT / "docker-compose.yml").read_text()
         self.tree = yaml.safe_load(source)
         for service in (
-            self.tree["services"]["db"], *self.tree["x-nora-ory"]["services"].values()
+            self.tree["services"]["db"], *self.tree["x-nora-ory"]["services"].values(),
+            *self.tree["x-nora-issuer"]["services"].values(),
         ):
             if "image" in service:
                 service["image"] = image_for_ci(service["image"])
@@ -96,6 +105,11 @@ class InstalledOry:
                                                    "networks": {"nora": {}}})
         self.consumers = [*compose(Path(standins), self.env, self.project)]
 
+        self.issuer = [*self.base, *komodo_deploy.ory_overlay(self.base, directory, ISSUER),
+                       "-f", self.publish, "-f", self.write_overlay("publish-issuer", {
+                           "services": {"hydra": {"networks": ["test-publish"], "ports": [
+                               "127.0.0.1::4444", "127.0.0.1::4445"]}}})]
+
     def set_switch(self, enabled: bool):
         self.config.write_text(f"[identity.managed]\ndeploy_ory = {str(enabled).lower()}\n")
 
@@ -118,7 +132,9 @@ class InstalledOry:
                 # The real wrapper still selects the images. Only omit unrelated
                 # owned pins from the disposable registry transactions.
                 if enabled:
-                    return original([*self.active, "pull", *komodo_deploy.ORY_SERVICES],
+                    services = [name for name in command if name in {
+                        *komodo_deploy.ORY_SERVICES, *komodo_deploy.ISSUER_SERVICES}]
+                    return original([*self.active, "pull", *services],
                                     stage=stage, output=output)
                 return ""
             if stage in {"config-validation", "credential-validation"}:
@@ -173,9 +189,17 @@ class InstalledOry:
         ):
             subprocess.run([sys.executable, "-m", *args], check=True)  # noqa: S603
 
+    def reaches(self, network, service, port, own):
+        """Whether a container on `network` alone gets to a port of a service's, by its address."""
+        address = self.endpoint(docker(*self.issuer[1:], "ps", "-q", service).stdout.strip(),
+                                own)["IPAddress"]
+        return docker("run", "--rm", "--network", network, "--entrypoint", "nc",
+                      self.probe_image, "-z", "-w", "2", address, port,
+                      check=False).returncode == 0
+
     def clean(self):
         docker(*self.consumers[1:], "rm", "-fs", *komodo_deploy.ORY_CONSUMERS, check=False)
-        docker(*self.active[1:], "down", "-v", "--remove-orphans", check=False)
+        docker(*self.issuer[1:], "down", "-v", "--remove-orphans", check=False)
 
 
 @pytest.fixture
@@ -358,3 +382,124 @@ def test_ory_roles_converge_and_the_two_databases_restore_elsewhere(installed, m
         stack.policy_and_clients(restored_prefix)
     finally:
         docker(*restored_prefix[1:], "rm", "-fsv", "restore-db", check=False)
+
+
+async def _enter_an_app(public: str, admin: str) -> dict:
+    """An app's whole sign-in at the released issuer, with Nora's own client answering for her."""
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as http:
+        issuer, cookies = HydraClient(http, admin), {}
+
+        async def follow(url: str) -> dict[str, str]:
+            # The browser asks at the portal's origin over https, which a tunnel in front ends.
+            asked = url.replace(ISSUER, public)
+            async with http.get(asked, allow_redirects=False, headers={
+                    "Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items())}) as resp:
+                assert resp.status in (302, 303), await resp.text()
+                for name, cookie in resp.cookies.items():
+                    assert cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Lax"
+                    cookies[name] = cookie.value
+                where = urlsplit(resp.headers["Location"])
+            return {"to": where._replace(query="").geturl(),
+                    **{name: values[0] for name, values in parse_qs(where.query).items()}}
+
+        asked = {"client_id": "example-game", "response_type": "code", "scope": "openid",
+                 "redirect_uri": "https://game.example/enter/back", "state": "generated-state",
+                 "nonce": "generated-n", "code_challenge": CHALLENGE,
+                 "code_challenge_method": "S256"}
+        login = await follow(f"{ISSUER}/oauth2/auth?{urlencode(asked)}")
+        _, onward = await issuer.accept_login(
+            challenge=login["login_challenge"], subject="person_alpha")
+        consent = await follow(onward)
+        # The addresses are the portal's own, wherever it stands.
+        assert (login["to"], consent["to"]) == (
+            "/sign-in/issuer/login", "/sign-in/issuer/consent")
+        _, waiting = await issuer.consent_request(challenge=consent["consent_challenge"])
+        assert is_app(waiting, App("example-game", "Example Game", "https://game.example/enter",
+                                   "https://game.example/enter/back"))
+        _, onward = await issuer.accept_app(challenge=consent["consent_challenge"], name="Alpha")
+        back = await follow(onward)
+        lost = await follow(f"{ISSUER}/oauth2/auth?client_id=example-nobody&response_type=code")
+        assert lost["to"] == "/sign-in/issuer/error"
+        async with http.post(f"{public}/oauth2/token", data={
+                "grant_type": "authorization_code", "code": back["code"],
+                "redirect_uri": "https://game.example/enter/back", "client_id": "example-game",
+                "code_verifier": VERIFIER}) as resp:
+            got = await resp.json()
+        async with http.get(f"{public}/.well-known/openid-configuration") as resp:
+            said = await resp.json()
+        async with http.get(f"{public}/.well-known/jwks.json") as resp:
+            keys = jwt.PyJWKSet.from_dict(await resp.json())
+        async with http.post(f"{public}/oauth2/register", json={"client_name": "x"}) as resp:
+            assert resp.status == 404  # nobody but the operator registers a client
+    assert (said["issuer"], said["token_endpoint"], said["authorization_endpoint"]) == (
+        ISSUER, f"{ISSUER}/oauth2/token", f"{ISSUER}/oauth2/auth")
+    key = keys[jwt.get_unverified_header(got["id_token"])["kid"]]
+    claims: dict = jwt.decode(got["id_token"], key, algorithms=["RS256"],
+                              audience="example-game", issuer=ISSUER, leeway=5)
+    return claims
+
+
+def test_the_released_issuer_tells_an_app_who_somebody_is_and_keeps_to_itself(installed):
+    """The issuer's part alone, beside the database: no more than three containers at a time."""
+    stack, own = installed, f"{installed.project}_ory-issuer"
+    docker(*stack.issuer[1:], "pull", *komodo_deploy.ISSUER_SERVICES)
+    komodo_deploy.activate_issuer(stack.issuer, stack.project)
+    hydra = docker(*stack.issuer[1:], "ps", "-q", "hydra").stdout.strip()
+    assert docker("inspect", "--format", "{{.State.Health.Status}}",
+                  hydra).stdout.strip() == "healthy"
+    # Its admin side is reached on its own network, and not from Nora's ordinary one.
+    assert [stack.reaches(network, "hydra", "4445", own) for network in (own, stack.shared)] == [
+        True, False]
+
+    # What docs/operations/ory.md has the operator run.
+    docker(*stack.issuer[1:], "exec", "-T", "hydra", "hydra", "create", "oauth2-client",
+           "--endpoint", "http://127.0.0.1:4445", "--id", "example-game", "--name", "Example Game",
+           "--redirect-uri", "https://game.example/enter/back",
+           "--grant-type", "authorization_code", "--response-type", "code", "--scope", "openid",
+           "--subject-type", "pairwise", "--token-endpoint-auth-method", "none")
+    public, admin = ("http://" + docker(*stack.issuer[1:], "port", "hydra", port).stdout.strip()
+                     for port in ("4444", "4445"))
+    claims = asyncio.run(_enter_an_app(public, admin))
+    # The number rests on the salt that the secret gives, not on one a default would.
+    assert claims["name"] == "Alpha" and claims["sub"] == hashlib.sha256(
+        b"game.example" + b"person_alpha" + ISSUER_SECRETS["ORY_HYDRA_PAIRWISE_SALT"].encode()
+    ).hexdigest()
+
+    # A role and a database of its own, which a second run leaves as they are.
+    verifier = "SELECT md5(rolpassword) FROM pg_authid WHERE rolname = 'hydra'"
+    before = stack.sql(verifier)
+    docker(*stack.issuer[1:], "run", "--rm", "--no-deps", "-T", "hydra-provision")
+    assert before and stack.sql(verifier) == before
+    assert stack.sql("SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles "
+                     "WHERE rolname = 'hydra'") == "f|f|f"
+    assert stack.sql("SELECT pg_get_userbyid(datdba) FROM pg_database "
+                     "WHERE datname = 'hydra'") == "hydra"
+
+    komodo_deploy.teardown_issuer(stack.project)
+    assert docker("network", "inspect", own, check=False).returncode == 1
+    assert stack.sql("SELECT count(*) FROM pg_database WHERE datname = 'hydra'") == "1"
+
+
+def test_the_issuer_joins_and_leaves_an_installation_whose_ory_goes_on(installed, monkeypatch):
+    stack, own = installed, f"{installed.project}_ory-issuer"
+    stack.release_transaction(monkeypatch, enabled=True)
+    kratos = stack.server("kratos")
+    ory_only, stack.active = stack.active, stack.issuer
+    monkeypatch.setattr(stack, "set_switch",
+                        lambda enabled: stack.config.write_text(WITH_ISSUER))
+    stack.release_transaction(monkeypatch, enabled=True)
+    assert stack.server("kratos") == kratos
+    # Kratos trusts whoever reaches it, and so does the issuer: neither is on the other's network.
+    assert not stack.reaches(own, "kratos", "4434", stack.network)
+    assert not stack.reaches(stack.network, "hydra", "4445", own)
+    for database in ("nora", "kratos", "keto"):
+        assert stack.sql(f"SELECT has_database_privilege('hydra','{database}','CONNECT')") == "f"
+    assert stack.sql("SELECT has_database_privilege('kratos','hydra','CONNECT')") == "f"
+
+    monkeypatch.undo()
+    stack.active = ory_only
+    monkeypatch.setattr(komodo_deploy, "__file__",
+                        str(stack.directory / "control" / "komodo_deploy.py"))
+    stack.release_transaction(monkeypatch, enabled=True)
+    assert docker("network", "inspect", own, check=False).returncode == 1
+    assert stack.server("kratos") == kratos

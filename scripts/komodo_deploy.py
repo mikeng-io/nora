@@ -37,6 +37,9 @@ ORY_CONSUMERS = ('nora', 'presence', 'analytics')
 ORY_MIGRATIONS = ('kratos-migrate', 'keto-migrate')
 ORY_SERVERS = ('kratos', 'keto')
 ORY_SERVICES = ('ory-provision', *ORY_MIGRATIONS, *ORY_SERVERS)
+ISSUER_EXTENSION = 'x-nora-issuer'
+ISSUER_LABEL = 'io.nora.release.issuer=true'
+ISSUER_SERVICES = ('hydra-provision', 'hydra-migrate', 'hydra')
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -160,17 +163,43 @@ def deploy_ory_enabled(config: dict) -> bool:
     return enabled
 
 
+def installed_issuer(config: dict) -> str | None:
+    """The URL of the issuer this installation runs, or None where Nora asks none here."""
+    admin = config.get('identity', {}).get('managed', {}).get('hydra_admin_url', '')
+    if urlsplit(admin).hostname != 'hydra':
+        return None
+    public = config.get('api', {}).get('public', {})
+    url = public.get('issuer_url') or public.get('url') or ''
+    if not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', url):
+        raise ValueError('the issuer needs [api.public] url, an https origin')
+    return url
+
+
+def validate_issuer_secrets(values: dict[str, str]) -> None:
+    require_secrets(values, (
+        ('ORY_HYDRA_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
+        ('ORY_HYDRA_SECRET_SYSTEM', r'[A-Za-z0-9_-]{32,}'),
+        ('ORY_HYDRA_SECRET_COOKIE', r'[A-Za-z0-9_-]{32,}'),
+        ('ORY_HYDRA_PAIRWISE_SALT', r'[A-Za-z0-9_-]{32,}'),
+    ))
+    if dsn := values.get('ORY_HYDRA_DSN', ''):
+        validate_ory_dsn(dsn, 'hydra')
+
+
+def require_secrets(values: dict[str, str], shapes: tuple[tuple[str, str], ...]) -> None:
+    if any(not re.fullmatch(pattern, values.get(name, '')) for name, pattern in shapes):
+        raise ValueError('missing or malformed Ory credential')
+
+
 def validate_ory_secrets(values: dict[str, str]) -> None:
-    for name, pattern in (
+    require_secrets(values, (
         ('ORY_KRATOS_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
         ('ORY_KETO_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
         ('ORY_KRATOS_SECRET_DEFAULT', r'[A-Za-z0-9_-]{16,}'),
         ('ORY_KRATOS_SECRET_COOKIE', r'[A-Za-z0-9_-]{16,}'),
         ('ORY_KRATOS_SECRET_PAGINATION', r'[A-Za-z0-9_-]{16,}'),
         ('ORY_KRATOS_SECRET_CIPHER', r'[A-Za-z0-9_-]{32}'),
-    ):
-        if not re.fullmatch(pattern, values.get(name, '')):
-            raise ValueError('missing or malformed Ory credential')
+    ))
     for role in ORY_SERVERS:
         dsn = values.get(f'ORY_{role.upper()}_DSN', '')
         if dsn:
@@ -191,47 +220,59 @@ def validate_ory_dsn(dsn: str, role: str) -> None:
         raise ValueError('malformed Ory DSN')
 
 
-def ory_overlay(prefix: list[str], directory: Path) -> list[str]:
+def ory_overlay(prefix: list[str], directory: Path, issuer: str | None = None) -> list[str]:
+    """Ory's part of the release as Compose files, with the issuer's where it has a URL."""
     # Keep interpolation tokens intact until the overlay is added as a Compose file.
     model = json.loads(run([*prefix, 'config', '--no-interpolate', '--no-env-resolution',
                             '--no-path-resolution', '--format', 'json'],
                            stage='ory-release-config', output=True))
-    overlay = model[ORY_EXTENSION]
+    options = private_overlay(model[ORY_EXTENSION], directory)
+    if issuer is None:
+        return options
+    if ISSUER_EXTENSION not in model:
+        raise ValueError('this release carries no issuer')
+    overlay = model[ISSUER_EXTENSION]
+    overlay['services']['hydra']['environment']['URLS_SELF_ISSUER'] = issuer
+    return [*options, *private_overlay(overlay, directory)]
+
+
+def private_overlay(overlay: dict, directory: Path) -> list[str]:
     with tempfile.NamedTemporaryFile(mode='w', prefix='ory-', suffix='.json',
                                      dir=directory, delete=False) as private:
         json.dump(overlay, private)
     return ['-f', private.name]
 
 
-def ory_network(project: str) -> str | None:
+def ory_network(project: str, part: str = 'ory', name: str = 'ory') -> str | None:
     names = run(['docker', 'network', 'ls', '--filter',
                  f'label=com.docker.compose.project={project}', '--filter',
-                 'label=com.docker.compose.network=ory', '--format', '{{.Name}}'],
-                stage='ory-network', output=True).splitlines()
+                 f'label=com.docker.compose.network={name}', '--format', '{{.Name}}'],
+                stage=f'{part}-network', output=True).splitlines()
     if len(names) > 1:
         raise ValueError('multiple Ory networks for this Compose project')
     return names[0] if names else None
 
 
-def attach_ory_db(prefix: list[str], project: str) -> None:
+def attach_ory_db(prefix: list[str], project: str, part: str = 'ory', name: str = 'ory',
+                  setup: str = 'ory-provision') -> None:
     # Compose owns the network and its labels. Creating only the one-shot
     # leaves the existing database and any serving Ory containers untouched.
-    run([*prefix, 'create', '--no-build', '--pull', 'never', 'ory-provision'],
-        stage='ory-create')
-    network = ory_network(project)
-    db = run([*prefix, 'ps', '--quiet', 'db'], stage='ory-find-db', output=True).splitlines()
+    run([*prefix, 'create', '--no-build', '--pull', 'never', setup],
+        stage=f'{part}-create')
+    network = ory_network(project, part, name)
+    db = run([*prefix, 'ps', '--quiet', 'db'], stage=f'{part}-find-db', output=True).splitlines()
     if network is None or len(db) != 1:
         raise ValueError('Ory needs one running Compose database and its network')
     container = db[0]
     endpoints = json.loads(run(['docker', 'inspect', '--format',
                                 '{{json .NetworkSettings.Networks}}', container],
-                               stage='ory-db-endpoint', output=True))
+                               stage=f'{part}-db-endpoint', output=True))
     if network in endpoints:
         if 'db' in (endpoints[network].get('Aliases') or []):
             return
-        run(['docker', 'network', 'disconnect', network, container], stage='ory-db-detach')
+        run(['docker', 'network', 'disconnect', network, container], stage=f'{part}-db-detach')
     run(['docker', 'network', 'connect', '--alias', 'db', network, container],
-        stage='ory-db-attach')
+        stage=f'{part}-db-attach')
 
 
 def activate_ory(prefix: list[str], project: str) -> None:
@@ -244,24 +285,40 @@ def activate_ory(prefix: list[str], project: str) -> None:
          *ORY_SERVERS], stage='ory-ready')
 
 
-def teardown_ory(project: str) -> None:
+def activate_issuer(prefix: list[str], project: str) -> None:
+    provision, migrate, server = ISSUER_SERVICES
+    attach_ory_db(prefix, project, 'issuer', 'ory-issuer', provision)
+    options = ['--no-deps', '--pull', 'never']
+    for service in (provision, migrate):
+        run([*prefix, 'run', *options, '--rm', '-T', service], stage=f'issuer-{service}')
+    run([*prefix, 'up', *options, '--no-build', '-d', '--wait', '--wait-timeout', '90', server],
+        stage='issuer-ready')
+
+
+def teardown_issuer(project: str) -> None:
+    teardown_ory(project, 'issuer', ISSUER_LABEL, 'ory-issuer', ('nora',))
+
+
+def teardown_ory(project: str, part: str = 'ory', label: str = ORY_LABEL, name: str = 'ory',
+                 consumers: tuple[str, ...] = ORY_CONSUMERS) -> None:
     project_filter = f'label=com.docker.compose.project={project}'
     containers = run(['docker', 'ps', '-aq', '--filter', project_filter, '--filter',
-                      f'label={ORY_LABEL}'], stage='ory-find-containers', output=True).splitlines()
+                      f'label={label}'], stage=f'{part}-find-containers', output=True).splitlines()
     if containers:
-        run(['docker', 'rm', '-f', *containers], stage='ory-remove-containers')
-    network = ory_network(project)
+        run(['docker', 'rm', '-f', *containers], stage=f'{part}-remove-containers')
+    network = ory_network(project, part, name)
     if network is None:
         return
     # Direct detaches are retryable before the guarded owned-service recreate.
     # A foreign endpoint is left alone and makes network removal fail closed.
-    for service in ('db', *ORY_CONSUMERS):
+    for service in ('db', *consumers):
         attached = run(['docker', 'ps', '-aq', '--filter', project_filter, '--filter',
                         f'label=com.docker.compose.service={service}', '--filter',
-                        f'network={network}'], stage='ory-find-endpoint', output=True).splitlines()
+                        f'network={network}'], stage=f'{part}-find-endpoint',
+                       output=True).splitlines()
         for container in attached:
-            run(['docker', 'network', 'disconnect', network, container], stage='ory-detach')
-    run(['docker', 'network', 'rm', network], stage='ory-remove-network')
+            run(['docker', 'network', 'disconnect', network, container], stage=f'{part}-detach')
+    run(['docker', 'network', 'rm', network], stage=f'{part}-remove-network')
 
 
 def validate_final_compose(resolved: dict, images: dict, runtime: Path, project: str):
@@ -301,13 +358,17 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     except ModuleNotFoundError:
         from scripts.secret_delivery import prepare, source
     config_bytes = (runtime / 'config.toml').read_bytes()
-    ory = deploy_ory_enabled(tomllib.loads(config_bytes.decode()))
+    host_config = tomllib.loads(config_bytes.decode())
+    ory = deploy_ory_enabled(host_config)
+    issuer = installed_issuer(host_config) if ory else None
     if ory:
         validate_ory_secrets(source(runtime))
+    if issuer:
+        validate_issuer_secrets(source(runtime))
     prefix = [*prefix, *prepare(
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
     if ory:
-        prefix = [*prefix, *ory_overlay(prefix, private)]
+        prefix = [*prefix, *ory_overlay(prefix, private, issuer)]
     # Resolve only in this captured host process; never return this config to Komodo.
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
@@ -320,7 +381,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         raise ValueError('release instructions must come from the image')
     # Pull every candidate before stopping any running service. Infrastructure is excluded.
     print('PULL: fetch every owned image before recreation', flush=True)
-    run([*prefix, 'pull', *images, *(ORY_SERVICES if ory else ())], stage='pull')
+    run([*prefix, 'pull', *images, *(ORY_SERVICES if ory else ()),
+         *(ISSUER_SERVICES if issuer else ())], stage='pull')
     print('VALIDATE: candidate image against installed host config', flush=True)
     # A copy avoids Docker creating a missing mount source in the runtime directory.
     # This directory must be bind-mounted at the SAME path in Periphery and the host.
@@ -367,8 +429,12 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
+    if not issuer:
+        teardown_issuer(project)
     if ory:
         activate_ory(prefix, project)
+        if issuer:
+            activate_issuer(prefix, project)
     else:
         teardown_ory(project)
     # Only recreation can change the running cohort. Write BEFORE it so process

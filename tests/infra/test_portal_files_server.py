@@ -8,6 +8,8 @@ import os
 import subprocess
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +21,7 @@ from scripts.ci_images import image_for_ci
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy/portal/compose.yaml"
+ISSUER_COMPOSE = ROOT / "deploy/portal/issuer.compose.yaml"
 CONFIG = ROOT / "deploy/portal/Caddyfile"
 POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -118,7 +121,14 @@ class Portal:
 
 @pytest.fixture(scope="module")
 def portal(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("portal")
+    with serving(tmp_path_factory.mktemp("portal")) as server:
+        yield server
+
+
+@contextmanager
+def serving(folder: Path, issuer: int | None = None) -> Iterator[Portal]:
+    """The file server beside a stand-in for the door and, with the port of one on this host,
+    beside an issuer too, as the file for it adds the way there."""
     files = folder / "dist"
     for name, text in FILES.items():
         (files / name).parent.mkdir(parents=True, exist_ok=True)
@@ -130,14 +140,22 @@ def portal(tmp_path_factory):
     name = f"nora-portal-test-{uuid.uuid4().hex[:10]}"
     images = {service: image_for_ci(given["image"]) for service, given
               in yaml.safe_load(COMPOSE.read_text())["services"].items()}
+    added = () if issuer is None else ("-f", str(ISSUER_COMPOSE))
     override = folder / "override.yaml"
     override.write_text(
         # Only here is the server on `outside` too: its door runs on this host, not beside it.
         f"services:\n  portal:\n    image: {images['portal']}\n    container_name: {name}\n"
         "    networks: [outside]\n    extra_hosts: ['host.docker.internal:host-gateway']\n"
         f"  portal-relay:\n    image: {images['portal-relay']}\n"
-        f"    container_name: {name}-relay\n    ports: !override ['127.0.0.1::8080']\n")
-    compose = ["docker", "compose", "-p", name, "-f", str(COMPOSE), "-f", str(override)]
+        f"    container_name: {name}-relay\n    ports: !override ['127.0.0.1::8080']\n"
+        + ("" if issuer is None else
+           # The issuer's network is the release's; here its stand-in runs on this host too.
+           f"  portal-issuer:\n    image: {images['portal-relay']}\n"
+           f"    container_name: {name}-issuer\n    networks: !override [inside, outside]\n"
+           "    extra_hosts: ['hydra:host-gateway']\n    command: !override\n"
+           f"      - TCP-LISTEN:4444,fork,reuseaddr\n      - TCP:hydra:{issuer}\n"
+           "networks:\n  issuer: !reset null\n"))
+    compose = ["docker", "compose", "-p", name, "-f", str(COMPOSE), *added, "-f", str(override)]
     env = {**os.environ, "PORTAL_FILES": str(files),
            "NORA_PUBLIC_DOOR": f"host.docker.internal:{door.server_port}"}
 
@@ -226,8 +244,10 @@ def test_only_a_file_that_never_changes_under_its_name_is_kept_for_long(portal, 
     assert answer.body == FILES[path.strip("/") or "index.html"]
 
 
-def test_an_unknown_address_is_a_page_of_the_app(portal):
-    answer = portal.get("/people/somebody?tab=1")
+# Without an issuer its addresses are like any other: the last is one, where none is added.
+@pytest.mark.parametrize("path", ["/people/somebody?tab=1", "/oauth2/auth?client_id=x"])
+def test_an_unknown_address_is_a_page_of_the_app(portal, path):
+    answer = portal.get(path)
     assert (answer.status, answer.body) == (200, PAGE)
     assert answer.headers["Content-Type"].startswith("text/html")
 

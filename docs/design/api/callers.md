@@ -127,6 +127,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   consent. Nora answers with the person the session proves, or not signed in, and consents
   only on that person's approval. These hand-offs are accepted only from the browser, with
   the portal's own origin.
+- **The issuer's private side is Nora's alone.** Whoever reaches it can answer for anybody, so no other
+  service, and nothing that reads what strangers send, is on a network with it.
 - **The approval decides who is asking.** A client sign-in speaks for the person who
   approved it and for nobody else: the command line is that person. What a client says of
   itself when it registers, its name included, is its own claim: the approval shows it as
