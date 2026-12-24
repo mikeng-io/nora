@@ -880,7 +880,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # url = "https://nora.example"        # her own public URL; with [identity.managed] hydra_admin_url
 # issuer_url = "https://nora.example"   # as Hydra's metadata states it; unset: the same as url
 
-# pool_size = 10                   # requests' connections, no overflow; +7 beside them
+# pool_size = 10                   # requests' connections, no overflow; +14 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
 # live_changes = true              # false: no change stream, for a door paid for by the second
 

@@ -45,8 +45,10 @@ async def read_twice(
     """Run `work` in one snapshot, then look up names, do what `also` does with both, and ask
     access again, after all of it; access that changed in between makes the read unavailable."""
     time = GraphReadTime(guard.read_clock())
-    async with asyncio.timeout(seconds):
+    async with asyncio.timeout(None) as limit:
         async with graph.open_member(unit, viewer, time, budget) as read:
+            # From here: until it opened, the read waited its turn or within its own budget.
+            limit.reschedule(asyncio.get_running_loop().time() + seconds)
             if unit not in read.snapshot.units:
                 raise NotVisible
             result = await work(read)
