@@ -2,7 +2,7 @@
 
 Each check is a count that must be zero, or equal to the settle's plan. Production's own tables are
 checked by the runbook's digest of the dump against the result, so this reads only what the
-catch-up wrote or derived. It writes nothing: the trial gap run is rolled back.
+catch-up wrote or derived. It writes nothing: the trial gap run and recount are rolled back.
 """
 
 from __future__ import annotations
@@ -14,15 +14,23 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.infra.sql.aggregate_writes import COMPUTED_TABLES
 from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
     GRAPH_SEARCH,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
+    REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.cutover_settle import WRITER, SettleInputs, settle_finished
+from nora.infra.sql.schema import MESSAGES, METADATA, ROLLUP_BUILD
+from nora.memory.adapters.cutover_settle import (
+    WRITER,
+    SettleInputs,
+    recount_claims,
+    settle_finished,
+)
 from nora.subject.window_mark import mark_gap
 
 
@@ -47,8 +55,10 @@ async def check_settled(engine: AsyncEngine, inputs: SettleInputs, *, owed: int)
             "claimable_before_stop": await _claimable_before(conn, inputs.stop),
             "claimed_wakes": await _count(conn, sa.select(sa.func.count()).where(
                 GRAPH_STIMULUS_CLAIM.c.state == "claimed")),
+            "cited_only_in_old_builds": await _cited_only_in_old_builds(conn),
         }
     counts["broken_constraints"] = await _broken_constraints(engine)
+    counts["stale_support"] = await _stale_support(engine)
     counts["gap_unmarked"] = await _gap_unmarked(engine, inputs, inputs.backfill_began)
     return CheckReport(counts, tuple(sorted(name for name, n in counts.items() if n)))
 
@@ -110,6 +120,33 @@ async def _claimable_before(conn: AsyncConnection, stop: datetime) -> int:
         s.kind == "intention_due", s.eligible_at <= stop, i.state == "open", i.writer != WRITER,
         visible_to_reads(INTENTION), sa.or_(c.state.is_(None), c.state == "released"),
     ))
+
+
+async def _stale_support(engine: AsyncEngine) -> int:
+    """Claims whose evidence changed after the settle counted it. Rolled back."""
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        try:
+            _, changed = await recount_claims(conn, engine)
+        finally:
+            await transaction.rollback()
+    return changed
+
+
+async def _cited_only_in_old_builds(conn: AsyncConnection) -> int:
+    """Cited rows registered as live that the current build lacks: their beliefs can't be read."""
+    r, e, b = REGISTRY.c, EDGE.c, ROLLUP_BUILD.c
+    current = sa.select(b.id).where(b.status == "current")
+    left = 0
+    for name in COMPUTED_TABLES:
+        c = METADATA.tables[name].c
+        left += await _count(conn, sa.select(sa.func.count()).where(
+            r.table_name == name, r.state == "live",
+            sa.exists().where(e.unit == r.unit, e.dst_id == r.id, e.state == "live"),
+            ~sa.exists().where(c.unit == r.unit, c.graph_id == r.id, c.state == "live",
+                               c.build_id.in_(current)),
+        ))
+    return left
 
 
 async def _gap_unmarked(

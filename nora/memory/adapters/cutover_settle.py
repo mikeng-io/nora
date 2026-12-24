@@ -29,6 +29,7 @@ from nora.infra.sql.media_revocation_prepare import backfill_media_revocations
 from nora.infra.sql.reminders import _row_to_reminder
 from nora.infra.sql.schema import PROFILE_DISPUTE, REMINDERS
 from nora.memory.adapters.claim_support import SqlClaimSupport
+from nora.memory.adapters.cutover_vectors import VectorSource, copy_vectors
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.legacy_agenda import insert_agenda_intention
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -78,6 +79,8 @@ class SettleInputs:
     self_ids: Callable[[str], frozenset[str]]
     opted_out: frozenset[str]
     emission: EmissionPolicy = DEFAULT_EMISSION_POLICY
+    #: Without it every search row waits for the embedding worker.
+    vectors: VectorSource | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +101,7 @@ class SettleReport:
     owed: int
     proactive: int
     gap: Mapping[str, Mapping[str, int]]
+    vectors: Mapping[str, int]
 
 
 async def plan_settle(
@@ -156,13 +160,14 @@ async def settle(
         await _hold_visibility(conn)
         for unit in await _units(conn):
             await rebuild_graph_search(conn, unit)
+    vectors = await copy_vectors(engine, inputs.vectors) if inputs.vectors else {}
     await backfill_receipt_inputs(engine)
     await bootstrap_ready(engine, inputs.emission)
     async with engine.begin() as conn:
         await _set_mark(conn, _DONE)
     return SettleReport(
         recounted, changed, disputes, forgets, refused, silenced, len(plan.owed), plan.proactive,
-        gap,
+        gap, vectors,
     )
 
 
@@ -223,24 +228,28 @@ async def _set_mark(conn: AsyncConnection, mark: str) -> None:
 
 async def _recount(engine: AsyncEngine) -> tuple[int, int]:
     """Count every live or awaiting claim's support once, with the release's own tally."""
+    async with engine.begin() as conn:
+        return await recount_claims(conn, engine)
+
+
+async def recount_claims(conn: AsyncConnection, engine: AsyncEngine) -> tuple[int, int]:
+    """How many claims were counted, and how many of those counts changed."""
     support = SqlClaimSupport(engine, SqlCognitiveGraph(engine))
     recounted = changed = 0
-    async with engine.begin() as conn:
-        at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
-        units = await _units(conn)
-        for unit in units:
-            await lock_claim_unit(conn, unit)
-            c, s = CLAIM.c, CLAIM_SUPPORT.c
-            before = dict((await conn.execute(sa.select(s.claim_id, s.support_count).where(
-                s.unit == unit,
-            ))).tuples().all())
-            claims = await conn.scalars(sa.select(c.id).where(
-                c.unit == unit, c.state.in_(("live", "awaiting_weighing")),
-            ).order_by(c.id))
-            for claim_id in claims.all():
-                count = await support.rebuild(unit=unit, claim_id=claim_id, at=at, conn=conn)
-                recounted += count is not None
-                changed += count is not None and count != before.get(claim_id, 0)
+    at = (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+    for unit in await _units(conn):
+        await lock_claim_unit(conn, unit)
+        c, s = CLAIM.c, CLAIM_SUPPORT.c
+        before = dict((await conn.execute(sa.select(s.claim_id, s.support_count).where(
+            s.unit == unit,
+        ))).tuples().all())
+        claims = await conn.scalars(sa.select(c.id).where(
+            c.unit == unit, c.state.in_(("live", "awaiting_weighing")),
+        ).order_by(c.id))
+        for claim_id in claims.all():
+            count = await support.rebuild(unit=unit, claim_id=claim_id, at=at, conn=conn)
+            recounted += count is not None
+            changed += count is not None and count != before.get(claim_id, 0)
     return recounted, changed
 
 

@@ -162,7 +162,11 @@ WRITE_SQL_OWNERS = {
     # The cutover settle's own transaction inputs on the offline result: claim, intention and
     # edge keys it then recounts or revises. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_settle", name)
-      for name in ("_recount", "_revise", "_silence", "_units")),
+      for name in ("_revise", "_silence", "_units", "recount_claims")),
+    # The settle's search vectors: what each vector stands for on both offline copies, compared
+    # in code, with withdrawn rows named so that they take none. Nothing reaches a model.
+    *(("nora.memory.adapters.cutover_vectors", name)
+      for name in ("_finished_rows", "_input", "_unembedded")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.

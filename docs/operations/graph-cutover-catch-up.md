@@ -22,11 +22,13 @@ registered the ordinary way, and then receives the graph:
 2. Register every stored row with the release's registration code, media items and exchanges included.
    Only its search rebuild is left out.
 3. Import the graph from the finished copy, which is converted to head beforehand.
-4. Settle what production changed under the graph, once, with the release's own code
+4. Build the statistics (stays, trips and the units' own) again with the release's code.
+5. Settle what production changed under the graph, once, with the release's own code
    (`nora/memory/adapters/cutover_settle.py`): [the settle](#the-settle).
-5. Check the result (`nora/memory/adapters/cutover_check.py`): [the checks](#the-checks).
+6. Build the statistics once more, then check the result (`nora/memory/adapters/cutover_check.py`):
+   [the checks](#the-checks).
 
-[One command](#the-command) runs steps 3 to 5.
+[One command](#the-command) runs the import, the settle and the check.
 
 The finished copy is only read. The result is the database that the cutover installs.
 
@@ -70,7 +72,7 @@ table on no list stops the import before it writes.
 The history of an imported row takes new numbers from production's sequence, in its old order. The
 setting that stops history being recorded is on during the import, because the trigger would stamp
 every version with the time of the import. The same setting silences the revocation triggers, which is
-why step 4 rebuilds the overlays before anything reads them.
+why the settle rebuilds the overlays before any reader needs them.
 
 A finished copy with a wake in flight, or with a partial wake nobody ruled on, is refused. So is one
 with input that no wake worked, counted per unit and month, unless the operator rules on that exact
@@ -92,7 +94,8 @@ Two cases differ, and both are settled before the import:
   its id, and a pair that isn't unique is listed for the operator.
 - **Evidence that is no longer there.** The reference is kept and its registry entry arrives as a
   tombstone, as it would in the running Nora. [The settle](#the-settle) says
-  what happens to the claim.
+  what happens to the claim. A stay that only the release's way of computing finds arrives so too, and
+  building the statistics makes it live again under the same id.
 
 References sit in more places than edges: in arrays, in structured content, in receipts and in the
 targets of a forget request. One catalogue lists every such column, as
@@ -116,7 +119,9 @@ intentions. The order is fixed:
    is left to the next step.
 3. **Support.** Every live or awaiting claim's support is counted once by the release's tally
    (`SqlClaimSupport.rebuild`), after the writers above, and only here. It counts what a claim cites
-   that is still live and visible, so a hidden message, a retired exchange and an expired item stop counting. The running Nora counts a claim again
+   that is still live and visible, so a hidden message, a retired exchange and an expired item stop counting.
+   The statistics are built before it, or it would count stays that the release withdraws and miss those
+   that it brings back. The running Nora counts a claim again
    only when a hide or a forget reaches it; the catch-up can't find that set without comparing two
    databases, so it counts every claim. The report gives the number whose count changed.
 4. **Reminders.** Every open intention of the finished copy that chooses its moment is revised to come
@@ -136,6 +141,10 @@ intentions. The order is fixed:
 5. **Gap.** `mark_gap` raises the stimulus each arrival since the unit's backfill began would have had
    live: see [who works the gap](#who-works-the-gap).
 6. **Search and readiness.** Search, receipt inputs and replay readiness are rebuilt by their own code.
+   Each search row then takes its vector from the finished copy when the model is the one the candidate
+   settings name and the input is the same, under the id that registration gave the row
+   (`nora/memory/adapters/cutover_vectors.py`). A withdrawn row takes none. The report counts the
+   vectors copied and, by reason, the rows left for the release's embedding worker.
 
 The settle reads every list first and refuses before writing while one isn't ruled, when a ruling
 answers no listed case or isn't `sent` or `send`, or when it names a claim its unit doesn't hold. It
@@ -213,8 +222,14 @@ The checks read the result alone and write nothing; each is a count that must be
 - **Speech.** No open intention that chooses its moment comes from anywhere but the settle, the settle's
   ones number what its plan owed, and no due stimulus from before the stop belongs to another open head.
 - **Owners.** No wake is claimed, and a trial gap run, rolled back, raises nothing.
+- **Evidence.** A trial count of every claim's support, rolled back, changes none. So the check runs
+  after the last build of the statistics: a stay it withdrew or brought back would show here.
+- **Statistics.** No live edge points at a stay, trip or other computed row that is registered as live and
+  that the current build doesn't hold (`cited_only_in_old_builds`). A belief that cites one can't be
+  read at all.
 
-Production's own tables are checked by the runbook's digest of the dump against the result. A
+Production's own tables are checked by the runbook: its digest across the steps after registration,
+and its count of rows and files against the production dump. A
 rehearsal on production-sized data gives the time of each stage.
 
 ## Before the window

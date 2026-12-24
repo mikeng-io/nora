@@ -52,7 +52,7 @@ Prepare candidate copies of `config.toml`, `policy.toml` and `identity.toml` out
 root, mode 0600. Apply every `BREAKING CHANGE` footer between the running version and the release:
 
 ```bash
-git log "$RUNNING_SHA..$RELEASE_SHA" --format='%h %s%n%(trailers:key=BREAKING CHANGE)' \
+git log "$RUNNING_SHA..$RELEASE_SHA" --format='%h %s%n%b' \
   --grep='BREAKING CHANGE'
 git diff "$RUNNING_SHA" "$RELEASE_SHA" -- \
   config.example.toml policy.example.toml identity.example.toml secret.example.toml .env.example
@@ -104,58 +104,141 @@ it as soon as the backfill is done, because nothing in the window changes it.
 The backfill also ran on a simulated clock, which its time defaults and its history trigger still use.
 That stays behind: the catch-up takes rows from this copy, never its schema.
 
-Use a separate work server with no network. Only clients that share its loopback can reach it:
+Use a separate work server with no network. Only clients that share its loopback can reach it.
+
+Work in one private folder, in `bash`. Save this there as `cutover.sh`. At its top, set `IMAGE`, `CANDIDATE`,
+`POSTGRES_IMAGE`, `FINISHED_DUMP` and `BUCKET`, and `PRODUCTION_DUMP` in the window. Run `source cutover.sh` in
+every shell of the conversion and the window. It changes no database, so it can be sourced again at any time:
 
 ```bash
-set -euo pipefail
 umask 077
+export LC_ALL=C
 WORK=nora-cutover-work
-docker run -d --name "$WORK" --network none --shm-size 1g -e POSTGRES_USER=nora \
-  -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" "$POSTGRES_IMAGE"
-until docker exec "$WORK" pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
 work() { docker exec -i -e PGUSER=nora -e PGOPTIONS='-c max_parallel_maintenance_workers=0' "$WORK" "$@"; }
+analyze() { work psql -d "$1" -X -v ON_ERROR_STOP=1 -c ANALYZE; }
 to_head() { docker run --rm --network "container:$WORK" \
   -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/$1" \
   --entrypoint /app/.venv/bin/python "$IMAGE" -c '
 import os
 from nora.infra.sql.migrations_runner import run_migrations
 run_migrations(os.environ["DATABASE_URL"])'; }
+at_head() { test -n "$REVISION" &&
+  test "$(work psql -d "$1" -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"; }
+release() { docker run --rm --network "container:$WORK" --user "$(id -u):$(id -g)" \
+  -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/result" \
+  -e CUTOVER_FINISHED_URL="postgresql+asyncpg://nora@127.0.0.1:5432/finished" \
+  -v "$CANDIDATE:/candidate:ro" --entrypoint /app/.venv/bin/python "$IMAGE" "$@"; }
+catch_up() { release -m "nora.memory.adapters.$1" "${@:2}" --config /candidate/config.toml \
+  --channel-directory /candidate/channels.json; }
+statistics() { release -m nora.analytics rebuild --config /candidate/config.toml; }
+statistics_current() { local code
+  code=$(release -c 'from nora.analytics.runner import CODE_VERSION; print(CODE_VERSION)') &&
+  test "$(work psql -d result -XAtc "SELECT code_version FROM rollup_build WHERE status = 'current'
+    AND NOT nora_aggregate_unavailable('', 'rollup_build', id::text)")" = "$code"; }
 REVISION=$(docker run --rm --network none --entrypoint /app/.venv/bin/python "$IMAGE" -c '
 from nora.infra.sql.migrations_runner import head_revision
 print(head_revision())')
-work createdb finished
-work pg_restore -d finished --exit-on-error --no-owner < "$FINISHED_DUMP"
+echo "release at ${REVISION:-UNKNOWN: the image did not answer}"
 ```
 
+Every block below that is in brackets stops at its first failure and then prints its exit code.
+**Only `exit 0` means that it passed.** Your shell and its definitions stay either way. Don't write `&&` or
+`||` after the closing bracket: `bash` would then go on past a failure inside it.
+
+Create the server once, then load the finished copy. The second block can be run again:
+
+```bash
+( set -euo pipefail
+  docker run -d --name "$WORK" --network none --shm-size 1g -e POSTGRES_USER=nora \
+    -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" "$POSTGRES_IMAGE" \
+    -c fsync=off -c full_page_writes=off -c synchronous_commit=off \
+    -c autovacuum_naptime=15s -c autovacuum_vacuum_threshold=2000000000 \
+    -c autovacuum_vacuum_insert_threshold=-1 \
+    -c maintenance_work_mem=1GB -c max_wal_size=16GB -c checkpoint_timeout=30min
+  until docker exec "$WORK" pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
+); echo "exit $?"
+```
+
+```bash
+( set -euo pipefail
+  work dropdb --if-exists finished
+  work createdb finished
+  work pg_restore -d finished --exit-on-error --no-owner < "$FINISHED_DUMP"
+  analyze finished
+); echo "exit $?"
+```
+
+These settings give up safety after a crash for speed, which is safe here: the server is thrown away,
+the dump taken from it is checked by digest and by the checks after the install, and a crash of the host
+means starting the step again. The three `autovacuum` settings leave it only its `ANALYZE`: the
+registration fills tables that were empty, and with stale statistics it took 32 minutes instead of 10,
+while a vacuum of the large tables only keeps the disk busy. Each large load is still followed by an
+`ANALYZE`, because the next step starts at once.
+
 `$POSTGRES_IMAGE` is the `db` image in `docker-compose.yml`, by digest. `$FINISHED_DUMP` is a
-`pg_dump -Fc` of the copy taken after its last backfill command. `$REVISION` is the release's head.
+`pg_dump -Fc` of the copy taken after its last backfill command. `$REVISION` is the release's head, and
+`$BUCKET` is `[media.rustfs] bucket`.
 
 Save this as `digest.sql`. It prints a row count and an order-independent content digest per table.
-With `across=head` it leaves out what the migrations after the backfill's revision change on purpose:
-source readings, their registrations with their history, the three new `coverage` columns, the origin
-and the wake rule of a stimulus, and any table without rows or sequence never used, because a migration
-can add one. A table that loses all its rows still shows, as a line missing afterwards. A reading
-someone asked to forget keeps its history, so that history stays in the comparison. A migration that
-changes any other row makes the comparison fail: read it, and name its change here, before going on.
+With `across=head` it leaves out only what the migrations after `0168_document_search` change on
+purpose:
+
+- source readings, their registrations and the history of both (`0169`). A reading someone asked to
+  forget keeps its history, so that history stays in the comparison;
+- the columns those migrations add, listed under `added`;
+- the platform that `0181` puts before a bare room: the seven tables under `placed` compare the full
+  room on both sides;
+- the search rows of a pass's own output, which `0173` deletes;
+- any table without rows and any sequence never used, because a migration can add one. A table that
+  loses all its rows still shows, as a line missing afterwards.
+
+One such change still shows. `0172` keeps one row of `managed_authority_block` per person and drops
+three of its columns, so a copy that holds such a block differs in that table: read it there. A
+migration that changes any other row makes the comparison fail: read it, and name its change here,
+before going on.
+
+A real copy has ten million history rows and three million registrations, so each lookup per row must
+be by a key that an index serves:
 
 ```sql
 \set ON_ERROR_STOP on
 \pset tuples_only on
 \pset format unaligned
 SET TimeZone = 'UTC';
+WITH added(tablename, columns) AS (VALUES
+  ('presence_event', '{coverage}'), ('intention_verdict', '{coverage}'),
+  ('graph_stimulus', '{coverage,platform,event_kind}'),
+  ('graph_stimulus_claim', '{trigger_rule,trigger_room}'),
+  ('pending_pass_stimulus', '{lost_tools,lost_room,lost_intention}'),
+  ('intention', '{date_moves,event}'), ('messages', '{direct_owner}'),
+  ('social_perception', '{faces}'), ('managed_operation', '{actor}'),
+  ('managed_person', '{client_sign_ins_ended}')
+), placed(tablename, room) AS (
+  SELECT unnest('{messages,graph_exchange}'::text[]), 'SELECT t.platform, t.conversation_id'
+  UNION ALL
+  SELECT unnest('{message_edit,message_reaction,message_delete,media_item}'::text[]),
+         'SELECT m.platform, m.conversation_id FROM public.messages m WHERE m.id = t.message_id'
+  UNION ALL
+  SELECT 'graph_search',
+         'SELECT m.platform, m.conversation_id FROM public.media_item i
+            JOIN public.messages m ON m.id = i.message_id
+           WHERE (i.graph_id, i.unit) = (t.graph_id, t.unit)
+          UNION ALL SELECT x.platform, x.conversation_id FROM public.graph_exchange x
+           WHERE (x.graph_id, x.unit) = (t.graph_id, t.unit)'
+)
 SELECT format(
-  'SELECT %L, count(*), coalesce(sum(hashtextextended(%s::text, 0)::numeric), 0) FROM public.%I t %s %s',
+  'SELECT %L, count(*), coalesce(sum(hashtextextended((%s)::text, 0)::numeric), 0) FROM public.%I t %s %s',
   tablename,
   CASE WHEN :'across' <> 'head' THEN 'to_jsonb(t)'
-       WHEN tablename IN ('presence_event', 'intention_verdict') THEN '(to_jsonb(t) - ''coverage'')'
-       WHEN tablename = 'graph_stimulus'
-       THEN '(to_jsonb(t) - ''{coverage,platform,event_kind}''::text[])'
-       WHEN tablename = 'graph_stimulus_claim'
-       THEN '(to_jsonb(t) - ''{trigger_rule,trigger_room}''::text[])'
-       ELSE 'to_jsonb(t)' END,
+       ELSE format('(to_jsonb(t) - %L::text[])', coalesce(columns, '{}'))
+         || CASE WHEN room IS NULL THEN '' ELSE format(' || jsonb_build_object(''origin_room'',
+              coalesce((SELECT concat(r.platform, '':'', r.conversation_id) FROM (%s) r
+                         WHERE r.conversation_id = t.origin_room), t.origin_room))', room) END END,
   tablename,
   CASE WHEN :'across' <> 'head' THEN ''
        WHEN tablename = 'registry' THEN 'WHERE t.table_name IS DISTINCT FROM ''source_health'''
+       WHEN tablename = 'graph_search'
+       THEN 'WHERE t.table_name IS DISTINCT FROM ''nora_pass_output'''
        WHEN tablename = 'row_history' THEN
          'WHERE (t.table_name <> ''source_health'' OR EXISTS (
               SELECT FROM public.forget_request f CROSS JOIN unnest(f.targets) x(id)
@@ -164,10 +247,10 @@ SELECT format(
             AND t.image->>''table_name'' IS DISTINCT FROM ''source_health''
             AND NOT (t.table_name = ''registry'' AND EXISTS (
               SELECT FROM public.registry r WHERE r.table_name = ''source_health''
-                 AND t.row_key = jsonb_build_object(''id'', r.id, ''unit'', r.unit)))'
+                 AND r.id = t.row_key->>''id'' AND r.unit = t.row_key->>''unit''))'
        ELSE '' END,
   CASE WHEN :'across' = 'head' THEN 'HAVING count(*) > 0' ELSE '' END)
-  FROM pg_tables
+  FROM pg_tables LEFT JOIN added USING (tablename) LEFT JOIN placed USING (tablename)
  WHERE schemaname = 'public'
    AND (:'across' <> 'head' OR tablename NOT IN ('source_health', 'alembic_version'))
  ORDER BY tablename
@@ -184,16 +267,21 @@ with nothing changed when they differ or when a graph row still names a registra
 the cause in code. Never delete the named rows by hand.
 
 ```bash
-work psql -d finished -X -v across=head < digest.sql > before.txt
-to_head finished
-work psql -d finished -X -v across=head < digest.sql > after.txt
-diff before.txt after.txt
-test "$(work psql -d finished -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"
-test "$(work psql -d finished -XAtc "SELECT
-  (SELECT count(*) FROM presence_event WHERE coverage IS NOT NULL)
-  + (SELECT count(*) FROM intention_verdict WHERE coverage IS NOT NULL)
-  + (SELECT count(*) FROM graph_stimulus WHERE coverage IS NOT NULL)")" = 0
+( set -euo pipefail
+  work psql -d finished -X -v across=head < digest.sql > before.txt
+  to_head finished
+  at_head finished
+  analyze finished
+  work psql -d finished -X -v across=head < digest.sql > after.txt
+  test "$(work psql -d finished -XAtc "SELECT
+    (SELECT count(*) FROM presence_event WHERE coverage IS NOT NULL)
+    + (SELECT count(*) FROM intention_verdict WHERE coverage IS NOT NULL)
+    + (SELECT count(*) FROM graph_stimulus WHERE coverage IS NOT NULL)")" = 0
+  diff before.txt after.txt
+); echo "exit $?"
 ```
+
+A second run would compare the converted copy with itself, so load the copy again before it.
 
 Then compare the number of readings kept with the number of different readings:
 
@@ -208,6 +296,66 @@ registered on that clock. Every unit still reads the right coverage, but the tab
 rows. Record both numbers; register before the backfill's first command to avoid it.
 
 Keep the work server for the window. Both the rehearsal and the window read this copy.
+
+## Compare the result with production
+
+Step 6 uses two more scripts. Neither writes.
+
+Save this as `rows.sql`. It prints the number of rows of each table, and of each table's history, at
+either revision. `0165` renames six tables, so the old names print as the new ones. It leaves out
+`participation_window_state`, which `0165` drops, and `managed_authority_block`, of which `0172` keeps
+one row per person.
+
+```sql
+\set ON_ERROR_STOP on
+\pset tuples_only on
+\pset format unaligned
+CREATE TEMP VIEW renamed AS SELECT unnest(CASE WHEN to_regclass('public.registry') IS NULL THEN
+  '{entity,relation,relation_evidence,memory_work_item,graph_refusal,graph_arrival}'::text[]
+  ELSE '{}' END) AS old;
+SELECT format('SELECT %L, count(*) FROM public.%I',
+              CASE WHEN old IS NULL THEN '' ELSE 'legacy_' END || tablename, tablename)
+  FROM pg_tables LEFT JOIN renamed ON old = tablename
+ WHERE schemaname = 'public' AND tablename NOT IN
+       ('alembic_version', 'participation_window_state', 'managed_authority_block')
+\gexec
+SELECT 'history of ' || CASE WHEN old IS NULL THEN '' ELSE 'legacy_' END || table_name, count(*)
+  FROM public.row_history LEFT JOIN renamed ON old = table_name GROUP BY 1;
+```
+
+A table may gain rows: registration copies a social row for each unit, and the import adds what the
+graph names. None may lose one. This shows that the rows are there, not that their values are: the
+migrations' own tests prove those.
+
+Save this as `files.sql`. It prints the key of each file that a message, a document, a page, a sticker,
+an export, a held object, or a reminder or compute job still to run names, without the stories whose
+bytes were deleted on purpose. The tables that the migrations add hold no file yet:
+
+```sql
+\set ON_ERROR_STOP on
+\pset tuples_only on
+\pset format unaligned
+SELECT DISTINCT key[1] FROM (
+  SELECT regexp_matches(media_json, '[0-9a-f]{64}', 'g') FROM public.messages
+  UNION ALL SELECT media FROM (SELECT ARRAY[unnest(media)] FROM public.document_revision) d(media)
+  UNION ALL SELECT ARRAY[blob_key] FROM public.fetched_pages
+  UNION ALL SELECT ARRAY[sha256] FROM public.sticker_index
+  UNION ALL SELECT ARRAY[blob_key] FROM public.computer_exports
+  UNION ALL SELECT regexp_matches(output_ref::text, '[0-9a-f]{64}', 'g') FROM public.computer_events
+  UNION ALL SELECT regexp_matches(media_ref, '[0-9a-f]{64}', 'g') FROM public.social_item
+  UNION ALL SELECT ARRAY[sha256] FROM public.media_objects WHERE source <> 'social'
+  UNION ALL SELECT regexp_matches(payload::text, '[0-9a-f]{64}', 'g') FROM public.reminders
+   WHERE state IN ('pending', 'firing')
+  UNION ALL SELECT regexp_matches(payload::text, '[0-9a-f]{64}', 'g') FROM public.compute_jobs
+   WHERE state IN ('pending', 'firing')
+) named(key)
+ WHERE key[1] ~ '^[0-9a-f]{64}$'
+   AND NOT EXISTS (SELECT FROM public.blob_tombstone b WHERE b.sha256 = key[1]);
+```
+
+A key missing from storage that production already names was missing before the window: record the
+number. One that only the result names came with the graph, and stops the cutover. If most of
+production's files are missing, `held.txt` is wrong, not storage: read it before going on.
 
 ## Rehearse
 
@@ -225,24 +373,41 @@ rehearse again. Nothing of it can be done before the stop, because the rows aren
 
 Hold `/tmp/nora-deploy.lock` for steps 1 to 7, as
 [the deploy procedure](../../.agents/skills/nora-deploy/SKILL.md) describes, and release it before
-step 8, which takes it again. Record the time and the exit code of each step. Run `umask 077` first, in
-every shell of the window: the dumps and the operator's JSON hold private data.
+step 8, which takes it again. Record the time and the exit code of each step. Run `source cutover.sh`
+first, in every shell of the window: it also keeps the dumps and the operator's JSON, which hold private
+data, closed to others. A block in brackets [passed only if it prints `exit 0`](#convert-the-finished-copy).
 
 1. **Confirm the ground.** The releases workflow and the poller are off, no attempt is outstanding,
-   and the running version and database revision are the ones rehearsed.
+   and the running version and database revision are the ones rehearsed. Record the open work, and let
+   the running version finish it if it can:
+
+   ```bash
+   docker exec nora-db-1 psql -U nora -d nora -XAtc "SELECT kind, state, count(*) FROM bridge_work
+     WHERE state IN ('pending', 'running', 'retryable_failure') GROUP BY 1, 2 ORDER BY 1, 2"
+   ```
+
+   The new version works what is left of `ingest`, `turn`, `stimulus` and `receipt`. Four kinds it no
+   longer does: it ends `memory_feed` as a retained failure, and never takes `participation`,
+   `participation_fire` or `trace_debrief`, which would wait for ever and page. Step 6 cancels the open ones. A row that is `failed_retained`
+   already stays as it is.
 2. **Stop every writer.** Seven containers write this database: the four bridges, `nora`, `presence` and
    `analytics`. So does the host: the computer's units record events in it, and its backup timer
    fires at night. Stop by container id and unit name, because bare Compose fails on a host whose
    credentials are in `secret.toml`, and does not know the Ory containers:
 
    ```bash
-   docker ps --no-trunc --filter label=com.docker.compose.project=nora \
-     --format '{{.ID}} {{.Names}}' > running.txt
-   systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
-     awk '{print $1}' > units.txt
-   xargs -r systemctl --user stop < units.txt
-   awk '{print $1}' running.txt | xargs -r docker stop
+   ( set -euo pipefail
+     docker ps --no-trunc --filter label=com.docker.compose.project=nora \
+       --format '{{.ID}} {{.Names}}' > running.txt
+     systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
+       awk '{print $1}' > units.txt
+     xargs -r systemctl --user stop < units.txt
+     awk '{print $1}' running.txt | xargs -r docker stop
+   ); echo "exit $?"
    ```
+
+   If it fails, stop what is left by hand from the two files. A second run would write them again without
+   what is already stopped, and turning back needs the whole lists.
 
 3. **Back up, with only storage running**: `docker start nora-db-1 nora-redis rustfs`. Confirm that
    `SELECT count(*) FROM pg_stat_activity WHERE datname = 'nora'`, asked from the `postgres` database,
@@ -255,53 +420,139 @@ every shell of the window: the dumps and the operator's JSON hold private data.
    is only read, and once as `result`, which is migrated to head:
 
    ```bash
-   work createdb production
-   work pg_restore -d production --exit-on-error --no-owner < "$PRODUCTION_DUMP"
-   work createdb -T production result
-   to_head result
-   test "$(work psql -d result -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"
+   ( set -euo pipefail
+     work dropdb --if-exists production
+     work createdb production
+     work pg_restore -d production --exit-on-error --no-owner < "$PRODUCTION_DUMP"
+     analyze production
+   ); echo "exit $?"
    ```
 
+   ```bash
+   ( set -euo pipefail
+     work dropdb --if-exists result
+     work createdb -T production result
+     to_head result
+     at_head result
+     analyze result
+   ); echo "exit $?"
+   ```
+
+   Whenever step 5 or 6 fails for a cause that is then repaired, start again from this second block.
    When Ory is deployed, restore the dumps of `kratos` and `keto` too, for a private Kratos and Keto
    that registration can ask.
-5. **Catch up.** Register, import and settle in `result`, as [the catch-up](graph-cutover-catch-up.md)
-   says. `$CANDIDATE/cutover.json` is [the operator's JSON](graph-cutover-catch-up.md#the-command), and
-   `channels.json` the offline Discord channel directory. Rule on every list `plan` gives, and run it
-   again until it exits 0:
+5. **Catch up.** Register, import, build the statistics and settle in `result`, as
+   [the catch-up](graph-cutover-catch-up.md) says. `$CANDIDATE/cutover.json` is
+   [the operator's JSON](graph-cutover-catch-up.md#the-command), and `channels.json` the offline Discord
+   channel directory:
 
    ```bash
-   catch_up() { docker run --rm --network "container:$WORK" --user "$(id -u):$(id -g)" \
-     -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/result" \
-     -e CUTOVER_FINISHED_URL="postgresql+asyncpg://nora@127.0.0.1:5432/finished" \
-     -v "$CANDIDATE:/candidate:ro" --entrypoint /app/.venv/bin/python "$IMAGE" \
-     -m "nora.memory.adapters.$1" "${@:2}" --config /candidate/config.toml \
-     --channel-directory /candidate/channels.json; }
-   catch_up register_stored --no-search-rebuild
-   work psql -d result -X -v across=none < digest.sql > registered.txt
-   catch_up cutover import --cutover /candidate/cutover.json
-   catch_up cutover plan --cutover /candidate/cutover.json
-   catch_up cutover settle --cutover /candidate/cutover.json
+   ( set -euo pipefail
+     catch_up register_stored --no-search-rebuild
+     analyze result
+     work psql -d result -X -v across=none < digest.sql > registered.txt
+     catch_up cutover import --cutover /candidate/cutover.json
+     analyze result
+     statistics
+     statistics
+     statistics_current
+     analyze result
+   ); echo "exit $?"
+   ```
+
+   The release computes stays, trips and the units' statistics in another way, so its first start would
+   build them all again while nobody can write a message. Built here, a failure costs nothing. They come
+   before the settle because beliefs cite stays: the new version withdraws some stays, brings back others
+   that the import had marked as missing, and only the settle counts evidence. They are built twice
+   because the old version's build ends by the clock, which can be later than the last reading. The first
+   build can keep that end. The next one ends at the last reading of the slowest source, without those more
+   than 15 minutes behind the newest, and a stay that ended between the two goes until a later reading
+   shows its end. It needs no Redis and no other service in file identity. With `[analytics] enabled` false,
+   leave out the three `statistics` lines here and in step 6.
+
+   Then rule on every list `plan` gives, and run it again until it prints `exit 0`. A list that waits is no
+   failure. The settle runs once: it refuses a database in which it has started before.
+
+   ```bash
+   catch_up cutover plan --cutover /candidate/cutover.json; echo "exit $?"
+   ```
+
+   ```bash
+   catch_up cutover settle --cutover /candidate/cutover.json; echo "exit $?"
    ```
 
    With managed identity, `config.toml` in a copy of `$CANDIDATE` must name the private Kratos and Keto
    of step 4 at addresses the work server's network reaches, because that network has no other host.
-   Export their credentials and pass each by name, `-e NAME`, so that no value is in a command line. The
-   copy is only for this step, never installed.
+   Export their credentials and pass each by name, `-e NAME`, in `release`, so that no value is in a command
+   line. The copy is only for this step, never installed.
 
-6. **Check, then dump.** `catch_up cutover check --cutover /candidate/cutover.json` exits 0, so every
-   [check](graph-cutover-catch-up.md#the-checks) is zero, and production's
-   tables in `result.txt` below equal `registered.txt`, apart from the audit rows the import adds. Then
-   take the dump that is installed, with the baselines for the next steps:
+6. **Finish, check, then dump.** Each part must pass before the next.
+
+   *The rows and the files*, with [the two scripts](#compare-the-result-with-production):
 
    ```bash
-   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
-   work psql -d result -X -v across=none < digest.sql > result.txt
-   for table in claim intention edge; do
-     work psql -d result -XAt -v ON_ERROR_STOP=1 \
-       -c "SELECT '$table', unit, count(*) FROM $table GROUP BY unit ORDER BY unit"
-   done > per-unit.txt
-   work pg_dump -d result -Fc > cutover.dump
-   sha256sum cutover.dump
+   ( set -euo pipefail
+     work psql -d result -X -v across=none < digest.sql > settled.txt
+     docker exec rustfs ls "/data/$BUCKET" | sort > held.txt
+     for db in production result; do
+       work psql -d "$db" -X -q < rows.sql | sort -t '|' -k1,1 > "rows-$db.txt"
+       work psql -d "$db" -X -q < files.sql | sort > "files-$db.txt"
+     done
+     join -t '|' -a 1 -e 0 -o 0,1.2,2.2 rows-production.txt rows-result.txt |
+       awk -F '|' '$3 < $2' > lost-rows.txt
+     comm -23 files-result.txt held.txt > missing.txt
+     comm -23 missing.txt files-production.txt > lost-files.txt
+     wc -l missing.txt files-production.txt held.txt
+     cat lost-rows.txt lost-files.txt
+     test ! -s lost-rows.txt
+     test ! -s lost-files.txt
+   ); echo "exit $?"
+   ```
+
+   After the numbers it prints each table that lost rows, with both counts, and each file that only the
+   result names and storage lacks. One such line stops the cutover. Production's tables in `settled.txt`
+   equal `registered.txt`, apart from the audit rows the import adds and the tables of the statistics:
+   `rollup_*`, `presence_stays`, `presence_trips`, `presence_derived_places`, `presence_corridors`,
+   `presence_occupancy` and `presence_place_rhythm`.
+
+   *The old work.* Cancel what the new version has no worker for:
+
+   ```bash
+   work psql -d result -X -v ON_ERROR_STOP=1 -c "UPDATE bridge_work SET state = 'cancelled'
+     WHERE kind IN ('memory_feed', 'participation', 'participation_fire', 'trace_debrief')
+       AND state IN ('pending', 'running', 'retryable_failure')"; echo "exit $?"
+   ```
+
+   *The statistics, once more*, so that the first start has nothing to build even if the settle marked the
+   build as out of date. Then *the catch-up's own [checks](graph-cutover-catch-up.md#the-checks)*, which come
+   last so that they see what this build changed:
+
+   ```bash
+   ( set -euo pipefail
+     statistics
+     statistics_current
+     work psql -d result -XAtc 'SELECT max(id) FROM rollup_build' > build.txt
+     catch_up cutover check --cutover /candidate/cutover.json
+   ); echo "exit $?"
+   ```
+
+   The check names each count that isn't zero under `waiting`. `stale_support` there means that this last build
+   changed what a belief cites. Nothing later counts that again, so stop and find the cause. Do the same for
+   `cited_only_in_old_builds`: a belief that cites such a row can't be read.
+
+   *The dump* that is installed, with the baselines for the next steps:
+
+   ```bash
+   ( set -euo pipefail
+     analyze result
+     work psql -d result -X -v across=none < digest.sql > result.txt
+     for table in claim intention edge; do
+       work psql -d result -XAt -v ON_ERROR_STOP=1 \
+         -c "SELECT '$table', unit, count(*) FROM $table GROUP BY unit ORDER BY unit"
+     done > per-unit.txt
+     work pg_dump -d result -Fc > cutover.dump
+     sha256sum cutover.dump
+   ); echo "exit $?"
    ```
 
 7. **Install.** Record the databases present, so that the one kept aside can be told from an older one:
@@ -339,6 +590,14 @@ Make the checks in section 3b of [the runbook](runbook.md), then:
 - No reminder or message from before the window is sent, except a reminder the operator ruled is
   still to be sent.
 - The reflection loop completes a wake for new messages, within its configured budget.
+- The statistics were not built again: the highest `rollup_build` id is the one in `build.txt`, and the
+  `analytics` log has no `rebuilding` line.
+
+The first hour can be slow and healthy. Search answers by words where a row still waits for its vector,
+the reflection loops work the whole gap one wake at a time, and the bridges' backlog is answered in
+order: each of these counts falls, and no container restarts. Only these readings justify turning back:
+the revision or a per-unit count is wrong, something is shown in a unit that must not see it, a message
+from before the window is sent again, new messages are not recorded, or a service cannot stay up.
 
 Each platform can lose what it delivered while its bridge was stopped. Compare the room's history
 with the record for the window and report any gap.

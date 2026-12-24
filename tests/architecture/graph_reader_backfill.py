@@ -30,7 +30,7 @@ _COMMAND, _CHECK, _IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES
 # counts, times or a yes/no, never graph content, and nothing from them reaches a model.
 BACKFILL_SITES: dict[Site, tuple[str, str]] = {
     Site(_COMMAND, "_inputs", "31bc7944f2596a1fa091"): (
-        "9b54f7576c4409a2ef9b",
+        "a97b916ed5db107a8d36",
         "Lists the person ids named by the offline cutover result's social rows, to read "
         "each one's opt-out; returns ids only.",
     ),
@@ -274,6 +274,17 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Lists the constraints left NOT VALID on the offline cutover result, to validate "
         "each in a rolled-back transaction; returns names only.",
     ),
+    **{
+        Site(_CHECK, "_cited_only_in_old_builds", fingerprint): (
+            "a168fc0a20f6960fccdd",
+            "Counts cited statistics rows on the offline cutover result that are registered as "
+            "live and that the current build doesn't hold; returns one count.",
+        )
+        for fingerprint in (
+            "00ae2241499ec926e8f4", "10036f0a7f8a060c5ee4", "3f39617ea4ebe7f3955a",
+            "a16d12bb92352c86e792",
+        )
+    },
     Site(_CHECK, "_claimable_before", "fa6f8183fbde946f37a9"): (
         "72082cbb7ebc3198a738",
         "Counts unclaimed due stimuli from before the stop whose intention is a visible open "
@@ -295,7 +306,7 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "offline cutover result; returns one count.",
     ),
     Site(_CHECK, "check_settled", "e48f8e987f213379a31d"): (
-        "8fcf1a766c3a31ae6f62",
+        "0a8ebad328869a241b01",
         "Counts claimed wake claims on the offline cutover result; returns one count.",
     ),
 }
