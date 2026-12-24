@@ -343,6 +343,25 @@ def test_the_breaking_section_links_the_commit_and_copies_no_footer_text(repo, p
     assert "<details>" not in body and "route /" not in body
 
 
+def test_notes_too_long_for_a_pull_request_are_counted_there_and_whole_in_the_changelog(repo, plan):
+    entries = [plan.Entry(f"{n:040x}", "fix", "", f"repair {n:04d}", False) for n in range(900)]
+    entries += [plan.Entry("a" * 40, "feat", "", "one feature", False)]
+    entries += [plan.Entry("b" * 40, "fix", "", f"host change {n}", True) for n in range(3)]
+
+    def section(keep=None):
+        return plan.render("1.0.0", "2.0.0", entries, REPO, "2026-02-03", keep)
+
+    body = plan.body(section, "c" * 40)
+    breaking = body.split("### ⚠ BREAKING CHANGES", 1)[1].split("\n### ", 1)[0]
+    fixes = body.split("### Bug Fixes", 1)[1].split("\n### ", 1)[0]
+    shown, left = fixes.count("* repair"), int(re.search(r"\* and (\d+) more in", fixes)[1])
+
+    assert len(section()) > 65_536 > len(body)
+    assert breaking.count("* host change") == 3 and "more in" not in breaking
+    assert "* one feature" in body and f"Release-Candidate: {'c' * 40}" in body
+    assert shown > 100 and shown + fixes.count("* host change") + left == 903
+
+
 def plan_files():
     return (
         ".release-please-manifest.json",
@@ -451,7 +470,7 @@ def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_tok
     gate = (
         'if [ "$EVENT" = push ]; then\n'
         '  GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source"\n'
-        'fi'
+        "fi"
     )
     assert (
         script.index("python3 -m scripts.release_plan")
