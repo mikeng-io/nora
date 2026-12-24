@@ -107,6 +107,16 @@ _PART_FIELDS = {
         "something does for others, constraint a limit to keep to, instruction what somebody "
         "asks of you."
     ),
+    "sort": (
+        "For a situation: plan for an event or a piece of work ahead, question for something to "
+        "be decided or answered, ongoing for something people deal with over time, noticed for "
+        "everything else, such as what was shared, recommended, felt or reported. People see the "
+        "first three as open matters. Send it with every situation."
+    ),
+    "apart": (
+        "Only after a plan was refused because one is held for that day with some of the same "
+        "people: what makes this another event."
+    ),
     "value": "The attribute's value alone, in a few words: No meat, or Waiting for approval.",
 }
 

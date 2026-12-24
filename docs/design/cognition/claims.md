@@ -4,6 +4,7 @@ subject: "profile parts, support and precedence, likes and constraints, disputes
 owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
   - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
+  - sort: "what a situation asks of people: a plan, a question, something ongoing, or only noticed"
   - title: "what a claim is called, in a few words, restating its content and never evidence of anything"
   - summary: "what a claim says holds now and what is still open, in one or two plain sentences"
   - attribute: "which one thing about its subject a fact states, a word of one vocabulary in code, with its value alone in a few words"
@@ -43,6 +44,31 @@ decision or agreed split is a situation, closed once it is over. Situations
 are not profile parts; they appear in intentions and situations and as
 connected records.
 
+**Each says what sort of situation it is**, one word of a closed list, the same for a
+household and a project:
+
+| sort | is |
+|---|---|
+| **plan** | an event or a piece of work ahead: a dinner, a trip, a release |
+| **question** | something to be decided or answered |
+| **ongoing** | something that goes on over time and that people deal with: a move, a search, a repair, a negotiation |
+| **noticed** | everything else: what was shared, recommended, felt, joked or reported, and what is over |
+
+The first three are **matters**: they still want something, and only they are shown to people as
+[threads](../web/threads.md). The sort restates the content like its other parts, so one that is
+missing never refuses the claim; it then counts as noticed, unless it is still to begin or to end
+or an open intention rests on it.
+
+### One matter, one situation
+
+What comes in about a matter that is open revises it. A second plan in a unit on the same day with
+some of the same people is refused, unless its writer says what makes it another event. Something
+that has a life of its own inside a matter, such as who is coming or a question about the bill, may
+be a situation that **hangs under** it: it [draws on](graph.md#rows-edges-and-two-axes) the matter,
+which is its premise, so it is weighed again when the matter changes. It keeps hanging there when it
+is revised. Old ones that turn out to be one matter are hung together as upkeep, after the operator
+looked at which; nothing is merged or deleted.
+
 **One written without an end** is given it later only where that is certain: the note
 names the event's own day and that day has clearly passed, or it was a single exchange
 that left nothing open and is over a month old. One an open intention hangs on is left
@@ -59,6 +85,7 @@ project or a thing.
 
 | term | is | on |
 |---|---|---|
+| **sort** | what it asks of people | situations |
 | **title** | what the claim is called, in a few words | facts, traits, guesses, situations |
 | **summary** | what holds now and what is still open, in one or two plain sentences, without quotes, clock times or who said it | the same |
 | **attribute** and its **value** | which one thing about its subject the fact states, and that alone in a few words | facts |

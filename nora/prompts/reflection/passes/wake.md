@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 32
+version: 33
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -23,6 +23,8 @@ Search what you hold about the people and things involved before writing. Revise
 - **Trait.** Record a stated like, dislike, interest or habit, or one you have seen at separate times.
 - **Guess.** Record a pattern on first sight or a proposed explanation for a pattern. Only guesses take `prediction` (what comes next) and `window_end` (by when). Supply both. If it happens again, write the trait citing both instances and retire the guess in the same call. Otherwise leave it for grading. A “yes” to your guess leaves it a guess.
 - **Situation.** If a claim only makes sense with the time it happened or is due, record it here. Record changing circumstances, open threads, plans and events with who, when and where. “Cycled last night”, “booked dinner for Saturday” and “moved the client meeting to Thursday” are situations. A recurring pattern such as “cycles most weekends” or “sends the report on Fridays” is a trait. Link decisions, bookings and agreed splits to the room or unit. Set `valid_to` whenever you know when it ends: for an event, its closing hour or the end of its last day; for something finished, when it ended; for a one-off exchange that leaves nothing open, when it took place. A moved plan continues with its new end.
+- **What a situation asks of people.** Give every situation a `sort`. Use `plan` for an event or a piece of work ahead, `question` for something to be decided or answered, and `ongoing` for something people deal with over time, such as a move, a repair or a release. Use `noticed` for everything else: what was shared, recommended, felt, joked or reported, and what is over. People see the first three as their open matters, so a forwarded video or an app somebody likes is `noticed`.
+- **One matter, one situation.** `<open_matters>` lists what is open by name and day. When something new belongs to one of them, open it with `graph_read` and revise it. The names on the list for a dinner belong in the situation about the dinner. Only what has a life of its own inside a matter, such as a question still open about its bill, gets its own situation: link it to the matter with `add_edge`, type `draws_on`, from the part to the matter. If a plan is refused because one is held for that day, revise the one held, or send yours again with `apart` when it is another event.
 - **Write each claim in parts.** Put what holds now and what is still open in `content`, in plain sentences. The records you cite keep the quotes, the message times and who said them, so leave those out. Keep the dates and people that belong to the matter itself. Give every fact, trait, guess and situation a `title`, what the matter is called in a few words, such as “Dinner on Saturday” or “Release 8.0.3”, and a `summary`, one or two sentences on where it stands. When a fact states one attribute of one subject, give `attribute` and `value`: a person's `constraint` is “No meat”, a release's `status` is “Waiting for approval”. Write all of these again with each revision.
 
 Resolve nicknames, “you” and familiar places from `<members>` names and aliases, reply targets, earlier usage and `<profiles>`. Record a resolved nickname as a member fact. If uncertain between members, record the best reading at low confidence. On a tie keep both open and attribute the activity to neither.

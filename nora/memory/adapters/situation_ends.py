@@ -90,6 +90,7 @@ class SqlOpenSituations:
             ) for link in links if link.type != "cites"),
             part=DATED_PART, content=row["content"], valid_from=row["valid_from"],
             valid_to=valid_to, title=row["title"], summary=row["summary"],
+            sort=row["sort"],
         )
         return (Revise(base=claim_id, replacement=replacement),
                 (claim_id, *dict.fromkeys(link.dst_id for link in links)))

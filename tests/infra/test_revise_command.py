@@ -6,6 +6,7 @@ import asyncio
 import json
 import sys
 import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import tomli_w
@@ -27,16 +28,13 @@ async def _nora(config: Path, *arguments: str) -> tuple[int, str]:
     return process.returncode, said.decode()
 
 
-async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
-    env, clean_pg_url, scenario, aiohttp_server,
-):
+async def _model(env, aiohttp_server, answer) -> list[dict]:
+    """What the configured model was asked; it answers with what `answer` makes of a prompt."""
     asked = []
 
     async def complete(request):
         asked.append(await request.json())
-        notes = asked[-1]["messages"][-1]["content"].count("<note ")
-        said = {"claims": [{"n": n, "title": "Release 8.0.3", "summary": "It waits."}
-                           for n in range(1, notes + 1)]}
+        said = answer(asked[-1]["messages"][-1]["content"])
         return web.json_response({
             "id": "x", "object": "chat.completion", "created": 0, "model": "generated",
             "choices": [{"index": 0, "finish_reason": "stop",
@@ -49,6 +47,15 @@ async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
     cfg = tomllib.loads(env.read_text())
     cfg["llm"]["base_url"] = str(model.make_url("/v1"))
     env.write_text(tomli_w.dumps(cfg))
+    return asked
+
+
+async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
+    env, clean_pg_url, scenario, aiohttp_server,
+):
+    asked = await _model(env, aiohttp_server, lambda prompt: {"claims": [
+        {"n": n, "title": "Release 8.0.3", "summary": "It waits.", "sort": "ongoing"}
+        for n in range(1, prompt.count("<note ") + 1)]})
     for n in range(23):
         await scenario.claim(f"claim-{n}", part="situation", content={"text": "It waits."})
     await scenario.engine.dispose()
@@ -66,3 +73,20 @@ async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
     assert "1000 tokens in and 80 out" in said and "It waits" not in said
     status, said = await _nora(env, *write)
     assert status == 0 and "lack a part: 0" in said and len(asked) == 3
+
+
+async def test_what_was_written_down_twice_is_found_and_put_down_for_a_look(
+    env, scenario, aiohttp_server, tmp_path,
+):
+    asked = await _model(env, aiohttp_server, lambda _: {"groups": [{"main": 1, "parts": [2]}]})
+    for n, title in enumerate(("Dinner on the 27th", "Names for the 27th")):
+        await scenario.claim(f"claim-{n}", part="situation", sort="plan", title=title,
+                             valid_to=datetime.now(UTC) + timedelta(days=n + 1))
+    await scenario.claim("reels", part="situation", sort="noticed", title="Forwarded reels")
+    plan = tmp_path / "joins.json"
+    status, said = await _nora(env, "memory", "join-matters", "--find", str(plan))
+    assert status == 0 and "stand alone: 2" in said and "hang 1 under 1" in said, said
+    assert "Dinner" not in said and "reels" not in asked[0]["messages"][-1]["content"]
+    examples = tmp_path / "joins.examples.txt"
+    assert examples.read_text() == "Dinner on the 27th\n  - Names for the 27th\n"
+    assert (plan.stat().st_mode | examples.stat().st_mode) & 0o077 == 0

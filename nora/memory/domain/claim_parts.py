@@ -1,4 +1,5 @@
-"""The parts of a claim beside its content: its title, its summary and a fact's attribute.
+"""The parts of a claim beside its content: its title, its summary, a fact's attribute and a
+situation's sort.
 
 Its writer writes them once, beside the content. Each is optional: one that does not fit is left
 out, and the claim is stored all the same."""
@@ -9,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
+from nora.memory.domain.matters import stated_sort
 
 TITLE_MAX = 60
 SUMMARY_MAX = 280
@@ -23,6 +25,7 @@ class ClaimParts:
     summary: str | None = None
     attribute: str | None = None
     value: str | None = None
+    sort: str | None = None
 
     @property
     def empty(self) -> bool:
@@ -34,6 +37,8 @@ def claim_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
     if part not in WITH_PARTS:
         return ClaimParts()
     title, summary = _line(raw.get("title"), TITLE_MAX), _line(raw.get("summary"), SUMMARY_MAX)
+    if part == "situation":
+        return ClaimParts(title, summary, sort=stated_sort(raw.get("sort")))
     value = _line(raw.get("value"), VALUE_MAX) if part == "fact" else None
     attribute = known_attribute(raw.get("attribute"))
     if value is None or attribute is None:

@@ -442,6 +442,9 @@ async def submit_operations(
                 result["other_neighbourhoods"] = {
                     id_: await rediscover(id_) for id_ in outcome.other_deliveries
                 }
+        if (isinstance(outcome, Refusal) and outcome.reason == "same_matter"
+                and outcome.citation and rediscover is not None):
+            result["neighbourhood"] = await rediscover(outcome.citation)
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
             room_busy()
         outcomes.append(result)
@@ -571,6 +574,10 @@ def _repair(
         note := _SKILL_REFUSALS.get(outcome.reason)
     ):
         return note
+    if outcome.reason == "same_matter" and outcome.citation:
+        return (f"An open plan on that day with some of the same people is held already: "
+                f"{graph_handles({outcome.citation})[outcome.citation]}. Revise it with what is "
+                "new. If this is another event, send it again with apart saying what makes it one.")
     if outcome.reason == "invalid_field":
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":

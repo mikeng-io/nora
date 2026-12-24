@@ -7,6 +7,7 @@ from dataclasses import fields as data_fields
 from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from nora.agent.egress import (
     LeakGuard,
@@ -78,6 +79,7 @@ from nora.memory.domain.conditions import (
 )
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
+from nora.memory.domain.matters import PLAN, last_day, same_company
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -370,6 +372,8 @@ class AdmissionService:
             choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
+            if refusal := await self._same_matter(proposal, choice):
+                return refusal, ()
             if base is not None and not keeps_scope(choice.row, base):
                 return Refusal("scope_widening", "citations"), ()
             if context.occasion == "wake" and (
@@ -409,6 +413,24 @@ class AdmissionService:
         except AdmissionUnavailableError as exc:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
+
+    async def _same_matter(self, proposal: Proposal, choice: Admitted) -> Refusal | None:
+        # A new plan is refused where an open one ends on the same day with some of the same
+        # people, unless its writer says what makes it another event.
+        if (not isinstance(proposal, CreateClaim) or proposal.sort != PLAN or proposal.apart
+                or proposal.valid_to is None):
+            return None
+        mine = choice.row
+        held = await self._store.plans_ending(
+            mine.unit, *last_day(proposal.valid_to, ZoneInfo(ZONE)))
+        for id_, row in sorted(held.items()):
+            # What was said in a direct room is no reason to hold a plan back in another.
+            if row.room_is_dm == mine.room_is_dm and (
+                not mine.room_is_dm or row.origin_room == mine.origin_room
+            ) and same_company(mine.identities, mine.origin_room, row.identities,
+                               row.origin_room):
+                return Refusal("same_matter", "sort", id_)
+        return None
 
     async def _learned_check(
         self, data: ProposalFields, choice: Admitted, rows: Mapping[str, RowFacts],

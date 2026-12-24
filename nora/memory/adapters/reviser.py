@@ -28,17 +28,19 @@ class SqlClaimsToRevise:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(sa.select(
                 c.unit, c.id, c.part, c.content, c.exposure, c.origin_room, c.lineage,
-                c.identities,
+                c.identities, c.valid_to,
+                sa.func.coalesce(c.occurred_at, c.asserted_at).label("told"),
             ).where(
                 c.part.in_(WITH_PARTS), c.state.in_(STANDS), c.parts_checked_at.is_(None),
                 sa.or_(c.title.is_(None), c.summary.is_(None),
-                       sa.and_(c.part == "fact", c.attribute.is_(None))),
+                       sa.and_(c.part == "fact", c.attribute.is_(None)),
+                       sa.and_(c.part == "situation", c.sort.is_(None))),
                 c.exposure != "operator", visible_to_reads(CLAIM),
             ).order_by(c.asserted_at.desc(), c.id).limit(limit))).all()
         return tuple(ClaimToRevise(
             row.unit, row.id, row.part, _content_text(row.content),
             (row.exposure, frozenset(_claim_rooms(row.origin_room, row.lineage)),
-             frozenset(row.identities)),
+             frozenset(row.identities)), row.told, row.valid_to,
         ) for row in rows)
 
     async def fill(self, unit: str, looked_at: Mapping[str, ClaimParts]) -> int:
@@ -48,7 +50,9 @@ class SqlClaimsToRevise:
             await lock_claim_unit(conn, unit)
             for id_, parts in sorted(looked_at.items()):
                 # One that was corrected, forgotten or looked at meanwhile is left as it is.
-                had = (await conn.execute(sa.select(c.title, c.summary, c.attribute).where(
+                had = (await conn.execute(sa.select(
+                    c.title, c.summary, c.attribute, c.sort,
+                ).where(
                     c.unit == unit, c.id == id_, c.state.in_(STANDS),
                     c.parts_checked_at.is_(None), visible_to_reads(CLAIM),
                 ).with_for_update())).one_or_none()
@@ -57,6 +61,7 @@ class SqlClaimsToRevise:
                 new: dict[str, object] = {
                     name: said for name, held, said in (
                         ("title", had.title, parts.title), ("summary", had.summary, parts.summary),
+                        ("sort", had.sort, parts.sort),
                     ) if held is None and said is not None
                 }
                 if had.attribute is None and parts.attribute is not None:

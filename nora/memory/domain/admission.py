@@ -43,6 +43,7 @@ from nora.memory.domain.lesson_admission import (
     LessonFormRefusal,
     LessonInventoryRefusal,
 )
+from nora.memory.domain.matters import MatterRefusal
 from nora.memory.domain.operator_changes import DATED_PART, operator_change
 from nora.memory.domain.review_admission import (
     ReviewRefusal,
@@ -68,7 +69,7 @@ WriteRefusal = Literal[
     "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
-    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal,
+    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal, MatterRefusal,
 ]
 RefusalReason = Literal[FormRefusal, WriteRefusal]
 
@@ -256,7 +257,7 @@ class _Admission:
             raise _RefusalError("occasion_basis", "basis")
         base, survivor = self._transition(proposal)
         by_operator = self.context.occasion == "operator"
-        if by_operator and not operator_change(proposal, base, self.context):
+        if by_operator and not operator_change(proposal, base, self.context, self.rows):
             raise _RefusalError("occasion_basis", "basis")
         wanted: str | None
         if isinstance(data, Retire) and base is not None:

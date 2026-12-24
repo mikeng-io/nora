@@ -339,6 +339,7 @@
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
 | song position tag | the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time |  | [design/web/venue.md](design/web/venue.md) |
+| sort | what a situation asks of people: a plan, a question, something ongoing, or only noticed |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | source document |  |  | [engineering/documents.md](engineering/documents.md) |
 | source wake rule | the per-source wake cadence, batching, cooldown and daily cap resolved by longest-prefix match inside the wake evaluator |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | space | one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |
@@ -363,7 +364,7 @@
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
-| thread | one matter that is going on, presented from an open intention or situation and the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
+| thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |
 | threat model | the attackers, the critical assets and the accepted risks, as the operator set them |  | [design/security/README.md](design/security/README.md) |

@@ -86,6 +86,12 @@ class AdmissionStore(Protocol):
 
     async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool: ...
 
+    async def plans_ending(
+        self, unit: str, begins: datetime, ends: datetime,
+    ) -> Mapping[str, RowFacts]:
+        """The open plans of a unit that end after `begins` and by `ends`."""
+        ...
+
     async def waits_on_offer(self, unit: str, intention: str) -> bool: ...
 
     async def confirmed(

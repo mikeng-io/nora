@@ -83,13 +83,14 @@ async def test_a_forgotten_claim_takes_its_name_and_value_with_it(scenario):
 
 
 async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
-    whole = {**PARTS, "part": "situation", "attribute": None, "value": None}
+    whole = {**PARTS, "part": "situation", "attribute": None, "value": None, "sort": "plan"}
     await scenario.claim("fact", **SHOWN)
     await scenario.claim("theirs", **{**SHOWN, "identities": [OTHER]})
     await scenario.claim("direct", **{**SHOWN, "origin_room": f"signal:{DM}"})
     await scenario.claim("unlabelled", **SHOWN, title="Bakery job", summary="Bakes.")
     await scenario.claim("whole", **SHOWN, **PARTS)
     await scenario.claim("whole-situation", **SHOWN, **whole)
+    await scenario.claim("unsorted", **SHOWN, **{**whole, "sort": None})
     await scenario.claim("lesson", **SHOWN, part="lesson")
     await scenario.claim("operator", **{**SHOWN, "exposure": "operator"})
     await scenario.claim("retired", **SHOWN, state="retired")
@@ -99,7 +100,7 @@ async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
     due = await wire.SqlClaimsToRevise(scenario.engine).to_revise(100)
     found = {claim.id: claim for claim in due}
-    assert set(found) == {"fact", "theirs", "direct", "unlabelled"}
+    assert set(found) == {"fact", "theirs", "direct", "unlabelled", "unsorted"}
     # The first may be read by others than the next two, so it is asked about beside neither.
     assert len({found[key].audience for key in ("fact", "theirs", "direct")}) == 3
 

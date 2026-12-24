@@ -48,6 +48,7 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
+from nora.memory.adapters.matters import plans_ending
 from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
@@ -67,13 +68,14 @@ from nora.memory.domain.admission_proposals import (
     CreateIntention,
     Link,
     PassContext,
+    Proposal,
     Retire,
     Revise,
     RowFacts,
 )
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
-from nora.memory.domain.operator_changes import DATED_PART
+from nora.memory.domain.operator_changes import DATED_PART, HANGS_BY
 from nora.memory.domain.sightings import SIGHTING_PART, SightingConsent, is_sighting
 from nora.memory.domain.skill_admission import (
     LEARNED_PARTS,
@@ -102,6 +104,16 @@ class SqlAdmissionStore:
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
+
+    async def plans_ending(
+        self, unit: str, begins: datetime, ends: datetime,
+    ) -> Mapping[str, RowFacts]:
+        try:
+            async with self._engine.connect() as conn:
+                ids = await plans_ending(conn, unit, begins, ends)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        return await self.read(unit, ids)
 
     async def waits_on_offer(self, unit: str, intention: str) -> bool:
         try:
@@ -308,9 +320,7 @@ class SqlAdmissionStore:
             isinstance(data, CreateClaim)
             and (context.occasion != "wake" or bool(data.scope.identities))
         )
-        carry_about = isinstance(decision.proposal, Revise) and isinstance(
-            data, (CreateClaim, CreateIntention),
-        ) and not data.replace_about and not any(link.type == "about" for link in data.links)
+        carried = _carried_links(decision.proposal)
         revisions = isinstance(decision.proposal, (Revise, Retire))
         scheduled = (
             decision.row.kind == "intention" and decision.row.state == "open"
@@ -352,8 +362,8 @@ class SqlAdmissionStore:
             nudge_first_due(conn, row)
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
-            if carry_about and base is not None:
-                await _carry_inferred_about(conn, base.id, decision.row, write_context)
+            for type_ in carried if base is not None else ():
+                await _carry_inferred(conn, base.id, decision.row, write_context, type_)
             if derive_about:
                 for part in (decision, *decision.deliveries):
                     await _computed_about(conn, part.row, write_context)
@@ -446,12 +456,26 @@ async def _register(conn: AsyncConnection, rows: list[dict[str, Any]]) -> None:
     ])
 
 
-async def _carry_inferred_about(
-    conn: AsyncConnection, base: str, head: RowFacts, context: PassContext,
+def _carried_links(proposal: Proposal) -> tuple[str, ...]:
+    # What a revision is about, and the matter a situation hangs under, unless it names its own.
+    if not isinstance(proposal, Revise):
+        return ()
+    data = proposal.replacement
+    if not isinstance(data, (CreateClaim, CreateIntention)):
+        return ()
+    named = {link.type for link in data.links}
+    hangs = isinstance(data, CreateClaim) and data.part == DATED_PART and HANGS_BY not in named
+    about = not data.replace_about and "about" not in named
+    return (*(("about",) if about else ()), *((HANGS_BY,) if hangs else ()))
+
+
+async def _carry_inferred(
+    conn: AsyncConnection, base: str, head: RowFacts, context: PassContext, type_: str,
 ) -> None:
+    """Give a revision the inferred links of one type that the row it replaces had."""
     e = EDGE.c
     rows = await conn.execute(sa.select(EDGE).where(
-        e.unit == head.unit, e.src_id == base, e.type == "about", e.state == "live",
+        e.unit == head.unit, e.src_id == base, e.type == type_, e.state == "live",
         e.basis == "inferred",
     ).with_for_update(read=True))
     head_scope = InputScope(cast(Exposure, head.exposure), head.lineage)
@@ -462,7 +486,7 @@ async def _carry_inferred_about(
             (head_scope, old_scope), build_lineage=Lineage(), minimum="external",
         )
         link = Link(
-            type="about", source=head.id, target=old["dst_id"], basis="inferred",
+            type=type_, source=head.id, target=old["dst_id"], basis="inferred",
             reasoning=old["reasoning"], confidence=old["confidence"],
         )
         edges.append({
@@ -598,6 +622,7 @@ def _serialize(
             summary=proposal.summary,
             attribute=proposal.attribute,
             value=proposal.value,
+            sort=proposal.sort,
         )
         if proposal.part == SIGHTING_PART:
             planes["trace"] = proposal.provenance["trace"]

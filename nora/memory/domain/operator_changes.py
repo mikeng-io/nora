@@ -1,8 +1,12 @@
-"""The changes to a claim the operator may make: retire what was learned, or date a situation."""
+"""The changes to the graph the operator may make: retire what was learned, date a situation, and
+hang one open situation under another or take that back."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from nora.memory.domain.admission_proposals import (
+    AddEdge,
     CreateClaim,
     PassContext,
     Proposal,
@@ -12,15 +16,25 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.skill_admission import LEARNED_PARTS
 
-#: The part whose end the operator may give or take back.
+#: The part whose end, and whose place under a matter, the operator may give or take back.
 DATED_PART = "situation"
+#: The edge a situation hangs under a matter by.
+HANGS_BY = "draws_on"
 
 
-def operator_change(proposal: Proposal, base: RowFacts | None, context: PassContext) -> bool:
-    if (context.writer != "operator" or not context.pass_id.startswith("operator:")
-            or base is None or base.kind != "claim" or base.state != "live"):
+def operator_change(
+    proposal: Proposal, base: RowFacts | None, context: PassContext, rows: Mapping[str, RowFacts],
+) -> bool:
+    if context.writer != "operator" or not context.pass_id.startswith("operator:"):
+        return False
+    if isinstance(proposal, AddEdge):
+        ends = (rows.get(proposal.source), rows.get(proposal.target))
+        return proposal.type == HANGS_BY and proposal.source != proposal.target and all(
+            row is not None and row.part == DATED_PART and row.state == "live" for row in ends)
+    if base is None or base.state != "live":
         return False
     if isinstance(proposal, Retire):
-        return base.part in LEARNED_PARTS
+        return (base.kind == "edge" and base.edge_type == HANGS_BY) or (
+            base.kind == "claim" and base.part in LEARNED_PARTS)
     return (isinstance(proposal, Revise) and isinstance(proposal.replacement, CreateClaim)
-            and base.part == DATED_PART)
+            and base.kind == "claim" and base.part == DATED_PART)

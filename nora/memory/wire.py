@@ -40,6 +40,9 @@ from nora.memory.adapters.learned_skills import SqlLearnedSkills
 from nora.memory.adapters.legacy_agenda import (
     seed_scheduled_intention as seed_scheduled_intention,
 )
+from nora.memory.adapters.matters import SqlMattersToJoin as SqlMattersToJoin
+from nora.memory.adapters.matters import hang as hang
+from nora.memory.adapters.matters import unhang as unhang
 from nora.memory.adapters.memory_intake import (
     SqlMemoryIntake,
 )
@@ -108,6 +111,8 @@ from nora.memory.app.events import IntentionEvents, PlaceNames
 from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
+from nora.memory.app.matters import find_joins as find_joins
+from nora.memory.app.matters import render_joins as render_joins
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.app.reviser import render_revision as render_revision
 from nora.memory.app.reviser import revise_claims as revise_claims

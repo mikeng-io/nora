@@ -1,8 +1,8 @@
 """The reviser: gives a stored claim the parts its writer left out.
 
 It reads a claim's content and writes a title, a summary and, for a fact, an attribute with its
-value, only where the claim has none. It changes nothing else, leaves out what it is unsure of,
-and looks at each version of a claim once."""
+value or, for a situation, its sort, only where the claim has none. It changes nothing else,
+leaves out what it is unsure of, and looks at each version of a claim once."""
 
 from __future__ import annotations
 
@@ -12,10 +12,13 @@ import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
+from nora.domain.time_text import ZONE
 from nora.domain.token_estimate import estimate_tokens
 from nora.memory.domain.attributes import ATTRIBUTES
 from nora.memory.domain.claim_parts import (
@@ -32,7 +35,7 @@ log = logging.getLogger("nora.memory.reviser")
 BATCH = 10
 NOTE_CHARS = 1500
 #: What one claim's parts come to in an answer, and the thinking one call may do before it.
-ANSWER_TOKENS, THINKING_TOKENS = 110, 700
+ANSWER_TOKENS, THINKING_TOKENS = 115, 700
 #: So many failed calls in a row end a run: whatever answers is away.
 FAILED_IN_A_ROW = 3
 
@@ -48,6 +51,14 @@ evidence, doubt or full stop. Examples: Christmas dinner on the 27th; Release 8.
 {SUMMARY_MAX} characters. No quotes, no clock times, not who said it. Keep any doubt the note \
 states about what holds.
 
+For a note whose part is situation, also:
+- sort: plan for an event or a piece of work that is ahead, question for something people still \
+have to decide or answer, ongoing for something that goes on over time and that people deal with, \
+noticed for everything else: what was shared, recommended, felt, joked or reported, one exchange, \
+and what is over by today. Examples: a dinner on Saturday and a release next week are a plan; who \
+pays the bill is a question; a move, a job search and a repair are ongoing; a video somebody \
+forwarded, an app somebody likes and a story from the news are noticed. When unsure, noticed.
+
 For a note whose part is fact, when it states one attribute of one subject, also:
 - attribute: one of {", ".join(ATTRIBUTES)}. role is what somebody or something does for others, \
 instruction what somebody asks of the assistant, constraint a limit to keep to. Give none for \
@@ -57,7 +68,7 @@ Examples: No meat; Waiting for approval.
 
 Write in the language the note is mostly written in.
 Answer with JSON alone: \
-{{"claims": [{{"n": 1, "title": "", "summary": "", "attribute": "", "value": ""}}]}}
+{{"claims": [{{"n": 1, "title": "", "summary": "", "sort": "", "attribute": "", "value": ""}}]}}
 n is the note's number. Leave out a key you are unsure of, and a note you can say nothing of.
 """
 
@@ -71,6 +82,9 @@ class ClaimToRevise:
     #: Who may read it. Only claims with the same one are ever asked about together, so no part
     #: can hold what stood in a claim its reader may not see.
     audience: tuple[object, ...]
+    #: When it was recorded and when it ends, without which nobody can tell what is over.
+    told_at: datetime | None = None
+    valid_to: datetime | None = None
 
 
 class ClaimsToRevise(Protocol):
@@ -130,22 +144,38 @@ def batches(claims: Iterable[ClaimToRevise]) -> list[tuple[ClaimToRevise, ...]]:
 
 
 def render_claims_to_revise(batch: Sequence[ClaimToRevise]) -> str:
-    return assemble([ContextBlock(name="claims_to_revise", order=10, key="turn", body=compose_body(
-        render_elements(
-            list(batch), tag="note", attrs=lambda c, i: (("n", str(i)), ("part", c.part)),
-            body=lambda c: c.text[:NOTE_CHARS],
+    zone = ZoneInfo(ZONE)
+
+    def attrs(claim: ClaimToRevise, n: int) -> tuple[tuple[str, str], ...]:
+        days = (("recorded", claim.told_at), ("until", claim.valid_to))
+        return (("n", str(n)), ("part", claim.part), *(
+            (name, f"{at.astimezone(zone):%Y-%m-%d %a}") for name, at in days
+            if at is not None and claim.part == "situation"))
+
+    return assemble([ContextBlock(
+        name="claims_to_revise", order=10, key="turn",
+        attrs=(("today", f"{datetime.now(zone):%Y-%m-%d %a}"),),
+        body=compose_body(render_elements(
+            list(batch), tag="note", attrs=attrs, body=lambda c: c.text[:NOTE_CHARS],
         )))], sep="\n\n")
 
 
-def answer_entries(answer: _Answer, size: int, *, key: str) -> dict[int, dict] | None:
-    """An answer's objects by their number; None when it is cut off or is no such list."""
+def answer_groups(answer: _Answer, *, key: str = "groups") -> list[dict] | None:
+    """The objects of an answer's list; None when it is cut off or is no such list."""
     if answer.finish_reason in ("length", "max_tokens"):
         return None
     text = answer.content
     try:
         said = json.loads(text[text.index("{"):text.rindex("}") + 1])[key]
-        entries = [entry for entry in said if isinstance(entry, dict)]
+        return [entry for entry in said if isinstance(entry, dict)]
     except (ValueError, KeyError, TypeError):
+        return None
+
+
+def answer_entries(answer: _Answer, size: int, *, key: str) -> dict[int, dict] | None:
+    """An answer's objects by their number."""
+    entries = answer_groups(answer, key=key)
+    if entries is None:
         return None
     return {entry["n"]: entry for entry in entries
             if type(entry.get("n")) is int and 1 <= entry["n"] <= size}
