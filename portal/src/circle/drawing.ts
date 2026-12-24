@@ -2,7 +2,7 @@
 // planned, the places and the camera. It moves what React has drawn and draws no words itself.
 import type { LngLat, MapPlace } from "../api/proposed";
 import type { City } from "../map/city";
-import { personRgb } from "../map/gl";
+import { hexRgb, personRgb } from "../map/gl";
 import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
@@ -26,6 +26,8 @@ const INSET = { x: 38, top: 36, bottom: 50 };
 const HALF = 14;
 /** Where somebody out of view is drawn, and which way they are from there. */
 type Edge = { xy: [number, number]; turn: number };
+/** From one dash of a guessed ride to the next, in metres. */
+const DASH = 160;
 /** How far eyes turn, in the hundredths a face is drawn in. */
 const GAZE = 7;
 type Box = { x: number; y: number; w: number; h: number };
@@ -155,7 +157,10 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const routes: Route[] = [];
     const now = performance.now();
     const newest = track ? track.legs.findLastIndex((l) => l.kind === "trip" && l.from <= at) : -1;
-    // Between two ways of a trip nobody saw them, and nothing is drawn.
+    // Between two ways of a trip nobody saw them. Nothing is drawn there but a ride that Nora guessed, dashed, once they were seen again.
+    track?.legs.forEach((l, i) => l.guessed?.forEach((g, n) => {
+      if (g.to <= at) routes.push({ key: `${track.person.id}/${g.from}/guess${n}/${g.line.length}`, line: g.line, run: g.run, colour: hexRgb(g.colour), width: 3, until: Infinity, opacity: i === newest ? 1 : 0.4, dash: DASH });
+    }));
     track?.legs.forEach((l, i) => l.ways.forEach((w) => {
       if (w.at[0]! > at || w.line.length < 2) return;
       // A trip that is worked out anew may be another line.

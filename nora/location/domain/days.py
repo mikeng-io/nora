@@ -27,6 +27,7 @@ from nora.domain.past_days import (
 from nora.domain.presence import PresenceFix, WireState, haversine_distance_m
 from nora.location.domain.places import place_handle
 from nora.location.domain.positions import PlaceName, StayingNow
+from nora.location.domain.rides import Guess
 
 MAX_WINDOW = timedelta(days=31)
 HOUR_MS = 3_600_000
@@ -120,6 +121,8 @@ class ShownTrip:
     quiet_from: int | None = None
     #: The positions received on the way, where they were asked for.
     line: tuple[PresenceFix, ...] | None = None
+    #: Beside the line and never in it: what its silent stretches probably were.
+    guesses: tuple[Guess, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

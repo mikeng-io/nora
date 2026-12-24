@@ -773,7 +773,14 @@ test("a day with nothing in it is told from one that cannot be read, and what ha
   await act(async () => page.moment.showDay(-2));
   await quiet(page, { who: people.theo.id });
   await says("Somewhere to Tide Street09:00 to 10:00");
-  expect([words().includes("Somewhere08:00 to 09:00"), /driving|train|by /i.test(words())]).toEqual([true, false]);
+  expect([words().includes("Somewhere08:00 to 09:00"), /driving|train|by |probably/i.test(words())]).toEqual([true, false]);
+  const stop = (name: string) => ({ latitude: 0, longitude: 0, name: { en: name } });
+  Object.assign(days.trips[0]!, { guesses: [{ kind: "rail", since: iso(9), until: iso(10), rides: [{ line: { en: "Harbour Line" }, colour: "#112233", stops: [stop("Quay"), stop("Hill")], path: [stop("Quay"), stop("Hill")] }] }] });
+  await act(async () => void client.invalidateQueries());
+  await says("09:00 to 10:00Probably on the Harbour Line, Quay to Hill");
+  Object.assign(days.trips[0]!, { guesses: [{ kind: "rail", since: iso(9), until: iso(10), rides: [{ line: { en: "Harbour Line" }, colour: "#112233", stops: [{ ...stop("Quay"), name: { "zh-Hant": "碼頭" } }, stop("Hill")], path: [stop("Quay"), stop("Hill")] }] }] });
+  await act(async () => void client.invalidateQueries());
+  await vi.waitFor(() => act(async () => expect(words()).toMatch(/Probably on the Harbour Line(?!,)/)), 5_000);
 });
 
 test("a day plays where no map can be drawn", async () => {

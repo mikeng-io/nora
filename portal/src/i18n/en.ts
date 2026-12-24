@@ -549,6 +549,8 @@ export const en = {
   "move.fromTo": "{from} to {to}",
   "move.from": "From {from}",
   "move.with": "with {names}",
+  "move.probably": "Probably on the {line}, {from} to {to}",
+  "move.probablyOn": "Probably on the {line}",
 
   "event.when": "{day}, {time}",
   "event.tonight": "Tonight",

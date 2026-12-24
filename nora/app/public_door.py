@@ -45,6 +45,7 @@ from nora.app.documents_service import primary_room, room_label
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
+from nora.app.plugins import plugin_rail_lines
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.conversation import (
@@ -418,7 +419,7 @@ def _parts(
         thread_graph=_thread_graph,
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
-            cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
+            cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
         screen=screen,
         transcript=SqlTranscriptHistory(engine),
         owed_turns=SqlOwedTurns(engine),

@@ -1,4 +1,4 @@
-import { t, type MessageKey } from "../i18n";
+import { language, t, type MessageKey } from "../i18n";
 import { LAG } from "../api/queries";
 import { nowMs } from "../now";
 import { BRITISH, clock, hourMinute, writer, yearOf } from "../time";
@@ -71,6 +71,13 @@ export function legName(week: Week, l: Leg, until = nowMs()): string {
   const from = l.ends![0] ?? somewhere, to = l.ends![1] ?? somewhere;
   return l.to > until ? t("move.from", { from }) : t("move.fromTo", { from, to });
 }
+
+/** What a time without a position on a trip probably was, once it is over. It is a guess, and always says so. */
+export const guessesOf = (l: Leg, until: number): string[] => (l.guessed ?? []).filter((g) => g.to <= until).map(({ names }) => {
+  const of = (name: Record<string, string>) => name[language.get() === "zh-Hant-HK" ? "zh-Hant" : language.get()];
+  const line = of(names.line) ?? Object.values(names.line)[0]!, from = of(names.from), to = of(names.to);
+  return from && to ? t("move.probably", { line, from, to }) : t("move.probablyOn", { line });
+});
 
 const near = writer({ weekday: "short", day: "numeric", month: "short" }, BRITISH);
 const far = writer({ weekday: "short", day: "numeric", month: "short", year: "numeric" }, BRITISH);

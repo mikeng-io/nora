@@ -40,6 +40,7 @@ from nora.location.domain.days import (
     ShownTrip,
     day_bounds,
 )
+from nora.location.domain.rides import Guess
 from nora.web.v1 import CollectionRoute, PersonRef
 
 MAX_DAYS_PAGE = 200
@@ -112,6 +113,47 @@ class TripPoint(Coordinate):
     taken_at: datetime
 
 
+class GuessedPoint(BaseModel):
+    """A point that nobody was heard at: a part of a guess, and never a position."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    latitude: float
+    longitude: float
+
+
+class GuessedStop(GuessedPoint):
+    """A station of a guessed ride."""
+
+    name: dict[str, str] = Field(description=(
+        "By language, `en`, `zh-Hant` and `zh-Hans`, as far as it is known in each."))
+
+
+class RideGuessed(BaseModel):
+    """The part of a guess on one railway line."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    line: dict[str, str] = Field(description="The line's name, by language as a station's.")
+    colour: str = Field(description="The line's own colour, as `#rrggbb`.")
+    stops: list[GuessedStop] = Field(description=(
+        "Every station from where this part began to where it ended, without a time: none of "
+        "them was seen."))
+    path: list[GuessedPoint] = Field(description="Along the track, from the first to the last.")
+
+
+class TripGuess(BaseModel):
+    """What a time without a position on the way probably was. All of it is a guess."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["rail"]
+    since: datetime = Field(description="When the last position before it was received.")
+    until: datetime = Field(description="When the next one was: both are in the trip's `line`.")
+    rides: list[RideGuessed] = Field(description=(
+        "One after another: each begins at the station where the one before it ended."))
+
+
 class Trip(BaseModel):
     """One trip between two stays, whole even where it passes the end of the window."""
 
@@ -128,6 +170,10 @@ class Trip(BaseModel):
     line: list[TripPoint] | None = Field(None, description=(
         "The positions received, in order, and none between: of a trip read by id, and of every "
         "trip where one `date` is asked for. Null in a list of any other window."))
+    guesses: list[TripGuess] | None = Field(None, description=(
+        "For each time without a position on this trip that one railway ride fits and no other, "
+        "that ride: probably, never seen. A time without a position that has none stays a gap. "
+        "In such a time only the phone was quiet. Null where `line` is."))
     quiet_since: datetime | None = Field(None, description=_QUIET_SINCE.format(what="this trip"))
 
 
@@ -184,6 +230,16 @@ def map_routes(
                     since=at(shown.from_ms), until=at(shown.to_ms),
                     quiet_since=quiet_since(shown))
 
+    def guess(shown: Guess) -> TripGuess:
+        return TripGuess(
+            kind="rail", since=at(shown.from_ms), until=at(shown.to_ms), rides=[
+                RideGuessed(
+                    line=dict(ride.line.name), colour=ride.line.colour,
+                    stops=[GuessedStop(name=dict(stop.name), latitude=stop.at[0],
+                                       longitude=stop.at[1]) for stop in ride.stops],
+                    path=[GuessedPoint(latitude=lat, longitude=lng) for lat, lng in ride.path])
+                for ride in shown.rides])
+
     def trip(shown: ShownTrip) -> Trip:
         return Trip(
             id=shown.id, person=_person(shown.person), from_place=place_ref(shown.from_place),
@@ -191,7 +247,8 @@ def map_routes(
             kind="unknown", quiet_since=quiet_since(shown), line=None if shown.line is None else [
                 TripPoint(latitude=fix.lat, longitude=fix.lng, accuracy_m=fix.accuracy_m,
                           taken_at=at(fix.ts))
-                for fix in shown.line])
+                for fix in shown.line],
+            guesses=None if shown.line is None else [guess(one) for one in shown.guesses])
 
     def met(shown: ShownTogether) -> TimeTogether:
         return TimeTogether(

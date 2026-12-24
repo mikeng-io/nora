@@ -684,7 +684,8 @@ async def test_only_the_map_read_can_carry_a_coordinate(
 
     # A point of a trip's line is a coordinate with its time.
     held = {name for name, schema in schemas.items() if "latitude" in schema.get("properties", {})}
-    assert held == {"Coordinate", "TripPoint"}
+    # What was guessed is told in types of its own, so that no position is one of them.
+    assert held == {"Coordinate", "TripPoint", "GuessedPoint", "GuessedStop"}
     answers = {f'schemas/{name}"' for one in held for name in reaching(one)}
     assert {path for path, methods in document["paths"].items()
             if any(name in json.dumps(methods) for name in answers)} == {

@@ -1652,6 +1652,55 @@
     "title": "FaceReferenceItem",
     "type": "object"
    },
+   "GuessedPoint": {
+    "additionalProperties": false,
+    "description": "A point that nobody was heard at: a part of a guess, and never a position.",
+    "properties": {
+     "latitude": {
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "title": "Longitude",
+      "type": "number"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude"
+    ],
+    "title": "GuessedPoint",
+    "type": "object"
+   },
+   "GuessedStop": {
+    "additionalProperties": false,
+    "description": "A station of a guessed ride.",
+    "properties": {
+     "latitude": {
+      "title": "Latitude",
+      "type": "number"
+     },
+     "longitude": {
+      "title": "Longitude",
+      "type": "number"
+     },
+     "name": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "By language, `en`, `zh-Hant` and `zh-Hans`, as far as it is known in each.",
+      "title": "Name",
+      "type": "object"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude",
+     "name"
+    ],
+    "title": "GuessedStop",
+    "type": "object"
+   },
    "Holding": {
     "description": "One row of what Nora holds, as the signed-in person may see it: an item (what was said,\nshared or seen), an aggregate (what code counted or put together), a claim or an\nintention.",
     "properties": {
@@ -6897,6 +6946,49 @@
     "title": "ResourceItem",
     "type": "object"
    },
+   "RideGuessed": {
+    "additionalProperties": false,
+    "description": "The part of a guess on one railway line.",
+    "properties": {
+     "colour": {
+      "description": "The line's own colour, as `#rrggbb`.",
+      "title": "Colour",
+      "type": "string"
+     },
+     "line": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "The line's name, by language as a station's.",
+      "title": "Line",
+      "type": "object"
+     },
+     "path": {
+      "description": "Along the track, from the first to the last.",
+      "items": {
+       "$ref": "#/components/schemas/GuessedPoint"
+      },
+      "title": "Path",
+      "type": "array"
+     },
+     "stops": {
+      "description": "Every station from where this part began to where it ended, without a time: none of them was seen.",
+      "items": {
+       "$ref": "#/components/schemas/GuessedStop"
+      },
+      "title": "Stops",
+      "type": "array"
+     }
+    },
+    "required": [
+     "line",
+     "colour",
+     "stops",
+     "path"
+    ],
+    "title": "RideGuessed",
+    "type": "object"
+   },
    "RoomItem": {
     "description": "One group room the asking person may view: carries no conversation or guild id.",
     "properties": {
@@ -8373,6 +8465,22 @@
       ],
       "default": null
      },
+     "guesses": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/TripGuess"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For each time without a position on this trip that one railway ride fits and no other, that ride: probably, never seen. A time without a position that has none stays a gap. In such a time only the phone was quiet. Null where `line` is.",
+      "title": "Guesses"
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -8450,6 +8558,45 @@
      "kind"
     ],
     "title": "Trip",
+    "type": "object"
+   },
+   "TripGuess": {
+    "additionalProperties": false,
+    "description": "What a time without a position on the way probably was. All of it is a guess.",
+    "properties": {
+     "kind": {
+      "const": "rail",
+      "title": "Kind",
+      "type": "string"
+     },
+     "rides": {
+      "description": "One after another: each begins at the station where the one before it ended.",
+      "items": {
+       "$ref": "#/components/schemas/RideGuessed"
+      },
+      "title": "Rides",
+      "type": "array"
+     },
+     "since": {
+      "description": "When the last position before it was received.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "until": {
+      "description": "When the next one was: both are in the trip's `line`.",
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "since",
+     "until",
+     "rides"
+    ],
+    "title": "TripGuess",
     "type": "object"
    },
    "TripPoint": {

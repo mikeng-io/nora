@@ -547,6 +547,8 @@ export const hant: Catalogue = {
   "move.fromTo": "由{from}到{to}",
   "move.from": "由{from}出發",
   "move.with": "同伴：{names}",
+  "move.probably": "可能乘搭{line}，由{from}往{to}",
+  "move.probablyOn": "可能乘搭{line}",
 
   "event.when": "{day} {time}",
   "event.tonight": "今晚",

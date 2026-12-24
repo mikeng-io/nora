@@ -44,6 +44,9 @@ export function hex(colour: string): Rgb {
 }
 
 /** A person's colour for the map, the same oklch the page's pictures use. */
+/** A colour as `#rrggbb` says it. */
+export const hexRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Rgb;
+
 export function personRgb(hue: number, dark: boolean): Rgb {
   const [L, C] = dark ? [0.72, 0.11] : [0.56, 0.12];
   const a = C * Math.cos((hue * Math.PI) / 180), b = C * Math.sin((hue * Math.PI) / 180);

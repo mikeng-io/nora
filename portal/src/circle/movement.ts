@@ -8,6 +8,8 @@ export const SILENCE = 5 * 60_000;
 
 /** A part of a trip with no such silence in it: its points, when each was received and the metres run by then. */
 export type Way = { line: LngLat[]; at: number[]; run: number[] };
+/** A part of a ride that Nora guessed for a time without a position: where it ran, never where somebody was seen. Names are by language, as Nora gives them. */
+export type Guessed = { from: number; to: number; line: LngLat[]; run: number[]; colour: string; names: Record<"line" | "from" | "to", Record<string, string>> };
 export type Leg = {
   kind: "stay" | "trip";
   from: number;
@@ -22,6 +24,7 @@ export type Leg = {
   /** Where a trip went from and to, by name. */
   ends: [string | null, string | null] | null;
   ways: Way[];
+  guessed?: Guessed[];
 };
 export type Track = { person: Person; legs: Leg[] };
 /** What is known of the stay a newest position is in: none, or, undefined, that it cannot be told. */
@@ -37,6 +40,12 @@ const stay = (s: Schemas["Stay"]): Leg => ({
   kind: "stay", from: Date.parse(s.since), to: Date.parse(s.until), place: s.place?.id ?? null, name: s.place?.name ?? null, at: point(s.point), on: false, ends: null, ways: [],
 });
 
+const guessed = (s: Schemas["Trip"]): Guessed[] => (s.guesses ?? []).flatMap((g) => g.rides.map((r) => {
+  const line = r.path.map(point), run = [0];
+  for (let i = 1; i < line.length; i++) run.push(run[i - 1]! + metres(line[i - 1]!, line[i]!));
+  return { from: Date.parse(g.since), to: Date.parse(g.until), line, run, colour: r.colour, names: { line: r.line, from: r.stops[0]!.name, to: r.stops.at(-1)!.name } };
+}));
+
 function trip(s: Schemas["Trip"]): Leg {
   const ways: Way[] = [];
   for (const p of s.line ?? []) {
@@ -47,7 +56,7 @@ function trip(s: Schemas["Trip"]): Leg {
     way.line.push(here);
     way.at.push(at);
   }
-  return { kind: "trip", from: Date.parse(s.since), to: Date.parse(s.until), place: null, name: null, at: null, on: false, ends: [s.from_place?.name ?? null, s.to_place?.name ?? null], ways };
+  return { kind: "trip", from: Date.parse(s.since), to: Date.parse(s.until), place: null, name: null, at: null, on: false, ends: [s.from_place?.name ?? null, s.to_place?.name ?? null], ways, guessed: guessed(s) };
 }
 
 /** A day of each person in it, oldest first, from two lists that begin with the newest. `who` calls each of them what the page does. */

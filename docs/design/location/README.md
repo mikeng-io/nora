@@ -79,6 +79,14 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   one circle was shared with the viewer and read all that time and only no position came. In
   every other case nothing is said and no reason given, alike for a pause, for a time that was
   not granted and for one that was not read: nobody is told that somebody paused.
+- **A ride may be guessed, and is never a position.** Where a finished trip was silent and one
+  railway ride fits its two ends, its time and how the person went before and after, and no other
+  ride does, the trip carries that ride beside its line. It says that it is a guess, of which kind
+  and between which two received positions; its stations and its track have no times. Everything
+  else stays a gap, and so does the time of somebody who has not been seen again. The guess is
+  worked out for each answer from lines that a [plugin](../agent/plugins.md) brings, on this
+  installation alone: it is not stored, changes no stay, trip or presence event, and reaches no
+  model. Whoever may see the trip may see it, and nobody else.
 - **Time together is worked out from what the viewer sees**, never read from what was computed
   for the unit, so that somebody hidden neither appears nor joins two others. It names only
   people who were all there for the whole of it and all near one another: whoever leaves ends
