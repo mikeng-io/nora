@@ -249,7 +249,7 @@ async def test_cognition_agent_runner_preserves_partial_tokens_on_wake_deadline_
     async def _assemble_wake(*_a):
         return AssembledPass(
             blocks=(), shown=frozenset(), observed=frozenset(),
-            agenda_stimuli=(stimulus.graph_id,), status="ok", cause=None,
+            agenda_stimuli=(stimulus,), status="ok", cause=None,
         )
 
     class _Surface:

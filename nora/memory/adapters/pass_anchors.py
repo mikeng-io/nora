@@ -364,19 +364,20 @@ class _AnchorQueries:
             if ref is not None and ref not in claimed
         ))
         visible, partial = await self._open_wake_refs(claimed_order, secondary)
-        stimulus_heads = await self._resolve_claimed_heads(claimed_order, visible)
+        stimulus_heads = await self._resolve_heads(claimed_order, visible)
         claimed_heads = tuple(dict.fromkeys(
             head
             for key in claimed_order
             if (head := stimulus_heads.get(key, key)) in visible
         ))
         claimed_head_set = frozenset(claimed_heads)
-        secondary_ids = tuple(
-            key
+        secondary_heads = await self._resolve_heads(secondary, visible)
+        secondary_ids = tuple(dict.fromkeys(
+            head
             for key in secondary
-            if key in visible and key not in claimed_head_set
-            and visible[key].kind in ("item", "intention")
-        )
+            if (head := secondary_heads.get(key, key)) in visible and head not in claimed_head_set
+            and visible[head].kind in ("item", "intention")
+        ))
         ids = (*claimed_heads, *secondary_ids)
         touched, cut = await self._touched_intentions(tuple(visible))
         partial = partial or ("anchor_links_bound" if cut else None)
@@ -419,27 +420,26 @@ class _AnchorQueries:
     ) -> tuple[dict[str, GraphRow], str | None]:
         cap = _ANCHOR_BUDGET.anchors
         if len(claimed) + len(secondary) <= cap:
-            rows = _records(await self._read.open_rows((*claimed, *secondary)))
+            rows = _opened(await self._read.open_rows((*claimed, *secondary)))
             return {row.graph_id: row for row in rows}, None
         visible = {
             row.graph_id: row for start in range(0, len(claimed), cap)
-            for row in _records(await self._read.open_rows(claimed[start:start + cap]))
+            for row in _opened(await self._read.open_rows(claimed[start:start + cap]))
         }
         remaining = max(0, cap - len(claimed))
         extra = await self._read.open_rows(secondary[:remaining]) if remaining else None
         if extra is not None:
-            if extra.status == "unavailable":
-                _records(extra)
-            visible.update((row.graph_id, row) for row in extra.values)
+            rows = extra.values if extra.status == "partial" else _opened(extra)
+            visible.update((row.graph_id, row) for row in rows)
         truncated = len(secondary) > remaining or (extra is not None and extra.status == "partial")
         return visible, ("anchor_secondary_bound" if truncated else None)
 
-    async def _resolve_claimed_heads(
-        self, claimed: tuple[str, ...], visible: dict[str, GraphRow],
+    async def _resolve_heads(
+        self, keys: tuple[str, ...], visible: dict[str, GraphRow],
     ) -> dict[str, str]:
         superseded = {
             key: visible[key]
-            for key in claimed
+            for key in keys
             if key in visible and (
                 visible[key].state == "superseded"
                 or (visible[key].kind == "entity" and visible[key].possible_successor is not False)
@@ -587,11 +587,15 @@ class _AnchorQueries:
 _Row = TypeVar("_Row")
 
 
+def _opened(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
+    # These per-row outcomes omit the payload, and cost their own row. Other failures stop the pass.
+    if result.cause in ROW_UNAVAILABLE:
+        return tuple(row for row in result.values if row.image is not None)
+    return _records(result)
+
+
 def _live(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
-    # These per-row outcomes omit the payload. Other read failures stop the pass.
-    row_unavailable = result.cause in ROW_UNAVAILABLE
-    rows = result.values if row_unavailable else _records(result)
-    return tuple(row for row in rows if row.state == "live" and row.image is not None)
+    return tuple(row for row in _opened(result) if row.state == "live" and row.image is not None)
 
 
 def _records(result: GraphReadResult[_Row]) -> tuple[_Row, ...]:

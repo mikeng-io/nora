@@ -156,7 +156,7 @@ class WakePassRunner:
                     return WakeFailed("error")
                 left_out = tuple(
                     stimulus for stimulus in claimed.stimuli
-                    if stimulus.graph_id not in assembled.agenda_stimuli
+                    if stimulus not in assembled.agenda_stimuli
                 )
                 if left_out:
                     log.warning("Wake agenda left out %d of %d claimed stimuli (%s; read %s)",
