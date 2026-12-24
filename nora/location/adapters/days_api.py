@@ -81,7 +81,7 @@ class DayParams(BaseModel):
         return self.since, self.until
 
 
-_NOT_SEEN_SINCE = (
+_PREVIOUSLY_SEEN_AT = (
     "When the stay or trip before {what} ended, where half an hour or more lies between them. "
     "It follows from the two alone, whatever the reason was, and nothing says which. Null after a "
     "shorter time, for a stay that had begun before the window, and where the day before the "
@@ -104,8 +104,8 @@ class Stay(BaseModel):
     since: datetime
     until: datetime = Field(description=(
         "When they left, or the last position there: a stay that goes on is not marked."))
-    not_seen_since: datetime | None = Field(
-        None, description=_NOT_SEEN_SINCE.format(what="this stay"))
+    previously_seen_at: datetime | None = Field(
+        None, description=_PREVIOUSLY_SEEN_AT.format(what="this stay"))
 
 
 class TripPoint(Coordinate):
@@ -175,8 +175,8 @@ class Trip(BaseModel):
         "For each time without a position on this trip that one railway ride fits and no other, "
         "that ride: probably, never seen. A time without a position that has none stays a gap. "
         "Null where `line` is."))
-    not_seen_since: datetime | None = Field(
-        None, description=_NOT_SEEN_SINCE.format(what="this trip"))
+    previously_seen_at: datetime | None = Field(
+        None, description=_PREVIOUSLY_SEEN_AT.format(what="this trip"))
 
 
 class TimeTogether(BaseModel):
@@ -222,7 +222,7 @@ def map_routes(
     def at(ms: int) -> datetime:
         return datetime.fromtimestamp(ms / 1000, tz=ZoneInfo(sources.timezone))
 
-    def not_seen_since(shown: ShownStay | ShownTrip) -> datetime | None:
+    def previously_seen_at(shown: ShownStay | ShownTrip) -> datetime | None:
         return None if shown.unseen_from is None else at(shown.unseen_from)
 
     def stay(shown: ShownStay) -> Stay:
@@ -230,7 +230,7 @@ def map_routes(
                     point=Coordinate(latitude=shown.row.lat, longitude=shown.row.lng,
                                      accuracy_m=shown.row.radius_m),
                     since=at(shown.from_ms), until=at(shown.to_ms),
-                    not_seen_since=not_seen_since(shown))
+                    previously_seen_at=previously_seen_at(shown))
 
     def guess(shown: Guess) -> TripGuess:
         return TripGuess(
@@ -246,7 +246,7 @@ def map_routes(
         return Trip(
             id=shown.id, person=_person(shown.person), from_place=place_ref(shown.from_place),
             to_place=place_ref(shown.to_place), since=at(shown.from_ms), until=at(shown.to_ms),
-            kind="unknown", not_seen_since=not_seen_since(shown),
+            kind="unknown", previously_seen_at=previously_seen_at(shown),
             line=None if shown.line is None else [
                 TripPoint(latitude=fix.lat, longitude=fix.lng, accuracy_m=fix.accuracy_m,
                           taken_at=at(fix.ts))

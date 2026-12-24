@@ -14,6 +14,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
 from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, unresolved
 from nora.domain.live import LiveSequence
+from nora.domain.resource_registry import PolicyRegistry
 from nora.domain.social_stream import SocialItem
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -43,7 +44,7 @@ from nora.memory.domain.acts import Outcome
 from nora.memory.domain.conditions import decode_condition_trigger
 from nora.memory.wire import condition_matcher
 from nora.persons import Life360Membership, PersonRef, Persons
-from nora.policy import Conversation
+from nora.policy import Conversation, Policy
 from tests.infra.test_condition_matcher import _endings, _health, _intention, _platform_act
 from tests.infra.test_item_registration import (
     _AT,
@@ -79,6 +80,10 @@ class _Rooms:
                          location=self.location),
             Conversation("signal", frozenset({_DM}), people, primary_id=_DM, unit=_UNIT),
         )
+
+    @property
+    def registry(self) -> PolicyRegistry:
+        return Policy(self.rooms()).registry
 
     def unit_workspaces(self) -> dict[str, str]:
         return {_UNIT: _UNIT}

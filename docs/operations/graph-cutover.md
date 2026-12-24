@@ -212,7 +212,8 @@ WITH added(tablename, columns) AS (VALUES
   ('pending_pass_stimulus', '{lost_tools,lost_room,lost_intention}'),
   ('intention', '{date_moves,event}'), ('messages', '{direct_owner}'),
   ('social_perception', '{faces}'), ('managed_operation', '{actor}'),
-  ('managed_person', '{client_sign_ins_ended}')
+  ('managed_person', '{client_sign_ins_ended}'),
+  ('resource_channel_observation', '{category}')
 ), placed(tablename, room) AS (
   SELECT unnest('{messages,graph_exchange}'::text[]), 'SELECT t.platform, t.conversation_id'
   UNION ALL
