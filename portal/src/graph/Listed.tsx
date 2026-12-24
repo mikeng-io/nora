@@ -4,7 +4,8 @@ import type { HoldingKind } from "../api/holdings";
 import { t, tn } from "../i18n";
 import { Glaze } from "../shell/Glaze";
 import { matching } from "../shell/records";
-import { Avatar, Avatars, nameOf } from "../shell/people";
+import { FacePick } from "../shell/FacePick";
+import { Avatars } from "../shell/people";
 import { useMe } from "../shell/session";
 import { beyond } from "../threads/called";
 import { calendarDay, dayHeading, hourMinute } from "../time";
@@ -58,9 +59,7 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
       <div className="gkinds" role="group" aria-label={t("graph.kinds")}>
         {kinds.map((k) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => (setKind(kind === k ? null : k), setMost(PAGE))}><Mark kind={k} />{t(`graph.kind.${k}`)}</button>)}
       </div>
-      {faces.length > 1 && <div className="gfaces" role="group" aria-label={t("graph.people")}>
-        {faces.map((p) => <button key={p.id} aria-pressed={who === p.id} aria-label={t("graph.only", { name: nameOf(p) })} title={nameOf(p)} onClick={() => pick(who === p.id ? null : p.id)}><Avatar person={p} /></button>)}
-      </div>}
+      <FacePick faces={faces} who={who} pick={pick} label={t("graph.people")} />
       <p className="small soft" id="glistpart">{t("graph.listPart")}</p>
       {days.map(([day, those]) => (
         <section key={day}>

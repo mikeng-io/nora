@@ -579,7 +579,6 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .more { display: none; }
 .next-up { margin-bottom: 32px; }
 .going { margin-bottom: 4px; }
-.at-a-glance:has(> .matters) { flex-wrap: wrap; } .at-a-glance > .matters { flex: 1 1 168px; min-width: 0; }
 :not(.top) + .both-lists:not(:empty) { margin-top: 32px; } .both-lists > section + section { margin-top: 40px; } .both-lists ~ p { margin-top: 16px; }
 .at-a-glance { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .at-a-glance > .avs { flex: none; }
@@ -652,8 +651,46 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .threads .row:focus-within .threadr::before { opacity: 1; transform: none; }
 .row h3 { font: 600 17px/1.35 var(--display); letter-spacing: calc(-.01em * var(--tight)); }
 .row .next { margin-top: 4px; display: block; }
+/* what holds now, under the name, then who, when and where, and at the side how long ago it last changed */
+.says { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: color-mix(in oklab, var(--ink) 82%, transparent); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.row .meta { gap: 4px 10px; } .row .matters { min-width: 0; color: var(--ink); }
+.threads .open { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; } .threads .open > :is(h3, .says) { flex: 0 0 100%; } .row .meta { min-width: 0; }
+.moved { display: flex; gap: 8px; margin-top: 8px; font-size: 13px; line-height: 24px; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.since { color: var(--ink); font-weight: 500; }
 /* The words leave room for the ribbon at their side. */
 @container (min-width: 640px) { .threads .open > * { max-width: 64cqi; } }
+/* a part of the list by when its threads last changed */
+.spell { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 0 36px; font-size: 13px; font-weight: 600; color: var(--soft); } .going + .spell { margin-top: 12px; }
+.spell > span { font-weight: 400; font-variant-numeric: tabular-nums; }
+/* What has been quiet for long says less, so that what moves stands out. */
+[data-spell=older] .row h3 { font-size: 15px; } [data-spell=older] .says { -webkit-line-clamp: 1; font-size: 13px; color: var(--soft); } [data-spell=older] .open { padding-block: 11px; }
+/* the head of a thread and what can be done with it */
+.thread-top { margin: 12px 0 16px; } .thread-top ~ .noted { font-size: 17px; line-height: 1.55; }
+.thread-top a.tag { display: inline-flex; } .thread-top a.tag:hover { background: var(--p6); }
+.thread-top ~ .acts { padding-top: 0; border: 0; }
+.thread-top ~ .cols { margin-top: 32px; }
+.thread-top ~ .acts { margin-top: 12px; } @container (max-width: 560px) { .thread-top ~ .acts > .b { padding: 0 12px; font-size: 13px; } }
+/* the thread so far: a knot for each thing that was said, noted, done or is still to come */
+.course { margin-top: 32px; }
+.course > h2 > .small { margin-left: 10px; font: 400 13px/1.5 var(--body); letter-spacing: 0; }
+.course > ol { display: flex; margin: 0 -8px; padding: 0 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.course li { position: relative; flex: 1 0 44px; height: 68px; }
+.course li > .small { position: absolute; left: 14px; top: 0; white-space: nowrap; }
+.course li:has(> .small) { min-width: 84px; }
+.course li::before { content: ""; position: absolute; left: 0; right: 0; top: 45px; height: 2px; background: var(--p7); }
+.course li:first-child::before { left: 22px; } .course li:last-child::before { right: auto; width: 22px; }
+.course li[data-as=next]::before { background: var(--copper); }
+.course li > :is(a, [role=img]) { position: absolute; left: 0; top: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 99px; }
+.course i { width: 14px; height: 14px; border-radius: 99px; border: 2px solid var(--course, var(--p8)); background: var(--canvas); transition: scale .2s var(--in); }
+.course li[data-as=said] i { background: var(--course, var(--p8)); }
+.course li[style] { --course: oklch(var(--hue-dot) var(--h)); }
+.course li[data-as=noted] { --course: var(--petal); } .course li[data-as=did] { --course: var(--ink); } .course li[data-as=next] { --course: var(--copper); }
+.course li[data-as=did] i { background: var(--ink); }
+.course li[data-on] i { scale: 1.45; }
+.course-says { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 0; font-size: 14px; } .course-says > b { flex: none; font-weight: 600; }
+.course-says > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .course-says > time { flex: none; margin-left: auto; color: var(--soft); font-size: 13px; }
+.piece .bub { transition: box-shadow .16s var(--in); } .piece[data-lit] .bub { box-shadow: 0 0 0 2px var(--p8); }
+.beside { margin-top: 48px; }
 .threads h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* What has no name yet is called by the beginning of its note, quieter than a name. */
 .threads h3.clause { font-weight: 500; }
@@ -1927,12 +1964,12 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .graph :is(.glist .li div, .gto) > .gsays { -webkit-line-clamp: 2; margin-top: 2px; font-size: 13px; line-height: 1.5; }
 .glist h3 { margin: 18px 0 2px; font: 600 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
 .glist .li .av { width: 22px; height: 22px; font-size: 10px; }
-.gfaces { display: flex; gap: 2px; margin: 8px -6px 4px; overflow-x: auto; scrollbar-width: none; }
-.gfaces button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 99px; }
-.gfaces button:hover { background: var(--p4); }
-.gfaces button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
-.gfaces:has([aria-pressed=true]) button:not([aria-pressed=true]) .av { opacity: .45; }
-.gfaces .av { width: 28px; height: 28px; }
+.facepick { display: flex; gap: 2px; margin: 8px -6px 4px; overflow-x: auto; scrollbar-width: none; }
+.facepick button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 99px; }
+.facepick button:hover { background: var(--p4); }
+.facepick button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+.facepick:has([aria-pressed=true]) button:not([aria-pressed=true]) .av { opacity: .45; }
+.facepick .av { width: 28px; height: 28px; }
 .glist .gm { margin-top: 2px; }
 .graph:not([data-state=whole]) .glist { visibility: hidden; }
 .graph[data-listed] :is(.gtop, .gtime, .legend) { left: calc(var(--west) + 366px); }
