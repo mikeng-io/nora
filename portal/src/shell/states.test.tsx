@@ -188,7 +188,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];
 /** The side of a page that is not shown is there, but nobody sees it. Where there is much to say, its heading stands for it. */
-const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => (e.querySelector("h2, h3") ?? e).textContent!.replace("Still loading: ", "").replace(cut, ""));
+const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => (e.querySelector("h2, h3") ?? e).textContent!.replace(/\u200c/g, "").replace("Still loading: ", "").replace(cut, ""));
 const seen = () => ({ late: said(".tacked"), nothing: said(".nothing"), unread: said(".note.bad", " can't be read right now.Try again") });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 /** What stands there for each round of answers that are late, one after another. */
@@ -341,7 +341,7 @@ test("beside the map it is said that the rooms cannot be read", async () => {
 
 test("the shape of a whole page and of a document is announced, and that of a part is not", async () => {
   demo.answers.set("late");
-  const announced = () => [...box.querySelectorAll("[role=status]")].filter((e) => e.matches(".waiting, .tacked span")).map((e) => e.textContent!.replace("Still loading: ", ""));
+  const announced = () => [...box.querySelectorAll("[role=status]")].filter((e) => e.matches(".waiting, .tacked span")).map((e) => e.textContent!.replace(/\u200c/g, "").replace("Still loading: ", ""));
   // The list of rooms has its name, so the whole page is only waited for while that is read as well.
   held(/\/v1\/management\/rooms$/, []);
   await show(() => <RoomPage id="room-hikers" />);

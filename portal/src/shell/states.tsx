@@ -1,12 +1,32 @@
+import { Spinner } from "glisse";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import Skeleton from "react-loading-skeleton";
+import "react-loading-skeleton/dist/skeleton.css";
 import { t } from "../i18n";
 
 /** Since when something on the page is still to come. What takes the place of another goes on in its beat, instead of beginning anew. */
 let began = 0, there = 0;
 
-/** The shape of what Nora is still asked for, tacked where it will be. It shows itself only after a moment, so an answer that is quick is not announced.
+type Like = "list" | "rows" | "leaves" | "words" | "line" | "talk" | "page" | "map" | "wall";
+const WIDE = ["62%", "48%", "74%"], SHORT = ["38%", "52%", "30%"];
+const Face = ({ size }: { size: number }) => <Skeleton circle width={size} height={size} />;
+const Entry = (n: number) => <><Face size={36} /><span className="ln"><Skeleton width={SHORT[n % 3]} height={14} /><Skeleton width={WIDE[n % 3]} height={11} /></span></>;
+/** What one of each looks like before its words and faces are there, about as high as what takes its place. */
+const SHAPES: Record<Like, (n: number) => ReactNode> = {
+  list: Entry,
+  page: (n) => (n ? Entry(n) : <span className="ln"><Skeleton width="min(46%, 340px)" height={28} /><Skeleton width="min(30%, 220px)" height={14} /></span>),
+  rows: (n) => <span className="ln"><Skeleton width={SHORT[n % 3]} height={20} /><Skeleton width={WIDE[n % 3]} height={13} /><span className="fc"><Face size={28} /><Face size={28} /><Face size={28} /></span></span>,
+  words: (n) => <Skeleton width={["92%", "78%", "86%"][n % 3]} height={13} />,
+  line: (n) => <Skeleton width={WIDE[n % 3]} height={13} />,
+  leaves: () => <Skeleton height={264} borderRadius={12} />,
+  talk: (n) => <Skeleton width={WIDE[n % 3]} height={44} borderRadius={20} />,
+  wall: () => <Skeleton height={220} borderRadius={12} />,
+  map: () => <Spinner size="lg" />,
+};
+
+/** The shape of what Nora is still asked for, where it will be. It shows itself only after a moment, so an answer that is quick is not announced.
     The shape of a whole page is announced to those who cannot see it; a part of one says what it waits for only where it is come upon. */
-export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }: { what?: string; like?: "list" | "rows" | "leaves" | "words" | "line" | "talk" | "page" | "map" | "wall"; many?: number }) {
+export function Waiting({ what, like = "list", many = like === "list" ? 2 : like === "map" ? 1 : 3 }: { what?: string; like?: Like; many?: number }) {
   const [since] = useState(() => {
     if (!there) began = performance.now();
     return Math.round(began - performance.now());
@@ -15,7 +35,7 @@ export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }:
   return (
     <div className="tacked" data-like={like} style={{ "--since": `${since}ms` } as CSSProperties}>
       {what && <span className="sr" role={like === "page" ? "status" : undefined}>{t("read.coming", { what })}</span>}
-      {Array.from({ length: many }, (_, i) => <i key={i} style={{ "--n": i } as CSSProperties} />)}
+      {Array.from({ length: many }, (_, i) => <div key={i} aria-hidden="true">{SHAPES[like](i)}</div>)}
     </div>
   );
 }
