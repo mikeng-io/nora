@@ -322,8 +322,7 @@ def recognition(
     *, engine: Any, bindings: BindingStore, settings: Any, included: Any = None,
     units_of: Any = None,
 ) -> RecognitionOperations:
-    """People's recognition choice, erasing what is learned; `settings` are `[media.recognition]`,
-    `included`: who counts as yes until they say no, in their `units_of`."""
+    """People's recognition choice; `included`: who counts as yes until a no, in `units_of`."""
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine), erasers=recognition_erasers(),
         running=settings.enabled, included=included, units_of=units_of,

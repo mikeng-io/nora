@@ -44,7 +44,8 @@ Each is a door into the same Nora.
 - What was said in the room before.
 - Pictures, voice notes and videos people share, which she can look at or listen
   to, and the people in them whom she may recognise: whoever said yes, or, where the
-  operator includes members, whoever has not said no.
+  operator includes members, whoever has not said no. In pictures sent in a group
+  chat she names them only where the operator switched that on as well.
 
 ## Getting around
 

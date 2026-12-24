@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -23,10 +23,12 @@ PER_TICK = 20
 
 class RoomPictures(Protocol):
     async def waiting(
-        self, units: Collection[str], *, now: datetime, limit: int,
+        self, units: Mapping[str, str], *, now: datetime, limit: int,
     ) -> tuple[HeldItem, ...]: ...
 
     async def not_seen(self, item: HeldItem, *, again: bool) -> None: ...
+
+    async def partly_seen(self, item: HeldItem, known: str) -> None: ...
 
 
 class RoomNaming:
@@ -55,14 +57,19 @@ class RoomNaming:
                 self._metrics.inc("nora_errors_total", stage="recognition")
 
     async def tick(self) -> None:
-        """Look at the waiting pictures one after another. While the face service is down the
-        others are kept as not looked at, which is never the same as nobody being there."""
-        units = [unit for unit in await self._units() if await self._naming.known(unit)]
+        """Look at the waiting pictures one after another. While the face service or who is known
+        cannot be read they are kept as not looked at, which is never the same as nobody there."""
+        # Per unit what is known and whether that is everybody; None where it cannot be read.
+        units = {unit: found for unit in await self._units()
+                 if (found := await self._known(unit)) is None or found[0]}
         if not units:
             return
         in_a_row = 0
-        for item in await self._pictures.waiting(units, now=self._clock(), limit=PER_TICK):
-            if in_a_row >= IN_A_ROW:
+        for item in await self._pictures.waiting(
+                {unit: found[0] if found else "" for unit, found in units.items()},
+                now=self._clock(), limit=PER_TICK):
+            [unit] = item.copies
+            if (found := units[unit]) is None or in_a_row >= IN_A_ROW:
                 await self._pictures.not_seen(item, again=True)
                 continue
             await self._turns.free()
@@ -70,3 +77,13 @@ class RoomNaming:
             in_a_row = in_a_row + 1 if named.outage else 0
             if named.result == "unavailable":
                 await self._pictures.not_seen(item, again=named.outage)
+            elif not found[1]:
+                await self._pictures.partly_seen(item, found[0])
+
+    async def _known(self, unit: str) -> tuple[str, bool] | None:
+        try:
+            return await self._naming.known_and_whole(unit)
+        except Exception as exc:  # noqa: BLE001 - never a traceback that could name a person
+            log.error("recognition: who a unit knows was not read: %s", type(exc).__name__)
+            self._metrics.inc("nora_errors_total", stage="recognition")
+            return None

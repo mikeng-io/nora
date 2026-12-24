@@ -9,7 +9,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
-from nora.infra.sql.room_pictures import UNSEEN
+from nora.infra.sql.room_pictures import unseen
 from nora.infra.sql.schema import FACE_WEIGHED
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import GraphRow
@@ -57,6 +57,6 @@ async def sighted_people(
     if sent and not past and ceiling is None:
         w = FACE_WEIGHED.c
         for item in await read._conn.scalars(sa.select(w.graph_id).where(
-                w.unit == read.unit, w.graph_id.in_(sent), w.known.in_(UNSEEN))):
+                w.unit == read.unit, w.graph_id.in_(sent), unseen(w.known))):
             found.setdefault(item, {})["faces"] = "unavailable"
     return found

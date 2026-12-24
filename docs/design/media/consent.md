@@ -57,6 +57,10 @@ An operator may decide for a unit's members instead of asking them. The price is
   anyone is asked there about that one, and can say yes under You.
 - Going back to asking erases whoever had not answered.
 
+**[Pictures sent in group rooms](recognition.md#in-pictures-people-send-in-a-group-room) come under the same answer.** Where the operator
+switches them on, the question and the notice say so. Whoever had said yes, or was told, before that is
+told once more, with the way to turn it off beside it, and is named there meanwhile.
+
 ## What is measured of everybody else
 
 To find those she may recognise in the pictures and videos she holds, Nora measures every face in them and compares it with *their* references. Of every other face

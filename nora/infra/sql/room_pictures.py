@@ -27,8 +27,14 @@ _I, _M = MEDIA_ITEM.c, MESSAGES.c
 TOO_OLD = timedelta(days=3)
 #: In `face_weighed`, a room's picture that could not be looked at, and never will be.
 NOT_SEEN = "unavailable"
-#: What stands there for any that was not looked at, the ones still to be tried again included.
-UNSEEN = ("", NOT_SEEN)
+#: Before what was known, where somebody whose face is held could not be read: looked at again
+#: once something else is known.
+PARTLY = "partly:"
+
+
+def unseen(known: Any) -> sa.ColumnElement[bool]:
+    """Whether `known` of a weighed picture says that not all of it was checked for everybody."""
+    return sa.or_(known.in_(("", NOT_SEEN)), known.startswith(PARTLY))
 
 
 def named_in_rooms(*which: Any) -> sa.Select[Any]:

@@ -147,6 +147,23 @@ anyone for her to begin. She already holds the evidence:
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
 
+## In pictures people send in a group room
+
+An operator may let Nora name people there too, by a switch of its own that is off until then. A
+picture sent in a group room is compared like a post, off the ingest path and behind the posts, and
+only a sure match is named, beside its reading.
+
+- **Nothing is learned from one**, and that somebody sent it says nothing of who is in it. A face
+  somebody only claimed names them in none.
+- **Never a picture from a direct room**, and only what the [gallery](../web/gallery.md) still shows of a room.
+  Videos and pictures whose message was edited where an edit can take them off are left out.
+- **Whoever may see the picture sees the name, and nobody else.** The name goes with the picture: when its
+  message is deleted, hidden, forgotten or expired, and as everywhere by *not me*, turning recognition
+  off or leaving the unit. Who is in a picture wakes nobody.
+- **She looks once, soon after it was sent.** What she learns later is not compared with it, but a look that
+  could not be finished is tried again for a few days. Until then she says that she could not check
+  all of it, also where only one person could not be read, and never that nobody was there.
+
 ## In the graph
 
 - A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item

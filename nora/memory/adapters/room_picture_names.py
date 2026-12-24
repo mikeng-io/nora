@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.sightings import PictureFaces, said_beside
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, MEDIA_ITEM
 from nora.infra.sql.graph_revocations import graph_visible
-from nora.infra.sql.room_pictures import TOO_OLD, UNSEEN, named_in_rooms
+from nora.infra.sql.room_pictures import TOO_OLD, named_in_rooms, unseen
 from nora.infra.sql.schema import FACE_WEIGHED
 from nora.memory.domain.sightings import SIGHTING_PART
 
@@ -60,10 +60,10 @@ class SqlRoomPictureNames:
         named = EDGE.join(CLAIM, sa.and_(
             c.unit == e.unit, c.id == e.src_id, c.part == SIGHTING_PART, c.state == "live",
             c.exposure == "external", graph_visible(CLAIM)))
-        seen = sa.func.coalesce(w.known, "nobody").in_(UNSEEN)
+        missed = unseen(sa.func.coalesce(w.known, "nobody"))
         query = sa.select(
             p.message_id, p.sha256, c.identities,
-            sa.case((w.graph_id.is_not(None), seen)).label("unseen"),
+            sa.case((w.graph_id.is_not(None), missed)).label("unseen"),
             (sa.func.to_timestamp(p.ts / 1000.0) > sa.func.now() - TOO_OLD).label("waits"),
         ).select_from(shown.outerjoin(named, sa.and_(
             e.unit == p.unit, e.dst_id == p.graph_id, e.type == "cites",

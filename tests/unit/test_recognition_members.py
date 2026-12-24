@@ -27,6 +27,7 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.infra.sql.engine import create_sql_engine
 from nora.people import AuthorityService
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
@@ -154,7 +155,10 @@ async def test_pictures_of_rooms_have_a_switch_of_their_own_that_is_off(on: bool
     cfg = _cfg(members="asked")
     cfg.media.recognition = RecognitionConfig(enabled=True, group_pictures=on)
     persons = SimpleNamespace(social_off_ids=set)
-    wired = recognition(cfg, None, access, persons, SimpleNamespace(), None, None)
+    engine = create_sql_engine(  # Never connected.
+        "postgresql+psycopg://nobody@localhost/none").execution_options(
+            item_registration=SimpleNamespace(revisions=None))
+    wired = recognition(cfg, engine, access, persons, SimpleNamespace(), None, None)
     assert (wired.loop._rooms is not None) == on, "whether anybody looks at them"
     assert (room_picture_names(cfg, None, None) is not None) == on, "whether anybody is told"
     cfg.media.recognition = RecognitionConfig(enabled=False, group_pictures=True)

@@ -22,6 +22,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_WEIGHED, MESSAGES
 from nora.media.adapters.room_pictures import SqlRoomPictures
+from nora.media.app.face_look import IN_A_ROW
 from nora.media.app.room_naming import PER_TICK, RoomNaming
 from nora.memory import wire
 from nora.memory.domain.pass_declarations import declaration
@@ -302,13 +303,14 @@ async def test_a_picture_nobody_could_look_at_is_said_to_be_that_and_tried_again
     world = rooms.world
     shown = [await rooms.send(world.picture("bea")) for _ in range(6)]
     world.finder.down = True
+    before = len(world.finder.calls)
     await rooms.loop.tick()
     missed = "Nora could not check all of it for people she knows"
     for message in shown:
         assert missed in await rooms.said(message)
         assert ((await rooms.opened(message)) or {})["faces"] == "unavailable"
     looks = len(world.finder.calls)
-    assert looks < 60, "the rest is left alone while the service is down"
+    assert len(set(world.finder.calls[before:])) == IN_A_ROW, "the rest is left alone meanwhile"
 
     world.finder.down = False
     await rooms.loop.tick()
@@ -344,6 +346,49 @@ async def test_a_unit_that_knows_nobody_keeps_no_other_units_pictures_waiting(
         await rooms.send(rooms.world.picture("dee"), by="dee", unit=FAMILY)
     await rooms.loop.tick()
     assert "Nora recognised Bea" in await rooms.said(message)
+
+
+async def _rested(rooms: Rooms) -> None:
+    """As after ten minutes, when what was not finished may be tried again."""
+    async with rooms.world.engine.begin() as conn:
+        await conn.execute(sa.update(FACE_WEIGHED).values(
+            weighed_at=FACE_WEIGHED.c.weighed_at - timedelta(minutes=11)))
+
+
+@pytest.mark.parametrize("unread", [("dee",), ("ada", "dee")], ids=["one", "everybody"])
+async def test_somebody_who_cannot_be_read_is_not_nobody_and_keeps_no_other_unit_waiting(
+    rooms: Rooms, unread: tuple[str, ...],
+) -> None:
+    world = rooms.world
+    await world.learned("dee", units=(FAMILY,))
+    here = await rooms.send(world.picture("bea"))
+    there = await rooms.send(world.picture("dee"), by="dee", unit=FAMILY)
+    units = world.access.member_units
+
+    async def _some_cannot_be_read(person_id: str) -> Any:
+        if person_id in unread:
+            raise ConnectionError
+        return await units(person_id)
+
+    world.access.member_units = _some_cannot_be_read  # type: ignore[method-assign]
+    await rooms.loop.tick()
+    if "ada" not in unread:
+        assert "Nora recognised Bea" in await rooms.said(here)
+    said = await rooms.said(there)
+    assert "recognised" not in said and "Nora could not check all of it" in said
+    assert ((await rooms.opened(there, world.reading(FAMILY))) or {})["faces"] == "unavailable"
+    await _rested(rooms)
+    looks = len(world.finder.calls)
+    await rooms.loop.tick()
+    assert len(world.finder.calls) == looks, "nothing else is known, so no look is spent"
+
+    world.access.member_units = units  # type: ignore[method-assign]
+    await rooms.loop.tick()
+    if "ada" in unread:
+        await _rested(rooms)
+        await rooms.loop.tick()
+    said = await rooms.said(there)
+    assert "Nora recognised Dee" in said and "could not" not in said
 
 
 async def test_a_face_somebody_only_claimed_names_them_in_no_picture_they_send(

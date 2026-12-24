@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.cognitive_graph_schema import MEDIA_ITEM
-from nora.infra.sql.room_pictures import NOT_SEEN, TOO_OLD, named_in_rooms
+from nora.infra.sql.room_pictures import NOT_SEEN, PARTLY, TOO_OLD, named_in_rooms
 from nora.infra.sql.schema import FACE_WEIGHED, MESSAGES
 from nora.media.domain.recognition import HeldItem, HeldMedium
 
@@ -26,12 +26,16 @@ class SqlRoomPictures:
         self._engine = engine
 
     async def waiting(
-        self, units: Collection[str], *, now: datetime, limit: int,
+        self, units: Mapping[str, str], *, now: datetime, limit: int,
     ) -> tuple[HeldItem, ...]:
-        """The newest pictures of `units` not looked at, each as an item of its one unit. Its
-        poster is the picture itself: that somebody sent it says nothing of who is in it."""
+        """The newest pictures not looked at in `units`, by what is known there now, each as an
+        item of its one unit. Its poster is the picture itself: who sent it says nothing of who is
+        in it."""
         done = sa.exists().where(_W.unit == _I.unit, _W.graph_id == _I.graph_id, sa.or_(
-            _W.known.is_(None), _W.known != "", _W.weighed_at > now - AGAIN_AFTER))
+            _W.known.is_(None), _W.weighed_at > now - AGAIN_AFTER,
+            sa.and_(_W.known != "", ~_W.known.startswith(PARTLY)),
+            sa.tuple_(_W.unit, _W.known).in_(
+                [(unit, PARTLY + known) for unit, known in units.items()])))
         since = int((now - TOO_OLD).timestamp() * 1000)
         async with self._engine.connect() as conn:
             # Read first and planned for: Postgres then sees that few messages are asked about.
@@ -50,9 +54,16 @@ class SqlRoomPictures:
 
     async def not_seen(self, item: HeldItem, *, again: bool) -> None:
         """Keep that nobody could look at the picture, and whether to try it `again` later."""
+        await self._keep(item, "" if again else NOT_SEEN)
+
+    async def partly_seen(self, item: HeldItem, known: str) -> None:
+        """Keep that it was compared with what was `known`, but not with everybody."""
+        await self._keep(item, PARTLY + known)
+
+    async def _keep(self, item: HeldItem, known: str) -> None:
         async with self._engine.begin() as conn:
             for unit, graph_id in item.copies.items():
                 row = pg_insert(FACE_WEIGHED).values(
-                    unit=unit, graph_id=graph_id, known="" if again else NOT_SEEN)
+                    unit=unit, graph_id=graph_id, known=known)
                 await conn.execute(row.on_conflict_do_update(constraint="pk_face_weighed", set_={
                     "known": row.excluded.known, "weighed_at": sa.func.clock_timestamp()}))
