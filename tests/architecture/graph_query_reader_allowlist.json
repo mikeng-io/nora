@@ -524,7 +524,7 @@
     "purpose": "Live rows of every older build absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
-    "owner": "981ae82b9dcf03747455",
+    "owner": "f784b0db7081c60066e5",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
   },
   {

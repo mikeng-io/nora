@@ -249,6 +249,34 @@ async def test_a_switch_retires_what_only_a_build_before_the_last_still_has(clea
         await engine.dispose()
 
 
+async def test_a_switch_leaves_a_build_that_is_still_computed_its_rows(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    record = RollupFixture(engine, people=_PEOPLE[:1])
+
+    async def live(build):
+        async with engine.connect() as conn:
+            return await conn.scalar(sa.select(sa.func.count()).select_from(
+                PRESENCE_STAYS.join(REGISTRY, REGISTRY.c.id == PRESENCE_STAYS.c.graph_id),
+            ).where(PRESENCE_STAYS.c.build_id == build, PRESENCE_STAYS.c.state == "live",
+                    REGISTRY.c.state == "live"))
+
+    try:
+        for i, spot in enumerate((_HOMES[0], _PUB, _HOMES[1], _PUB)):
+            await _rest(record, _PEOPLE[0], _START + 2 * i * _HOUR, spot, f"Fixture {i}")
+        await record.runner.rebuild(through_ms=_START + 3 * _HOUR)
+        # The later one reads further, and is not switched in before the first is.
+        first = await record.runner.rebuild(through_ms=_START + 3 * _HOUR, switch=False)
+        later = await record.runner.rebuild(through_ms=_START + 9 * _HOUR, switch=False)
+        computed = await live(later)
+        assert computed > await live(first) > 0
+        await record.store.switch_build(build_id=first)
+        assert await live(later) == computed
+        await record.store.switch_build(build_id=later)
+        assert await live(later) == computed
+    finally:
+        await engine.dispose()
+
+
 async def _reset_head(engine, table):
     async with engine.begin() as conn:
         keys = (

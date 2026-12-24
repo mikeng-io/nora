@@ -22,6 +22,7 @@ from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_STAYS,
+    ROLLUP_BUILD,
     ROLLUP_RESPONSE,
     SOCIAL_ITEM,
 )
@@ -470,7 +471,10 @@ class AggregateWrites:
         conn: AsyncConnection,
         new: int,
     ) -> None:
-        """Retire what the build `new` no longer has, from whichever older build it is live."""
+        """Retire what the build `new` no longer has, from whichever older build it is live. What
+        a build still being computed has stays live, for that one's own switch to judge."""
+        building = set((await conn.execute(sa.select(ROLLUP_BUILD.c.id).where(
+            ROLLUP_BUILD.c.status == "building"))).scalars())
         for name in COMPUTED_TABLES:
             table = METADATA.tables[name]
             newer = table.alias("newer")
@@ -495,6 +499,7 @@ class AggregateWrites:
                 .all()
             )
             # Retiring a row retires its copy in every build, so once is enough: by the newest.
-            left = {(row["unit"], row["graph_id"]): row
-                    for row in sorted(rows, key=lambda row: row["build_id"])}
+            held = {(row["unit"], row["graph_id"]) for row in rows if row["build_id"] in building}
+            left = {key: row for row in sorted(rows, key=lambda row: row["build_id"])
+                    if (key := (row["unit"], row["graph_id"])) not in held}
             await self.retire(conn, table, left.values())
