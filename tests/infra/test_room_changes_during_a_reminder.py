@@ -1,6 +1,7 @@
 """The room of a due reminder changes while the reminder is being written: the room is looked at
 once more before the words leave, by the rule that let them be written."""
 
+import asyncio
 import contextlib
 from datetime import timedelta
 from types import SimpleNamespace
@@ -12,6 +13,8 @@ from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.ports import SendResult
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT
 from nora.infra.sql.schema import MESSAGES
+from nora.memory import pass_shown, seed_pass_shown
+from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
@@ -116,18 +119,22 @@ async def test_a_reminder_waits_when_only_what_it_rests_on_is_hidden_from_who_jo
     await _assert_held(scenario, poller, sender)
 
 
-@pytest.mark.parametrize(("members", "asks", "waits"), [
-    pytest.param(JOINED, False, False, id="joined, and all of it is the room's own"),
-    pytest.param(JOINED, True, True, id="joined after a tool answered for who was here"),
-    pytest.param((), False, True, id="nobody listed"),
-    pytest.param(None, False, True, id="members unread"),
+@pytest.mark.parametrize(("first", "members", "waits"), [
+    pytest.param((), JOINED, False, id="joined, and all of it is the room's own"),
+    pytest.param((_between(lambda: seed_pass_shown(("generated-gone",))),), JOINED, False,
+                 id="joined, and a row is gone for everybody"),
+    pytest.param((("member_list", {}),), JOINED, True,
+                 id="joined after a tool answered for who was here"),
+    pytest.param((_between(lambda: pass_shown().clear()),), JOINED, True,
+                 id="joined, and what was shown is not known"),
+    pytest.param((), (), True, id="nobody listed"),
+    pytest.param((), None, True, id="members unread"),
 ])
-async def test_what_everybody_in_the_room_may_hear_waits_only_when_who_hears_it_is_not_known(
-    scenario, members, asks, waits,
+async def test_what_everybody_in_the_room_may_hear_waits_only_when_who_hears_what_is_not_known(
+    scenario, first, members, waits,
 ):
     scenario, roster = await _world(scenario)
-    looked = (("member_list", {}),) if asks else ()
-    runner = _Turn((*looked, _between(lambda: _enter(roster, members)), _SEND))
+    runner = _Turn((*first, _between(lambda: _enter(roster, members)), _SEND))
     poller, sender, _ = _setup(scenario, runner, roster)
     await poller.look(UNIT)
     if waits:
@@ -177,6 +184,41 @@ async def test_a_room_that_changes_between_two_messages_hears_the_answer_at_most
         now += timedelta(days=1)
         await poller.look(UNIT)
     assert sender.texts == ["First", *(["Generated reminder"] if heads_up else [])]
+
+
+async def test_of_two_sends_at_once_the_one_that_went_settles_the_reminder(scenario, traced_spans):
+    went = asyncio.Event()
+
+    class Sends(SinkSender):
+        async def send(self, *args, **kwargs):
+            went.set()
+            return await super().send(*args, **kwargs)
+
+    scenario, alone = await _world(scenario, "place")
+
+    class JoinedBetweenTheTwoLooks(FakeRosterSource):
+        async def roster(self, *, conversation_id):
+            if len(self.calls) == 2:
+                await went.wait()
+                _enter(self, JOINED)
+            return await super().roster(conversation_id=conversation_id)
+
+    class Together(ScriptedRunner):
+        async def invoke(self, **call):
+            [send] = [tool._tool_func for tool in call["tools"] if tool.tool_name == "message_send"]
+            self.results = await asyncio.gather(send(text="Reminder"), send(text="Reminder"))
+            return await super().invoke(**call)
+
+    runner, sender = Together(()), Sends()
+    poller, _, _ = _setup(scenario, runner, JoinedBetweenTheTwoLooks(groups=alone.groups),
+                          sender=sender)
+    for _ in range(2):
+        await poller.look(UNIT)
+    assert sorted(result["status"] for result in runner.results) == ["held_for_review", "ok"]
+    [claim] = await claim_rows(scenario)
+    assert (sender.texts, claim["state"]) == (["Reminder"], "closed")
+    [turn] = [span for span in traced_spans.get_finished_spans() if span.name == "proactive"]
+    assert turn.attributes["nora.outcome"] == "closed"
 
 
 async def test_a_poll_waits_as_words_do(scenario):
