@@ -87,8 +87,8 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         paint: { "line-color": c.main, "line-width": width(0.8, 2.6, 13) },
       },
       { id: "rail", type: "line", source: "city", "source-layer": "roads", minzoom: 13, filter: SURFACE_RAIL, paint: { "line-color": c.rail, "line-width": 1, "line-dasharray": [3, 3] } },
-      { id: "ring", type: "fill", source: "ring", paint: { "fill-color": ["case", ["get", "lit"], c.lit, c.word], "fill-opacity": ["case", ["get", "lit"], 0.3, 0.12] } },
-      { id: "ring-edge", type: "line", source: "ring", paint: { "line-color": ["case", ["get", "lit"], c.lit, c.word], "line-width": 1.5 } },
+      { id: "ring", type: "fill", source: "ring", paint: { "fill-color": ["case", ["get", "lit"], c.lit, c.word], "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, ["case", ["get", "lit"], 0.22, 0.1], 15.5, ["case", ["get", "lit"], 0.07, 0.04]] } },
+      { id: "ring-edge", type: "line", source: "ring", paint: { "line-color": ["case", ["get", "lit"], c.lit, c.word], "line-width": 1, "line-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, 0.8, 15.5, 0.45] } },
       {
         id: "blocks", type: "fill-extrusion", source: "city", "source-layer": "buildings", minzoom: 12.5,
         filter: ["!=", ["get", "kind"], "address"],

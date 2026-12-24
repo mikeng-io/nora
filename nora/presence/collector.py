@@ -320,6 +320,7 @@ class PresenceCollector:
             battery=member.battery,
             address=address,
             speed_kmh=member.speed_kmh,
+            arrived_ms=member.arrived_ms,
         )
         try:
             written = await self._store.record_fix(fix=fix)

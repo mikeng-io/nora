@@ -20,10 +20,10 @@ WINDOW = (
     "offset every time in the answer carries. `person` keeps one person. Only somebody the "
     "signed-in person may see now and could see then, by the audience recorded for that time, is "
     "in it; somebody else, somebody who does not share now and nobody at all answer the same. A "
-    "window that cannot be read is `unavailable`, never an empty list: one before the audience "
-    "was recorded, from which positions are no longer kept, or that is not computed yet. A list "
-    "with something in it whose `complete` is false lacks a part that could not be read; ask "
-    "with `person` to learn whose."
+    "window of which nobody asked about can be told anything is `unavailable`, never an empty "
+    "list: one before the audience was recorded, or from which positions are no longer kept. A "
+    "list whose `complete` is false, an empty one too, lacks a part that could not be read, as "
+    "where somebody's phone has had no signal since; ask with `person` to learn whose."
 )
 
 

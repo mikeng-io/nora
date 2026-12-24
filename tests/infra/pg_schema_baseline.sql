@@ -4514,6 +4514,7 @@ applied integer DEFAULT 0 NOT NULL,
 approval_id uuid,
 approved_at timestamp with time zone,
 array_to_string(sent || digest, ','), true);
+arrived_ms bigint
 artifact_id text,
 artifact_id text,
 as_of bigint,
@@ -7623,7 +7624,6 @@ turned_off boolean DEFAULT false NOT NULL,
 type text NOT NULL,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
-unit text
 unit text CONSTRAINT entity_unit_not_null NOT NULL,
 unit text CONSTRAINT entity_unit_not_null1 NOT NULL,
 unit text CONSTRAINT graph_arrival_unit_not_null NOT NULL,
@@ -7704,6 +7704,7 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text,
 unit text,
 unit text,
 unit text,

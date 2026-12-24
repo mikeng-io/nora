@@ -219,7 +219,8 @@ async def test_an_unreadable_part_is_left_out_and_said(
     await world.record_roster(hour(5), "alice", "bob", "carol")
     await world.stay("bob", hour(2), hour(8))
     _, payload = await _ask(aiohttp_client, world)
-    assert _spans(payload) == [("bob", hour(5), hour(8)), ("bob", hour(2), hour(3))]
+    # The roster of two hours is missing, and nothing says that anybody left: one stay.
+    assert _spans(payload) == [("bob", hour(2), hour(8))]
     assert payload is not None and payload["complete"] is False
     await world.record_circles(hour(6), None)
     assert (await _ask(aiohttp_client, world, since=hour(6).isoformat()))[0] == "unavailable"
@@ -456,18 +457,31 @@ async def test_a_pause_of_sharing_is_no_part_of_a_day(aiohttp_client: Any, world
     assert (await _get(client, f"trips/{crossing}"))[1]["outcome"] == "nothing_found"
 
 
-@pytest.mark.parametrize("why", ["not_polled", "not_known"])
-async def test_an_unread_stretch_parts_a_stay_and_is_said(
-    aiohttp_client: Any, world: World, why: str,
+@pytest.mark.parametrize(("why", "until", "whole"), [
+    ("not_polled", 5.5, True), ("no_audience", 5.5, True), ("moved_house", 6.9, True),
+    ("not_polled", 7.5, False), ("not_known", 5.5, False), ("paused_too", 5.5, False),
+    ("refused_too", 5.5, False)])
+async def test_only_a_gap_of_our_own_records_leaves_a_stay_whole(
+    aiohttp_client: Any, world: World, why: str, until: float, whole: bool,
 ) -> None:
-    if why == "not_polled":
-        await world.not_polled(hour(5), hour(5.5))
-    else:
-        await world.shares("bob", WireState.UNAVAILABLE, at=hour(5))
-        await world.shares("bob", WireState.LIVE, at=hour(5.5))
+    """Bob is at one place before and after: a gap of ours is said and parts nothing, and one in
+    which he may not have shared, or that is too long, parts his stay."""
+    if why in ("not_polled", "moved_house", "paused_too"):
+        await world.not_polled(hour(5), hour(until))
+    if why in ("no_audience", "moved_house", "refused_too"):
+        await world.record_circles(hour(5), None)
+        await world.record_circles(hour(until), {"c1": ["alice", "bob", "carol"]})
+    if why == "refused_too":
+        await world.record_policy(hour(5.1), location=False)
+        await world.record_policy(hour(5.2))
+    if why in ("not_known", "paused_too"):
+        state = WireState.UNAVAILABLE if why == "not_known" else WireState.SHARING_OFF
+        await world.shares("bob", state, at=hour(5))
+        await world.shares("bob", WireState.LIVE, at=hour(until))
     await world.stay("bob", hour(2), hour(8))
     _, payload = await _ask(aiohttp_client, world)
-    assert _spans(payload) == [("bob", hour(5.5), hour(8)), ("bob", hour(2), hour(5))]
+    assert _spans(payload) == ([("bob", hour(2), hour(8))] if whole else [
+        ("bob", hour(until), hour(8)), ("bob", hour(2), hour(5))])
     assert payload is not None and payload["complete"] is False
 
 
@@ -476,7 +490,9 @@ async def test_a_trip_hidden_by_an_unread_time_past_the_window_is_said(
 ) -> None:
     await world.not_polled(hour(24.1), hour(24.6))
     await world.trip("bob", hour(23.8), hour(24.8))
-    assert (await _ask(aiohttp_client, world, "trips"))[0] == "unavailable"
+    outcome, payload = await _ask(aiohttp_client, world, "trips")
+    assert payload is not None
+    assert (outcome, payload["items"], payload["complete"]) == ("ok", [], False)
 
 
 async def test_one_circle_that_cannot_be_read_now_leaves_the_day_incomplete(
@@ -529,9 +545,10 @@ async def test_what_only_another_circle_saw_is_not_shown(
 
 @pytest.mark.parametrize("fault", [
     "behind", "never_computed", "not_polled", "gap", "held", "too_old", "never_said"])
-async def test_an_unread_day_is_never_an_empty_one(
+async def test_an_unread_day_is_never_told_as_an_empty_one(
     aiohttp_client: Any, engine: Any, fault: str,
 ) -> None:
+    """Unavailable where nothing of it could be told, and otherwise said to be incomplete."""
     clock = (lambda: NOW + timedelta(days=40)) if fault == "too_old" else (lambda: NOW)
     world = await build_world(engine, clock=clock)
     await world.record_audience()
@@ -555,7 +572,28 @@ async def test_an_unread_day_is_never_an_empty_one(
     if fault in changes:
         async with engine.begin() as conn:
             await conn.execute(sa.text(changes[fault]), {"later": ms(hour(12)) - ms(BEGAN)})
-    assert await _ask(aiohttp_client, world, person="bob") == ("unavailable", None)
+    outcome, payload = await _ask(aiohttp_client, world, person="bob")
+    if fault in ("too_old", "not_polled"):
+        assert (outcome, payload) == ("unavailable", None)
+    else:
+        assert payload is not None
+        assert (outcome, payload["items"], payload["complete"]) == ("ok", [], False)
+
+
+@pytest.mark.parametrize("path", ["stays", "trips", "times-together", "statistics"])
+async def test_one_phone_without_signal_leaves_the_others_day_readable(
+    aiohttp_client: Any, world: World, path: str,
+) -> None:
+    """Carol has not been heard of since: nobody else moved, and that is an answer."""
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE rollup_fold_state SET logical_now_ms = :at WHERE subject_id = 'carol'"),
+            {"at": ms(hour(17))})
+    client = await aiohttp_client(world.app())
+    status, body = await _get(client, path, **WINDOW)
+    assert (status, body["outcome"], body["payload"]["items"], body["payload"]["complete"]) == (
+        200, "ok", [], False)
+    assert body["from"]["failed"] == [f"presence.{path}"]
 
 
 async def test_a_failed_read_is_unavailable_and_logs_nobody(

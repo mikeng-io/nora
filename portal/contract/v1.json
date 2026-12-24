@@ -6940,7 +6940,7 @@
        }
       ],
       "default": null,
-      "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
+      "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. A gap of up to two hours in Nora's own records is no break, and where the provider says that they came earlier it is that. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
       "title": "Since"
      },
      "since_at_least": {
@@ -25254,7 +25254,7 @@
   },
   "/v1/presence/statistics": {
    "get": {
-    "description": "How each person spent the window, summed over their stays and trips. Somebody of whom nothing was observed is not in it. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "How each person spent the window, summed over their stays and trips. Somebody of whom nothing was observed is not in it. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_statistics",
     "parameters": [
      {
@@ -25420,7 +25420,7 @@
   },
   "/v1/presence/stays": {
    "get": {
-    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_stays",
     "parameters": [
      {
@@ -25605,7 +25605,7 @@
   },
   "/v1/presence/times-together": {
    "get": {
-    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_times-together",
     "parameters": [
      {
@@ -25790,7 +25790,7 @@
   },
   "/v1/presence/trips": {
    "get": {
-    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_trips",
     "parameters": [
      {

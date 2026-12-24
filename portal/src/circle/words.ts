@@ -35,13 +35,13 @@ export function whereabouts(week: Week, track: Track, ms: number, live: boolean)
 function now(week: Week, track: Track, ms: number): Said {
   const { down, heard, sharing } = signal.get(), last = heard.get(track.person.id);
   if (down !== null || !last) return { line: down === null && !sharing ? "" : t("circle.cantCheck"), age: "" };
-  const age = minutes(ms - last.at);
-  if (last.stale) return { line: t("move.lost", { time: clock(new Date(last.at).toISOString()) }), age: minutes(ms - last.at, 1) };
+  const age = ago(ms - last.at);
+  if (last.stale) return { line: t("move.lost", { time: clock(new Date(last.at).toISOString()) }), age: ago(ms - last.at, 1) };
   if (last.driving) return { line: t("move.drivingNow"), age };
   const place = week.placeNow(last)?.name;
   const at = place && t("circle.togetherAt", { place }), time = staysFor(last, ms);
-  if (time) return { line: `${at ?? t("move.onePlace")} · ${time}`, age, seen: minutes(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]) };
-  return at ? { line: at, age } : { line: minutes(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]), age: "" };
+  if (time) return { line: `${at ?? t("move.onePlace")} · ${time}`, age, seen: ago(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]) };
+  return at ? { line: at, age } : { line: ago(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]), age: "" };
 }
 
 /** Where anyone is now and how old that is, on a page that is not the map. Of someone whom the read of positions leaves out nothing is said, not even that they do not share. */
@@ -57,9 +57,10 @@ export function useWhereNow(): (person: string, ms: number) => string {
   };
 }
 
-const minutes = (ms: number, least = 0, [soon, ago] = ["circle.justNow", "circle.minutesAgo"] as [MessageKey, MessageKey]) => {
+/** How long ago that was: "Just now", "5 min ago", "8 h 40 min ago". */
+const ago = (ms: number, least = 0, [soon, before] = ["circle.justNow", "circle.ago"] as [MessageKey, MessageKey]) => {
   const count = Math.max(least, Math.floor(ms / 60_000));
-  return count < 1 ? t(soon) : t(ago, { count });
+  return count < 1 ? t(soon) : t(before, { time: duration(count * 60_000) });
 };
 
 /** From when to when; since when, while it goes on for all of those who are in it; or up to when it was last seen going on. */
