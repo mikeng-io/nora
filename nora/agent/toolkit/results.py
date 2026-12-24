@@ -39,6 +39,16 @@ MAY_HAVE_ARRIVED = (
     "not say it arrived."
 )
 
+#: What a send was stopped for when the person it answers is asked about again.
+NO_LONGER_ALLOWED = (
+    "The person you are answering may no longer be answered here, so nothing was sent. "
+    "End the turn."
+)
+ACCESS_NOT_TOLD = (
+    "Whether this person may be answered here cannot be checked now, so nothing was sent. "
+    "End the turn."
+)
+
 
 class _Holds(Protocol):
     """The one thing `_send_status` needs of a `Deliverer`. A Protocol and not"""

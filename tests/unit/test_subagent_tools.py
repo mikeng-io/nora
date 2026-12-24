@@ -42,6 +42,7 @@ from nora.testing import (
     FakeRosterSource,
     ScriptedTurn,
 )
+from tests.fakes import answering
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
     MILES,
@@ -409,7 +410,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     service = DocumentService(
         store=rig.documents_store, records=_Rows(), media=_media(), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
-        is_person=lambda person_id: person_id == "miles", public_url=PUBLIC,
+        is_person=answering(lambda person_id: person_id == "miles"), public_url=PUBLIC,
     )
     desk = SubagentDesk(jobs=FakeComputeJobStore(), clock=lambda: NOW, documents=service)
     model = _Script([

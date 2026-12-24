@@ -54,9 +54,22 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    account the projection lists as allowed to register rooms, and a private message whose
    whole text is a step of [carrying a link](../identity/linking.md#carrying-a-code). The
    bridge judges their form and sender; the app judges the rest. No credential or full identity
-   file is mounted into a bridge. A bridge without a valid projection captures
-   nothing; a reload that fails keeps the last good projection and reports it
-   stale.
+   file is mounted into a bridge. A reload that fails keeps the last good projection
+   and reports it stale.
+
+   A room that is **denied** and access that is **unknown** are two answers. The
+   publisher keeps the last good projection for a day after it was last confirmed
+   when it cannot load its settings, across its own restarts, and is unhealthy, so a
+   deployment that breaks them is refused. It keeps none where the installation's
+   identities are [managed](../identity/access.md#two-records-one-meaning), or without one
+   that it confirmed: it then publishes that access is unknown. So it does at once when
+   managed grants cannot be read. It reads them itself, with no right to change them, so
+   the list does not depend on a running Nora. While it is, no bridge
+   captures anything, because a body
+   may belong to a room that is denied. A bridge whose platform holds what is not
+   confirmed, as [Telegram](telegram.md#inbound-events-and-durable-capture) does, leaves
+   it there; any other counts each event it drops, by platform and reason and without
+   content, and logs each outage once. What is dropped for a denied room leaves nothing.
 2. **Normalise once.** A native event becomes one typed event: a message with
    its mentions, quote facts and media, an edit, a deletion, a reaction, a
    native observation or a summons. The app rehydrates this value and never
@@ -97,7 +110,9 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    and identity are checked again when the backlog is consumed and before every
    effect; a revoked grant cancels the work. Where they cannot be checked, the event
    waits its turn for as long as that lasts. Waiting is not a failed attempt, and no
-   number of them gives the event up.
+   number of them gives the event up. A turn that has already acted, by a relay or a
+   reminder it set, waits only briefly and then ends unanswered, because running it
+   again would do that twice.
 
 Events from different conversations run in parallel. Within a conversation,
 ingest keeps arrival order, so an edit cannot be recorded before the message it

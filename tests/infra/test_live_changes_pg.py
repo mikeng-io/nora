@@ -60,6 +60,7 @@ from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangeTimings
 from nora.web.v1.changes import ChangeStream, notice_frame
+from tests.fakes import answering
 
 CONTENT = ChangeKind.CONTENT_CHANGED
 
@@ -309,7 +310,7 @@ async def test_noras_document_tools_publish_through_the_same_store(live: Live) -
     tools = DocumentService(
         store=live.store, records=_NoTranscript(),  # type: ignore[arg-type]
         media=FakeMediaObjectStore(), media_window=0,
-        room_ids=lambda _p, cid: frozenset({cid}), is_person=lambda p: p == "alice",
+        room_ids=lambda _p, cid: frozenset({cid}), is_person=answering(lambda p: p == "alice"),
         rooms_of=rooms_of,
     )
     made = await tools.publish(platform=ROOM_A[0], conversation_id=ROOM_A[1], person_id="alice",

@@ -438,7 +438,7 @@ then be refused.
 | `reading: unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
 | `reading: conflict`, `conflict: webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
 | `reading: conflict`, `conflict: second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
-| `reading: admission_unavailable` | `/bridge-projection/telegram.json` is missing or unreadable; the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
+| `reading: admission_unavailable` | `/bridge-projection/telegram.json` is missing, unreadable or withheld (`access_unknown`); the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
 | `reading: standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
 | `journal: failed` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge |
 
@@ -605,13 +605,15 @@ fingerprints exclude generated application version stamps in `nora/__init__.py`,
 and build recipes still invalidate them. Reused images retain their original
 build version and provenance.
 
-**Two health surfaces, deliberately split.** `/live` (what the Compose
-healthcheck polls) only says the process is up; `/health` says the
-published files reflect current authorization truth — it reports 503 while
+**Three health surfaces, deliberately split.** `/live` only says the process is
+up. `/ready`, which the Compose healthcheck polls, is 503 until config, policy and
+identity have loaded and managed grants have answered, and again while those cannot
+be read, so a deployment that breaks them is refused. `/health` says
+the published files reflect current authorization truth — it reports 503 while
 any platform is stale (unloaded config/policy, refused reload, unreachable
 `/v1/self`, unavailable guild directory, failed write, env/config leg
-mismatch). A stale `/health` with a live `/live` is information, not a
-restart candidate — the last-good or deny file is what bridges act on.
+mismatch). A stale `/health` with a ready publisher is information, not a
+restart candidate — the last-good or withheld file is what bridges act on.
 `/metrics` on the same port exposes the shared registry.
 
 ```bash
@@ -631,7 +633,8 @@ publisher died — `generated_ms` is the write-time check.
 | Stale `/health` | `stale: true` + per-file detail in `/health` | read `files`/`self_stale`/`directory.stale`/`key_mismatch` in the JSON — each names its cause |
 | Leg mismatch | `key_mismatch` + `enabled:false` for one platform | align `<PLATFORM>_BRIDGE_ACCOUNT_KEY` with `platforms.<p>.account_key` |
 | Redis ACL refusal | bridge or app `NOPERM` on `nq:*` | the role passwords in `.env`/`secret.toml` must match the redis container's generated ACL — rotate together |
-| Whole-fleet deny at first boot | all files `enabled:false` after fixing sources | none needed — the next tick republishes; a restart is never required |
+| Settings do not load | the container is unhealthy; `/health` says `settings: kept` or `withheld` | read `config load refused` or `policy/identity load refused` in its log and repair the file; the next tick republishes. `kept` ends a day after the last confirmation; from then on, and at once when `withheld`, messages are dropped and counted in `nora_bridge_access_unknown_drops_total` |
+| Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); it asks again by itself and republishes |
 
 ## 5. "Which doctrine produced this reply?"
 
@@ -830,6 +833,10 @@ every group member does.
 `identity.toml`; new messages resolve after hot reload. Lazy adoption runs at
 the next startup and resolves their earlier audited messages so those can enter
 memory. Nora never writes `identity.toml` herself (D6).
+
+With `[identity] backend = "managed"`, neither command reads people from the files: `groups` still
+shows which rooms the policy declares and says that the identity service holds who may speak, and
+`pending` refuses, because accounts are [registered without an edit](../design/identity/registration.md).
 
 ```bash
 $ uv run nora groups

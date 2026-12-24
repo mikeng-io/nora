@@ -735,14 +735,19 @@ No additional credential is introduced. Missing scrape credentials produce a
 failed target, never an authenticated zero. The publisher's existing 8091 metrics
 endpoint is also scraped over `signoz-network`.
 
-`bridge-projection` answers three endpoints on `8091` (private `nora`
-network, no published port): `/live` is process liveness — the Compose
-healthcheck uses it, so a stale projection never causes a restart loop.
+`bridge-projection` answers four endpoints on `8091` (private `nora`
+network, no published port): `/live` is process liveness. `/ready` is 503
+until its settings have loaded; the Compose healthcheck uses it.
 `/health` is authorization truth: 200 only when every publisher's file is
 fresh, 503 with a per-platform body (`stale`, `files`, `self_stale`,
 `write_stale`, `key_mismatch`, `directory`) naming the cause. `/metrics`
 renders the shared registry — the same one the `ReloadFiles` watchers
 write to, so policy/identity reload outcomes are visible in one place.
+
+`nora_bridge_access_unknown_drops_total` (`platform`, `reason`), on each bridge,
+counts what was dropped while nobody could say which rooms are allowed. Any
+increase is lost input. Telegram has none: it holds the update and reports
+`admission_unavailable`.
 
 The alert-relevant signals are the same two absences as everywhere else in
 this section: `up` for the 8091 scrape (publisher dead — bridges are

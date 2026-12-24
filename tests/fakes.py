@@ -37,6 +37,14 @@ from nora.people.app.managed_admission_probe import AdmissionFacts
 from nora.testing.managed import FakeBindingStore
 
 
+def answering(answer: Callable[..., Any]) -> Callable[..., Awaitable[Any]]:
+    """A plain answer behind the awaited question a service asks about a person or a room."""
+    async def asked(*question: Any) -> Any:
+        return answer(*question)
+
+    return asked
+
+
 class SinkSender:
     """A PlatformAdapter that records sends instead of performing them (spec E.3)."""
 

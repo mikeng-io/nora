@@ -33,11 +33,7 @@ RUN uv sync --frozen --no-dev --extra hk \
 
 USER nora
 
-# The publisher carries no secrets and no credential mounts: config.toml is
-# mounted read-only (require_secrets=False — secret.toml is never opened), the
-# projection volume is its only write. account_key arrives via
-# NORA_BRIDGE_ACCOUNT_KEY; the bearer token envs only matter if --self-url is
-# pointed at a bridge's /v1/self. entry.py is the composition root: it wires
-# the real config loader into nora.platform.bridge.projection, which stays
-# layer-pure (no config/policy/engagement imports from nora.platform).
+# The publisher opens no secret file. entry.py is the composition root: it wires the real
+# loaders, and with managed identity the reader of the grants, into
+# nora.platform.bridge.projection, which imports none of them.
 ENTRYPOINT ["/app/.venv/bin/python", "/app/entry.py"]

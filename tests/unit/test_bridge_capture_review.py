@@ -144,7 +144,7 @@ def _bridge(tmp_path, *, with_journal: bool = True,
         correlation_key=b"\x22" * 32, key_version=1,
         projection=lambda: PROJ,
         capture=sink, publisher=publisher,
-        journal=journal if with_journal else None)
+        journal=journal if with_journal else None, metrics=metrics)
     return bridge, journal, sink, producer
 
 

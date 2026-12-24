@@ -812,6 +812,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # kratos_admin_url = "http://kratos:4434"
 # kratos_public_url = "http://kratos:4433"   # recorded for session-facing flows
 
+# The bridges' publisher reads this one too, and NORA_ACCESS_DATABASE_URL from its environment.
 # keto_read_url = "http://keto:4466"
 # keto_write_url = "http://keto:4467"
 

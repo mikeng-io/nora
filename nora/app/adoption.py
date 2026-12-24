@@ -7,11 +7,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Any
 
+from nora.access import IdentityAccess
 from nora.domain.ports import RecordStore
 from nora.obs.metrics import Metrics
-from nora.persons import Persons
 
 log = logging.getLogger("nora.app.adoption")
 
@@ -37,9 +36,8 @@ class AdoptionCounts:
 async def backfill(
     *,
     audit: RecordStore,
-    persons: Persons,
+    access: IdentityAccess,
     metrics: Metrics,
-    access: Any = None,
     limit: int = DEFAULT_SCAN_LIMIT,
     start_delay_seconds: float = DEFAULT_START_DELAY_SECONDS,
 ) -> AdoptionCounts:
@@ -52,11 +50,7 @@ async def backfill(
         rows = await audit.unattributed(limit=limit)
         scanned = len(rows)
         for row in rows:
-            person = (
-                await access.resolve_ref(row.platform, row.sender_id)
-                if access is not None
-                else persons.resolve(row.platform, row.sender_id)
-            )
+            person = await access.resolve_ref(row.platform, row.sender_id)
             if person is None:
                 continue        # still unmapped — a later adoption's problem
             resolved += 1

@@ -9,7 +9,7 @@ from nora.agent.catalog.groups import TRANSCRIPT_READ_MAX
 from nora.app.composition_helpers import _room_ids_of
 from nora.app.documents_service import DocumentService, rooms_named
 from nora.domain.documents import RoomKey
-from nora.domain.managed import CheckResult
+from nora.domain.managed import CheckResult, PersonLifecycle
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.people import named_viewable_rooms
 
@@ -38,14 +38,7 @@ def service(
         media=media_objects,
         media_window=cfg.store.context_window + TRANSCRIPT_READ_MAX,
         room_ids=_room_ids_of(allowlist),
-        # Sync surface: the managed backend's person read is async, so under
-        # managed `is_person` refuses every id rather than trusting a stale
-        # file roster — document authority stays deny-first.
-        is_person=(
-            (lambda person: person in persons.by_person)
-            if access is None or access.is_file_backend
-            else (lambda person: False)
-        ),
+        is_person=_is_person(persons, access),
         public_url=cfg.documents.public_url,
         # A Map names its places and the service looks them up. The same
         # client `route_search` and `place_read` use, so `[route]` off means a Map is `unavailable`.
@@ -73,6 +66,16 @@ def service(
             autonomous_screen=cognition_context_screen,
         )
     return ServiceWiring(document_service=document_service, documents_context=documents_context)
+
+
+def _is_person(persons: Any, access: Any) -> Callable[[str], Awaitable[bool]]:
+    """Whether an id is a known person's, from the selected identity authority."""
+    async def known(person_id: str) -> bool:
+        if access is None or access.is_file_backend:
+            return person_id in persons.by_person
+        return await access.person_lifecycle(person_id) is PersonLifecycle.ACTIVE
+
+    return known
 
 
 def _rooms_of(
