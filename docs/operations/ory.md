@@ -118,6 +118,8 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    url = "https://nora.example"
    ```
 
+   The host in `hydra_admin_url` must be exactly `hydra`, the service's name. With any other, Nora is taken
+   to ask an issuer that runs elsewhere, and the apply installs none without a word.
 4. **Apply with the wrapper.** It makes the role and the database, migrates, waits until the issuer is
    healthy, and then recreates Nora. `nora public-door` needs the admin address too: join it to
    `ory-issuer` as you did to `ory`, and restart it.
@@ -135,10 +137,19 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    curl -s https://nora.example/.well-known/openid-configuration | jq -r .issuer
    ```
 
-Back up the `hydra` database with the other three; to move it, set `ORY_HYDRA_DSN` as for theirs. To remove
-the issuer, stop the file server's way to it first, since a network that something else still uses is not
-removed. Then unset `hydra_admin_url`, `url` and the apps, and apply: its containers and network go, and its
-database stays.
+Back up the `hydra` database with the other three; to move it, set `ORY_HYDRA_DSN` as for theirs.
+
+To remove the issuer, first take everything of yours off its network. Docker keeps a network that something
+still uses, and the apply would then fail with the issuer's containers already gone:
+
+```bash
+docker compose -f deploy/portal/compose.yaml -f deploy/portal/issuer.compose.yaml rm -sf portal-issuer
+docker compose -f deploy/portal/compose.yaml up -d
+docker network disconnect nora_ory-issuer <the public door's container>
+```
+
+Then unset `hydra_admin_url`, `url` and the apps, apply, and restart the public door. The issuer's
+containers and network go, and its database stays.
 
 ### Letting an app know who somebody is
 

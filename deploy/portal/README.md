@@ -46,6 +46,8 @@ passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, o
 
 - **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
   out. `/userinfo` is closed too, though the issuer's metadata names it: an ID token already says it all.
+- **None of the four may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
+  and as it was sent, another address of the issuer's.
 - **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
 - **The file server reaches no admin port.** Hydra has its public and its admin side in one container, so a
   relay stands between, on both networks, and forwards the public port alone. It holds at most 100
@@ -55,9 +57,9 @@ passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in uses, o
 
 The file server reads what strangers send, so it stands on `inside`, an isolated network with two others
 on it: the door, and a relay ([socat](http://www.dest-unreach.org/socat/)) that publishes the port and
-only forwards bytes.
+only forwards bytes. An [issuer](#the-way-to-the-issuer) adds a second relay, `portal-issuer`.
 
-- **From `inside` it reaches the door and the relay.** It reaches no other container, no port of the host
+- **From `inside` it reaches the door and the relays.** It reaches no other container, no port of the host
   and not the internet, on Linux and in Docker Desktop alike.
 - **An ordinary network would not do.** In Docker Desktop it leads to every port published on the host,
   those on `127.0.0.1` too, such as Nora's app API and database. On Linux it leads to what the host opens

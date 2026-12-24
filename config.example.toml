@@ -818,7 +818,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # timeout_seconds = 5.0
 
-# hydra_admin_url = "http://hydra:4445"   # the issuer; with deploy_ory it is installed. Unset: none
+# hydra_admin_url = "http://hydra:4445"   # the issuer; unset: none. deploy_ory installs one only where
+# the host here is exactly `hydra`; any other is an issuer that runs elsewhere.
 
 # fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
 

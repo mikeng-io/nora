@@ -406,10 +406,14 @@ async def _enter_an_app(public: str, admin: str) -> dict:
                  "redirect_uri": "https://game.example/enter/back", "state": "generated-state",
                  "nonce": "generated-n", "code_challenge": CHALLENGE,
                  "code_challenge_method": "S256"}
-        login = await follow(f"{ISSUER}/oauth2/auth?{urlencode(asked)}")
-        _, onward = await issuer.accept_login(
-            challenge=login["login_challenge"], subject="person_alpha")
-        consent = await follow(onward)
+
+        async def to_consent(asked: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+            login = await follow(f"{ISSUER}/oauth2/auth?{urlencode(asked)}")
+            _, onward = await issuer.accept_login(
+                challenge=login["login_challenge"], subject="person_alpha")
+            return login, await follow(onward)
+
+        login, consent = await to_consent(asked)
         # The addresses are the portal's own, wherever it stands.
         assert (login["to"], consent["to"]) == (
             "/sign-in/issuer/login", "/sign-in/issuer/consent")
@@ -418,6 +422,12 @@ async def _enter_an_app(public: str, admin: str) -> dict:
                                    "https://game.example/enter/back"))
         _, onward = await issuer.accept_app(challenge=consent["consent_challenge"], name="Alpha")
         back = await follow(onward)
+        # Without a proof key it gives no code, even where Nora's own check had let that through.
+        _, unproven = await to_consent(
+            {name: value for name, value in asked.items() if "challenge" not in name})
+        _, onward = await issuer.accept_app(challenge=unproven["consent_challenge"], name="Alpha")
+        refused = await follow(onward)
+        assert (refused["error"], "code" in refused) == ("invalid_request", False)
         lost = await follow(f"{ISSUER}/oauth2/auth?client_id=example-nobody&response_type=code")
         assert lost["to"] == "/sign-in/issuer/error"
         async with http.post(f"{public}/oauth2/token", data={

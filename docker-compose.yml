@@ -2010,5 +2010,9 @@ x-nora-issuer:
             supported_types:
               - public
               - pairwise
+        # An app keeps no secret, so it proves by PKCE that a code is its own; Nora checks it too.
+        oauth2:
+          pkce:
+            enforced_for_public_clients: true
         sqa:
           opt_out: true

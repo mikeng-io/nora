@@ -2,6 +2,10 @@
 # of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
 @issuer path /oauth2/auth /oauth2/token /.well-known/openid-configuration /.well-known/jwks.json
 handle @issuer {
+	# Caddy compares an address with its escapes undone and the issuer reads it as it was sent, so an
+	# escape could pass for one of these here and be another there. None of them needs any.
+	@escaped vars_regexp {http.request.orig_uri} ^[^?]*%
+	respond @escaped 404
 	import afresh
 	# A person's session is for the door alone; the issuer asks Nora who is signed in.
 	request_header Cookie "__Host-nora_session=[^;]*" ""

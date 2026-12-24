@@ -72,7 +72,10 @@ def test_the_issuer_is_never_given_somebodys_session_and_keeps_its_own_cookies(p
 
 @pytest.mark.parametrize("path", ["/oauth2/register", "/oauth2/device/auth", "/oauth2", "/oauth2/",
                                   "/oauth2/sessions/logout", "/oauth2/auth/requests/consent",
-                                  "/oauth2/revoke", "//oauth2/register", "/OAUTH2/register"])
+                                  "/oauth2/revoke", "//oauth2/register", "/OAUTH2/register",
+                                  # Another address to the issuer than to the file server.
+                                  "/oauth2/register/..%2ftoken", "/oauth2/%74oken?code=c",
+                                  "/.well-known/x%2F..%2Fjwks.json"])
 def test_the_rest_of_the_issuer_is_closed(portal, path):
     answer = portal.get(path)
     assert (answer.status, answer.body) == (404, "")
