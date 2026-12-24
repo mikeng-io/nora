@@ -320,9 +320,14 @@ service.
 
 For 2.4.0, from 2.3.x:
 
-1. Confirm that Periphery's config does not rely on `passkey` or `passkeys`:
-   2.4.0 ignores them and knows Core by `core_public_keys`. A `keys/core.pub`
-   file, if used, must not be empty.
+1. Check Periphery's settings before the update:
+   - 2.4.0 ignores `passkey` and `passkeys` and knows Core by `core_public_keys`.
+     A `keys/core.pub` file, if used, must not be empty.
+   - It does not start with a config file it cannot read or parse, with an inline
+     `PERIPHERY_PRIVATE_KEY` that is neither PKCS#8 nor exactly 32 bytes, or, for
+     an inbound Periphery, with a `core_public_keys` file that is set but missing.
+   - With no `core_public_keys` set, it trusts and pins the first Core that
+     connects.
 2. Back up the Periphery keys volume and keep using it. 2.4.0 adds a key to
    `periphery.key` at first start, so going back means restoring that backup.
 3. Build `Periphery.Dockerfile` as `nora-komodo-periphery:2.4.0-python`, select
