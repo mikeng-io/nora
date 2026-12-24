@@ -6,6 +6,7 @@ import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
+import { choosingOf } from "./pictures/data";
 import { VIEWS, type View } from "./manage/views";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
@@ -25,6 +26,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
 const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
@@ -119,6 +121,16 @@ const room = createRoute({
     return <RoomPage key={id} id={id} />;
   },
 });
+const pictures = createRoute({
+  getParentRoute: () => frame,
+  path: "/pictures",
+  staticData: { called: "pictures.title" },
+  loader: () => PicturesPage.preload?.(),
+  validateSearch: choosingOf,
+  component: function Pictures() {
+    return <PicturesPage search={pictures.useSearch()} />;
+  },
+});
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, component: NoraPage });
 const music = createRoute({ getParentRoute: () => frame, path: "/music", staticData: { called: "nav.music" }, validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
 const documents = createRoute({
@@ -126,9 +138,10 @@ const documents = createRoute({
   path: "/documents",
   staticData: { called: "nav.documents" },
   loader: () => DocumentsPage.preload?.(),
-  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived" } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined, room: typeof s.room === "string" && s.room ? s.room : undefined }),
   component: function Documents() {
-    return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
+    const { tab = "documents", room } = documents.useSearch();
+    return <DocumentsPage tab={tab} room={room} />;
   },
 });
 /** The address that Nora gives for a file in a chat. */
@@ -140,6 +153,17 @@ const file = createRoute({
   component: function File() {
     const { id } = file.useParams();
     return <FilePage key={id} id={id} />;
+  },
+});
+/** A file that somebody sent in a room. */
+const sent = createRoute({
+  getParentRoute: () => frame,
+  path: "/files/$id",
+  staticData: { called: "files.tab" },
+  loader: () => FilePage.preload?.(),
+  component: function Sent() {
+    const { id } = sent.useParams();
+    return <FilePage key={id} id={id} sent />;
   },
 });
 const document_ = createRoute({
@@ -192,7 +216,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, file, you, settings, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, manage, status, other]),
 ]);
 
 export const router = createRouter({
@@ -206,13 +230,18 @@ export const router = createRouter({
 // Each page reopens where it was left. The router's own way of doing this also moves the
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
-/** An older version of a document is another page to read, with a place of its own. */
-const pageOf = ({ pathname, search }: { pathname: string; search: object }) => `${pathname} ${(search as { version?: number }).version ?? ""}`;
+/** An older version of a document is another page to read, with a place of its own, and so are the pictures of one person and the papers of one room. */
+const pageOf = ({ pathname, search }: { pathname: string; search: { version?: number; person?: string; room?: string } }) => `${pathname} ${search.version ?? ""} ${pathname === "/pictures" ? search.person ?? "" : ""} ${pathname === "/documents" ? search.room ?? "" : ""}`;
 history.scrollRestoration = "manual";
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
   left.set(pageOf(fromLocation), scrollY);
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
+  if (fromLocation.pathname !== "/pictures" || toLocation.pathname !== "/pictures") return;
+  // Whoever narrows the wall under their eyes stays where they are; a name on an opened picture leads to the top of another wall.
+  const [from, to] = [fromLocation.search, toLocation.search] as { person?: string; open?: string }[];
+  if (!from!.open && !to!.open) left.set(pageOf(toLocation), scrollY);
+  else if (from!.open && !to!.open && from!.person !== to!.person) left.delete(pageOf(toLocation));
 });
 /** Whether somebody went somewhere. A page that only puts its own address right takes no focus from what they are at. */
 let went = false;

@@ -45,7 +45,10 @@ class AdmissionResult:
 
 class RoomSlots(Protocol):
     def resolve(self, room: str, unit: str) -> str | None: ...
-    def held(self, room: str) -> bool: ...
+
+    async def held(self, room: str) -> bool:
+        """Whether any process holds the room; `AdmissionUnavailableError` when unreadable."""
+        ...
 
 
 class LessonChecker(Protocol):

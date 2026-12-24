@@ -5,7 +5,6 @@ even for unknown and rate-limited accounts to prevent enumeration through the re
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import logging
@@ -16,13 +15,14 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
+from nora.app.loop_nudges import LoopNudges
 from nora.app.otp_identity import OtpIdentities
 from nora.domain.actions import ActionOwner
 from nora.domain.audience import ONE_TIME_CODE
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.domain.otp import PURPOSES, OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
-from nora.engagement.stages import deliver
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.otp import SqlOtpStore
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
 
@@ -33,6 +33,7 @@ _CODE = re.compile(r"[0-9]{6}")
 _SEND_BATCH = 16
 # A code with less than this left is not sent: there would be no time to type it in.
 _SEND_FLOOR = timedelta(seconds=30)
+_SEND_AGAIN = timedelta(seconds=1)
 
 _MESSAGES = {
     "sign_in": "{code} is your Nora sign-in code. It expires in {lifetime}. "
@@ -55,7 +56,9 @@ class OtpService:
         ttl: timedelta, max_attempts: int, max_per_hour: int, max_per_day: int,
         clock: Callable[[], datetime],
         bindings: BindingStore | None = None, registry: IdentityRegistry | None = None,
+        nudges: LoopNudges | None = None,
     ) -> None:
+        self._pause = (nudges or LoopNudges(clock)).pause(WorkKind.SIGN_IN_CODE)
         self._store = store
         self._persons = persons
         self._identities = OtpIdentities(persons, bindings, registry)
@@ -135,9 +138,10 @@ class OtpService:
 
     async def send_forever(
         self, *, interval_seconds: float,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
-        """Send waiting codes every `interval_seconds` until cancelled."""
+        """Send waiting codes every `interval_seconds`, or once nudged, until cancelled."""
+        sleep = sleep or self._pause.sleep
         if not self._held():
             log.warning("one-time code sender holds no platform; nothing is sent from here")
             return
@@ -177,6 +181,14 @@ class OtpService:
             log.info("one-time code sending available again")
             self._failing = False
 
+    async def left(self, challenge_id: str) -> datetime | None:
+        """When this code, or any when none is named, is tried again; None once none waits."""
+        now = self._clock()
+        waiting = await self._store.unclaimed(
+            now=now, floor=self._floor, platforms=self._held(), limit=_SEND_BATCH)
+        mine = any(challenge_id in ("", str(request.challenge_id)) for request in waiting)
+        return now + _SEND_AGAIN if mine else None
+
     async def _send(self, request: WaitingCode) -> str | None:
         """Check the account, then claim, then send: None when another sender took it first."""
         proof = request.account
@@ -197,6 +209,9 @@ class OtpService:
         left = request.expires_at - self._clock()
         if left < self._floor:
             return None
+        # Here, because the public door records and checks codes and never sends one.
+        from nora.engagement.stages import deliver
+
         code = f"{secrets.randbelow(10**6):06d}"
         # The claim spends the request: a send that fails or dies after it is never retried.
         if not await self._store.claim(challenge_id=request.challenge_id,

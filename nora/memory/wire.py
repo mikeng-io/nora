@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Set
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
 
@@ -19,7 +19,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.rollups import SqlRollupStore
-from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.adapters.act_store import HoldRoom, SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.claim_support import SqlClaimSupport
@@ -72,10 +72,12 @@ from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
+from nora.memory.adapters.sighting_limits import names_person as names_person
 from nora.memory.adapters.sightings import SightingErasure as SightingErasure
 from nora.memory.adapters.sightings import SqlSightings
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.thread_stops import SqlThreadStops
+from nora.memory.adapters.told_sightings import SqlToldSightings
 from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.adapters.tools.wake import REVIEW_TOOLS as REVIEW_TOOLS
@@ -208,6 +210,17 @@ def sightings(engine: AsyncEngine, admission: AdmissionService) -> AdmittedSight
     return AdmittedSightings(admission, SqlSightings(engine), registration.revisions)
 
 
+def told_sightings(
+    engine: AsyncEngine, registration: SqlItemRegistration, policy: Policy,
+    access: IdentityAccess, *, timezone: str = ZONE,
+) -> SqlToldSightings:
+    """What media asks when a person says that a picture shows them."""
+    rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
+    store = SqlAdmissionStore(rows, SqlCognitiveGraph(engine), engine,
+                              support=claim_support(engine, timezone=timezone))
+    return SqlToldSightings(engine, rows, store, registration.revisions)
+
+
 def condition_matcher(
     engine: AsyncEngine, queries: SqlGraphQueryEngine | None = None,
     rooms: DeliveryAudiences | None = None,
@@ -329,12 +342,10 @@ def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
 
 def wake_claims(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
-    *, running_called: Set[tuple[str, str]] = frozenset(),
-    metrics: Metrics | None = None,
+    *, hold_room: HoldRoom | None = None, metrics: Metrics | None = None,
 ) -> SqlWakeClaims:
     return SqlWakeClaims(
-        engine, RetrievalAccess(access, lineage),
-        running_called=running_called, metrics=metrics,
+        engine, RetrievalAccess(access, lineage), hold_room=hold_room, metrics=metrics,
     )
 
 

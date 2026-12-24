@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import boto3
 import botocore.session
+import requests
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 from botocore.loaders import Loader
@@ -69,3 +70,31 @@ async def role_signer(
         return dict(signed.headers.items())
 
     return _sign
+
+
+def signed_session(region: str, service: str) -> requests.Session:
+    """A session that signs each request to `service` as this process's role, for a library that
+    sends from a thread of its own."""
+    core = aws_session(region)
+
+    def _sign(request: requests.PreparedRequest) -> requests.PreparedRequest:
+        try:
+            found = core.get_credentials()
+            keys = found.get_frozen_credentials() if found is not None else None
+        except Exception as exc:  # noqa: BLE001 — whatever it is, its text may hold the sign-in
+            raise AwsSignInError(
+                f"AWS's library could not sign in ({type(exc).__name__})") from None
+        if keys is None:
+            raise AwsSignInError("AWS has no sign-in for this process: give it a role")
+        # Only what says what is sent: a proxy or the library may change the other headers.
+        told = {name: value for name, value in request.headers.items()
+                if name.lower().startswith(("content-type", "x-aws-"))}
+        signed = AWSRequest(request.method, request.url, headers=told, data=request.body)
+        SigV4Auth(keys, service, region).add_auth(signed)
+        request.headers.update(signed.headers.items())
+        return request
+
+    session = requests.Session()
+    # Neither the environment's proxy nor a sign-in it keeps for a host.
+    session.trust_env, session.auth = False, _sign
+    return session

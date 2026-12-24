@@ -28,7 +28,7 @@ from nora.people import AuthorityService, named_viewable_rooms
 from nora.web.v1 import BlobPayload, BlobRoute
 
 
-def _media() -> Any:
+def media_area() -> Any:
     """The media area, reached by name: its root imports what imports this module."""
     return importlib.import_module("nora.media")
 
@@ -61,12 +61,13 @@ def public_blobs(
     music: DoorMusic | None = None,
     line_files: LineFileReads | None = None,
     card_pictures: CardPictureReads | None = None,
-    uploads: Any = None,
+    uploads: Any = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners, and what `files` takes
     in."""
     sounds = (music_blob_route(music.reads),) if music is not None else ()
-    owners = (documents, topology, authority, blobs, exports, line_files, card_pictures, uploads)
+    owners = (documents, topology, authority, blobs, exports, line_files, card_pictures, uploads,
+              gallery, attachments)
     if not any(dep is not None for dep in owners):
         return sounds
     if documents is None or topology is None or authority is None:
@@ -85,8 +86,14 @@ def public_blobs(
         others.append((is_line_file_key, line_files_blob_route(line_files)))
     if card_pictures is not None:
         others.append((is_card_key, card_pictures_blob_route(card_pictures)))
+    if gallery is not None:
+        media = media_area()
+        others.append((media.is_media_blob_key, media.media_blob_route(gallery.reads)))
+    if attachments is not None:
+        media = media_area()
+        others.append((media.is_attachment_blob_key, media.attachment_blob_route(attachments)))
     route = _files_blobs(route, *others) if others else route
     if uploads is not None:
-        route = replace(route, upload=_media().file_upload(
+        route = replace(route, upload=media_area().file_upload(
             uploads.files, max_bytes=uploads.max_bytes))
     return (route, *sounds)

@@ -1,7 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
-import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
+import { CalendarPlus, CornerDownRight, FileText, Images, MessageCircle, Moon, Music2, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { sampled } from "../api/demo";
 import { startAdding } from "../circle/moment";
 import { askAbout, toTalk } from "../conversation/state";
 import { add } from "../conversation/unsent";
@@ -51,7 +50,7 @@ function Box() {
   const [text, setText] = useState("");
   /** The row that was gone to with the arrows or pointed at. Until then it is the first that was found, and never the one that writes to Nora. */
   const [at, setAt] = useState<number | null>(null);
-  const { known, waits, error } = useNamed(), { pages, records } = useItems(known);
+  const { known, waits, error, partly } = useNamed(), { pages, records } = useItems(known);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
@@ -92,9 +91,9 @@ function Box() {
         ))}
       </ul>
       {/* Whoever asks again goes on typing. */}
-      {(waits || !!error || (said && !found.length)) && (
+      {(waits || !!error || (said && (partly || !found.length))) && (
         <div className="jumpsays" onClick={() => field.current?.focus()}>
-          {waits ? <Waiting what={t("read.names")} many={1} /> : error ? <ReadNotice error={error} what={t("read.names")} /> : <Nothing>{t("documents.noneFound")}</Nothing>}
+          {waits ? <Waiting what={t("read.names")} many={1} /> : error ? <ReadNotice error={error} what={t("read.names")} /> : partly ? <p className="small soft">{partly}</p> : <Nothing>{t("documents.noneFound")}</Nothing>}
         </div>
       )}
     </>
@@ -111,6 +110,7 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
     const pages = [
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
+      { id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) },
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "music", name: t("nav.music"), mark: icon(Music2), go: () => void navigate({ to: "/music", viewTransition }) },
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
@@ -119,7 +119,7 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
       { id: "status", name: t("nav.status"), note: t("status.lede"), mark: <Reaching />, go: () => void navigate({ to: "/status", viewTransition }) },
       { id: "nora", name: "Nora", note: t("circle.noraLine"), mark: icon(CornerDownRight), go: () => void navigate({ to: "/nora", viewTransition }) },
       { id: "settings", name: t("nav.settings"), mark: icon(Settings), go: () => void navigate({ to: "/settings", viewTransition }) },
-      ...(sampled ? [{ id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) }] : []),
+      { id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) },
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];

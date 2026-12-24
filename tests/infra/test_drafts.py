@@ -55,6 +55,8 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import room_scope_id
 from nora.domain.models import PersonRef
 from nora.domain.ports import SendResult
+from nora.domain.room_hold import CURRENT_HOLD
+from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import ActEnvelope
@@ -109,15 +111,19 @@ class Platform(FakeAdapter):
         return replace(result, ok=False, uncertain=True) if self.unsure else result
 
 
-class Slots:
+class Slots(ConversationSlots):
+    """This process's slots; a `busy` room is one a turn holds."""
+
     def __init__(self) -> None:
+        super().__init__(maxlen=1, spawn=asyncio.ensure_future)
         self.busy: set[str] = set()
+        self.lost = False  # whether a peer takes each room before anything is said there
 
-    def try_acquire(self, key: Any) -> bool:
-        return key[1] not in self.busy
-
-    def release_and_dispatch(self, _key: Any) -> None:
-        return None
+    async def try_acquire(self, key: Any) -> Any:
+        hold = None if key[1] in self.busy else await super().try_acquire(key)
+        if hold is not None:
+            hold.lost = self.lost
+        return hold
 
 
 class World:
@@ -284,6 +290,37 @@ async def test_an_approval_is_used_once_and_its_repeat_is_the_same_record(world)
     assert (await world.ask("GET", f"{OPERATIONS}/{op}", BEN))[1]["outcome"] == "nothing_found"
 
 
+async def test_a_draft_whose_room_is_lost_before_it_is_taken_is_said_at_a_later_look(
+    world, caplog,
+):
+    draft = await world.propose()
+    await world.approve(draft)
+    world.slots.lost = True
+    await world.say()
+    assert world.heard() == [] and (await world.shown(draft))["state"] == "approved"
+    assert "approved drafts unavailable" not in caplog.text  # a busy room, never a failure
+    world.slots.lost = False
+    await world.say()
+    assert len(world.heard()) == 1 and (await world.shown(draft))["state"] == "sent"
+
+
+async def test_a_draft_whose_room_is_lost_once_it_is_taken_ends_unsaid(world, monkeypatch):
+    draft = await world.propose()
+    await world.approve(draft)
+    append = world.records.append
+
+    async def stalls(**row: Any) -> int:
+        CURRENT_HOLD.get().lost = True
+        return await append(**row)
+
+    monkeypatch.setattr(world.records, "append", stalls)
+    await world.say()
+    await world.say()
+    shown = await world.shown(draft)
+    assert world.heard() == []
+    assert (shown["state"], shown["reason"]) == ("refused", "unreachable")
+
+
 async def test_two_approvals_at_once_are_one(world):
     draft = await world.propose()
     answers = await asyncio.gather(
@@ -311,7 +348,7 @@ async def test_somebody_elses_draft_and_a_missing_one_answer_the_same(world):
     draft, op = await world.propose(), str(uuid4())
 
     def _same(body: Any) -> Any:
-        return {**body, "when": None, "payload": body["payload"] and {
+        return {**body, "when": None, "trace": None, "payload": body["payload"] and {
             **body["payload"], "subject": None, "recorded_at": None}}
 
     theirs = _same(await world.approve(draft, BEN, op))

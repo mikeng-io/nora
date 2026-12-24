@@ -145,8 +145,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec(
         "nora_tags_dropped_total",
-        "Tags dropped for a reason other than debounce (today: reason=\"queue_full\", "
-        "a per-conversation queue at its flood bound).",
+        "Tags dropped other than by debounce: queue_full (a conversation's queue at its bound) "
+        "or room_held (a room another process held past the turn's bound).",
         ("reason",),
     ),
     _CounterSpec(

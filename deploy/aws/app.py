@@ -7,29 +7,39 @@ from pathlib import Path
 
 import yaml
 from aws_cdk import (
+    Acknowledgment,
     App,
+    ArnFormat,
+    CfnCustomResource,
     CfnOutput,
     CfnParameter,
     Duration,
+    Fn,
     LegacyStackSynthesizer,
     RemovalPolicy,
     SecretValue,
     Stack,
+    Validations,
 )
 from aws_cdk import aws_apigatewayv2 as gateway
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
+from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_ecs as ecs
 from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda as functions
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
+from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_secretsmanager as secrets
 from aws_cdk import aws_servicediscovery as discovery
+from aws_cdk import aws_sqs as sqs
 
 app = App(outdir="cdk.out", analytics_reporting=False)
 # The other synthesizers name roles or a bucket that only a bootstrapped account has.
-stack = Stack(app, "Nora", synthesizer=LegacyStackSynthesizer())
+stack = Stack(app, "Nora", synthesizer=LegacyStackSynthesizer(),
+              suppress_template_indentation=True)
 
 files = s3.Bucket(
     stack, "Files",
@@ -58,7 +68,7 @@ def rights(name: str, on_the_bucket: list[str], on_a_file: list[str]) -> iam.Man
 write = rights(
     "FilesWrite", ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
     ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"])
-door = rights(
+door_files = rights(
     "FilesDoor", ["s3:ListBucket"],
     ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"])
 
@@ -70,7 +80,7 @@ bucket = "{files.bucket_name}"
 """, description="What goes into config.toml, in place of any [media.rustfs] already there.")
 CfnOutput(stack, "WritePolicy", value=write.managed_policy_arn,
           description="Attach it to the role Nora runs as.")
-CfnOutput(stack, "DoorPolicy", value=door.managed_policy_arn,
+CfnOutput(stack, "DoorPolicy", value=door_files.managed_policy_arn,
           description="Attach it to the role of the public door, if it has its own.")
 
 # --- Sign-in: Ory Kratos and Keto, in one task that only signed calls reach.
@@ -95,8 +105,10 @@ def ory_settings(service: str) -> dict:
 
 
 def inline(path: str) -> str:
-    """A file of `deploy/ory/` as an address that holds it."""
-    return "base64://" + b64encode((ORY / path).read_bytes()).decode()
+    """A file of `deploy/ory/` as an address that holds it, without its indents: a template that
+    is given in the request itself may have 51,200 bytes."""
+    lines = (line.strip() for line in (ORY / path).read_text().splitlines())
+    return "base64://" + b64encode("\n".join(filter(None, lines)).encode()).decode()
 
 
 kratos_settings = ory_settings("kratos")
@@ -297,13 +309,17 @@ for door in DOORS:
 ORDINARY = {"kratos-public": ("GET", "POST", "DELETE"), "keto-read": ("GET", "POST")}
 
 
-def callers(name: str, *calls: str) -> iam.ManagedPolicy:
+def making(*calls: str) -> iam.PolicyStatement:
     """The right to make these calls, each a method and a path, and no other."""
-    return iam.ManagedPolicy(stack, name, statements=[iam.PolicyStatement(
+    return iam.PolicyStatement(
         actions=["execute-api:Invoke"],
         resources=[stack.format_arn(
             service="execute-api", resource=api.api_id, resource_name=f"$default/{call}")
-            for call in calls])])
+            for call in calls])
+
+
+def callers(name: str, *calls: str) -> iam.ManagedPolicy:
+    return iam.ManagedPolicy(stack, name, statements=[making(*calls)])
 
 
 CfnOutput(stack, "SignInToml", value=f"""\
@@ -319,8 +335,204 @@ CfnOutput(stack, "SignInPolicy",
               f"{method}/{door}/*" for door, methods in ORDINARY.items() for method in methods
           )).managed_policy_arn,
           description="Lets a role check sessions and rights.")
+sign_in_admin = callers("SignInAdmin", "*")
 CfnOutput(stack, "SignInAdminPolicy",
-          value=callers("SignInAdmin", "*").managed_policy_arn,
+          value=sign_in_admin.managed_policy_arn,
           description="Lets a role also make and change people and rights.")
+
+# --- What starts Nora's work: one queue, whose messages say only where recorded work waits.
+
+LONGEST = 1800  # seconds: AWS lets no function run longer
+queue = sqs.Queue(
+    stack, "Queue", fifo=True,
+    # Every run is paid for. A message whose run was cut off comes back once, when the longest run
+    # would have ended, and then it is too old. The work is recorded, and the sweep finds it.
+    visibility_timeout=Duration.seconds(LONGEST), retention_period=Duration.hours(1))
+
+
+def may(actions: list[str], *resources: str, **conditions: dict) -> iam.PolicyStatement:
+    return iam.PolicyStatement(actions=actions, resources=list(resources),
+                               conditions=conditions or None)
+
+
+send = may(["sqs:SendMessage"], queue.queue_arn)
+schedules = iam.Role(
+    stack, "SchedulesRole", assumed_by=iam.ServicePrincipal(
+        "scheduler.amazonaws.com",
+        conditions={"StringEquals": {"aws:SourceAccount": stack.account}}),
+    inline_policies={"Send": iam.PolicyDocument(statements=[send])})
+# Work that is due now goes on the queue; work due later gets a schedule that puts it there.
+start_work = iam.ManagedPolicy(stack, "StartWork", statements=[
+    send,
+    may(["scheduler:CreateSchedule"], stack.format_arn(
+        service="scheduler", resource="schedule", resource_name="default/*")),
+    may(["iam:PassRole"], schedules.role_arn,
+        StringEquals={"iam:PassedToService": "scheduler.amazonaws.com"})])
+scheduler.CfnSchedule(
+    stack, "Sweep", schedule_expression="rate(1 hour)",
+    flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+    # The short way to name a queue cannot give the message an id, which this queue asks for.
+    target=scheduler.CfnSchedule.TargetProperty(
+        arn=f"arn:{stack.partition}:scheduler:::aws-sdk:sqs:sendMessage",
+        role_arn=schedules.role_arn, input=stack.to_json_string({
+            "QueueUrl": queue.queue_url, "MessageBody": '{"kind":"sweep"}',
+            "MessageGroupId": "sweep",
+            "MessageDeduplicationId": "<aws.scheduler.execution-id>"})))
+
+# --- Nora's own image, as functions outside the network.
+
+image = CfnParameter(
+    stack, "ImageUri",
+    description="Nora's image for functions, in this account's own registry and this Region.")
+nora_files = CfnParameter(
+    stack, "NoraFiles", allowed_pattern="arn:.+:secretsmanager:.+",
+    description="The ARN of the secret that holds Nora's four files.")
+function_log = logs.LogGroup(
+    stack, "FunctionLog", retention=logs.RetentionDays.ONE_MONTH,
+    removal_policy=RemovalPolicy.RETAIN)
+spans = logs.LogGroup(
+    stack, "Spans", retention=logs.RetentionDays.ONE_MONTH, removal_policy=RemovalPolicy.DESTROY)
+run_nora = iam.ManagedPolicy(stack, "RunNora", statements=[
+    may(["secretsmanager:GetSecretValue"], nora_files.value_as_string, database_address.secret_arn),
+    # X-Ray writes a function's spans into their log group with the function's own rights.
+    may(["xray:PutTraceSegments"], "*"),
+    may(["logs:CreateLogStream", "logs:PutLogEvents"], function_log.log_group_arn,
+        spans.log_group_arn, stack.format_arn(
+            service="logs", resource="log-group", resource_name=spans.log_group_name,
+            arn_format=ArnFormat.COLON_RESOURCE_NAME))])
+
+
+def function(
+    name: str, *command: str, seconds: int, memory: int = 1769,
+    rights: tuple[iam.IManagedPolicy, ...] = (), environment: dict[str, str] | None = None,
+) -> functions.CfnFunction:
+    """One command of Nora's image, with a role of its own: her files, the database, its log and
+    `rights`."""
+    role = iam.Role(
+        stack, f"{name}Role", assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        managed_policies=[run_nora, *rights])
+    return functions.CfnFunction(
+        stack, name, package_type="Image", architectures=["arm64"], role=role.role_arn,
+        code=functions.CfnFunction.CodeProperty(image_uri=image.value_as_string),
+        image_config=functions.CfnFunction.ImageConfigProperty(command=list(command)),
+        memory_size=memory, timeout=seconds,
+        logging_config=functions.CfnFunction.LoggingConfigProperty(
+            log_group=function_log.log_group_name),
+        environment=functions.CfnFunction.EnvironmentProperty(variables={
+            "FILES_SECRET": nora_files.value_as_string,
+            "DATABASE_SECRET": database_address.secret_arn,
+            "BUCKET": files.bucket_name, "SIGN_IN": api.api_endpoint,
+            "QUEUE": queue.queue_arn, "SCHEDULE_ROLE": schedules.role_arn,
+            "SPANS": spans.log_group_name,
+            **(environment or {})}))
+
+
+# CloudFormation calls it for each new image and shows its answer, before the others change.
+migrate = function("Migrate", "migrate", seconds=600)
+schema = CfnCustomResource(
+    stack, "Schema", service_token=migrate.attr_arn, service_timeout=660)
+schema.add_property_override("Image", image.value_as_string)
+
+
+def open_to_all(
+    output: str, made: functions.CfnFunction, says: str, path: str = "", **settings: str,
+) -> None:
+    """An address on the internet for a function that decides by itself whom it answers."""
+    address = functions.CfnUrl(
+        stack, f"{made.node.id}Url", target_function_arn=made.attr_arn, auth_type="NONE",
+        **settings)
+    # AWS asks both of a caller, and anybody may be one.
+    functions.CfnPermission(
+        stack, f"{made.node.id}Anybody", function_name=made.attr_arn, principal="*",
+        action="lambda:InvokeFunctionUrl", function_url_auth_type="NONE")
+    functions.CfnPermission(
+        stack, f"{made.node.id}ByUrl", function_name=made.attr_arn, principal="*",
+        action="lambda:InvokeFunction", invoked_via_function_url=True)
+    CfnOutput(stack, output, value=address.attr_function_url + path, description=says)
+
+
+# No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
+door = function(
+    "PublicDoor", "nora.app.public_door_process", seconds=60,
+    rights=(door_files, sign_in_admin, start_work),
+    # A whole answer may be 6 MB; one that is streamed, 200 MB.
+    environment={"AWS_LWA_INVOKE_MODE": "response_stream"})
+door.add_resource_dependency(schema)
+open_to_all("PublicDoorAddress", door, "Where Nora's web API answers.",
+            invoke_mode="RESPONSE_STREAM")
+
+# The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
+# the model here, and the model wherever it then runs.
+MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
+profiles = [stack.format_arn(
+    service="bedrock", resource="inference-profile", resource_name=f"global.{name}")
+    for name in MODELS]
+ask = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+model = iam.ManagedPolicy(stack, "Model", statements=[
+    may(ask, *profiles),
+    may(ask, *(stack.format_arn(service="bedrock", region=region, account="",
+                                resource="foundation-model", resource_name=name)
+               for name in MODELS for region in (stack.region, "")),
+        StringEquals={"bedrock:InferenceProfileArn": profiles})])
+take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
+    ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
+work = function(
+    "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
+    rights=(write, sign_in_admin, start_work, take_work, model),
+    # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
+    # for half an hour.
+    environment={"AWS_LWA_PASS_THROUGH_PATH": "/work"})
+Validations.of(work).acknowledge(Acknowledgment(
+    id="CloudFormation-Validate::E3717",
+    reason="AWS raised the limit from 900 seconds to 1800, and CDK's own rule is older."))
+work.add_resource_dependency(schema)
+functions.CfnEventSourceMapping(
+    stack, "WorkFromQueue", function_name=work.ref, event_source_arn=queue.queue_arn,
+    batch_size=1,
+    # The least AWS takes. It bounds the bill and the connections to a small database.
+    scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=2))
+
+# Telegram calls it with each message. Of all the doors in it, only this port has an address, and
+# there nothing of a call is read before Telegram's secret is.
+record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
+    # She starts only where her bucket is there, and reads who somebody is and what they may do.
+    iam.PolicyStatement(
+        actions=["s3:ListBucket"], resources=[files.bucket_arn], conditions=in_this_account),
+    making("GET/kratos-admin/admin/identities/*", "GET/keto-read/*", "POST/keto-read/*"),
+    send])
+events = function(
+    "Events", "nora", "work-door", seconds=60, rights=(record,),
+    environment={"AWS_LWA_PORT": "9113"})
+events.add_resource_dependency(schema)
+open_to_all("TelegramAddress", events, "What to give Telegram, with the secret.", "telegram")
+CfnOutput(stack, "WorkQueue", value=queue.queue_url,
+          description="Where a message starts recorded work.")
+
+# --- One page of numbers that AWS keeps anyway.
+
+
+def widget(title: str, stat: str, *metrics: list) -> dict:
+    # A dot is what the line before says there: the whole template may have 51,200 bytes.
+    metrics = [["." if part == before else part for part, before in zip(line, last, strict=True)]
+               for line, last in zip(metrics, ([None] * 4, *metrics), strict=False)]
+    return {"type": "metric", "width": 12, "properties": {
+        "title": title, "stat": stat, "region": "${AWS::Region}", "metrics": metrics}}
+
+
+def of_each_function(title: str, stat: str, metric: str) -> dict:
+    return widget(title, stat, *(["AWS/Lambda", metric, "FunctionName", f"${{{name}}}"]
+                                 for name in ("PublicDoor", "Events", "Work")))
+
+
+cloudwatch.CfnDashboard(stack, "Numbers", dashboard_body=Fn.sub(json.dumps({"widgets": [
+    of_each_function("Calls", "Sum", "Invocations"),
+    of_each_function("Errors", "Sum", "Errors"),
+    of_each_function("Duration", "Average", "Duration"),
+    widget("Oldest message in the queue", "Maximum",
+           ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${Name}"]),
+    widget("Tokens: in, read back, kept, out", "Sum", *(
+        ["AWS/Bedrock", f"{tokens}TokenCount", "ModelId", f"global.{name}"]
+        for name in MODELS for tokens in ("Input", "CacheReadInput", "CacheWriteInput", "Output"))),
+]}, separators=(",", ":")), {"Name": queue.queue_name}))
 
 app.synth()

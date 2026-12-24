@@ -7,16 +7,18 @@ import { onAnnounce, type Topic } from "../api/sample/state";
 
 /** Which reads each of the sample's own notices makes stale. */
 const READS: Record<Topic, string[][]> = {
-  threads: [["threads"], ["thread"], ["thread-extra"], ["graph"]],
-  conversation: [["portal-lines"], ["draft"]],
-  offers: [["offer"], ["thread"], ["threads"], ["graph"]],
-  you: [["claims"], ["sessions"], ["clients"], ["proofs"], ["accounts"], ["links"], ["choices"], ["recognition"]],
+  threads: [["threads"], ["thread"], ["room-threads"], ["map", "events"], ["offer"], ["graph"]],
+  conversation: [["portal-lines"]],
+  drafts: [["draft"]],
+  offers: [["offer"], ["thread"], ["threads"], ["room-threads"], ["map", "events"], ["graph"]],
+  you: [["claims"], ["sessions"], ["clients"], ["proofs"], ["accounts"], ["links"], ["choices"], ["recognition"], ["notified-devices"], ["references"]],
   manage: [["health"], ["managed"]],
   documents: [["documents"], ["files"]],
   positions: [["positions"], ["health"]],
-  people: [["looks"]],
+  people: [["people"]],
+  pictures: [["pictures"], ["references"]],
   music: [["music"], ["music-songs"]],
-  map: [["map", "places"], ["map", "events"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
+  map: [["map", "places"], ["map", "events"], ["threads"], ["thread"], ["graph"]],
 };
 
 /** Reads again whatever a change notice makes stale; what is on screen stays until it answers. */

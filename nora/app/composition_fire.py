@@ -1,17 +1,19 @@
-"""Fire path wiring and compute-job recovery."""
+"""Fire path wiring, compute-job recovery and the keeper of this process's compute-job leases."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from nora.app.compute_poller import ComputeJobPoller
+from nora.app.compute_poller import ComputeJobPoller, keep_leases
 from nora.app.compute_poller import recover as compute_poller_recover
 from nora.app.fire import FirePath, proactive_occasion
 from nora.domain.video import VIDEO_KIND
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.compute_jobs import RENEW_SECONDS
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
@@ -43,7 +45,8 @@ async def _tell_about_lost_jobs(
         key = (job.platform, job.conversation_id)
         # `try_acquire`, the heartbeat's rule: a room already mid-turn is not
         # one to interrupt, and this is the least urgent thing the process does.
-        if not slots.try_acquire(key):
+        hold = await slots.try_acquire(key)
+        if hold is None:
             log.warning(
                 "could not tell %s about a lost job: the room is mid-turn",
                 job.conversation_id,
@@ -51,13 +54,18 @@ async def _tell_about_lost_jobs(
             metrics.inc("nora_compute_lost_told_total", outcome="busy")
             continue
         try:
-            outcome = await speak(lost_job_occasion(job))
+            outcome = await hold.run(speak(lost_job_occasion(job)))
             metrics.inc("nora_compute_lost_told_total", outcome=outcome)
         except Exception:
             log.exception("failed to tell %s about a lost job", job.conversation_id)
             metrics.inc("nora_compute_lost_told_total", outcome="failed_error")
         finally:
-            slots.release_and_dispatch(key)
+            await slots.release_and_dispatch(key)
+
+
+def _durable_kinds(compute_backends: Any) -> frozenset[str]:
+    """Video handles are the provider's task ids, so any process can poll and adopt them."""
+    return frozenset({VIDEO_KIND}) if VIDEO_KIND in compute_backends else frozenset()
 
 
 @dataclass(frozen=True)
@@ -75,9 +83,7 @@ async def build_recover(
         store=compute_jobs,
         metrics=metrics,
         now=clock(),
-        # A video row's handle is the provider's task id, not memory: when the video backend
-        # is wired its pending rows are polled again rather than swept as lost.
-        durable_kinds=(frozenset({VIDEO_KIND}) if VIDEO_KIND in compute_backends else frozenset()),
+        durable_kinds=_durable_kinds(compute_backends),
     )
     return RecoverWiring(lost_jobs=lost_jobs)
 
@@ -126,7 +132,7 @@ def _path_lost_jobs(
     metrics: Any, background: Any, lost_jobs: Any, slots: Any,
     allowlist: Any, fire_path: Any, access: Any,
 ) -> Any:
-
+    """Tell each requester about lost jobs, off the caller's path."""
     if lost_jobs and fire_path is not None:
         # Spawned, never awaited — a boot must not wait on a model call, and
         # `BackgroundTasks` holds the strong reference, exactly as the
@@ -145,7 +151,7 @@ def _path_lost_jobs(
         # No fire path on this deployment, so there is no way to say it. Loud
         # rather than silent: somebody is still waiting on each of these.
         log.error(
-            "%d compute job(s) lost across the restart and NOBODY CAN BE TOLD — "
+            "%d compute job(s) lost with their owner and NOBODY CAN BE TOLD — "
             "this deployment wires no fire path (compute off)",
             len(lost_jobs),
         )
@@ -154,16 +160,34 @@ def _path_lost_jobs(
 
 @dataclass(frozen=True)
 class ComputePollerWiring:
-    pass
+    poller: ComputeJobPoller | None = None
+    # One recovery of the jobs whose process is gone, which the keeper makes on every pass.
+    recover: Callable[[], Awaitable[None]] | None = None
 
 
 def compute_poller(
     allowlist: Any, background: Any, blobs: Any, cfg: Any,
     clock: Any, compute_backends: Any, compute_jobs: Any, document_service: Any,
     fire_path: Any, media_objects: Any, metrics: Any, slots: Any,
-    access: Any = None, persons: Any = None,
+    access: Any = None, persons: Any = None, nudges: Any = None,
 ) -> ComputePollerWiring:
+    durable_kinds = _durable_kinds(compute_backends)
+    # Any process that can open a job renews its leases, whether or not it polls: the keeper runs
+    # in every configuration. It recovers only where a fire path can tell the person, and never
+    # fails a video job, which a process with the video backend adopts.
+    kept = frozenset({VIDEO_KIND})
 
+    def tell(lost: list[Any]) -> None:
+        _path_lost_jobs(metrics, background, lost, slots, allowlist, fire_path, access)
+
+    async def recover() -> None:
+        tell(await compute_poller_recover(
+            store=compute_jobs, metrics=metrics, now=clock(), durable_kinds=kept))
+
+    background.loop(keep_leases(
+        store=compute_jobs, metrics=metrics, clock=clock, seconds=RENEW_SECONDS,
+        durable_kinds=kept, tell=None if fire_path is None else tell,
+    ))
     # Require an active fire path because completed jobs deliver as turns in their originating
     # conversation.
     if cfg.compute.enabled and fire_path is not None and compute_backends:
@@ -186,6 +210,9 @@ def compute_poller(
             policy=allowlist,
             access=access,
             persons=persons,
+            durable_kinds=durable_kinds,
+            nudges=nudges,
         )
-        background.spawn(compute_poller.run())
+        background.loop(compute_poller.run())
+        return ComputePollerWiring(compute_poller, recover)
     return ComputePollerWiring()

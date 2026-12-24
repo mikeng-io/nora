@@ -22,4 +22,7 @@ PERCEPTION_COUNTERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
      "People a learning run learned, or why it did not.", ("outcome",)),
     ("nora_recognition_runs_total",
      "Learning runs: complete, stopped_early, unavailable or failed.", ("outcome",)),
+    ("nora_small_copies_total",
+     "Small copies of held pictures and videos, by outcome: made; failed (tried again, a few "
+     "times); impossible (the original gives none).", ("outcome",)),
 )

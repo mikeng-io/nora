@@ -4,6 +4,8 @@ subject: media custody, how held bytes are named, promised and scoped
 owns:
   - custody completes before the record promises bytes: "a handle exists only for bytes Nora holds"
   - media handle: "the short prefix of an item's hash that a transcript cites it by"
+  - small copy: "a small upright picture, or a video's still, made once from held bytes, that lives and is seen only as long as its original may be"
+  - sent file: "a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it"
   - media label: "the kind of an item (image, voice note, audio, video, document) drawn from its registered media type"
 area: media
 links:
@@ -36,8 +38,8 @@ as it is for words.
   video from a spreadsheet.
 - A **filename is sender text of unbounded shape**: it may hold a number, an
   identifier or an instruction. It is recorded beside the hash and never
-  rendered to a model. A reader who may open the file is shown it, screened as
-  the words around it are.
+  rendered to a model. [Somebody who may see the file](#files-people-sent) is shown it, screened
+  as the words around it are.
 - Custody produces a type and a key and puts no bytes in a prompt. Learning
   what an item shows is a [reading](comprehension.md).
 
@@ -102,11 +104,55 @@ Retention is [storage's](../cognition/storage.md): past an item source's
 horizon the content is deleted and the row becomes a tombstone. Bytes that no
 row names are not kept.
 
+A **small copy** of each picture and video in a recorded post is made for a list, which need not
+send the originals. Nora has each made in a process of its own, which holds nothing of hers and is
+stopped at a limit on time and memory, never by the public door. It is upright, a still for a video, and
+carries nothing the original says about itself, such as where it was taken. It goes with its
+original, whatever ends that: expiry, removal at the source, forgetting or revocation. Whoever may
+see the original may see it, and nobody else.
+
 ## Scope
 
 Custody stays with the source room. A held item resolves only in the room it
 was born in; a room cannot reach another room's media by guessing a handle. One
 narrow exception, Nora's canonical self image, is in [generation](generation.md).
+
+## Files people sent
+
+A file that somebody sent in a room, other than a picture or a video, can be found again and
+downloaded in the portal, with its name, who sent it and when.
+
+- **The room decides who sees it, now.** A group room's files are seen by whoever may view the
+  room, and one sent in a direct room by the person who held that room when it was sent, and by
+  nobody else. A room is always named with its platform: two platforms may use one id.
+- **A direct room's file is its line's.** What the conversation shows its holder of a line decides
+  whether a file of it is listed, and the file is opened there alone, under one key and in the way
+  a [message's files](../web/chat.md#pictures-files-and-voice) are. What follows on how a file
+  leaves is of shared rooms.
+- **It goes with its message.** A message that was removed, forgotten or expired, or a file
+  revoked in the unit, has no file.
+- **What its sender meant to vanish is not among them**: the files of a message with a timer, or
+  of one that opens a single time, are not listed, nor sent from a shared room, though the record
+  holds them. The message's own envelope says so. WhatsApp's from before its bridge passed this on
+  do not, and Telegram's never carry such a mark: their files stay listed. The holder of a direct
+  room may still open such a file from the message itself.
+- **One its sender took off by editing the message is gone.** Only Discord lets an edit take a
+  file away: there the newest edit's files are compared with the original's, and where the two
+  cannot settle which were kept, none of them is shown and the list says it is not complete. An
+  edit on Signal, WhatsApp or Instagram changes the words alone and leaves every file. Nora takes
+  in no edits from Telegram.
+- **One odd row takes nothing else away.** What cannot be read is passed over, and the page that
+  passed it over says it is not complete.
+- **Who hears that something changed** follows who may see it: a group room's, whoever may view
+  the room; a direct room's, its holder. The notice never holds a direct room's address. A message is
+  written whether or not anybody could be told.
+- **Its name is shown as text, never trusted.** One that holds a phone number or a key is left out,
+  wherever in it that stands. The type its sender's app gave is shown only when it is a plain type.
+- **From a shared room it leaves only as a download**, typed by its own beginning and never by what its sender said. A
+  page or a drawing that could run in a browser has no type at all.
+- **Pictures and videos are not among them**, and one sent under another type is not handed out:
+  the original may still say where it was taken. Its own bytes tell which it is: a file whose
+  tracks are all sound leaves, one that has a picture track does not.
 
 ## The evaluation harness reads, and nothing more
 

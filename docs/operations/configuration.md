@@ -199,7 +199,8 @@ API door on its own from the same image. It is off unless `enabled = true`. The
 command refuses to start, and opens no port, unless `[identity] backend =
 "managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
 variable `[store] database_url_env` names resolves and the doctrine loads. The
-refusal names the setting. The portal's pages reach the door through
+refusal names the setting. `python -m nora.app.public_door_process` is the same
+command without loading the rest of Nora, so it listens sooner. The portal's pages reach the door through
 [the server of their files](../../deploy/portal/README.md).
 
 | key | default | meaning |
@@ -211,6 +212,7 @@ refusal names the setting. The portal's pages reach the door through
 | `issuer_url` | the same as `url` | her issuer's URL, exactly as the issuer's own metadata states it |
 | `pool_size` | `4` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
+| `live_changes` | `true` | `false`: the door serves no change stream, `GET /v1/changes` is not found, and it holds no listening connection. For a door that is paid for by the second, where every open page would hold one |
 
 It holds at most `pool_size + 10` database connections: the requests' pool, four
 for recording that a sign-in code was asked for, three for the locks of people whose
@@ -230,6 +232,11 @@ under it, without values. The door joins no trace a caller names. `/live`, `/rea
 requests refused while it is not ready have no span. The span of a file or of the live
 stream `/v1/changes` leaves when that ends, for the stream within an hour. A collector that is away holds up no request. It can
 make a stop up to 6 s longer, after the port is closed.
+
+While `[media.recognition]` is enabled the door asks the face recogniser itself about a
+picture somebody opened, at the same `url`, so its process must reach that address: in
+Compose, by joining the `face-recogniser` network. Where it cannot, a picture's marks give
+the names already known without their places.
 
 It works beside a running Nora that shares its database and loads the same
 settings. It records and she acts:
@@ -501,7 +508,9 @@ start:
 
 - **Nova 2 Lite**: conversation turns need `reasoning_effort = "none"`; elsewhere
   `low` and `medium` work too. At most 64000 output tokens, and a temperature
-  from 0 to 1.
+  from 0 to 1. Nora asks AWS to [keep the start of a
+  prompt](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html) for five
+  minutes, and pays less for what it reads there again.
 - **Ergo 1.0**: not for conversation turns. `max_tokens` from 8192 to 131072,
   any effort but `none`, and the effort changes nothing. Its temperature is never
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
@@ -584,6 +593,84 @@ What it shows to others:
 
 Moving to a bucket does not copy the files already held elsewhere.
 
+## The queue that starts her work on AWS
+
+Where Nora runs as [`nora work-door`](work-door.md), nothing of hers looks for work. With this
+table, `work-door` and `nora public-door` tell an Amazon SQS queue of each piece of work they
+record; the queue then starts the function that asks the work door. `nora run` never uses it, and
+without it nothing is sent.
+
+```toml
+[work_queue]
+queue = "arn:aws:sqs:ap-southeast-1:123456789012:nora-work.fifo"
+schedule_role = "arn:aws:iam::123456789012:role/nora-schedule"
+```
+
+Both or neither. The queue is a FIFO queue in one of AWS's ordinary regions, and its ARN names the
+region. The schedules are made in that region, in the group `default`.
+
+- **Work due now** is one message, `{"kind": …, "key": …}`, which is what `POST /work` takes. Its
+  group is `kind:key`, and each has an id of its own, so the queue needs no content-based
+  deduplication.
+- **Work due later** is a one-time schedule that puts the same message on the queue and deletes
+  itself. It runs at the next full minute, and AWS may take up to a minute more.
+- **AWS gets 2 seconds** for all that one write sends. A nudge that fails is logged and dropped,
+  and the write stands. Have something ask for `{"kind": "sweep"}` at intervals to find that work.
+- The queue hands over one message at a time (batch size 1); the work door refuses more.
+
+What the role of `work-door`, and that of `public-door`, needs for it:
+
+| action | on |
+|---|---|
+| `sqs:SendMessage` | the queue |
+| `scheduler:CreateSchedule` | `arn:aws:scheduler:<region>:<account>:schedule/default/*` |
+| `iam:PassRole`, where `iam:PassedToService` is `scheduler.amazonaws.com` | `schedule_role` |
+
+What `schedule_role` needs: `sqs:SendMessage` on the queue, and a trust policy that lets
+`scheduler.amazonaws.com` assume it where `aws:SourceAccount` is your account. A queue encrypted
+with a key of your own also needs `kms:GenerateDataKey` and `kms:Decrypt` on that key for all
+three roles; SQS's own encryption needs nothing.
+
+Nora signs in as she does for [files](#files-in-amazon-s3). A room's id and a unit's name stand in
+the message, and a schedule's name holds only a hash of them.
+
+## Her traces on AWS
+
+On AWS, `nora work-door` and `nora public-door` can send their traces to a log group of yours,
+with no collector in between. Nothing changes without `aws_log_group`.
+
+```toml
+[obs.tracing]
+enabled = true
+exporter = "otlp_http"
+endpoint = "https://xray.ap-southeast-1.amazonaws.com/v1/traces"
+aws_log_group = "/nora/spans"
+```
+
+The address names the region, and each request is signed for it as the process's own role. The log
+stream is the name of the process, `nora` or `public-door`; X-Ray makes it. You make the log group,
+in the same region, because X-Ray refuses spans for one that is not there.
+
+- **Before each answer,** the process sends the spans it holds, since AWS may freeze it afterwards.
+  That waits for at most 2 seconds. Spans that cannot be sent are logged and dropped, and the work
+  stands. A stream's own span ends with the stream, so it leaves with the next answer.
+- **About 0.5 GB for a thousand replies,** by one measurement of 0.5 MB for a reply. Most of it is the
+  text of SQL statements, which shows the slow one.
+- **No words leave.** A span says which call it was, how long it took, how many tokens it used and
+  how it ended. What people wrote, what Nora said and the text of errors stay behind. A start is
+  refused while `OTEL_SEMCONV_STABILITY_OPT_IN` holds a `gen_ai` value, which would let them out.
+- **What does leave:** a group's chat id stands on nearly every span, and the unit's name on some,
+  with the ids of messages and passes, and the host of a link that Nora opened.
+
+What the role of each process needs for it:
+
+| action | on |
+|---|---|
+| `xray:PutTraceSegments` | `*` |
+| `logs:PutLogEvents`, `logs:CreateLogStream` | `arn:aws:logs:<region>:<account>:log-group:<name>` and the same with `:*` |
+
+Leave the function's own active tracing off: AWS would keep its part of a trace somewhere else.
+
 ## Video reads and message reactions
 
 Video reads default to 30-second windows, at most 30 windows (15 minutes), in
@@ -617,7 +704,8 @@ picker; neither setting enables or chooses the agent's reaction.
 | each `[api.services.<name>].recogniser_env` | credentials: the recogniser `nora auth service` prints, never the credential, which goes to that service alone | Nora only (recognises that service on the private API door); a missing, malformed or shared one stops the start | the service's authenticated read on the private door |
 | NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); the deployment's check refuses a missing or foreign one while notifications are on, and Nora runs without notices | a notice reaches a test browser |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
-| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge only: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
+| TELEGRAM_WEBHOOK_SECRET | credentials | `nora work-door` with `[platforms.telegram] webhook`, and Telegram, which sends it with each call | a call without it is answered 401 |
+| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge, or `nora work-door` with `[platforms.telegram] webhook`: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
@@ -654,7 +742,9 @@ platform with `mode = "bridge"` needs the Redis env resolved at boot.
 and a bridge on the same account — that is two sessions on one registration.
 `[platforms.telegram]` has only the bridge mode and is off by default; its
 bridge holds the bot token (`TELEGRAM_BOT_TOKEN`), so the app never does
-([runbook](runbook.md#4b-2-telegram-telegram-bridge)).
+([runbook](runbook.md#4b-2-telegram-telegram-bridge)). The one exception is
+`webhook = true`, for `nora work-door` alone, where Telegram
+[calls her](work-door.md#let-telegram-call-her).
 
 `account_key` is the explicit opaque stream leg. It is configured per
 platform AND delivered by env — `<PLATFORM>_BRIDGE_ACCOUNT_KEY` on the

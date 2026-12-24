@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.changes import export_change
 from nora.domain.computer_exports import (
     SHARED_DESTINATIONS,
     ComputerExport,
@@ -19,6 +20,7 @@ from nora.domain.computer_exports import (
     normalise_export,
 )
 from nora.domain.documents import RoomKey, normalize_query
+from nora.infra.sql.changes import publish
 from nora.infra.sql.schema import COMPUTER_EXPORTS
 
 _E = COMPUTER_EXPORTS
@@ -66,6 +68,8 @@ class SqlComputerExportStore:
             await conn.execute(
                 sa.insert(COMPUTER_EXPORTS).values(**{f: getattr(row, f) for f in _FIELDS})
             )
+            if row.destination in SHARED_DESTINATIONS:
+                await publish(conn, export_change(row.platform, row.conversation_id))
 
     async def for_artifact(self, *, artifact_id: str) -> ComputerExport | None:
         stmt = (

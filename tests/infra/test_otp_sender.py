@@ -119,7 +119,7 @@ class _World:
                                       metrics=self.metrics)
 
     def process(self, adapters: dict[str, Any] | None = None, *, url: str | None = None,
-                lock_timeout_ms: int = 2000) -> OtpService:
+                lock_timeout_ms: int = 2000, nudges: Any = None) -> OtpService:
         """One process's `OtpService` on an engine of its own: a door holds no platform."""
         engine = create_sql_engine(url or self.url)
         self.engines.append(engine)
@@ -130,7 +130,7 @@ class _World:
             records=self.records, doctrine_store=self.doctrine, canary="CANARY-1",
             metrics=self.metrics, secret=b"generated-otp-storage-key",
             ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
-            clock=self.clock,
+            clock=self.clock, nudges=nudges,
         )
 
     async def admit(self, person: str, account: str, *identifiers: Identifier) -> None:
@@ -444,6 +444,16 @@ async def test_a_changed_account_is_closed_never_valid_and_not_looked_at_again(w
     assert world.metrics.get("nora_otp_sends_total", platform="signal", outcome="changed") == 1
     assert await door.verify_account(challenge_id=challenge, code="123456",
                                      purpose="sign_in") is None
+
+
+async def test_a_code_is_left_until_it_has_been_sent(world):
+    door, sender = world.process(), world.process({"signal": FakeAdapter()})
+    challenge = await _record(door)
+    assert await sender.left(str(uuid.uuid4())) is None
+    for named in (challenge, ""):
+        assert await sender.left(named) == T0 + timedelta(seconds=1)
+    await sender.send_waiting()
+    assert await sender.left("") is None
 
 
 async def test_a_late_send_says_how_long_is_left_not_the_whole_lifetime(world):

@@ -399,6 +399,22 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "only under the braked rules with a waiting stimulus and each back to the local midnight "
         "and cooldown before its oldest one; keys and times only.",
     ),
+    # What `nora work-door` answers with: when the unit is next owed a look.
+    Site(_WAKE, "SqlWakeClaims.next_look", "d1c878d9d0ff4538a8d2"): (
+        "75585e53e8b2e72939d9",
+        "Reads when the named unit's oldest unsettled wake claim was made; returns one time.",
+    ),
+    Site(_WAKE, "SqlWakeClaims.next_look", "812d64b77f5241a5dd62"): (
+        "75585e53e8b2e72939d9",
+        "Decides when the named unit is next owed a wake from the pending read the claim itself "
+        "makes, under the same visibility guard; returns one time.",
+    ),
+    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.open_claims",
+         "4e84dae9793226e3d086"): (
+        "4a28ac9d1a819f061d73",
+        "Reads the named unit's proactive claims that are held or were given back unfinished; "
+        "returns keys and times only.",
+    ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)
@@ -432,8 +448,9 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
          "838be6889e5463cde735"): "c378ac8285c2d56497dd",
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
+    # The parent read is the same; word of a file the edit took off follows the insert.
     Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",
-         "5dfd277b4e165e297d59"): "8dc8b973c86b0f665818",
+         "5dfd277b4e165e297d59"): "798e4e4f58604a7e093f",
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",

@@ -7,11 +7,12 @@ import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
 import { session } from "../shell/session";
+import { placesOf } from "../threads/event";
 import { bunches, bunchesAt } from "./bunch";
 import type { Week } from "./data";
 import { ground } from "./ground";
 import { knownUntil, lostSince, whereAt, whereNow } from "./signal";
-import { atTime, instant, spot, view, type View } from "./moment";
+import { aimed, atTime, instant, spot, view, type View } from "./moment";
 import { metres, runAt, type Live, type Track } from "./movement";
 
 /** How far apart two pictures stand, in pixels: people who happen to be near each other, and people who are together. */
@@ -99,11 +100,11 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     missing = !all.length;
     if (v.look) city.frame(v.look, { closest: 16.2 });
     else if (v.place && w.placeOf(v.place)) city.frame(spots([v.place]), { closest: 16.4, pitch: 60 });
-    else if (event) city.frame(spots(event.places).length ? spots(event.places) : all, { closest: 16, pitch: 58 });
+    else if (event) city.frame(spots(placesOf(event)).length ? spots(placesOf(event)) : all, { closest: 16, pitch: 58 });
     else if (there && (v.live || v.playing)) city.follow(there, v.live ? 15.7 : 15.2);
     else if (route.length) city.frame(route, { closest: 16 });
     else if (v.day > 0) {
-      const planned = spots(w.events.filter((c) => c.day === v.day).flatMap((c) => c.event.places));
+      const planned = spots(w.events.filter((c) => c.day === v.day).flatMap((c) => placesOf(c.event)));
       city.frame(planned.length ? planned : all, { closest: 16 });
     } else city.frame(all, { closest: 16 });
     shownAny ||= all.length > 0;
@@ -324,7 +325,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     }
   }
 
-  city.onPress((at) => view.get().adding && city.follow(at));
+  city.onPress((at) => aimed.get() && city.follow(at));
 
   return {
     frame, compose, changed, reread,

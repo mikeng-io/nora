@@ -94,6 +94,27 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
             assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
 
 
+async def test_a_submission_on_a_shared_path_holds_its_identity_for_every_process(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    taken: list[str] = []
+
+    def _record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if statement.startswith("INSERT INTO work_hold"):
+            taken.append(statement)
+
+    async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+        sa.event.listen(sa.Engine, "before_cursor_execute", _record)
+        try:
+            dispute = {"id": str(uuid.uuid4()), "kind": "dispute", "unit": UNIT, "subject": "none"}
+            async with world.http.post(f"{world.base}/v1/intake/operations", json=dispute,
+                                       headers=world.headers) as resp:
+                assert resp.status < 500, await resp.text()
+        finally:
+            sa.event.remove(sa.Engine, "before_cursor_execute", _record)
+    assert len(taken) == 1
+
+
 async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
@@ -114,9 +135,18 @@ async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone
             assert await own(world) == ("ok", "not_started")
 
             operation = {"id": str(uuid.uuid4()), "kind": "turn_off_recognition"}
-            async with world.http.post(f"{world.base}/v1/management/operations", json=operation,
-                                       headers=world.headers) as resp:
-                assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+            told = {"contract": "files", "collection": "references", "kind": "content_changed"}
+            async with world.http.get(f"{world.base}/v1/changes", headers=world.headers) as page:
+                assert page.status == 200
+                async with world.http.post(f"{world.base}/v1/management/operations",
+                                           json=operation, headers=world.headers) as resp:
+                    assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+                async with asyncio.timeout(9):  # An open page hears that its list is empty now.
+                    async for raw in page.content:
+                        if raw.startswith(b"data:") and json.loads(raw[5:]) == told:
+                            break
+                    else:
+                        pytest.fail("the page closed and never heard it")
 
             assert await own(world) == ("ok", "off")
         async with engine.connect() as conn:
@@ -184,6 +214,35 @@ async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choic
                                    headers={"Origin": PORTAL_ORIGIN}) as resp:
             assert (resp.status, await resp.json()) == (
                 200, {"code_platforms": [], "passkey": False, "providers": []})
+
+
+async def test_removing_the_last_reference_at_the_door_takes_one_connection_of_its_pool(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    cfg = override_config(
+        door_config(example_config, tmp_path, ory, pool_size=1, statement_timeout_seconds=20),
+        {"media.recognition.enabled": True})
+    engine, reference = create_sql_engine(clean_pg_url), uuid.uuid4()
+    try:
+        async with asyncio.timeout(60), door_world(cfg, clean_pg_url) as world:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(FACE_REFERENCE).values(
+                    id=reference, unit=UNIT, person_id=world.person, vector=[0.0] * 128,
+                    matcher="generated", picture_sha256="a" * 64, source="generated",
+                    source_at=sa.func.now(), quality={}, confirmed=False))
+            for subject, came_to in ((uuid.uuid4(), ("rejected", False)),
+                                     (reference, ("complete", True))):
+                async with asyncio.timeout(10), world.http.post(
+                    f"{world.base}/v1/intake/operations", headers=world.headers, json={
+                        "id": str(uuid.uuid4()), "kind": "remove_reference",
+                        "subject": str(subject)}) as resp:
+                    body = await resp.json()
+                assert (body["outcome"], (body["payload"] or {}).get("turned_off")) == came_to
+        async with engine.connect() as conn:
+            assert await conn.scalar(
+                sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
+    finally:
+        await engine.dispose()
 
 
 async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(

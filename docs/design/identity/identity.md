@@ -158,9 +158,9 @@ On is written under every identity they hold, since any one that is off keeps th
 retired identity the store confirms it never held has no preference of its own: once the
 holder has turned it on themselves, their choice decides.
 
-The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
-the same way. Its holder may turn it off from any room by asking Nora, and turns it on again with
-fresh proof. An installation that does not run [these stores](#where-each-fact-is-held) yet has no sign-in to
+The answer to [recognition](../media/recognition.md#whose-yes-it-takes) is held and read across the
+same identities, but there no answer is a no. Its holder says yes with fresh proof, and may say no from
+any room by asking Nora. An installation that does not run [these stores](#where-each-fact-is-held) yet has no sign-in to
 prove it with, so there, and only there, the operator turns it on at the host when the person asks.
 
 ## Lifecycle

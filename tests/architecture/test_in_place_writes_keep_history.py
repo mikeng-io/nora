@@ -61,6 +61,7 @@ _RAW = re.compile(
 #: Sites whose table is a variable and the tables each site writes.
 _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
     "nora/infra/sql/presence.py": frozenset({"presence_places"}),
+    "nora/infra/sql/room_holds.py": frozenset({"room_hold", "work_hold"}),
     "nora/infra/sql/mobility_writes.py": frozenset({"presence_stays", "presence_trips"}),
     "nora/memory/adapters/stored_item_planes.py": frozenset(BACKFILL_ITEM_SOURCES),
     "nora/infra/sql/item_retention.py": frozenset(
@@ -102,6 +103,8 @@ _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
 #: `test_every_upsert_finds_its_insert` fails before one outgrows it.
 _UPSERT_REACH = 40
 _INSERT = re.compile(r"\b(?:pg_insert|pg\.insert|insert)\(\s*([A-Z_]+)\s*\)")
+#: An upsert into a variable table, allowed only at a site `_VARIABLE_TARGETS` pins.
+_VARIABLE_INSERT = re.compile(r"\b(?:pg_insert|pg\.insert|insert)\(\s*[a-z_]\w*\s*\)")
 
 
 def _table_of(constant: str) -> str | None:
@@ -145,9 +148,10 @@ def test_every_upsert_finds_its_insert() -> None:
         if "migrations" in path.parts:
             continue
         lines = path.read_text(encoding="utf-8").splitlines()
+        pinned = str(path.relative_to(ROOT)) in _VARIABLE_TARGETS
         for number, line in enumerate(lines):
             if "on_conflict_do_update(" in line and not any(
-                _INSERT.search(lines[b])
+                _INSERT.search(lines[b]) or (pinned and _VARIABLE_INSERT.search(lines[b]))
                 for b in range(number, max(-1, number - _UPSERT_REACH), -1)
             ):
                 lost.append(f"{path.relative_to(ROOT)}:{number + 1}")

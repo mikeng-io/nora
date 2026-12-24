@@ -15,6 +15,7 @@ _ROLE = {
     "actor_id": "author",
     "target_author_id": "target",
     "person": "subject",
+    "social_item.person": "subject",
     "subject_id": "subject",
     "authority_identity": "author",
     "nora_act.authority_identity": "author",

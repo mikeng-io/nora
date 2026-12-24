@@ -38,3 +38,13 @@ class ProactiveClaim:
         key = (self.due.unit, "intention_due", self.due.intention, self.due.occurrence,
                "proactive", self.claimed.astimezone(UTC).isoformat())
         return f"proactive:{hashlib.sha256(json.dumps(key).encode()).hexdigest()}"
+
+
+@dataclass(frozen=True, slots=True)
+class OpenClaim:
+    """An occurrence some pass took and has not finished; `released` once that pass gave it back."""
+
+    intention: str
+    occurrence: str
+    claimed: datetime
+    released: datetime | None

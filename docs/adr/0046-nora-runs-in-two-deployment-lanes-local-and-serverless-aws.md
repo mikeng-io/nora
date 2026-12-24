@@ -11,7 +11,8 @@ owns: []
   deployer's choice, and where the lane lives and what its first version leaves out; amended
   2026-12-23: the operator agreed what starts Nora's work on AWS, how functions reach the two
   tasks, the first version's extent, models from any provider, and CDK
-  in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs)
+  in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs, and one queue
+  takes every kind of wake)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -84,7 +85,7 @@ scales on demand.
      HTTP API with a private link, which lets only calls signed by the right AWS role through. The
      tasks have no port open to the internet. Only the functions that need Kratos's admin or Keto's
      write routes may call them. The bridge task has a database role that sees only its own tables.
-5. **Direct per-room intake, single Engagement SQS FIFO queue, and event-driven waking.**
+5. **Direct per-room intake, one SQS FIFO queue for every kind of work, and event-driven waking.**
    - Because each platform bridge in Fargate Task #1 already drains its per-room durable journal in
      order, it posts normalized events sequentially per room to **`intake`** on the private door
      ([0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). Intake commits the event
@@ -95,11 +96,12 @@ scales on demand.
      **wake** is sent: "there is work of this kind under this key, due then". It carries no content
      and decides nothing, so a wake too many finds nothing and ends. Each wake has an id of its own,
      so the queue never takes a second one for a repeat. At home it nudges the loop that exists.
-   - Every intake event sends its wake onto **one Engagement SQS FIFO queue**
-     (`MessageGroupId = room_id`), because intake cannot know yet whether a reply is needed. The
-     durable `bridge_work` rows remain the authority for retry and outage waiting, so SQS
-     receive-count DLQs never drop human input during an outage. Everything else uses schedules or
-     a plain queue.
+   - Every wake goes onto **one SQS FIFO queue**, whatever its kind
+     (`MessageGroupId = kind:key`), so one room keeps its order, two rooms do not wait for each
+     other, and there is one queue, one function and one cap. Every intake event sends one, because
+     intake cannot know yet whether a reply is needed. The durable rows remain the authority for
+     retry and outage waiting, so SQS receive-count DLQs never drop human input during an outage. A
+     wake for later is a one-time schedule that puts the same message on the same queue.
    - One invocation does one piece of work, at most one turn with its ingest, and ends. It frees
      expired leases first. It never reports success while its key has unfinished work, unless it has
      set a wake for the earliest time that work can be taken. It renews its message's visibility
@@ -115,8 +117,8 @@ scales on demand.
      default. The WhatsApp and Instagram bridges speak only Redis, and must move to `intake`
      before this lane can run them.
    - **EventBridge Scheduler** drives mutable due intentions, reminders, and scheduled reviews
-     (which may be revised or dropped in PostgreSQL before due time), with one schedule for each
-     unit, set to its next instant. It replaces every in-process
+     (which may be revised or dropped in PostgreSQL before due time), with a schedule for each kind,
+     key and minute due. None is changed or taken back: one too many finds nothing. It replaces every in-process
      polling loop, because a loop would keep the database awake; cross-loop exclusion between
      room-keyed engagement and unit-keyed reflection is enforced by the PostgreSQL
      room-slot lease (Decision 2). A sweep, hourly unless the installer says otherwise, finds what

@@ -6,15 +6,16 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
-from nora.app.bridge_queue import BridgeRuntime, DbSpeakingLocks, StreamReader, WorkRunner
+from nora.app.bridge_queue import BridgeRuntime, StreamReader, WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.domain.lineage import PORTAL
 from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.work_nudges import nudges_of
 from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.bridge.inspection import prime as prime_queue_metrics
+from nora.platform.bridged import bridge_platforms
 from nora.platform.portal import PortalSurface
-from nora.platform.registry import bridge_platforms
 
 """Bridge runtime wiring step."""
 
@@ -30,7 +31,7 @@ async def runtime(
     observation_store: Any, onboarding: Any,
     persons: Any, registry: Any, slots: Any,
     access: Any = None, room_command: Any = None, owner: Any = None, audit: Any = None,
-    hold_files: Any = None,
+    hold_files: Any = None, loops: bool = True,
 ) -> RuntimeWiring:
 
     # ---- platform bridges (docs/design/platform/README.md) ------------------------- Any platform
@@ -39,7 +40,7 @@ async def runtime(
     bridged = bridge_platforms(cfg.platforms)
     bridge_store = SqlBridgeStore(engine)
     bridge_redis: aioredis.Redis | None = None
-    if bridged:
+    if bridged and loops:
         # Present by construction: `composition_platforms.adapters` refused
         # startup before the registry was built if it was not.
         bridge_redis = aioredis.from_url(
@@ -57,7 +58,6 @@ async def runtime(
         ingest=ingest,
         engagement=engagement,
         slots=slots,
-        db_locks=DbSpeakingLocks(bridge_store),
         adapters={**registry.adapters, PORTAL: PortalSurface(
             hold_files=hold_files, record_step=bridge_store.record_step)},
         # Claims only rows of LIVE platforms: a degraded platform's work
@@ -77,7 +77,7 @@ async def runtime(
         # The SAME predicate the live dispatcher holds — one command rule.
         room_command=room_command,
 
-        onboarding=onboarding,
+        onboarding=onboarding, nudges=nudges_of(engine),
     )
     bridge_runtime = BridgeRuntime(
         redis=bridge_redis,

@@ -119,6 +119,7 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.infra.sql.work_nudges import nudges_of
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.pipeline import IngestPipeline
@@ -272,19 +273,20 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass and recognition's learning, started beside the poller when wired.
+    # Its perception pass, started beside the poller when wired, as `recognition_loop` is.
     social_perception: SocialPerception | None = None
     recognition_loop: Any = None
     # Reads media a stopped process or an outage left unread; `nora/__main__.py` starts it.
     owed_readings: MediaComprehension | None = None
-    # None unless story expiry and media custody are enabled. App.run
-    # starts expiry even with the poller disabled.
+    # None unless story expiry and media custody are enabled; started even without the poller.
     story_expiry: StoryMediaExpiry | None = None
     area_loops: tuple[Any, ...] = ()
     lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
     managed_link_delivery: Any = None
     drafts: DraftSender | None = None
+    slots: Any = None  # each room's one speaking slot
+    job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
 
 
 def wall_clock() -> datetime:
@@ -298,13 +300,15 @@ async def build_dependencies(
     clock: Callable[[], datetime] = wall_clock, history_as_of: Callable[[], datetime] | None = None,
     operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
+    loops: bool = True,
 ) -> Dependencies:
     """Register acquisitions before the next await so failure or cancellation unwinds in shutdown
-    order. Separate operational time so deadlines advance while eval time is frozen."""
+    order. Separate operational time so deadlines advance while eval time is frozen. Without
+    `loops` nothing here waits for work, and no queue to read it from is needed."""
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
-        boot_config=boot_config, history_as_of=history_as_of,
+        boot_config=boot_config, history_as_of=history_as_of, loops=loops,
     )
 
 
@@ -312,6 +316,7 @@ async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime], history_as_of: Callable[[], datetime] | None,
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
     graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: BootConfig | None,
+    loops: bool,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -340,7 +345,7 @@ async def _compose_dependencies(
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner, loops=loops,
         semantic_clock=None if clock is wall_clock else clock, record=boot_config is not None)
     engine = _stores_backend.database.engine
     await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
@@ -456,11 +461,9 @@ async def _compose_dependencies(
     link_delivery = signal_link_delivery(cfg, _memory_wire.act_envelope(engine),
                                          live=lambda: registry.is_live("signal"))
     _platforms_adapters = await adapters(
-        cfg=cfg,
-        engine=engine,
+        cfg=cfg, engine=engine, metrics=metrics,
         discord_box=discord_box,
         discord_token=discord_token,
-        metrics=metrics,
         music_manager=music_manager,
         persons=persons,
         resolve_music_channel=resolve_music_channel,
@@ -470,7 +473,7 @@ async def _compose_dependencies(
         voice_hub=voice_hub,
         owner=owner,
         signal_consent=signal_link_consent(_stores_managed.services, link_delivery),
-        access=access,
+        access=access, loops=loops,
     )
     account, adapter = _platforms_adapters.account, _platforms_adapters.adapter
     registry = _platforms_adapters.registry
@@ -478,7 +481,7 @@ async def _compose_dependencies(
     dreamer_instructions = _stores_instructions.dreamer_instructions
     _runtime_tasks = await tasks(
         cfg=cfg, channel_directory=channel_directory, engine=engine,
-        reload_files=reload_files, owner=owner,
+        reload_files=reload_files, owner=owner, loops=loops,
     )
     background = _runtime_tasks.background
     debounce = _runtime_tasks.debounce
@@ -571,7 +574,7 @@ async def _compose_dependencies(
     sticker_reader = _media_describers.sticker_reader
     transcriber = _media_describers.transcriber
     vision_client = _media_describers.vision_client
-    _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist)
+    _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist, engine=engine)
     slots = _runtime_slots.slots
     _pipelines_ingest = build_ingest(
         _spawn=_spawn,
@@ -715,7 +718,7 @@ async def _compose_dependencies(
         access=access,
         acts=_memory_wire.act_envelope(engine),
         room_unit=engine.get_execution_options()["item_registration"].scope.room_unit,
-        audit=audit,
+        audit=audit, nudges=nudges_of(engine),
         cfg=cfg,
         clock=clock,
         compute_backends=compute_backends,
@@ -846,10 +849,8 @@ async def _compose_dependencies(
         document_service=document_service,
         fire_path=fire_path,
         media_objects=media_objects,
-        metrics=metrics,
-        slots=slots,
-        access=access,
-        persons=persons,
+        metrics=metrics, slots=slots,
+        access=access, persons=persons, nudges=nudges_of(engine),
     )
     _social_summons = summons(
         background=background,
@@ -900,9 +901,8 @@ async def _compose_dependencies(
         ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
-        persons=persons,
-        registry=registry,
-        slots=slots,
+        persons=persons, loops=loops,
+        registry=registry, slots=slots,
         owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )
@@ -1022,7 +1022,7 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, otp_api_token=otp_api_token,
+        otp=otp, otp_api_token=otp_api_token, slots=slots, job_results=_fire_compute_poller,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
@@ -1034,7 +1034,7 @@ async def _compose_dependencies(
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
-            room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),
+            room_slots=WakeRoomSlots(allowlist, slots), delivery_rooms=graph_admission.rooms),
         memory_embed=(
             MemoryEmbedWorker(
                 engine, LlamaEmbedder(cfg.memory.index.embedder_url),

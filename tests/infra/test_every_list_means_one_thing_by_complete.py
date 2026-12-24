@@ -26,11 +26,17 @@ from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
+from nora.media import AttachmentReads
+from nora.media.app.attachments import Authority
+from nora.media.app.gallery import GalleryReads
+from nora.media.domain.attachments import FileKey, FilePage, FilePlace, SentFile
+from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory import OfferReads, SqlOfferHolders
+from nora.memory.app.member_posts import PostPeople, SeenPosts
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, DoorPeople, PeopleInReach
+from nora.people import AuthorityService, DoorPeople, PeopleInReach, ViewerScopes
 from nora.people.domain.people_in_reach import KnownPerson, ListedPeople
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
@@ -71,6 +77,8 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "queues"): "answers the whole list in one page",
+    ("files", "media", "marks"): "answers the whole list in one page",
+    ("files", "references"): "answers the whole list in one page",
     ("system", "tools"): "answers the whole list in one page",
     ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
     ("management", "notified-devices"): "answers the whole list in one page",
@@ -366,10 +374,78 @@ async def _offers(env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+class _HeldPosts:
+    """A unit's three posts of one picture, and a viewer who may see them all."""
+
+    rows = tuple(PostMedium(
+        key=MediumKey(uuid4(), 1), unit=UNIT, graph_id=f"post-{n}", network="generated",
+        poster="alice", shared_at=ago(hours=n), sha256=f"{n}" * 64, media_type="image/webp",
+        size=9, in_post=1, small=None, width=None, height=None, seconds=None) for n in (1, 2, 3))
+
+    async def page(
+        self, _unit: str, _chosen: Any, *, after: Any, limit: int, texts: bool,
+    ) -> tuple[tuple[PostMedium, ...], bool]:
+        left = [r for r in self.rows if after is None or r.shared_at < after.shared_at]
+        return tuple(left[:limit]), True
+
+    async def read(
+        self, _viewer: str, _unit: str, load: Any, posters: Any, *, naming: bool = True,
+    ) -> Any:
+        loaded = await load()
+        return SeenPosts(loaded, dict.fromkeys(posters(loaded), PostPeople(None, ())),
+                         named=naming, complete=True)
+
+
+async def _media(_env: dict[str, Any]) -> list[Page]:
+    held: Any = _HeldPosts()
+    reads = GalleryReads(store=held, posts=held, screen=lambda text: None)
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_media("alice", unit=UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
+class _HeldFiles:
+    """Three files of one direct room."""
+
+    async def page(self, _scope: Any, *, after: Any, limit: int) -> FilePage:
+        start = 0 if after is None else after.key.position
+        rows = tuple(SentFile(FileKey("0" * 64, n), n, NOW, None, None, "0" * 64, "", 1, None)
+                     for n in range(start + 1, 4))
+        more = len(rows) > limit
+        return FilePage(rows[:limit], FilePlace(UNIT, 9, rows[limit - 1].key) if more else None)
+
+
+async def _attachments(_env: dict[str, Any]) -> list[Page]:
+    async def rooms(_viewer: str) -> ViewerScopes:
+        return ViewerScopes(frozenset({UNIT}), frozenset(), frozenset({UNIT}))
+
+    async def nobody(_ids: Any) -> Any:
+        return {}
+
+    async def shown(_viewer: str, rows: Any) -> Any:
+        return {row: ("k",) * row for row in rows}
+
+    held: Any = _HeldFiles()
+    reads = AttachmentReads(store=held, screen=lambda text: None, authority=Authority(
+        rooms=rooms, ids=nobody, people=nobody, line_keys=shown,
+        primary_room=str.__add__, room_label=str.__add__))
+
+    async def fetch(cursor: str | None) -> Page:
+        read = await reads.list_files("alice", unit=UNIT, cursor=cursor, limit=1)
+        assert read.payload is not None, read
+        return read.payload.complete, read.payload.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
+    ("files", "attachments"): _attachments,
     ("files", "documents"): _documents,
     ("files", "documents", "revisions"): _revisions,
     ("files", "exports"): _exports,
+    ("files", "media"): _media,
     ("graph", "messages"): _messages,
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,

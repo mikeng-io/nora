@@ -4,20 +4,27 @@ import { attempt, store } from "../shell/store";
 import { readNewest } from "./newest";
 import { DAYS } from "./queries";
 
-const ROOMS = ["rooms"], CLAIMS = ["claims"], LINES = ["portal-lines"];
+const ROOMS = ["rooms"], FILES = ["files"], CLAIMS = ["claims"], LINES = ["portal-lines"];
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
   "graph/messages": [LINES],
   // A skill she learned goes with what it was learned from.
   "graph/holdings": [["graph"], CLAIMS, ["skills", "learned"]],
-  "graph/threads": [["threads"], ["thread"]],
+  "graph/threads": [["threads"], ["thread"], ["room-threads"], ["offer"], ["map", "events"]],
+  "graph/drafts": [["draft"]],
   "files/documents": [["documents"]],
+  "files/exports": [FILES],
+  "files/attachments": [["attachments"]],
+  "files/media": [["pictures"]],
+  "files/references": [["references"]],
   "presence/positions": [["positions"]],
   "presence/places": [["map", "places"]],
   "management/accounts": [["accounts"]],
   "management/links": [["links"]],
   "management/proofs": [["proofs"]],
-  "management/identities": [["people"], ["looks"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"]],
+  "management/identities": [["people"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"]],
+  "management/rooms": [["rooms"], ["room-people"], ["room-threads"]],
+  "management/notified-devices": [["notified-devices"]],
   "system/health": [["health"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],
@@ -72,8 +79,10 @@ function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>,
   // What may no longer be seen goes at once; what only changed stays until the new answer is there.
   if (notice.kind !== "access_changed") for (const queryKey of named) void again(queryKey);
   else {
-    // No notice names the rooms or the days of the map, though they go with whatever else was lost.
-    for (const queryKey of [...named, ROOMS, DAYS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // No notice tells that the rooms, the files Nora made or the days of the map are lost, though they go with whatever else was.
+    for (const queryKey of [...named, ROOMS, FILES, DAYS]) if (queryKey !== CLAIMS) void client.resetQueries({ queryKey });
+    // Nor what they look after, which may have been taken from them. The page says so itself once it is read again.
+    void client.invalidateQueries({ queryKey: ["managed"] });
     // The words it rested on may be gone from the conversation too, which no notice says.
     if (!named.includes(LINES)) void client.invalidateQueries({ queryKey: LINES });
     doubted(client);

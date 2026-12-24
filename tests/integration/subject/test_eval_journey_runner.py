@@ -400,12 +400,16 @@ def _reminder_case():
     return row
 
 
+def _calls_may_overlap():
+    """Without quiet time a reflection starts beside the answer; a measured cutoff refuses that."""
+    return RunBudget(max_requests=24, max_output_tokens=400_000)
+
+
 def _proactive_runner(source, template, model, tmp_path):
-    budget = RunBudget(max_requests=24, max_output_tokens=400_000)
     tick = 0.25
-    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=30, overrides={
-        **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": tick,
-    })
+    run = runner(
+        source, template, model, tmp_path, budget=_calls_may_overlap(), wait_seconds=30,
+        overrides={**_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": tick})
     run.spec = replace(run.spec, policy=run.spec.policy + "proactive = true\n")
     return run
 
@@ -613,9 +617,10 @@ async def test_correction_supersedes_and_later_recall_uses_it(
     _, case = _load(tmp_path, row)
     model = _CognitionModel()
     with evidence_run(tmp_path):
-        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
-            **_WAKES, "llm.defer_tools": True,
-        }).run(case)
+        trial = await runner(
+            clean_pg_url, pg_template, model, tmp_path, budget=_calls_may_overlap(),
+            overrides={**_WAKES, "llm.defer_tools": True},
+        ).run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks, trial.judgments)
     assert _receipt(trial.projections[0])["captures"]["original"] == model.original_claim
     body, = [body for body in model.requests if body["model"] == JUDGE]

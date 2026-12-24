@@ -24,14 +24,15 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_queue import (
     BridgeRuntime,
-    DbSpeakingLocks,
     StreamReader,
     WorkRunner,
     stream_name,
 )
 from nora.domain.models import NormalizedMessage
+from nora.engagement.slots import ConversationSlots, RoomHold
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
+from nora.infra.sql.room_holds import SqlRoomHolds
+from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES, ROOM_HOLD
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import (
@@ -105,7 +106,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         store=store, redis=redis_client,
         ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement,
-        slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
+        slots=harness._engagement._slots,
         adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, instance="w-test", **kw)
 
@@ -424,48 +425,44 @@ async def test_lanes_ingest_progresses_while_turn_suspended(
     assert h.sink.texts == []
 
 
-async def test_killed_lock_backend_halts_turn_and_reclaims(
+async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
         bridge, redis_client, harness_factory, caplog, exported_spans):
-    """The held-session check, for real: `pg_terminate_backend` on the exact
-    backend holding the speaking lock kills the session mid-phase — the
-    heartbeat's pg_locks probe sees it, the phase unwinds before any effect,
-    and only lease expiry + reclaim (never the stale attempt) lets a later
-    generation proceed."""
+    """The room's hold, for real: its row expires and a peer process takes the room mid-phase,
+    the holder's next renewal finds it gone, its turn unwinds before any effect, and only lease
+    expiry and reclaim (never the stale attempt) lets a later generation proceed."""
     caplog.set_level(logging.INFO, "nora.platform.bridge.telemetry")
     h = await harness_factory(delay=15.0, script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": "must not send"})],
         final_text="must not send")])
     store, _, stream = bridge
+    slots = ConversationSlots(maxlen=4, spawn=asyncio.ensure_future,
+                              holds=SqlRoomHolds(store._engine, seconds=1.0))
+    h._engagement._slots = slots
+    peer = ConversationSlots(maxlen=4, spawn=asyncio.ensure_future,
+                             holds=SqlRoomHolds(store._engine))
     env = _envelope("nora kill my backend", 2020)
     await _produce(redis_client, stream, env)
     await _read_once(_reader(redis_client, store), store, env.event_id)
-    runner = _runner(store, redis_client, h, lease_seconds=1)
+    runner = _runner(store, redis_client, h, lease_seconds=30)
     await runner._execute(await store.claim_next(
-        owner="w-test", lease_seconds=1))
-    turn = await store.claim_next(owner="w-test", lease_seconds=1)
+        owner="w-test", lease_seconds=30))
+    turn = await store.claim_next(owner="w-test", lease_seconds=30)
     assert turn is not None and turn.kind == "turn"
     phase = asyncio.ensure_future(runner._execute(turn))
-    await _wait_calls(h, 1)                # inside the model — locks held
+    await _wait_calls(h, 1)                # inside the model — the room held
 
-    # Positive control: a second locker cannot steal while the LIVE session
-    # holds it — lease expiry alone never unlocks speaking.
-    assert not await DbSpeakingLocks(store).try_acquire((PLATFORM, CONV))
+    # Positive control: a peer cannot take the room while its holder renews it.
+    assert await peer.try_acquire((PLATFORM, CONV)) is None
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.update(ROOM_HOLD).values(
+            held_until=sa.func.now() - sa.text("interval '1 second'")))
+    assert await peer.try_acquire((PLATFORM, CONV)) is not None
 
-    async with store._engine.connect() as conn:
-        pid = (await conn.execute(sa.text(
-            "SELECT pid FROM pg_locks WHERE locktype = 'advisory'"
-            " AND classid = hashtext(:ns)::oid"
-            " AND objid = hashtext(:k)::oid"),
-            {"ns": "nora-bridge-speak", "k": f"{PLATFORM}:{CONV}"})
-        ).scalar_one()
-        await conn.execute(sa.text("SELECT pg_terminate_backend(:p)"),
-                           {"p": pid})
-
-    # Heartbeat ticks at lease/4 = 0.25s — the phase unwinds on its own.
+    # The holder renews every quarter of its 1 s hold — the phase unwinds on its own.
     await asyncio.wait_for(phase, timeout=8)
     assert h.sink.texts == []              # cancelled before any effect
     row = await _work_row(store, turn.id)
-    # The killed attempt resolves NOTHING: the repark bumps the generation
+    # The stopped attempt resolves NOTHING: the repark bumps the generation
     # the unwind's late finish would fence on, so the row lands pending —
     # claimable by a later generation, and nothing says the turn ran.
     assert row["state"] == "pending"
@@ -481,17 +478,12 @@ async def test_killed_lock_backend_halts_turn_and_reclaims(
     assert deferred[0].trace_id == f"{ctx.trace_id:032x}"
     assert deferred[0].span_id == f"{ctx.span_id:016x}"
     async with store._engine.connect() as conn:
-        assert (await conn.execute(sa.text(
-            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
-            " AND classid = hashtext(:ns)::oid"
-            " AND objid = hashtext(:k)::oid"),
-            {"ns": "nora-bridge-speak", "k": f"{PLATFORM}:{CONV}"})
-        ).scalar_one() == 0                # the lock died with the backend
+        holder = (await conn.execute(sa.select(ROOM_HOLD.c.holder))).scalar_one()
+    assert holder == peer._in_flight[(PLATFORM, CONV)].holder  # the peer's row is untouched
+    await peer.release_and_dispatch((PLATFORM, CONV))
 
     # The repark already freed the row (the stale generation can never
     # finish it) — a later claim under a NEW generation runs the turn.
-    await asyncio.sleep(1.3)
-    await store.expire_leases()
     h.set_script(FakeAgentRunner([ScriptedTurn(
         tool_calls=[("message_send", {"text": "recovered"})],
         final_text="recovered")], on_call=h._calls.append))
@@ -500,6 +492,42 @@ async def test_killed_lock_backend_halts_turn_and_reclaims(
     await runner._execute(live)
     assert (await _work_row(store, live.id))["state"] == "done"
     assert h.sink.texts == ["recovered"]   # exactly one send, on retry
+
+
+async def test_a_reply_refused_by_a_stall_past_the_hold_is_still_owed(
+        bridge, redis_client, harness_factory, monkeypatch):
+    """The process freezes between confirming its hold and the send, past the hold's end: nothing
+    leaves, and the turn is retried instead of ending as a refusal the guards chose."""
+    h = await harness_factory(script=[ScriptedTurn(  # one attempt: no prose to recover a send from
+        tool_calls=[("message_send", {"text": "hello"})], final_text="")])
+    store, _, stream = bridge
+    h._engagement._slots = ConversationSlots(
+        maxlen=4, spawn=asyncio.ensure_future, holds=SqlRoomHolds(store._engine))
+    env = _envelope("nora are you there", 2021)
+    await _produce(redis_client, stream, env)
+    await _read_once(_reader(redis_client, store), store, env.event_id)
+    runner = _runner(store, redis_client, h, lease_seconds=30)
+    await runner._execute(await store.claim_next(owner="w-test", lease_seconds=30))
+    turn = await store.claim_next(owner="w-test", lease_seconds=30)
+
+    confirm = RoomHold.confirm
+
+    async def confirm_then_stall(self):
+        confirmed = await confirm(self)
+        self._valid_until = 0.0
+        return confirmed
+
+    with monkeypatch.context() as frozen:
+        frozen.setattr(RoomHold, "confirm", confirm_then_stall)
+        await runner._execute(turn)
+    assert h.sink.texts == []
+    assert (await _work_row(store, turn.id))["state"] == "pending"
+
+    h.set_script(FakeAgentRunner([ScriptedTurn(
+        tool_calls=[("message_send", {"text": "hello"})], final_text="hello")]))
+    await runner._execute(await store.claim_next(owner="w-test", lease_seconds=30))
+    assert h.sink.texts == ["hello"]
+    assert (await _work_row(store, turn.id))["state"] == "done"
 
 
 async def test_stale_generation_attempt_fences_without_effects(

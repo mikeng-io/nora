@@ -119,7 +119,7 @@ async def test_a_held_room_and_a_locked_stimulus_both_defer_the_claim(scenario):
     worker = poller(scenario, store, Delivery(store, acts), room_slots)
     await worker.poll()
     assert await claim_rows(scenario) == []
-    room_slots.release_and_dispatch(key)
+    await room_slots.release_and_dispatch(key)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.select(GRAPH_STIMULUS).with_for_update())
         await worker.poll()

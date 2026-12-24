@@ -14,8 +14,14 @@ _PICTURE_STARTS = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")
 class FakeFaceFinder:
     fingerprint = "sha256:" + "f" * 64
 
-    def __init__(self, faces: dict[bytes, tuple[FoundFace, ...]] | None = None) -> None:
+    def __init__(
+        self, faces: dict[bytes, tuple[FoundFace, ...]] | None = None, *,
+        size: tuple[int, int] = (1000, 800),
+    ) -> None:
         self.faces = dict(faces or {})
+        #: How large each picture is, and `size` for the others.
+        self.sizes: dict[bytes, tuple[int, int]] = {}
+        self._size = size
         self.down = False
         self.calls: list[bytes] = []
 
@@ -27,5 +33,6 @@ class FakeFaceFinder:
                                                       and data[8:12] == b"WEBP")):
             return FaceResult("unavailable", reason="undecodable")
         found = self.faces.get(data, ())
+        width, height = self.sizes.get(data, self._size)
         return FaceResult("ok" if found else "nothing_found", faces=found,
-                          fingerprint=self.fingerprint)
+                          fingerprint=self.fingerprint, width=width, height=height)

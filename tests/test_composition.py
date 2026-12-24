@@ -16,9 +16,10 @@ from nora.app.composition import (
     build_dependencies,
 )
 from nora.app.startup import StartupError
-from nora.config import load
+from nora.config import MediaConfig, load
 from nora.domain.models import NormalizedMessage
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
+from nora.media.app.small_copies import SmallCopies
 from nora.memory import DeliveryArbitration
 from nora.platform.discord.media import DiscordMediaSource
 from nora.platform.instagram.media import InstagramMediaSource
@@ -251,12 +252,10 @@ async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_
     """Only supplying the catalogue lets the loader recognize the single-word name."""
     import shutil
 
-    from nora.agent.registry import ToolRegistry
+    from nora.app import composition_stores
 
-    tool_names = ToolRegistry.tool_names
-    monkeypatch.setattr(
-        ToolRegistry, "tool_names", lambda registry: (*tool_names(registry), "about"),
-    )
+    names = composition_stores.tool_names
+    monkeypatch.setattr(composition_stores, "tool_names", lambda: (*names(), "about"))
     d = tmp_path / "doctrine"
     shutil.copytree(ROOT / "nora" / "doctrine", d)
     conduct = d / "rooms" / "conduct.md"
@@ -333,6 +332,32 @@ async def test_a_valid_key_turns_media_custody_on_with_an_encrypting_store(cfg, 
     assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
     # A story frame's bytes are deleted only once an operator turns it on.
     assert deps.story_expiry is None, "[social] story_expiry_enabled is off by default"
+
+async def test_a_config_that_names_neither_previews_nor_recognition_starts_neither(
+    cfg, monkeypatch,
+):
+    """Files are kept and posts are read, so each would have all it needs once turned on."""
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    unnamed = MediaConfig.model_fields
+    cfg = override_config(cfg, {
+        "social.instagram.enabled": True, "social.poll.enabled": True,
+        "media.small_copies": unnamed["small_copies"].default,
+        "media.recognition": unnamed["recognition"].default,
+    })
+
+    async def copies(cfg):
+        deps = await build_dependencies(cfg)
+        [loop] = [loop for loop in deps.area_loops if isinstance(loop, SmallCopies)]
+        return deps, loop
+
+    off, loop = await copies(cfg)
+    assert off.recognition_loop is None and off.social_perception._naming is None
+    assert loop._making is False, "it only deletes, and here there is nothing to delete"
+    on, loop = await copies(override_config(cfg, {
+        "media.small_copies": True, "media.recognition.enabled": True}))
+    assert on.recognition_loop is not None and on.social_perception._naming is not None
+    assert loop._making is True
+
 
 
 async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypatch):
@@ -553,11 +578,11 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
     """
     from nora.domain.compute import ComputeJob, ComputeJobState
     from nora.infra.sql import create_sql_engine
-    from nora.infra.sql.compute_jobs import SqlComputeJobStore
+    from nora.infra.sql.compute_jobs import JobLease, SqlComputeJobStore
 
     assert cfg.compute.enabled is False
 
-    store = SqlComputeJobStore(create_sql_engine(clean_pg_url))
+    store = SqlComputeJobStore(create_sql_engine(clean_pg_url), lease=JobLease(owner="before"))
     now = datetime.now(UTC)
     await store.create(ComputeJob(
         id=uuid.uuid4(), backend_job_id="job_stranded", task="make a chart",
@@ -567,6 +592,7 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
         completed_at=None, result_url=None, result_summary=None, error=None,
         task_sha256="hash-task", context_sha256="hash-context", kind="subagent",
     ))
+    await store.release()  # the process before this boot is gone
     await store.aclose()
 
     deps = await build_dependencies(cfg)

@@ -361,7 +361,7 @@ async def test_a_journal_that_cannot_append_stops_reading_and_confirms_nothing(w
 async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recognises_it(world):
     uid = world.fake.push(message=_message(GROUP, "said once"))
     first = world.bridge()
-    assert await first._identify()
+    assert await first.identify()
     first.journal.probe()
     (update,) = [u for u in world.fake._pending if u["update_id"] == uid]
     await first.handle(update)  # journaled; the confirming getUpdates never happens

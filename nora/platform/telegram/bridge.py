@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 
 from aiohttp import web
+from aiohttp.typedefs import Handler
 
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import EffectRecorder
@@ -55,7 +56,7 @@ _ADMISSION_RETRY_SECONDS = 5.0
 _MAX_BACKOFF_SECONDS = 60.0
 
 ReadingState = Literal[
-    "starting", "standby", "reading", "unreachable", "token_refused",
+    "starting", "standby", "reading", "called", "unreachable", "token_refused",
     "conflict", "journal_failed", "admission_unavailable",
 ]
 READING_STATES: frozenset[str] = frozenset(get_args(ReadingState))
@@ -194,7 +195,7 @@ class TelegramBridge:
         """Read until stopped. Returns when reading must stop for good in this process."""
         await self._own_journal()
         try:
-            if not await self._identify():
+            if not await self.identify():
                 return
             self.journal.probe()
             await self._read()
@@ -203,7 +204,9 @@ class TelegramBridge:
             log.error("telegram journal cannot append; reading stopped: %s",
                       type(exc).__name__)
 
-    async def _identify(self) -> bool:
+    async def identify(self) -> bool:
+        """Read who the bot is, for as long as that takes; False for a token Telegram refuses.
+        From then on Telegram may call this bridge, unless it reads instead."""
         backoff = 1.0
         while True:
             try:
@@ -221,6 +224,7 @@ class TelegramBridge:
                 names = {me["username"], *(me.get("active_usernames") or ())}
                 self.me = BotSelf(me["id"], frozenset(str(n).lower() for n in names if n))
                 self.privacy_mode = not bool(me.get("can_read_all_group_messages"))
+                self.state = "called"
                 return True
             self.state = "unreachable"
             await self._sleep(backoff)
@@ -270,8 +274,10 @@ class TelegramBridge:
                     # Confirmed by the NEXT getUpdates: only after the line above returned.
                     self.offset = uid + 1
 
-    async def handle(self, update: Any) -> None:
-        """Journal one admitted message; leave nothing at all for anything else."""
+    async def handle(
+        self, update: Any, *, keep: Callable[[Envelope], Awaitable[object]] | None = None,
+    ) -> None:
+        """Journal one admitted message, or `keep` it; leave nothing at all for anything else."""
         if self.me is None:
             raise RuntimeError("handle() before the bot's identity was read")
         parsed = parse_update(update, self.me)
@@ -288,7 +294,7 @@ class TelegramBridge:
             now = int(time.time() * 1000)
             source = canonical_source_key(
                 PLATFORM, self.cfg.account_key, msg.conversation_id, "message", msg.message_id)
-            await self._sink.capture(Envelope(
+            await (keep or self._sink.capture)(Envelope(
                 platform=PLATFORM, account_key=self.cfg.account_key, kind="message",
                 source_key=source,
                 event_id=event_id(source, key=self.cfg.correlation_key,
@@ -315,13 +321,11 @@ class TelegramBridge:
         expected = f"Bearer {self.cfg.api_token}".encode()
 
         @web.middleware
-        async def auth(req: web.Request,
-                       handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
-                       ) -> web.StreamResponse:
-            presented = req.headers.get("Authorization", "").encode()
+        async def auth(request: web.Request, handler: Handler) -> web.StreamResponse:
+            presented = request.headers.get("Authorization", "").encode()
             if not hmac.compare_digest(presented, expected):
                 return web.json_response({"error": "unauthorized"}, status=401)
-            return await handler(req)
+            return await handler(request)
 
         app = web.Application(middlewares=[auth])
         app.router.add_get("/metrics", self.get_metrics)
@@ -348,7 +352,7 @@ class TelegramBridge:
 
     async def get_health(self, _req: web.Request) -> web.Response:
         """The token, the reading, the journal and the queue, each answered on its own."""
-        reading = self.state == "reading"
+        reading = self.state in ("reading", "called")
         return web.json_response(hand_over_health({
             "ok": reading,
             "degraded": not reading,

@@ -1,4 +1,4 @@
-import { onlineManager, QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,6 +7,7 @@ import { newCache } from "../api/cache";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { ANSWERS, demo } from "../api/demo";
 import { people, rooms } from "../api/sample/common";
+import { routes } from "../api/sample/fetch";
 import { documents } from "../api/sample/merged";
 import { CityMap } from "../circle/CityMap";
 import { NowMap } from "../circle/Now";
@@ -20,6 +21,7 @@ import { NoraPage } from "../nora/NoraPage";
 import { PersonPage } from "../people/PersonPage";
 import { RoomPage } from "../rooms/RoomPage";
 import { t } from "../i18n";
+import PicturesPage from "../pictures/PicturesPage";
 import { ReadNotice } from "../threads/ReadNotice";
 import StatusPage from "../status/StatusPage";
 import { ThreadPage } from "../threads/ThreadPage";
@@ -27,7 +29,7 @@ import { ThreadsPage } from "../threads/ThreadsPage";
 import { YouPage } from "../you/YouPage";
 import { NoraStatus } from "./Frame";
 import { Jump, jump } from "./Jump";
-import { askAgain, present, useManages } from "./session";
+import { askAgain, doubt, present, useManages } from "./session";
 import { Waiting } from "./states";
 
 let box: HTMLElement, root: Root, client: QueryClient;
@@ -53,7 +55,6 @@ beforeEach(() => {
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
-  onlineManager.setOnline(true);
   await act(async () => { root.unmount(); demo.answers.set("now"); jump.set(false); });
   vi.useRealTimers();
   document.body.replaceChildren();
@@ -62,6 +63,8 @@ afterEach(async () => {
 });
 
 const YOURS = ["Your accounts", "Your devices", "Your passkeys", "Your apps"];
+/** Apps may only be off here, which Nora does not tell apart, so they are not said to be unreadable. */
+const UNREAD = YOURS.filter((what) => what !== "Your apps");
 const HERS = ["What she can do", "What she learned here", "What she came with"], SHEETS = documents().payload!.items.map((d) => d.title), PAST = Array<string>(14).fill("What happened before");
 /** The frame knows whether somebody looks after anything before the page asks. */
 const Beside = ({ children }: { children: ReactNode }) => (useManages(), children);
@@ -70,25 +73,34 @@ type Say = { late: string[][]; nothing: string[]; unread: string[] };
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
     page: "threads", draw: () => <ThreadsPage />,
-    whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Threads"] },
+    whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Words waiting for your yes", "Threads"] },
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
-    whole: { late: [["This thread"], ["The options"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
+    whole: { late: [["This thread"]], nothing: ["This thread is not there for you. It may have been revised from something you can't see."], unread: ["This thread"] },
   },
   {
     page: "the map's words", draw: () => <Panel />,
-    whole: { late: [["The map"]], nothing: [`${t("circle.nothing")}${t("circle.nothingPlanned")}`], unread: ["The map"] },
+    whole: { late: [["The map"], ["Pictures"]], nothing: [`${t("circle.nothing")}${t("circle.nothingPlanned")}`], unread: ["The map", "Pictures"] },
   },
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
-    whole: { late: [["People"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Threads", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Your rooms"] },
+    whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
+    parts: { late: [["Threads", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+  },
+  {
+    page: "pictures", draw: () => <PicturesPage search={{}} />,
+    whole: { late: [["Pictures"]], nothing: ["Pictures from posts hang here."], unread: ["Pictures"] },
+  },
+  {
+    page: "one picture", draw: () => <PicturesPage search={{ open: "photo-1-0" }} />, main: /^(rooms|pictures,unit)/,
+    whole: { late: [["Pictures", "This picture"]], nothing: ["Pictures from posts hang here.", "This picture is not there for you. It may have been taken down where it was posted."], unread: ["Pictures", "This picture"] },
+    parts: { late: [["This picture"]], nothing: ["This picture is not there for you. It may have been taken down where it was posted."], unread: ["This picture"] },
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
-    whole: { late: [["This room"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Documents", "People"]], nothing: ["There is nothing here yet."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
+    whole: { late: [["This room"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    parts: { late: [["Threads", "Documents", "Files", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
@@ -99,6 +111,12 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     page: "documents", draw: () => <DocumentsPage tab="documents" />, main: /^documents($|,search)/,
     whole: { late: [["Documents"], SHEETS], nothing: ["Ask Nora to write it up, and it stays here."], unread: ["Documents"] },
     parts: { late: [SHEETS], nothing: [], unread: [] },
+  },
+  // The sample holds pages with little on them, which are asked for one after another.
+  {
+    page: "the files of a room", draw: () => <DocumentsPage tab="files" room={rooms.hikers.id} />, main: /^rooms/,
+    whole: { late: [["Files"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    parts: { late: [["Files"], ["Files"], ["Files"]], nothing: [], unread: ["Files"] },
   },
   { page: "files", draw: () => <DocumentsPage tab="files" />, whole: { late: [["Files"]], nothing: ["What Nora makes as a file comes here."], unread: ["Files"] } },
   {
@@ -112,7 +130,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
-    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "Nothing set up yet.", "None."], unread: ["Your open requests to link accounts", ...YOURS] },
+    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "Nothing set up yet.", "None."], unread: ["Your open requests to link accounts", ...UNREAD.toSpliced(2, 0, "Which devices are told")] },
   },
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,
@@ -132,7 +150,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "the conversation", draw: () => <Conversation onClose={() => {}} />, main: /^portal-lines/,
     whole: { late: [["The conversation"], ["This", "The options", "The map", "This"]], nothing: ["Write to Nora as you would to anybody."], unread: ["The conversation"] },
-    parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This"] },
+    parts: { late: [["This", "The options", "The map", "This"]], nothing: [], unread: ["This", "The options", "The map", "This", "Words waiting for your yes"] },
   },
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];
@@ -176,17 +194,20 @@ test.each(PAGES)("$page: what is still to come, what is nothing and what cannot 
 });
 
 test("where the rooms themselves are not read yet, what hangs on them is still to come", async () => {
+  const asked = () => present({ person: people.you, operator: true });
+  // Nothing is read while it is in doubt who is here. Set on TanStack itself, it would be undone by the next page that opens.
   const reads = async (draw: () => ReactNode, shapes: string[]) => {
-    onlineManager.setOnline(false);
+    doubt();
     await show(draw);
-    await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] })));
-    await act(async () => { onlineManager.setOnline(true); root.unmount(); });
+    await act(async () => void (await new Promise((go) => setTimeout(go, 50))));
+    expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] });
+    await act(async () => { asked(); root.unmount(); });
   };
   await reads(() => <ThreadsPage />, ["Threads"]);
   await reads(() => <MusicPage />, ["The music"]);
   await show(() => <Panel />);
   await vi.waitFor(() => act(async () => expect(box.textContent).toContain("Sunday hikers")));
-  onlineManager.setOnline(false);
+  doubt();
   await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
   await vi.waitFor(() => act(async () => expect(seen().late).toEqual(["Your rooms"])));
 });
@@ -244,6 +265,8 @@ test("the jump box says that a name may still come or cannot be read, and that t
   demo.answers.set("late");
   await show(() => <Jump />);
   const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
+  await type(field, "pictures");
+  expect(found()).toContain("Pictures");
   await type(field, "status");
   expect(found()).toContain("Status");
   await type(field, "ravi person");
@@ -263,6 +286,17 @@ test("the jump box says that a name may still come or cannot be read, and that t
   await act(async () => again()!.click());
   await pass(100);
   expect([found(), document.activeElement]).toEqual([["Ravi", "Ask Nora: ravi person"], field]);
+});
+
+test("the jump box says that not everybody can be shown, rather than that nobody was found", async () => {
+  jump.set(true);
+  const alone: Parameters<typeof routes.unshift>[0] = ["GET", /\/identities$/, () => new Response(JSON.stringify({ outcome: "ok", when: "", payload: { items: [{ ...people.you, self: true, look: null }], complete: false, next_cursor: null, order: "" } }))];
+  routes.unshift(alone);
+  await show(() => <Jump />);
+  await vi.waitFor(() => act(async () => expect(seen().late).toEqual([])));
+  await type(box.querySelector<HTMLInputElement>(".jump input")!, "ravi person");
+  expect([box.querySelector(".jumpsays")?.textContent, seen().nothing]).toEqual(["Not everybody can be shown now.", []]);
+  routes.splice(routes.indexOf(alone), 1);
 });
 
 test("one press asks again for everything on the page that failed, and nothing is offered where that would not help", async () => {
@@ -299,15 +333,6 @@ test("what no route serves is not asked for again by a press meant for something
   await vi.waitFor(() => act(async () => expect([count(".unserved"), count(".note.bad"), count("button")]).toEqual([1, 1, 1])));
   await act(async () => again()!.click());
   await vi.waitFor(() => act(async () => expect(asked).toEqual({ never: 1, once: 2 })));
-});
-
-test("without the sample, a read that no route serves says so", async () => {
-  vi.stubEnv("VITE_NORA_DATA", "api");
-  vi.resetModules();
-  const [{ q }, client] = await Promise.all([import("../api/queries"), import("../api/client")]);
-  await expect((q.clients.queryFn as () => Promise<unknown>)()).rejects.toBeInstanceOf(client.Unserved);
-  vi.unstubAllEnvs();
-  vi.resetModules();
 });
 
 test("what was there before stays with its note, and is not asked for twice at a time", async () => {

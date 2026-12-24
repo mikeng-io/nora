@@ -15,6 +15,7 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.bounds import cut, over_fetch
+from nora.domain.changes import ChangeKind
 from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind
 from nora.domain.models import (
     DeliveryStatus,
@@ -36,6 +37,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
+from nora.infra.sql.attachment_notices import tell_files
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import graph_visible, visible_media, visible_message_parent
 from nora.infra.sql.item_registration import (
@@ -405,6 +407,8 @@ class SqlRecordStore:
             row_id = int((await conn.execute(stmt)).scalar_one())
             tells = is_nora and self._device_notices
             await publish_portal_line(conn, message, owner, nora_line=row_id if tells else None)
+            if message.media_blobs or message.raw.get("files"):
+                await tell_files(conn, ChangeKind.CONTENT_CHANGED, MESSAGES.c.id == row_id)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)
@@ -742,6 +746,7 @@ class SqlRecordStore:
             if self._exchanges is not None:
                 await self._exchanges.lock_message(conn, message_id)
             await conn.execute(stmt)
+            await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id == message_id)
             if self._exchanges is not None:
                 await self._exchanges.refresh_message(conn, message_id)
             await relink_arriving_targets(
@@ -792,22 +797,18 @@ class SqlRecordStore:
     async def append_delete(
         self, *, message_id: int, message: NormalizedMessage, person_id: str | None,
     ) -> int:
-        """See `nora.domain.ports.RecordStore.append_delete`. One INSERT; the
-        deleted row is never touched."""
+        """One INSERT; the deleted row is never touched (`RecordStore.append_delete`)."""
         stmt = sa.insert(MESSAGE_DELETE).values(
-            message_id=message_id,
-            sender_id=message.sender_id,
-            person_id=person_id,
-            ts=message.timestamp,
-            raw_json=json.dumps(message.raw),
+            message_id=message_id, sender_id=message.sender_id, person_id=person_id,
+            ts=message.timestamp, raw_json=json.dumps(message.raw),
         ).returning(MESSAGE_DELETE.c.id)
         async with self._engine.begin() as conn:
+            await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id == message_id)
             if self._exchanges is not None:
                 await self._exchanges.lock_message(conn, message_id)
             stmt = stmt.values(**await touch_planes(
                 self._registration, conn, MESSAGE_DELETE, message_id, message, person_id,
-                own=message.sender_id in self._self_ids(message.platform),
-            ))
+                own=message.sender_id in self._self_ids(message.platform)))
             result = await conn.execute(stmt)
             if self._exchanges is not None:
                 await self._exchanges.refresh_message(conn, message_id)
@@ -818,8 +819,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             return await hide_message_in(
                 conn, message_id, now_ms, exchanges=self._exchanges,
-                on_evidence_revoked=self._on_evidence_revoked,
-            )
+                on_evidence_revoked=self._on_evidence_revoked)
 
     async def aclose(self) -> None:
         await self._engine.dispose()

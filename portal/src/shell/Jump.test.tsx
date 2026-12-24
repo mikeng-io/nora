@@ -56,7 +56,7 @@ test("what is called as it was typed comes first, a page before anything else of
 });
 
 test("people stand first, and whoever looks is found once, as the page of their own", async () => {
-  expect(rows().slice(0, 4)).toEqual(["Theo", "Mei", "Ravi", "Find a place for Wednesday's dinner"]);
+  expect(rows().slice(0, 4)).toEqual(["Mei", "Ravi", "Theo", "Find a place for Wednesday's dinner"]);
   await look("you");
   expect(rows().filter((name) => name === "You")).toHaveLength(1);
   await key("Enter");

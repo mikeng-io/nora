@@ -109,6 +109,7 @@ async def test_sweep_firing_resolves_to_failed(store):
     job = _job()
     await store.create(job)
     await store.claim(job.id)
+    await store.release()  # its process stops
     swept = await store.sweep_firing(now=datetime.now(UTC))
     # The ROWS, not a count: they are terminal the instant this returns, so
     # this is the only moment anything can still learn who was waiting on them
@@ -127,6 +128,7 @@ async def test_sweep_pending_resolves_to_failed_and_says_why(store):
     must say the delivery was lost and never that the job itself failed."""
     job = _job()
     await store.create(job)
+    await store.release()
     swept = await store.sweep_pending(now=datetime.now(UTC))
     assert [j.id for j in swept] == [job.id]
     assert swept[0].conversation_id and swept[0].requester_person_id, (
@@ -149,6 +151,7 @@ async def test_each_sweep_leaves_the_other_state_alone(store):
     await store.claim(firing.id)
     pending = _job(id=uuid4())
     await store.create(pending)
+    await store.release()
 
     assert len(await store.sweep_firing(now=datetime.now(UTC))) == 1
     assert (await store.get(pending.id)).state is ComputeJobState.PENDING
@@ -221,6 +224,7 @@ async def test_boot_sweeps_say_lost_as_the_failure_reason(store):
     await store.create(firing)
     await store.claim(firing.id)
     await store.create(pending)
+    await store.release()
     swept = [*await store.sweep_firing(now=datetime.now(UTC)),
              *await store.sweep_pending(now=datetime.now(UTC))]
     assert {j.id for j in swept} == {firing.id, pending.id}
@@ -355,6 +359,7 @@ async def test_sweep_pending_leaves_a_kept_kind_pending(store):
     worker = _job(id=uuid4(), kind="subagent")
     await store.create(video)
     await store.create(worker)
+    await store.release()
     swept = await store.sweep_pending(now=datetime.now(UTC), keep_kinds=frozenset({"video"}))
     assert [j.id for j in swept] == [worker.id]
     assert (await store.get(video.id)).state is ComputeJobState.PENDING
@@ -371,3 +376,27 @@ async def test_kind_since_reads_one_kind_from_a_time_any_room_any_state(store):
         await store.create(job)
     rows = await store.kind_since(kind="video", since=now - timedelta(hours=1))
     assert [j.id for j in rows] == [today.id]
+
+
+async def test_a_store_acts_only_on_the_open_jobs_it_owns_until_it_releases_them(store):
+    """Its own job is polled, renewed and never swept; once released, it is swept and the store
+    may no longer claim, checkpoint or end it."""
+    job, clip = _job(), _job(id=uuid4(), kind="video", backend_job_id="T1@1")
+    await store.create(job)
+    await store.create(clip)
+
+    assert {j.id for j in await store.pending(limit=10)} == {job.id, clip.id}
+    assert await store.renew([job.id]) == {job.id}
+    assert await store.sweep_pending(now=datetime.now(UTC)) == []
+
+    await store.release()
+    assert await store.pending(limit=10) == []
+    assert await store.renew() == set()
+    assert not await store.claim(job.id)
+    assert not await store.set_checkpoint("job_x", {"done": ["a"]}, datetime.now(UTC))
+    assert not await store.mark(job.id, ComputeJobState.DONE, completed_at=datetime.now(UTC))
+    assert [j.id for j in await store.pending(limit=10, adopt_kinds=frozenset({"video"}))] == [
+        clip.id]  # a durable kind is adopted again
+    assert [j.id for j in await store.sweep_pending(
+        now=datetime.now(UTC), keep_kinds=frozenset({"video"}))] == [job.id]
+

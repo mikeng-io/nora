@@ -24,6 +24,7 @@ from nora.platform.bridge.client import (
     BridgeUnavailableError,
     bridge_not_ready,
 )
+from nora.platform.bridged import is_bridge
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import (
     BridgeControlClient,
@@ -137,12 +138,8 @@ class Built:
 Builder = Callable[[Any, BuildContext], Awaitable[Built]]
 
 
-def _is_bridge(cfg: Any) -> bool:
-    return getattr(cfg, "mode", "direct") == "bridge"
-
-
 async def _build_signal(cfg: Any, ctx: BuildContext) -> Built:
-    if _is_bridge(cfg):
+    if is_bridge(cfg):
         # The standalone signal-bridge holds the daemon; `account` is the
         # wire's account_key — no derive_account against signal-cli.
         return Built(BridgeAdapter(
@@ -167,7 +164,7 @@ async def _build_signal(cfg: Any, ctx: BuildContext) -> Built:
 
 
 async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
-    if _is_bridge(cfg):
+    if is_bridge(cfg):
         # The standalone discord-bridge owns the Gateway, the music manager
         # and the voice-controller hub; the app holds only proxies.
         endpoint = BridgeEndpoint(cfg.base_url, ctx.bridge_token)
@@ -190,7 +187,7 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
 
 
 async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
-    if _is_bridge(cfg):
+    if is_bridge(cfg):
         return Built(BridgeAdapter(
             "whatsapp", BridgeEndpoint(cfg.base_url, ctx.bridge_token),
             dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
@@ -202,7 +199,7 @@ async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
 
 
 async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
-    if _is_bridge(cfg):
+    if is_bridge(cfg):
         return Built(BridgeAdapter(
             "instagram", BridgeEndpoint(cfg.base_url, ctx.bridge_token)),
             bridge=True)
@@ -234,18 +231,6 @@ PLATFORMS: tuple[PlatformEntry, ...] = (
     PlatformEntry("telegram", _build_telegram),
 )
 PLATFORM_NAMES: tuple[str, ...] = tuple(e.name for e in PLATFORMS)
-
-
-def bridge_platforms(platforms: Any,
-                     table: tuple[PlatformEntry, ...] = PLATFORMS) -> list[str]:
-    """Every enabled platform in `mode = "bridge"`, in table order — what the
-    composition's pre-registry bridge checks and the stream readers cover."""
-    out: list[str] = []
-    for entry in table:
-        cfg = getattr(platforms, entry.name, None)
-        if cfg is not None and cfg.enabled and _is_bridge(cfg):
-            out.append(entry.name)
-    return out
 
 
 def _refused(exc: BaseException) -> bool:

@@ -81,3 +81,8 @@ GRAPH_TOOLS: frozenset[str] = frozenset({"graph_search", "graph_read", "graph_di
 
 # These tools are offered by a graph pass through its own dependencies.
 GRAPH_PASS_TOOLS: frozenset[str] = frozenset({"graph_commit"})
+
+
+def tool_names() -> tuple[str, ...]:
+    """Every native tool's name, without the tools only one pass is given."""
+    return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.per_pass)

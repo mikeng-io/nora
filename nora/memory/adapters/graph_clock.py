@@ -1,5 +1,6 @@
 """Read due graph schedules and persist their occurrences in Postgres."""
 
+from contextlib import suppress
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
@@ -7,9 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
 from nora.domain.ticks import due_tick_of_at, tick_start_ms
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_STIMULUS, INTENTION
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.work_nudges import nudge_after_commit
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
 _I = INTENTION.c
@@ -33,6 +36,29 @@ def _unpublished_expiry() -> sa.ColumnElement[bool]:
 
 def _occurrence(at: datetime) -> str:
     return at.astimezone(UTC).isoformat()
+
+
+def _publication(at: datetime) -> datetime:
+    """The tick that publishes what falls due at `at`."""
+    return datetime.fromtimestamp(tick_start_ms(due_tick_of_at(at)) / 1000, UTC)
+
+
+def nudge_first_due(conn: AsyncConnection, row: RowData) -> None:
+    """Have the clock look when the row just written first has something to publish."""
+    times = {row.get("valid_to")}
+    if row["kind"] == "intention" and row["state"] == "open":
+        times |= _deadlines(row) | {row["review_time"]}
+        if row["delivery_mode"] == "choose_moment" and (
+            trigger := decode_time_trigger(row["trigger"])
+        ):
+            times.add(trigger.at)
+    _nudge_due(conn, row["unit"], times - {None})
+
+
+def _nudge_due(conn: AsyncConnection, unit: str, times: set[datetime]) -> None:
+    if times:
+        with suppress(ValueError, OverflowError):  # past the calendar's end: never due
+            nudge_after_commit(conn, WorkKind.DUE_TIME, unit, _publication(min(times)))
 
 
 async def next_clock_publication(conn: AsyncConnection, unit: str) -> datetime | None:
@@ -70,12 +96,16 @@ async def next_clock_publication(conn: AsyncConnection, unit: str) -> datetime |
                 times.add(at)
     if not times:
         return None
-    return datetime.fromtimestamp(tick_start_ms(due_tick_of_at(min(times))) / 1000, UTC)
+    return _publication(min(times))
 
 
 class SqlDueSchedules:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+
+    async def next_publication(self, unit: str) -> datetime | None:
+        async with self._engine.connect() as conn:
+            return await next_clock_publication(conn, unit)
 
     async def publish_due(self, tick: int, *, unit: str | None = None) -> None:
         boundary = datetime.fromtimestamp(tick_start_ms(tick) / 1000, UTC)
@@ -111,8 +141,11 @@ class SqlDueSchedules:
         published = (await conn.execute(sa.select(sa.func.count()).where(
             _S.unit == row["unit"], _S.graph_id == row["id"], _S.kind == "intention_due",
         ))).scalar_one()
-        for at in trigger.due_occurrences(tick, published):
+        due = tuple(trigger.due_occurrences(tick, published))
+        for at in due:
             await _publish(conn, row, "intention_due", at)
+        if due and (following := trigger.occurrence(published + len(due))) is not None:
+            _nudge_due(conn, row["unit"], {following})
 
     async def _expiries(
         self, conn: AsyncConnection, boundary: datetime, unit: str | None,

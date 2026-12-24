@@ -66,7 +66,8 @@ see now.
 - A record the reader may not see, or that is gone, shows as unavailable. One that Nora has no
   route for yet is left out. The rest of the card stands, and a lone link stands without a frame.
 - A record shows its current state and its age. Her words stay as she wrote them,
-  so a card may have moved on from its sentence; it says when it has.
+  so a card may have moved on from its sentence; it says when it has. A thread that is over and
+  a document that was archived are still found, though no list holds them.
 
 ## What a card can do
 
@@ -123,7 +124,8 @@ chose it.
 
 When someone asks Nora to tell a room something, she can show the words first. A
 draft is the exact text and the room it is for. Only the person who asked reads it.
-One asked for in the portal names the line that asked, so it is shown in its place.
+One asked for in the portal names the line that asked, and stands under the last thing said on
+it; one asked for in another chat stands on Threads while it waits.
 They see which room it is for, by name and network; a room without a name gets none.
 
 - Approving it is that person's instruction to send those words. The fire path
@@ -132,6 +134,8 @@ They see which room it is for, by name and network; a room without a name gets n
 - No model runs between the approval and the send, so what was approved is what is
   said. Any change makes a new draft, and the one it replaces can no longer be
   approved. One person has at most one draft waiting for a room, wherever they asked.
+  Whoever approves the older one is told that nothing went out, and is shown the newer words, which
+  need a yes of their own.
 - What Nora read to write the words is known only to the pass that wrote them. So
   when the draft is made, the words are held against the rows of memory that pass
   read, quoted as written, by what the room they go to may hear: nothing internal,

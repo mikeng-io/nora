@@ -44,6 +44,36 @@ test("a notice makes only what it names be read again, and what may no longer be
   expect(client.getQueryData(["claims"])).toBe("held");
 });
 
+test("where somebody may see less, the pictures and what was learned of a face go at once, before anything is read again", () => {
+  for (const key of ["pictures", "references"]) client.setQueryData([key, "unit"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"media","kind":"access_changed"}' });
+  expect([client.getQueryData(["pictures", "unit"]), client.getQueryData(["references", "unit"])]).toEqual([undefined, "held"]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"references","kind":"access_changed"}' });
+  expect(client.getQueryData(["references", "unit"])).toBeUndefined();
+});
+
+test("the files people sent go at once when fewer may be seen, those Nora made with whatever is lost, and both are read again on a notice of theirs", () => {
+  const all = [["attachments", "unit", "r"], ["attachments", "one", "a"], ["files", "room", "r"], ["files", "a"]], tell = (collection: string, kind: string) => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "files", collection, kind }) });
+  const hold = () => { for (const key of all) client.setQueryData(key, "held"); };
+  hold();
+  tell("attachments", "content_changed");
+  expect(all.map(stale)).toEqual([true, true, false, false]);
+  tell("exports", "content_changed");
+  expect(all.map(stale)).toEqual([true, true, true, true]);
+  hold();
+  tell("attachments", "access_changed");
+  expect(all.map((key) => client.getQueryData(key))).toEqual([undefined, undefined, undefined, undefined]);
+  hold();
+  tell("documents", "access_changed");
+  expect(all.map((key) => client.getQueryData(key))).toEqual(["held", "held", undefined, undefined]);
+});
+
+test("a notice of another picture has the pictures read again", () => {
+  client.setQueryData(["pictures", "unit"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"files","collection":"media","kind":"content_changed"}' });
+  expect([stale(["pictures", "unit"]), stale(["claims"])]).toEqual([true, false]);
+});
+
 test("a notice that a part of her is in another state has all of them read again", () => {
   client.setQueryData(["health", "parts"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"system","collection":"health","kind":"content_changed"}' });
@@ -51,12 +81,27 @@ test("a notice that a part of her is in another state has all of them read again
 });
 
 test("a notice that somebody changed how they are drawn, or who may be seen, has the people read again", () => {
-  const all = [["looks"], ["people", "a"], ["room-people", "r"], ["documents"]];
+  const all = [["people"], ["people", "a"], ["room-people", "r"], ["documents"]];
   for (const key of all) client.setQueryData(key, "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
   expect(all.map(stale)).toEqual([true, true, true, false]);
   Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"access_changed"}' });
   expect(all.map((key) => client.getQueryData(key))).toEqual([undefined, undefined, undefined, "held"]);
+});
+
+test("a notice about the rooms has them and who is in them read again, and one about places those alone", () => {
+  const all = [["rooms"], ["rooms", "with", "a"], ["room-people", "r"], ["map", "places"], ["people"]];
+  for (const key of all) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"rooms","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, false, false]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"presence","collection":"places","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, true, false]);
+});
+
+test("the places go at once when Nora says that fewer may be seen, as she does when somebody is in a group no more", () => {
+  client.setQueryData(["map", "places"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"presence","collection":"places","kind":"access_changed"}' });
+  expect(client.getQueryData(["map", "places"])).toBeUndefined();
 });
 
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
@@ -83,6 +128,14 @@ test("when less may be seen of anything, the conversation is read again and stan
   expect([stale(line("a")), client.getQueryData(line("a"))]).toEqual([true, "said"]);
 });
 
+test("when less may be seen of anything, what somebody looks after is read again and stands until then, so that the page can say what they lost", () => {
+  client.setQueryData(["managed", "places"], "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"rooms","kind":"content_changed"}' });
+  expect(stale(["managed", "places"])).toBe(false);
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"rooms","kind":"access_changed"}' });
+  expect([stale(["managed", "places"]), client.getQueryData(["managed", "places"])]).toEqual([true, "held"]);
+});
+
 test("the days of the map go with whatever less may be seen, and no other notice has one that is over read again", () => {
   const day = ["map", "days", "2026-12-20", "stays"];
   client.setQueryData(day, "held");
@@ -95,10 +148,12 @@ test("the days of the map go with whatever less may be seen, and no other notice
 });
 
 test("the threads are read again on a notice of theirs, the one that is open too, and nothing else is", () => {
-  const all = [["threads", "unit"], ["thread", "a"], ["graph"]];
+  const all = [["threads", "unit"], ["thread", "a"], ["room-threads", "unit", "r"], ["map", "events"], ["offer", "o"], ["graph"], ["draft", "d"]];
   for (const key of all) client.setQueryData(key, "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"content_changed"}' });
-  expect(all.map(stale)).toEqual([true, true, false]);
+  expect(all.map(stale)).toEqual([true, true, true, true, true, false, false]);
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"drafts","kind":"content_changed"}' });
+  expect(stale(["draft", "d"])).toBe(true);
 });
 
 test("notices that come faster than a read takes do not keep it from ending, and the last of them is still read", async () => {

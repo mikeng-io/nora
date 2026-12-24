@@ -8,6 +8,7 @@ import { AppCode } from "../gate/AppCode";
 import { CodeSteps, codesTo } from "../gate/CodeSteps";
 import { Passkey, type End } from "../gate/Passkey";
 import { Provider, providersOf } from "../gate/Provider";
+import { undone } from "../gate/returned";
 import { canPasskey } from "../gate/webauthn";
 import { t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -36,6 +37,7 @@ export async function askProof(want: Wanted): Promise<boolean> {
 
 /** Does what needs fresh proof. Where the last proof is missing or too old, the person is asked for it, and then it goes on by itself. */
 export async function withProof<D extends Done>(work: () => Promise<D>): Promise<D> {
+  undone.set(false);
   const first = await work();
   if (first.reason !== "needs_proof") return first;
   return (await askProof(wanted(first))) ? work() : { outcome: "denied", reason: "left" } as D;
@@ -52,6 +54,9 @@ async function prove(body: Schemas["sign_in.proof.request"]): Promise<End> {
   else if (status === 400 || (status === 403 && (r?.error as { error?: string }).error === "refused")) return "refused";
   return "away";
 }
+
+/** Whether that is being asked now, so that nothing else asks beside it. */
+export const useProving = () => asking.use() !== null;
 
 /** Asks whether it is still them, over the page that needs to know. */
 export function ProofAsked() {
@@ -91,7 +96,7 @@ function BySignIn({ codes, done }: { codes: boolean; done: () => void }) {
       <p>{t("proof.why")}</p>
       {to.length > 0 && <CodeSteps to={to} check={(shown) => prove({ kind: "code", ...shown })} done={done} go={t("proof.code")} />}
       {providers.length > 0 && <p id={note} className="small soft">{[t("provider.whose"), t("proof.again")].join(t("join.sentences"))}</p>}
-      {providers.map((p) => <Provider key={p} of={p} go={`proof.${p}`} next={location.pathname + location.search + location.hash} inside about={note} />)}
+      {providers.map((p) => <Provider key={p} of={p} go={`proof.${p}`} next={location.pathname + location.search + location.hash} inside again about={note} />)}
     </>
   );
 }

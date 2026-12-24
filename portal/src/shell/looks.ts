@@ -1,8 +1,11 @@
 // How each person is drawn: a face worked out from their id, until they choose another themselves.
 import { Avatar as Drawn, Style } from "@dicebear/core";
 import moods from "@dicebear/styles/moods.json";
-import type { Look } from "../api/proposed";
+import type { Schemas } from "../api/client";
 import { store } from "./store";
+
+/** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */
+export type Look = Schemas["LookItem"];
 
 /** Ten hues, a clear step apart from each other and from copper, petal and the state colours. */
 export const HUES = Array.from({ length: 10 }, (_, step) => (step < 3 ? 78 : 134) + step * 23.5);

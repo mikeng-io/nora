@@ -8,10 +8,13 @@ from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.app.loop_nudges import LoopNudges
 from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
 from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
+from nora.domain.work_nudges import WorkKind
+from nora.infra.sql.work_nudges import nudges_of
 from nora.memory import DeliveryAudiences, RoomSlots
 
 log = logging.getLogger(__name__)
@@ -21,13 +24,19 @@ class _Executor(Protocol):
     async def run_once(self, *, unit: str | None = None) -> None: ...
 
 
+class _Clock(_Executor, Protocol):
+    async def left(self, unit: str) -> datetime | None: ...
+
+
 class GraphObserve:
     def __init__(
-        self, *, clock: _Executor, matcher: _Executor, verifier: _Executor,
+        self, *, clock: _Clock, matcher: _Executor, verifier: _Executor,
         watches: _Executor | None, metrics: Any,
         mono: Callable[[], float] = monotonic,
-        startup_grace_seconds: float = 2.0 * TICK_SECONDS,
+        startup_grace_seconds: float = 2.0 * TICK_SECONDS, nudges: LoopNudges | None = None,
     ) -> None:
+        self._pause = (nudges or LoopNudges()).pause(WorkKind.DUE_TIME)
+        self._clock = clock
         self._executors = (("graph_clock", clock), ("condition_matcher", matcher),
                            ("intention_verify", verifier), ("watch_poller", watches))
         self._metrics = metrics
@@ -43,8 +52,9 @@ class GraphObserve:
             return 0.0
         return max(0.0, self._mono() - self._started_at - self._startup_grace)
 
-    async def tick(self, unit: str | None = None) -> None:
-        """One Observe pass; `unit` (a replay driving one unit) limits every stage to it."""
+    async def tick(self, unit: str | None = None) -> bool:
+        """One Observe pass, limited to `unit` when one is given. False when a stage failed."""
+        whole = True
         for stage, executor in self._executors:
             if executor is None:
                 continue
@@ -52,17 +62,23 @@ class GraphObserve:
                 await executor.run_once(unit=unit)
                 self._metrics.inc("nora_graph_observe_ticks_total", stage=stage, outcome="ok")
             except Exception:
+                whole = False
                 log.exception("observe tick failed (%s)", stage)
                 self._metrics.inc("nora_graph_observe_ticks_total", stage=stage, outcome="error")
                 self._metrics.inc("nora_errors_total", stage=stage)
             self._last_tick = self._mono()
         self._last_tick = self._mono()
+        return whole
+
+    async def left(self, unit: str) -> datetime | None:
+        """When the unit's next schedule falls due; None when it has none."""
+        return await self._clock.left(unit)
 
     async def run(self) -> None:
         self._started_at = self._mono()
         if hasattr(self._metrics, "gauge_function"):
             self._metrics.gauge_function("nora_graph_observe_last_tick_age_seconds", self._tick_age)
-        async for _ in aligned_ticks(TICK_SECONDS, immediate=True):
+        async for _ in aligned_ticks(TICK_SECONDS, immediate=True, sleep=self._pause.sleep):
             await self.tick()
 
 
@@ -91,5 +107,5 @@ def graph_observe(
         ),
         watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider)
                  if provider is not None else None),
-        metrics=metrics,
+        metrics=metrics, nudges=nudges_of(engine),
     )

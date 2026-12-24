@@ -88,7 +88,7 @@
 | contract document | the machine-readable description of every contract, generated from the types Nora serves and served by Nora herself |  | [design/api/README.md](design/api/README.md) |
 | conversation | one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room |  | [design/identity/rooms.md](design/identity/rooms.md) |
-| conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | conversational nicknames | names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims |  | [design/identity/identity.md](design/identity/identity.md) |
 | core | the tools every installation carries; region-, city- and provider-specific sources are never core |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | corpus binding | the trial count k and statistic by which a corpus binds repeated trials |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -223,6 +223,7 @@
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
 | notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
+| nudge | the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -316,6 +317,7 @@
 | security scan scope | the runtime code a security scan or finding triage judges, and the code behind each trust boundary |  | [engineering/security-triage.md](engineering/security-triage.md) |
 | seed | counterfactual initial state written only through production store writers |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | semantic clock | the one domain clock that starts at the trial's cut and can advance explicitly or with elapsed time |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| sent file | a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it |  | [design/media/custody.md](design/media/custody.md) |
 | service | a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity |  | [design/api/callers.md](design/api/callers.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |
@@ -327,6 +329,7 @@
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | skill | instructions for getting one kind of thing done, whose name and when-to-load line are always shown and whose body loads on a call, never from a message |  | [design/agent/skills.md](design/agent/skills.md) |
 | skill catalogue | the skills one pass may load: the authored skills admitted to its occasion and the learned skills of its unit that scope allows |  | [design/agent/skills.md](design/agent/skills.md) |
+| small copy | a small upright picture, or a video's still, made once from held bytes, that lives and is seen only as long as its original may be |  | [design/media/custody.md](design/media/custody.md) |
 | social action adapter | a platform adapter declaring its supported write capabilities, destination act guarantees and rate bounds behind an isolated write boundary |  | [design/social/actions.md](design/social/actions.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
@@ -392,6 +395,7 @@
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | who sees whom | whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves |  | [design/identity/access.md](design/identity/access.md) |
 | woken utterance |  |  | [design/voice/README.md](design/voice/README.md) |
+| work door | the way to ask Nora for one piece of recorded work when she runs without intervals of her own |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | workspace | a group of units under one operator, an authority scope only and never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |

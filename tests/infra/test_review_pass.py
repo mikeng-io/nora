@@ -593,7 +593,7 @@ async def test_weakened_grade_publishes_dependency_on_the_lesson_or_skill(scenar
     assembled = await assembler.assemble("wake", data, (), SCOPE, await scenario.now())
     agenda = next(block for block in assembled.blocks if block.name == "changes")
     assert "[lesson]" in str(agenda.body)
-    assert assembled.agenda_stimuli == ("lesson",)
+    assert [s.graph_id for s in assembled.agenda_stimuli] == ["lesson"]
 
 
 def test_review_fails_startup_when_the_resolved_judge_is_the_writer(example_config):

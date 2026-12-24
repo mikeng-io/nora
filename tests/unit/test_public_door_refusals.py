@@ -4,6 +4,7 @@ incomplete, and says which setting."""
 from __future__ import annotations
 
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -82,3 +83,14 @@ def test_a_url_no_token_could_name_is_refused(settings: dict[str, str]) -> None:
     with pytest.raises(ValidationError) as refused:
         PublicDoorConfig(**settings)
     assert "url" in str(refused.value)
+
+
+def test_the_door_has_a_command_of_its_own_that_refuses_the_same_way(
+    example_config_path: Path,
+) -> None:
+    ran = subprocess.run(  # noqa: S603 -- this Python, a fixed module
+        [sys.executable, "-m", "nora.app.public_door_process",
+         "--config", str(example_config_path)],
+        capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 1
+    assert "public door not started: [api.public] enabled" in ran.stderr

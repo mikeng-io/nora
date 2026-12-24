@@ -173,6 +173,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'random',
  're',
  'redis',
+ 'requests',  # The trace exporter's client, handed to it with a signature; Nora sends nothing by it.
  'resource',
  'secrets',
  'sentry_sdk',
@@ -186,6 +187,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'stat',
  'statistics',
  'strands',
+ 'string',
  'structlog',
  'subprocess',
  'sys',
@@ -272,6 +274,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
  'app/computer_task_acts.py': {'ComputerTaskActs._publish self._redis.xadd': 1},
+ # A nudge says where recorded work waits, and nobody outside hears of it.
+ 'app/loop_nudges.py': {'LoopNudges.send self._queue.send': 1},
  'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
  'app/social_poller.py': {'SocialPoller._keep self._blobs.put': 1},
@@ -325,6 +329,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/geocode.py': {'CachingBilingualGeocoder.address_for self._store.put': 1},
  'infra/google/auth.py': {'GoogleCredentials._refresh client.stream': 1},
  'infra/google/cloud_auth.py': {'GoogleCloudCredentials._mint client.stream': 1},
+ # The same nudge, on the operator's own queue on AWS.
+ 'infra/work_queue.py': {'QueueNudges._send self._sqs.send_message': 1},
  'infra/image_gen/openai_api_adapter.py': {"OpenAIImageGenerator._send session.post f'{self._url}/{endpoint}'": 1},
  'infra/image_gen/openai_codex_adapter.py': {"OpenAICodexImageGenerator._post session.post f'{self._url}/{endpoint}'": 1},
  'infra/image_gen/openai_codex_oauth.py': {'OpenAICodexOAuth._exchange session.post self._token_url': 1,
@@ -356,6 +362,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/activity.py': {'SqlActivityStore.retire_unlinked sa.delete HEAD': 1},
  'infra/sql/aggregate_writes.py': {'AggregateWrites.discard_rows sa.delete table': 1},
  # A change notice is queued on the document write's own transaction, part of that act.
+ 'infra/sql/compute_jobs.py': {'SqlComputeJobStore.release sa.delete COMPUTE_JOB_LEASE': 1,
+                              'SqlComputeJobStore.mark sa.delete COMPUTE_JOB_LEASE': 1,
+                              'SqlComputeJobStore._sweep sa.delete COMPUTE_JOB_LEASE': 1},
  'infra/sql/documents.py': {'SqlDocumentStore.add_revision sa.insert DOCUMENT_REVISION': 1,
                             'SqlDocumentStore.add_revision publish': 1,
                             'SqlDocumentStore.change_state sa.insert DOCUMENT_STATE': 1,
@@ -365,6 +374,10 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.create publish': 1},
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
                                  'tombstone_items sa.delete table': 1},
+ # Notices in Nora's own change feed, on the writer's transaction.
+ 'infra/sql/attachment_notices.py': {'_tell publish': 1},
+ 'infra/sql/computer_exports.py': {'SqlComputerExportStore.record publish': 1},
+ 'infra/sql/gallery_notices.py': {'tell_media publish': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
  # Derived state is replaced by the declared replay bootstrap and private restore jobs.
  'infra/sql/graph_replay_prepare.py': {'_ready_unit sa.delete GRAPH_REPLAY_READY_INPUT': 1,
@@ -392,6 +405,10 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1,
                                # A place's change notice is queued on the change's transaction.
                                'PresenceStore.replace_places publish': 1},
+ # A nudge is no act: it ends a loop's pause and says only that recorded work waits.
+ 'domain/work_nudges.py': {'send_nudge nudges.send': 1},
+ # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
+ 'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
@@ -425,10 +442,27 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'media/adapters/learning_process.py': {
      'LearnApart.__call__ asyncio.create_subprocess_exec': 1},
  'media/adapters/face_finder.py': {'HttpFaceFinder.find_faces session.post self._url': 1},
- # Erasing face references is a row delete in Nora's own store, not an outward act.
+ # Face references and refusals are rows of Nora's own store; a notice tells their person alone.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
-                                       'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
-                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
+                                       'FaceReferenceErasure.erase publish': 1,
+                                       'SqlFaceReferences.replace_on sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.replace_on publish': 1,
+                                       'SqlFaceReferences.confirm sa.delete FACE_REFUSAL': 1,
+                                       'SqlFaceReferences.confirm sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.confirm publish': 1,
+                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.remove publish': 1,
+                                       'SqlFaceReferences.refuse sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.refuse publish': 1,
+                                       'SqlFaceReferences._refuse sa.delete FACE_REFERENCE': 1},
+ # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
+ 'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
+                                        'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},
+ # Decodes one picture or video apart; it writes only its answer.
+ 'media/adapters/small_copy_maker.py': {'_answer_of asyncio.create_subprocess_exec': 1},
+ 'media/adapters/small_copy_process.py': {'_tool subprocess.run': 1},
+ 'media/app/small_copies.py': {'SmallCopies._delete self._blobs.delete': 1,
+                               'SmallCopies._make self._blobs.put': 1},
  # Nora's own custody: whose an unsent file is, and the bytes no row names any more.
  'media/adapters/file_uploads.py': {'SqlFileUploads.forget sa.delete FILE_UPLOADS': 1,
                                     'take_files sa.delete FILE_UPLOADS': 1},

@@ -14,6 +14,9 @@ BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
 IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
 
+#: The one she answers with, and the one she reflects with.
+MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
+
 
 def _only(template: dict, kind: str, starts: str = "") -> dict:
     [made] = [made for name, made in _all(template, kind).items() if name.startswith(starts)]
@@ -35,15 +38,17 @@ def test_the_template_stands_alone(written, template):
     assert set(template) == {"Parameters", "Resources", "Outputs"}  # no rule or condition
     assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
         "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
-        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "EC2::InternetGateway", "EC2::Route",
+        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
         "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
-        "IAM::Policy", "IAM::Role", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
+        "IAM::Policy", "IAM::Role", "Lambda::EventSourceMapping", "Lambda::Function",
+        "Lambda::Permission", "Lambda::Url", "Scheduler::Schedule", "SQS::Queue",
+        "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
-    # The CDK command sends a template up to this size by itself; a larger one needs a bucket.
-    assert len((written / "Nora.template.json").read_bytes()) < 50 * 1024
+    # AWS takes a template up to this size in the request itself; a larger one needs a bucket.
+    assert len((written / "Nora.template.json").read_bytes()) <= 51_200
     stack = json.loads((written / "manifest.json").read_text())["artifacts"]["Nora"]["properties"]
     assert not {"requiresBootstrapStackVersion", "stackTemplateAssetObjectUrl",
                 "assumeRoleArn", "cloudFormationExecutionRoleArn"} & set(stack)
@@ -93,7 +98,8 @@ def test_the_outputs_are_the_config_and_each_policy(template):
     policies = {name: made for name, made in template["Resources"].items()
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
     assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy", "SignInToml",
-                            "SignInPolicy", "SignInAdminPolicy"}
+                            "SignInPolicy", "SignInAdminPolicy", "PublicDoorAddress",
+                            "WorkQueue", "TelegramAddress"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
@@ -110,9 +116,10 @@ def test_the_outputs_are_the_config_and_each_policy(template):
         assert outputs[output]["Ref"] in policies and outputs[output]["Ref"].startswith(starts)
 
 
-def test_the_only_input_is_the_database_address_and_it_is_not_shown(template):
-    [(name, address)] = template["Parameters"].items()
-    assert (name, address["Type"], address["NoEcho"]) == ("DatabaseAddress", "String", True)
+def test_the_database_address_is_not_shown(template):
+    assert set(template["Parameters"]) == {"DatabaseAddress", "ImageUri", "NoraFiles"}
+    address = template["Parameters"]["DatabaseAddress"]
+    assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
     # It goes into its secret and nowhere else.
     assert json.dumps(template).count('{"Ref": "DatabaseAddress"}') == 1
@@ -273,7 +280,8 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
         key, name = {"kratos": ("url", "identity.schema.json"),
                      "keto": ("location", "namespaces.ts")}[service]
         held = file[service](made).pop(key)
-        assert b64decode(held.removeprefix("base64://")) == (ORY / service / name).read_bytes()
+        lines = (line.strip() for line in (ORY / service / name).read_text().splitlines())
+        assert b64decode(held.removeprefix("base64://")).decode().split("\n") == [*filter(None, lines)]
         del wanted["dsn"], file[service](wanted)[key]
         assert made == wanted
         assert "--dev" not in containers[service]["Command"][0]
@@ -299,7 +307,8 @@ def test_nothing_serves_before_the_first_step_ended_well(template, containers):
         assert script.index(f"{service} migrate ") < script.index(f"exec {service} serve ")
     deployed = _only(template, "AWS::ECS::Service")["Properties"]["DeploymentConfiguration"]
     assert deployed["DeploymentCircuitBreaker"] == {"Enable": True, "Rollback": True}
-    assert _only(template, "AWS::Logs::LogGroup")["DeletionPolicy"] == "Retain"  # it says why
+    assert _only(
+        template, "AWS::Logs::LogGroup", "SignInLog")["DeletionPolicy"] == "Retain"  # it says why
 
 
 def test_the_health_check_asks_alive_and_never_ready(containers):
@@ -316,3 +325,192 @@ def test_the_task_is_the_smallest_there_is(template):
     assert (task["Cpu"], task["Memory"], task["RuntimePlatform"]["CpuArchitecture"]) == (
         "256", "512", "ARM64")
     assert "DesiredCount" not in _only(template, "AWS::ECS::Service")["Properties"]
+
+
+def _functions(template: dict) -> dict:
+    return {name: made["Properties"]
+            for name, made in _all(template, "AWS::Lambda::Function").items()}
+
+
+def test_each_function_runs_the_image_given_outside_the_network(template):
+    made = _functions(template)
+    assert {name: each["ImageConfig"]["Command"] for name, each in made.items()} == {
+        "Migrate": ["migrate"], "PublicDoor": ["nora.app.public_door_process"],
+        "Work": ["nora", "work-door", "--port", "8080"], "Events": ["nora", "work-door"]}
+    for each in made.values():
+        assert (each["PackageType"], each["Architectures"]) == ("Image", ["arm64"])
+        assert each["Code"] == {"ImageUri": {"Ref": "ImageUri"}}
+        assert "VpcConfig" not in each
+        assert "ReservedConcurrentExecutions" not in each  # a new account cannot make the stack
+        assert _named(template, each["LoggingConfig"]["LogGroup"]) == "FunctionLog"
+        # Names of secrets, never what is in them.
+        plain = each["Environment"]["Variables"]
+        assert plain["FILES_SECRET"] == {"Ref": "NoraFiles"}
+        assert _named(template, plain["DATABASE_SECRET"]) == "DatabaseAddressSecret"
+    kept = _only(template, "AWS::Logs::LogGroup", "FunctionLog")
+    assert (kept["Properties"], kept["DeletionPolicy"]) == ({"RetentionInDays": 30}, "Retain")
+
+
+def _statements(template: dict, policy: str) -> list[dict]:
+    return _only(template, "AWS::IAM::ManagedPolicy", policy)["Properties"][
+        "PolicyDocument"]["Statement"]
+
+
+@pytest.mark.parametrize(("name", "more"), [
+    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork"]),
+    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model"]),
+    ("Events", ["RecordMessage"])])
+def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
+    role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
+    assert set(role) == {"AssumeRolePolicyDocument", "ManagedPolicyArns"}
+    assert [_named(template, each) for each in role["ManagedPolicyArns"]] == ["RunNora", *more]
+
+
+def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
+    bucket, calls, send = _statements(template, "RecordMessage")
+    assert (bucket["Action"], bucket["Resource"]) == ("s3:ListBucket", BUCKET_ARN)
+    assert (send["Action"], _named(template, send["Resource"])) == ("sqs:SendMessage", "Queue")
+    assert [_text(each).partition("$default/")[2] for each in calls["Resource"]] == [
+        "GET/kratos-admin/admin/identities/*", "GET/keto-read/*", "POST/keto-read/*"]
+
+
+def test_every_function_reads_her_files_and_writes_its_log(template):
+    secret, send_spans, log = _statements(template, "RunNora")
+    assert secret["Action"] == "secretsmanager:GetSecretValue"
+    assert [_named(template, each) for each in secret["Resource"]] == [
+        "NoraFiles", "DatabaseAddressSecret"]
+    assert log["Action"] == ["logs:CreateLogStream", "logs:PutLogEvents"]
+    # The group of her spans as X-Ray's page asks for it: by its own name, and with `:*` after it.
+    assert [_named(template, each) for each in log["Resource"][:2]] == ["FunctionLog", "Spans"]
+    *before, name = log["Resource"][2]["Fn::Join"][1]
+    assert (before[-1], _named(template, name)) == (":log-group:", "Spans")
+    assert (send_spans["Action"], send_spans["Resource"]) == ("xray:PutTraceSegments", "*")
+
+
+def test_her_spans_have_a_log_group_of_their_own_and_nothing_else_traces(template):
+    kept = _only(template, "AWS::Logs::LogGroup", "Spans")
+    assert (kept["Properties"], kept["DeletionPolicy"]) == ({"RetentionInDays": 30}, "Delete")
+    for each in _functions(template).values():
+        assert _named(template, each["Environment"]["Variables"]["SPANS"]) == "Spans"
+        assert "TracingConfig" not in each  # or AWS keeps its part of a trace somewhere else
+
+
+def test_one_page_shows_her_functions_her_queue_and_her_models(template):
+    body, names = _only(template, "AWS::CloudWatch::Dashboard")["Properties"][
+        "DashboardBody"]["Fn::Sub"]
+    assert _named(template, names["Name"]) == "Queue"
+    shown = set()
+    for each in json.loads(body)["widgets"]:
+        line: tuple = ()
+        for metric in each["properties"]["metrics"]:  # a dot is what the line before says there
+            line = tuple(line[at] if part == "." else part for at, part in enumerate(metric))
+            shown.add(line)
+    assert shown == {
+        *(("AWS/Lambda", metric, "FunctionName", f"${{{name}}}")
+          for name in ("PublicDoor", "Events", "Work")
+          for metric in ("Invocations", "Errors", "Duration")),
+        ("AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", "${Name}"),
+        *(("AWS/Bedrock", metric, "ModelId", f"global.{model}") for model in MODELS
+          for metric in ("InputTokenCount", "CacheReadInputTokenCount",
+                         "CacheWriteInputTokenCount", "OutputTokenCount"))}
+    assert {"PublicDoor", "Events", "Work"} <= set(template["Resources"])  # what `${…}` names
+
+
+def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
+    step = _only(template, "AWS::CloudFormation::CustomResource")["Properties"]
+    assert step["ServiceToken"] == {"Fn::GetAtt": ["Migrate", "Arn"]}
+    assert step["Image"] == {"Ref": "ImageUri"}  # so that a new image runs it again
+    # The stack hears of a function that was cut off, and does not wait the usual hour for it.
+    assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
+    for name in ("PublicDoor", "Work", "Events"):
+        assert template["Resources"][name]["DependsOn"] == ["Schema"]
+
+
+def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(template):
+    """Each decides by itself whom it answers. Her work and the migration have none."""
+    made = _functions(template)
+    assert made["PublicDoor"]["Environment"]["Variables"][
+        "AWS_LWA_INVOKE_MODE"] == "response_stream"
+    # The one port of hers that asks for Telegram's secret, and not her other doors.
+    assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
+    addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]
+    allowed = [each["Properties"] for each in _all(template, "AWS::Lambda::Permission").values()]
+    here = [{"Fn::GetAtt": [name, "Arn"]} for name in ("PublicDoor", "Events")]
+    assert addresses == [
+        {"AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": here[0]},
+        {"AuthType": "NONE", "TargetFunctionArn": here[1]}]
+    assert allowed == [each for function in here for each in (
+        {"Action": "lambda:InvokeFunctionUrl", "FunctionName": function,
+         "FunctionUrlAuthType": "NONE", "Principal": "*"},
+        {"Action": "lambda:InvokeFunction", "FunctionName": function,
+         "InvokedViaFunctionUrl": True, "Principal": "*"})]
+    assert template["Outputs"]["TelegramAddress"]["Value"] == {
+        "Fn::Join": ["", [{"Fn::GetAtt": ["EventsUrl", "FunctionUrl"]}, "telegram"]]}
+
+
+def _text(joined: dict) -> str:
+    """The text of a `Fn::Join`, with the name of what each reference stands for."""
+    return "".join(part if isinstance(part, str) else next(iter(part.values()))
+                   for part in joined["Fn::Join"][1])
+
+
+def test_the_queue_starts_her_work_one_message_at_a_time_and_seldom_twice(template):
+    queue, work = _only(template, "AWS::SQS::Queue")["Properties"], _functions(template)["Work"]
+    assert work["Timeout"] == 1800
+    # Without `ContentBasedDeduplication`, which takes two equal messages for one.
+    assert queue == {"FifoQueue": True, "MessageRetentionPeriod": 3600, "VisibilityTimeout": 1800}
+    started = dict(_only(template, "AWS::Lambda::EventSourceMapping")["Properties"])
+    assert _named(template, started.pop("EventSourceArn")) == "Queue"
+    assert started == {"FunctionName": {"Ref": "Work"}, "BatchSize": 1,
+                       "ScalingConfig": {"MaximumConcurrency": 2}}
+    told = work["Environment"]["Variables"]
+    assert told["AWS_LWA_PASS_THROUGH_PATH"] == "/work"
+    # With it a failure would hide the message, and hold back its room, for half an hour.
+    assert "AWS_LWA_ERROR_STATUS_CODES" not in told
+    [take] = _statements(template, "TakeWork")
+    assert take["Action"] == ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    assert _named(template, take["Resource"]) == "Queue"
+
+
+def test_recorded_work_and_the_sweep_reach_the_queue(template):
+    for name in ("PublicDoor", "Work", "Events"):
+        told = _functions(template)[name]["Environment"]["Variables"]
+        assert (_named(template, told["QUEUE"]), _named(template, told["SCHEDULE_ROLE"])) == (
+            "Queue", "SchedulesRole")
+    send, later, hand = _statements(template, "StartWork")
+    assert (send["Action"], _named(template, send["Resource"])) == ("sqs:SendMessage", "Queue")
+    assert later["Action"] == "scheduler:CreateSchedule"
+    assert _text(later["Resource"]).endswith("AWS::AccountId:schedule/default/*")
+    assert (hand["Action"], _named(template, hand["Resource"]), hand["Condition"]) == (
+        "iam:PassRole", "SchedulesRole",
+        {"StringEquals": {"iam:PassedToService": "scheduler.amazonaws.com"}})
+    role = _only(template, "AWS::IAM::Role", "SchedulesRole")["Properties"]
+    [trust] = role["AssumeRolePolicyDocument"]["Statement"]
+    assert (trust["Principal"], trust["Condition"]) == (
+        {"Service": "scheduler.amazonaws.com"},
+        {"StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}}})
+    assert [policy["PolicyDocument"]["Statement"] for policy in role["Policies"]] == [[send]]
+
+    sweep = _only(template, "AWS::Scheduler::Schedule")["Properties"]
+    assert sweep["ScheduleExpression"] == "rate(1 hour)"
+    assert _named(template, sweep["Target"]["RoleArn"]) == "SchedulesRole"
+    assert _text(sweep["Target"]["Arn"]).endswith(":scheduler:::aws-sdk:sqs:sendMessage")
+    message = json.loads(_text(sweep["Target"]["Input"]))
+    assert message.pop("QueueUrl").startswith("Queue")
+    assert json.loads(message.pop("MessageBody")) == {"kind": "sweep"}
+    assert message == {"MessageGroupId": "sweep",
+                       "MessageDeduplicationId": "<aws.scheduler.execution-id>"}
+
+
+def test_her_work_may_ask_two_models_through_their_global_profiles(template):
+    profile, models = _statements(template, "Model")
+    ask = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    assert profile["Action"] == models["Action"] == ask
+    here = "arn:AWS::Partition:bedrock:AWS::Region:"
+    assert [_text(each) for each in profile["Resource"]] == [
+        f"{here}AWS::AccountId:inference-profile/global.{model}" for model in MODELS]
+    assert [_text(each) for each in models["Resource"]] == [
+        f"{where}foundation-model/{model}" for model in MODELS
+        for where in (f"{here}:", "arn:AWS::Partition:bedrock:::")]
+    assert models["Condition"] == {
+        "StringEquals": {"bedrock:InferenceProfileArn": profile["Resource"]}}

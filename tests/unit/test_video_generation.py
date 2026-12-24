@@ -466,12 +466,12 @@ async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_
     def fetches() -> int:
         return sum(1 for r in provider.requests if r.url.host.endswith("aliyuncs.com"))
 
-    assert slots.try_acquire((job.platform, job.conversation_id))      # a tag holds the room
+    assert await slots.try_acquire((job.platform, job.conversation_id))  # a tag holds the room
     await poller.tick()
     assert fetches() == 0 and spoken == []
     assert (await store.get(job.id)).state is ComputeJobState.PENDING
     assert metrics.get("nora_video_clip_keep_total", outcome="downloaded") == 0
-    slots.release_and_dispatch((job.platform, job.conversation_id))
+    await slots.release_and_dispatch((job.platform, job.conversation_id))
     await poller.tick()
     assert fetches() == 1
     (event,) = spoken
@@ -1285,8 +1285,8 @@ def _row(kind: str, backend_job_id: str = "T123@1790000000") -> ComputeJob:
 async def test_recovery_keeps_a_durable_video_row_pending_and_sweeps_the_rest():
     store = FakeComputeJobStore()
     video, worker = _row(VIDEO_KIND), _row(SUBAGENT_KIND, "bj1")
-    await store.create(video)
-    await store.create(worker)
+    await asyncio.gather(store.create(video), store.create(worker))
+    await store.release()
     swept = await recover(store=store, metrics=Metrics(), now=NOW,
                           durable_kinds=frozenset({VIDEO_KIND}))
     assert [r.id for r in swept] == [worker.id]

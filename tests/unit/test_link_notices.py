@@ -13,6 +13,7 @@ from nora.app.link_notices import DirectNotices
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.identity import Identifier
 from nora.domain.ports import AdapterHealth, SendResult
+from nora.engagement.slots import ConversationSlots
 from nora.people.app.link_notices import LinkNotices
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
 from tests.test_doctrine_loader import write
@@ -35,10 +36,12 @@ async def world(aiohttp_client: Any, tmp_path: Any) -> LinkWorld:
     doctrine.mkdir()
     write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\nBe kind.")
     w.records, w.signal = FakeRecordStore(), FakeAdapter()
+    w.slots = ConversationSlots(maxlen=1, spawn=asyncio.ensure_future)
 
     def _sender(**adapters: Any) -> LinkNotices:
         return LinkNotices(w.bindings, w.links, DirectNotices(
             adapters=adapters, records=w.records, canary="CANARY-1", metrics=w.metrics,
+            slots=w.slots,
             doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
                                          metrics=w.metrics)), clock=w.now)
 
@@ -105,6 +108,20 @@ async def test_a_new_holder_of_the_account_is_not_told(world):
     world.bindings.accounts[world.ben_account] = replace(account, person_id="dan")
     await world.sender(signal=world.signal).send_owed()
     assert world.signal.sent == []
+
+
+async def test_a_holder_in_a_conversation_with_her_is_told_once_it_is_over(world):
+    await _open(world)
+    sender = world.sender(signal=world.signal)
+    room = ("signal", BEN.value)
+    assert await world.slots.try_acquire(room)
+    await sender.send_owed()
+    assert world.signal.sent == []
+    await world.slots.release_and_dispatch(room)
+    world.ahead = timedelta(minutes=1)
+    await sender.send_owed()
+    [(target, _)] = world.signal.sent
+    assert (target.platform, target.conversation_id) == room
 
 
 class _Delivery:

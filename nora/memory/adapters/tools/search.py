@@ -9,7 +9,6 @@ from time import monotonic
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.agent.dreamer import MAX_MEMORY_RESULT_CHARS
 from nora.agent.lineage import LineagePolicy
 from nora.agent.ports import ToolSpec
 from nora.agent.room import Room, find_by_name
@@ -53,6 +52,8 @@ from nora.memory.domain.retrieval import (
     SearchKind,
     edge_cause,
 )
+
+MAX_MEMORY_RESULT_CHARS = 4000
 
 
 class GraphReadTools:

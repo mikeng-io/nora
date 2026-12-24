@@ -7,9 +7,11 @@ readiness at its root without a caller; while it is not ready every other reques
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import logging
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +28,7 @@ from nora.app.public_door import (
     open_door_parts,
     public_door,
 )
+from nora.app.stopping import run_until_stopped
 from nora.config import ConfigError, load
 from nora.config_reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
@@ -33,9 +36,12 @@ from nora.domain.resource_registry import DiscoveredRooms
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
 from nora.infra.sql.resource_registry import StoredChannelDirectory
+from nora.infra.sql.work_nudges import send_after_commit
 from nora.infra.version import VersionManifest
+from nora.infra.work_queue import work_queue
 from nora.obs import bootstrap
 from nora.obs.health import serve
+from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.persons import PersonsError
 from nora.policy import PolicyError
@@ -281,6 +287,8 @@ class PublicDoorProcess:
                               "application_name": "nora_public_door_ready"},
         )
         engines = (engine.dispose, probe_engine.dispose)
+        if (queue := work_queue(cfg.work_queue)) is not None:
+            send_after_commit(engine, queue)
         try:
             self.reload = self._load_files(engine)
             parts = await open_door_parts(cfg, engine, policy=self.reload.policy,
@@ -386,3 +394,25 @@ def public_door_process(config_path: Path) -> PublicDoorProcess:
     except ConfigError as exc:
         raise PublicDoorStartupError(str(exc)) from None
     return PublicDoorProcess(cfg)
+
+
+async def serve_door(config_path: Path) -> int:
+    """Serve the public door until a stop signal; refused, it opens no port and answers 1."""
+    try:
+        process = public_door_process(config_path)
+        logging_cfg = process.cfg.obs.logging
+        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
+                      secrets=process.cfg.redaction_values())
+        start_tracing(process.cfg)
+        await run_until_stopped(process)
+    except PublicDoorStartupError as exc:
+        print(f"public door not started: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    # `nora public-door` without the rest of Nora, whose own command loads all of her.
+    parser = argparse.ArgumentParser(prog="python -m nora.app.public_door_process")
+    parser.add_argument("--config", default="config.toml")
+    raise SystemExit(asyncio.run(serve_door(Path(parser.parse_args().config))))

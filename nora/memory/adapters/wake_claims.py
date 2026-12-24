@@ -1,7 +1,7 @@
 """Claim and settle reflection input in Postgres."""
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_DEED,
     GRAPH_STIMULUS,
@@ -19,7 +20,8 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
-from nora.memory.adapters.act_store import recover_pass_stimuli
+from nora.infra.sql.work_nudges import nudge_after_commit
+from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
@@ -179,12 +181,11 @@ async def _lock_claims(conn: AsyncConnection, unit: str) -> None:
 class SqlWakeClaims:
     def __init__(
         self, engine: AsyncEngine, access: RetrievalAccess,
-        *, running_called: Set[tuple[str, str]] = frozenset(),
-        metrics: Metrics | None = None,
+        *, hold_room: HoldRoom | None = None, metrics: Metrics | None = None,
     ) -> None:
         self._engine = engine
         self._access = access
-        self._running_called = running_called
+        self._hold_room = hold_room
         self._metrics = metrics
         self._seen_units: set[str] = set()
 
@@ -248,7 +249,7 @@ class SqlWakeClaims:
         """Find the earliest wake or clock publication at or before `until` for `unit`."""
         claim_cutoff = until if claim_until is None else claim_until
         async with self._engine.begin() as conn:
-            await recover_pass_stimuli(conn, now, unit, self._running_called)
+            await recover_pass_stimuli(conn, now, unit, self._hold_room)
             await _lock_claims(conn, unit)
             parked = (await conn.execute(sa.select(C.kind, C.graph_id, C.occurrence).where(
                 C.unit == unit, C.claimant == "wake", C.state == "parked",
@@ -290,6 +291,34 @@ class SqlWakeClaims:
                 return WindowStep("stranded")
             unclaimed = sum(len(batch) for batch in pending.values())
             return WindowStep("done", unclaimed_context=unclaimed)
+
+    async def next_look(
+        self, unit: str, now: datetime, policy: WakePolicy, bound: timedelta,
+    ) -> datetime | None:
+        """When this unit next has a wake to claim: by its rules, which may be `now` or before,
+        or once a claim whose pass ended without settling it has outlived `bound`."""
+        async with self._engine.begin() as conn:
+            await _lock_claims(conn, unit)
+            claimed = await conn.scalar(sa.select(sa.func.min(C.claimed)).where(
+                C.unit == unit, C.claimant == "wake", C.state == "claimed",
+            ))
+            if claimed is not None:
+                return claimed + bound
+            forgotten = await _forgotten_keys(conn, unit)
+            _, keys, direct = await self._access.unit_room_index(unit)
+            pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
+            for row in await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER)):
+                stimulus = _stimulus(row)
+                if (_key(row) in forgotten or policy.suppresses(stimulus)
+                        or (row.room is not None and row.room not in keys)):
+                    continue
+                lane = keys[row.room] if row.room in direct else None
+                if lane is None or row.kind != "aggregate_crossing":
+                    pending[lane].append((stimulus, row.attempts or 0))
+            # Other units' passes delay a place, not the time from which this one is owed it.
+            history = replace(await wake_history(conn, unit), in_flight=0)
+            admissions = await _admissions(conn, unit, now, policy, history, pending)
+            return min((at for at, _ in admissions), default=None)
 
     async def groups(
         self, now: datetime, policy: WakePolicy,
@@ -392,6 +421,8 @@ class SqlWakeClaims:
             if decision.reason is None:
                 if self._metrics is not None and decision.brake in _ACTIVE_BRAKES:
                     self._metrics.inc("nora_cognition_wake_brakes_total", brake=decision.brake)
+                if ready := next_wake(waiting, history, now, policy, target=None, room=group.room):
+                    nudge_after_commit(conn, WorkKind.REFLECTION, group.unit, ready[0])
                 return None
             claimed = now
             if history.latest_claim is not None:
@@ -417,7 +448,8 @@ class SqlWakeClaims:
                 return sum(value == "parked" for value in updated)
 
             unanswered = await _unanswered_deed_claims(conn, claim.group.unit, claim.pass_id)
-            if not unanswered:
+            back = unanswered | {_key(stimulus) for stimulus in outcome.left_out}
+            if not back:
                 await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                     C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
                     C.state == "claimed",
@@ -427,20 +459,19 @@ class SqlWakeClaims:
             keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
-                C.state == "claimed", keys.not_in(sorted(unanswered)),
+                C.state == "claimed", keys.not_in(sorted(back)),
             ).values(state="closed", settled=now))
-            deed_attempts: sa.ColumnElement[int] = C.attempts + 1
-            deed_state: sa.ColumnElement = sa.case(
-                (deed_attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
-            )
-            deed_states = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
+            attempts = C.attempts + 1
+            state = sa.case((attempts >= _ATTEMPT_LIMIT, "parked"), else_="released")
+            settled = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
-                C.state == "claimed", keys.in_(sorted(unanswered)),
-            ).values(state=deed_state, attempts=deed_attempts, settled=now).returning(C.state))
-            parked = sum(value == "parked" for value in deed_states)
-            if parked and self._metrics is not None:
-                self._metrics.inc("nora_deed_unanswered_parked_total", value=parked)
-            return parked
+                C.state == "claimed", keys.in_(sorted(back)),
+            ).values(state=state, attempts=attempts, settled=now).returning(
+                C.kind, C.graph_id, C.occurrence, C.state))
+            parked = {_key(row) for row in settled if row.state == "parked"}
+            if (deeds := len(parked & unanswered)) and self._metrics is not None:
+                self._metrics.inc("nora_deed_unanswered_parked_total", value=deeds)
+            return len(parked)
 
     async def recover(
         self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
@@ -448,7 +479,7 @@ class SqlWakeClaims:
     ) -> None:
         scope = C.unit == unit if unit is not None else sa.true()
         async with self._engine.begin() as conn:
-            await recover_pass_stimuli(conn, now, unit, self._running_called)
+            await recover_pass_stimuli(conn, now, unit, self._hold_room)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 scope, C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
                 C.pass_id.not_in(sorted(running)),

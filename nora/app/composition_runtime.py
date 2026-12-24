@@ -10,6 +10,7 @@ from nora.config_reload import POLL_SECONDS
 from nora.domain.model_answers import ModelAnswers
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.resource_registry import SqlResourceRegistryStore
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
 from nora.obs.health import LLMState
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
@@ -31,12 +32,12 @@ class TasksWiring:
 
 async def tasks(
     cfg: Any, channel_directory: Any, engine: Any, reload_files: Any,
-    owner: Any = None,
+    owner: Any = None, loops: bool = True,
 )-> TasksWiring:
 
 
     llm_state = LLMState()
-    background = BackgroundTasks()
+    background = BackgroundTasks(loops=loops)
     if owner is not None:
         # Owned before the first spawn — a failing `hydrate` below must
         # still cancel what is already running.
@@ -44,12 +45,12 @@ async def tasks(
     if reload_files.discovered_rooms is not None:
         store = SqlResourceRegistryStore(engine, reload_files.discovered_rooms)
         await store.hydrate()
-        background.spawn(_persist_discovered_rooms(reload_files.policy, store))
-    background.spawn(reload_files.run())
+        background.loop(_persist_discovered_rooms(reload_files.policy, store))
+    background.loop(reload_files.run())
     if isinstance(channel_directory, BridgeChannelDirectory):
         # The bridge-mode directory's TTL snapshot only stays live while
         # its refresh loop runs — a real registered loop, not lazy reads.
-        background.spawn(channel_directory.run())
+        background.loop(channel_directory.run())
     # Persist the limiter window so recreation cannot admit an immediate duplicate.
     clock = engine.get_execution_options().get("semantic_clock")
     debounce = Debounce(
@@ -89,11 +90,11 @@ class SlotsWiring:
     slots: Any
 
 
-def build_slots(background: Any, cfg: Any, policy: Any) -> SlotsWiring:
+def build_slots(background: Any, cfg: Any, policy: Any, engine: Any) -> SlotsWiring:
 
-    # Share one lock and FIFO across speaking paths because independent locks cannot serialize a
-    # conversation.
+    # One slot per room, held in Postgres so every speaking path in every process shares it.
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, policy=policy,
+        holds=SqlRoomHolds(engine),
     )
     return SlotsWiring(slots=slots)

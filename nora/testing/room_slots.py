@@ -11,5 +11,5 @@ class FakeRoomSlots:
     def resolve(self, room: str, unit: str) -> str | None:
         return self._rooms.get((unit, room))
 
-    def held(self, room: str) -> bool:
+    async def held(self, room: str) -> bool:
         return room in self._held

@@ -46,12 +46,26 @@ test("what waits for proof goes on as the same operation", async () => {
   expect(same()).toEqual([0, 0]);
 });
 
+test("what was refused for want of a second factor was not written down, so it is still the same operation; any other refusal ends it", async () => {
+  const give = () => submit("/v1/management/operations", "ines", { kind: "grant", effect: "allow", subject: "mei", actions: ["speak"], resource: "room", revision: "nothing" }), no = (reason: string): Reply => ({ body: { outcome: "denied", payload: { reason } } });
+  replies = [no("no_second_factor"), no("not_allowed"), done];
+  for (let i = 0; i < 3; i++) await give();
+  expect(same()).toEqual([0, 0, 2]);
+});
+
 test("an unanswered off is not taken for the one that is asked after it was turned on again", async () => {
   replies = ["lost", done, done];
   await turn("turn_off_recognition", "ravi").catch(() => null);
   await turn("turn_on_recognition", "ravi");
   await turn("turn_off_recognition", "ravi");
   expect(same()).toEqual([0, 1, 2]);
+});
+
+test("a look is the same operation only while no other was asked for after it", async () => {
+  const wear = (hue: number) => submit("/v1/management/operations", "ines", { kind: "profile", look: { hue, shape: null, eyes: null, mouth: null } }).catch(() => null);
+  replies = ["lost", "lost", away, done, "lost", done, done];
+  for (const hue of [10, 10, 20, 10, 10, 20, 10]) await wear(hue);
+  expect(same()).toEqual([0, 0, 2, 3, 4, 5, 6]);
 });
 
 test("where the record can stay open for good, one that Nora twice cannot tell of is let go, so that it can still be done", async () => {

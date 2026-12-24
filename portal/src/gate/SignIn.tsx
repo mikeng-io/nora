@@ -14,7 +14,7 @@ import { awaited, codesTo, CodeSteps } from "./CodeSteps";
 import { LegalLinks } from "./Legal";
 import { Passkey, type End } from "./Passkey";
 import { Provider, providersOf } from "./Provider";
-import { cameBack, checked, take } from "./returned";
+import { cameBack, checked, take, undone } from "./returned";
 import { canPasskey } from "./webauthn";
 
 const STORY = ["signin.story.1", "signin.story.2", "signin.story.3", "signin.story.4"] as const;
@@ -43,7 +43,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
   // What she names is drawn only where this browser can do it.
   const byPasskey = !!ways.data?.passkey && canPasskey(), providers = providersOf(ways.data?.providers), choice = byPasskey || providers.length > 0;
   /** How they came back from a platform's own page, and `answer` while Nora checks what it said. */
-  const [back, setBack] = useState(() => { const it = cameBack(); return it && { inside: it.inside, why: it.why as keyof typeof CAME }; });
+  const [back, setBack] = useState(() => { const it = cameBack(); return it && { inside: it.inside, again: !!it.again, why: it.why as keyof typeof CAME }; });
   const came = useRef<HTMLParagraphElement>(null);
   // It is there as the page opens, where a screen reader tells of it only if it has the focus.
   useEffect(() => { if (back && back.why !== "answer") came.current?.focus(); }, [back]);
@@ -65,8 +65,8 @@ export function SignIn({ next = "/" }: { next?: string }) {
     if (it?.why !== "answer") return;
     void opened(api.POST("/v1/sign-in/provider-session", { body: it.answer, referrerPolicy: "no-referrer" })).then((end) => {
       checked();
-      if (end === "in") enter();
-      else setBack({ inside: it.inside, why: end });
+      if (end === "in") { enter(); undone.set(!!it.again); }
+      else setBack({ inside: it.inside, again: !!it.again, why: end });
     });
   }, []);
 
@@ -86,7 +86,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
         {ended && <p className="note" role="status">{t("signin.ended")}</p>}
         {back && <p ref={came} tabIndex={-1} className={back.why === "answer" ? "soft" : "note"} role="status">{t(CAME[back.why])}</p>}
         {back?.why === "answer" ? <Waiting /> : <>
-          {back?.inside && <button className="b" onClick={() => history.replace(next)}>{t("provider.stay")}</button>}
+          {back?.inside && <button className="b" onClick={() => { undone.set(back.again); history.replace(next); }}>{t("provider.stay")}</button>}
           {!byCode && !ways.data && (ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />)}
           {!byCode && ways.data && !choice && <p className="soft">{t("signin.noWay")}</p>}
           {!byCode && choice && (

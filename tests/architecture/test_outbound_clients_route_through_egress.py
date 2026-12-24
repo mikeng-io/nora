@@ -29,6 +29,7 @@ SEAMS = {
     "opentelemetry.exporter.otlp.proto.http.trace_exporter": (
         "production OTLP is outside the subject; trials capture spans locally"
     ),
+    "requests": "the trace exporter's signature on AWS; outside the subject, as the exporter",
     "sentry_sdk": "production error reporting is outside subject composition",
 }
 

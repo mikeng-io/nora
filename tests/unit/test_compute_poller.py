@@ -223,7 +223,7 @@ async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     # A tag is holding this conversation, exactly as `try_acquire` sees it.
-    assert fake_slots.try_acquire((job.platform, job.conversation_id)) is True
+    assert await fake_slots.try_acquire((job.platform, job.conversation_id)) is not None
 
     await poller.tick()
 
@@ -257,6 +257,7 @@ async def test_boot_recovery_fails_pending_rows_a_restart_orphaned(fake_metrics)
     crashed = _pending_job(backend_job_id="job_2")
     await store.create(crashed)
     await store.claim(crashed.id)   # FIRING: the older, already-handled case
+    await store.release()   # the process that owned them stopped
 
     swept = await recover(store=store, metrics=fake_metrics, now=datetime.now(UTC))
 
@@ -381,6 +382,7 @@ async def test_boot_recovery_still_sweeps_pending_and_firing_rows_of_any_kind(fa
     await store.create(pending)
     await store.create(firing)
     await store.claim(firing.id)
+    await store.release()
 
     swept = await recover(store=store, metrics=fake_metrics, now=datetime.now(UTC))
 

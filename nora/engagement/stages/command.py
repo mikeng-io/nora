@@ -1,6 +1,5 @@
-"""Release the conversation slot exactly once on every exit. This stage owns direct release and the
-worker owns durable release. A second release could discard a newly acquired slot and dispatch
-overlapping turns."""
+"""A room command's reply, under the hold its caller took: the pipeline's for a direct turn,
+the worker's for a durable one."""
 
 from __future__ import annotations
 
@@ -14,7 +13,6 @@ from nora.domain.ports import EngagementRequest
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.tracing import annotate
 
-from ..slots import Key
 from . import deliver, indicate
 from .indicate import Indicator
 
@@ -33,13 +31,11 @@ async def run(
     commands: Any, policy: Any, audit: Any, adapter_for: Any,
     doctrine_store: Any, canary: str, tool_registry: Any, metrics: Any,
     access: Any, rosters: Any, preview_source: Any, spawn: Any,
-    reasoning_strip_store: Any, tool_call_log_store: Any, slots: Any,
-    slot_key: Key | None = None,
+    reasoning_strip_store: Any, tool_call_log_store: Any,
 ) -> None:
     """Parse, invoke, reply — no model, no tools, the same audit-first
     `Deliverer` a tag's reply takes."""
     msg = request.message
-    key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
     started = time.perf_counter()
     delivered = False
     outcome = "unavailable"
@@ -112,9 +108,6 @@ async def run(
         indicate.resolve(
             indicator=indicator, delivered=delivered, spawn=spawn,
         )
-        # The durable worker owns its slot; only direct calls release here.
-        if disposition is None:
-            slots.release_and_dispatch(key)
         annotate(**{
             "nora.outcome": outcome,
             "nora.delivered": delivered,

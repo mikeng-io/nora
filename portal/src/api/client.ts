@@ -56,6 +56,25 @@ export async function every<T, R extends { payload: Page<T> | null }>(page: (cur
   return last.payload ? { ...last, payload: { ...last.payload, items, complete } } : last;
 }
 
+/** How many pages one asking reads at most, so that a long list with little in it is never asked for without end. */
+export const AT_ONCE = 8;
+/** Pages of a list from a place on, one after another, until there are `enough` rows or the list ends. A page may be short or empty and not be the last, so the place it stopped at is given with the rows. */
+export async function some<T, R extends { payload: Page<T> | null }>(from: string | null, enough: number, page: (cursor: string | null) => Promise<R>): Promise<R> {
+  const been = new Set([from]), items: T[] = [];
+  let next = from, complete = true;
+  for (let asked = 1; ; asked++) {
+    const last = await page(next);
+    if (!last.payload) return last;
+    items.push(...last.payload.items);
+    complete &&= last.payload.complete;
+    next = last.payload.next_cursor;
+    // A place it was at already leads round and round, so the rest is out of reach.
+    if (next !== null && been.has(next)) { next = null; complete = false; }
+    if (next === null || items.length >= enough || asked === AT_ONCE) return { ...last, payload: { ...last.payload, items, complete, next_cursor: next } };
+    been.add(next);
+  }
+}
+
 type Answer<T> = { data?: T; error?: unknown; response: Response };
 
 /** A read that answered ok or nothing found; unavailable and signed out are thrown. */

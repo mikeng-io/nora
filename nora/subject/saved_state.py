@@ -39,7 +39,8 @@ _SAVED_INPUTS = (_GRAPH_SOURCES - _GRAPH_HEADS) | {
 # No process lease, bridge deduplication or pending queue belongs to a fresh subject.
 _RESET_ON_CLONE = (
     "bridge_action", "bridge_work", "bridge_event_alias", "bridge_event", "browser_tasks",
-    "computer_tasks", "stimulus_pending", "memory_projection_queue", "memory_index_state",
+    "compute_job_lease", "computer_tasks", "stimulus_pending", "memory_projection_queue",
+    "memory_index_state", "room_hold", "work_hold",
 )
 
 

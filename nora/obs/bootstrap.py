@@ -4,9 +4,11 @@ library can tell."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
 from opentelemetry import propagate, trace
@@ -17,6 +19,8 @@ from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SpanExporter
+
+from nora.infra.aws import signed_session
 
 from .errors import otel_span_processor
 from .span_content import ValueFreeExporter, route_of
@@ -42,12 +46,38 @@ class TracingSettings(Protocol):
     def endpoint(self) -> str: ...
     @property
     def headers_env(self) -> str: ...
+    @property
+    def aws_log_group(self) -> str: ...
+
+
+class _FrozenBetweenAnswers(TracerProvider):
+    """For a process that AWS stops once it has answered: what waits leaves before the answer."""
+
+    _sending = ThreadPoolExecutor(1, thread_name_prefix="spans-leave")
+
+    async def leave(self) -> None:
+        # `force_flush` keeps to no time of its own, so the wait ends and the thread goes on.
+        sent = asyncio.get_running_loop().run_in_executor(self._sending, self.force_flush)
+        await asyncio.wait({sent}, timeout=_EXPORT_SECONDS)
+
+
+async def spans_leave(_request: object, _response: object) -> None:
+    """An app's `on_response_prepare`, which runs once the request's own span has ended."""
+    provider = trace.get_tracer_provider()
+    if isinstance(provider, _FrozenBetweenAnswers):
+        await provider.leave()
 
 
 def span_exporter(
     settings: TracingSettings, credentials: Mapping[str, str], *, timeout: float | None = None,
+    log_stream: str = "",
 ) -> SpanExporter:
     """Build the exporter the settings name; an unknown one is refused."""
+    if settings.aws_log_group:
+        region = settings.endpoint.split(".")[1]  # the settings take no other form of address
+        return OTLPSpanExporter(
+            endpoint=settings.endpoint, timeout=timeout, session=signed_session(region, "xray"),
+            headers={"x-aws-log-group": settings.aws_log_group, "x-aws-log-stream": log_stream})
     if settings.exporter == "otlp_http":
         return OTLPSpanExporter(
             endpoint=settings.endpoint, timeout=timeout,
@@ -70,15 +100,17 @@ def start_tracing(
     propagate.set_global_textmap(NoraPropagator(strangers_call=strangers_call))
     if not settings.enabled:
         return
+    on_aws = bool(settings.aws_log_group)
     try:
         exporter = ValueFreeExporter(
-            span_exporter(settings, credentials,
-                          timeout=_EXPORT_SECONDS if strangers_call else None),
-            strangers_call=strangers_call)
+            span_exporter(settings, credentials, log_stream=service_name,
+                          timeout=_EXPORT_SECONDS if strangers_call or on_aws else None),
+            # The model calls' spans quote the room, which is for the operator's own collector only.
+            strangers_call=strangers_call or on_aws)
         # An empty version or environment is left off, because it means unknown.
         named = {"service.name": service_name, "service.version": service_version,
                  "deployment.environment": environment}
-        provider = TracerProvider(
+        provider = (_FrozenBetweenAnswers if on_aws else TracerProvider)(
             resource=Resource.create({key: value for key, value in named.items() if value}),
             sampler=build_sampler())
         provider.add_span_processor(TraceIdentityProcessor())

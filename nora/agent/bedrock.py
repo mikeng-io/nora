@@ -18,6 +18,7 @@ from botocore.config import Config as BotocoreConfig
 from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from strands.models.bedrock import BedrockModel
+from strands.models.model import CacheConfig
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
@@ -171,6 +172,14 @@ def _tool_choice(choice: Any) -> dict[str, Any]:
     return {"any": {}} if choice == "required" else {"auto": {}}
 
 
+def _mark_what_people_said(messages: list[dict[str, Any]]) -> None:
+    """A mark after the last message of words alone, which tool calls and results leave in place."""
+    for message in reversed(messages):
+        if message["role"] == "user" and all("text" in block for block in message["content"]):
+            message["content"].append({"cachePoint": {"type": "default"}})
+            return
+
+
 class _SharedClient:
     """Hands the SDK the connection's client where it would build one per model."""
 
@@ -194,6 +203,11 @@ class ConverseModel(BedrockModel):
         self._params: dict[str, Any] = {}
         shared: Any = _SharedClient(client)
         super().__init__(boto_session=shared, model_id=model_id)
+        if facts.keeps_marked:
+            # The mark after the system prompt. `auto` sets none for a model the SDK does not know,
+            # and its mark in the messages can follow a tool's result, which Nova refuses.
+            super().update_config(cache_config=CacheConfig(
+                strategy="anthropic", tools_ttl=False, messages_ttl=False))
         self.update_config(params=params)
 
     def update_config(self, **model_config: Any) -> None:
@@ -234,6 +248,8 @@ class ConverseModel(BedrockModel):
         for key in ("messages", "system", "toolConfig"):
             if key in request:
                 request[key] = _clean(request[key])
+        if self._facts.keeps_marked:
+            _mark_what_people_said(request["messages"])
         return request
 
     async def stream(self, messages: Any, tool_specs: Any = None,

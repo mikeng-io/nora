@@ -685,7 +685,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "8dc8b973c86b0f665818"
+      "owner": "798e4e4f58604a7e093f"
     },
     "excuse": "operational-metadata"
   },
@@ -4839,7 +4839,7 @@
       "to": "excused",
       "reason": "Scheduling counts published occurrences of the exact unit and intention.",
       "proof_kind": "structural-columns",
-      "owner": "afbea4c0a0b1fe308e4d"
+      "owner": "ebd2bba9d1939d18f1f1"
     },
     "excuse": "operational-metadata"
   },
@@ -4927,7 +4927,7 @@
       "to": "excused",
       "reason": "The scheduler reads publication keys and occurrence identities for the named unit.",
       "proof_kind": "structural-columns",
-      "owner": "d3dd66a7090226c779f7"
+      "owner": "60656ecc3ee99c1d4cf2"
     },
     "excuse": "operational-metadata"
   },
@@ -5402,6 +5402,18 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the expired proactive claim keys the recovery transaction can settle or release."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "SqlProactiveClaims.open_claims",
+    "fingerprint": "4e84dae9793226e3d086",
+    "count": 1,
+    "owner": "4a28ac9d1a819f061d73",
+    "tables": "graph_stimulus_claim",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the named unit's proactive claims that are held or were given back unfinished; returns keys and times only."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -6167,6 +6179,29 @@
     },
     "replacement_reason": "Discovery projects only scope, pending counts and the oldest eligible starter.",
     "replaces": "39cab7449954d094a7f9"
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
+    "symbol": "SqlWakeClaims.next_look",
+    "fingerprint": "d1c878d9d0ff4538a8d2",
+    "count": 1,
+    "owner": "75585e53e8b2e72939d9",
+    "tables": "graph_stimulus_claim",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads when the named unit's oldest unsettled wake claim was made; returns one time."
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
+    "symbol": "SqlWakeClaims.next_look",
+    "fingerprint": "812d64b77f5241a5dd62",
+    "count": 1,
+    "owner": "75585e53e8b2e72939d9",
+    "tables": "graph_stimulus, graph_stimulus_claim",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Decides when the named unit is next owed a wake from the pending read the claim itself makes, under the same visibility guard; returns one time."
   },
   {
     "module": "nora.memory.adapters.wake_claims",

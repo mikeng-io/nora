@@ -191,7 +191,7 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.media_items", "_raise_stimuli"),
     # Resolves the visible post placements for recording its first reading stimulus.
     ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
-    ("nora.infra.sql.social_item_writes", "social_item_hidden"),
+    ("nora.infra.sql.held_media", "social_item_hidden"),
     # Whether a cited post was ever place-tagged; one boolean limits the citing row.
     ("nora.infra.sql.social_item_writes", "held_place"),
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
@@ -311,17 +311,54 @@ WRITE_SQL_OWNERS = {
     # be named in one, and which sightings to hide or end. No row goes to a model.
     ("nora.media.adapters.held_items", f"SqlHeldItems.{name}")
     for name in (
-        "_readable", "_media", "_items", "item", "pictures", "newest_held", "unlooked", "_newest",
-        "new_since", "units", "withdrawn",
+        "_readable", "_media", "_items", "item", "posters", "pictures", "waiting", "count_waiting",
+        "unlooked", "_newest", "new_since", "units", "withdrawn",
     )
 } | {
+    # The gallery: a unit's readable posts for one person's own screen, and the small copies of
+    # their bytes. Memory's member read decides whom it opens for. No row goes to a model.
+    ("nora.infra.sql.held_media", "readable"),
+    ("nora.infra.sql.held_media", "held_media"),
+    ("nora.infra.sql.held_media", "shown_media"),
+    ("nora.infra.sql.gallery_notices", "tell_media"),
+    ("nora.infra.sql.item_retention", "_tell_of_its_pictures"),
+    ("nora.media.adapters.gallery_store", "SqlGallery._off"),
+    ("nora.media.adapters.gallery_store", "SqlGallery.page"),
+    ("nora.media.adapters.gallery_store", "SqlGallery.medium"),
+    ("nora.media.adapters.gallery_store", "SqlGallery.showing"),
+    ("nora.media.adapters.small_copy_store", "SqlSmallCopies._posters"),
+    ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),
+    ("nora.media.adapters.small_copy_store", "SqlSmallCopies.let_go"),
+    ("nora.memory.adapters.sighting_limits", "named_by"),
+    ("nora.media.adapters.gallery_store", "_texts"),
+} | {
+    # The files people sent, for one person's own screen: by the rooms they may view now, or the
+    # recorded owner of a direct room. No row goes to a model.
+    ("nora.infra.sql.attachment_notices", name)
+    for name in ("files_as_sent", "carries_files", "_tell")
+} | {
+    ("nora.media.adapters.attachment_store", name)
+    for name in ("_readable", "_files", "_admitted", "SqlAttachments.page",
+                 "SqlAttachments.file")
+} | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
+    ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face"),
+    ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face._effect"),
+    ("nora.memory.adapters.told_sightings", "_standing_in"),
+    ("nora.memory.adapters.told_sightings", "SqlToldSightings.others"),
+    ("nora.memory.adapters.told_sightings", "SqlToldSightings.tell"),
+    ("nora.memory.adapters.sightings", "_shows"),
+    ("nora.memory.adapters.sightings", "_with_post"),
+    ("nora.memory.adapters.sightings", "SightingErasure.erase_resting"),
+    ("nora.memory.adapters.sightings", "SightingErasure.rested_on"),
+    ("nora.memory.adapters.sightings", "SightingErasure.taken_back"),
     ("nora.memory.adapters.sightings", "_of_item"),
     ("nora.memory.adapters.sightings", "hold_nameable"),
     ("nora.memory.adapters.sightings", "SightingErasure.erase_reference"),
     ("nora.memory.adapters.sightings", "SightingErasure._hide"),
     ("nora.memory.adapters.sightings", "SqlSightings.of"),
     ("nora.memory.adapters.sightings", "SqlSightings.people"),
+    ("nora.memory.adapters.sightings", "SqlSightings.ended"),
 } | OPERATIONAL_HISTORY_OWNERS.keys()
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.

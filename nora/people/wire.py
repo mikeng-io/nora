@@ -409,6 +409,25 @@ def manage_people_routes(
     ]
 
 
+async def provider_accounts(
+    services: ManagedServices, *, cfg: Any, session: ClientSession,
+) -> ProviderSignIn:
+    """The same, for a process without a door: it only keeps Kratos's accounts Nora's."""
+    from nora.infra.ory import KratosClient, KratosPublicClient
+    from nora.people.adapters.kratos_sessions import KratosSessionAuthority, KratosSessionOpener
+
+    ory = cfg.identity.managed
+    signed = await ory_session(ory, session)
+    admin_key = cfg.credentials[ory.kratos_admin_key_env] if ory.kratos_admin_key_env else None
+    public = KratosPublicClient(signed, ory.kratos_public_url, timeout_seconds=ory.timeout_seconds)
+    admin = KratosClient(signed, ory.kratos_admin_url, timeout_seconds=ory.timeout_seconds,
+                         api_key=admin_key)
+    return provider_sign_in(
+        services, cfg=cfg, session=signed, admin_key=admin_key,
+        sessions=KratosSessionAuthority(public=public, admin=admin),
+        opener=KratosSessionOpener(public=public, admin=admin))
+
+
 def provider_sign_in(
     services: ManagedServices, *, cfg: Any, session: OrySession, sessions: SessionAuthority,
     opener: SessionOpener, admin_key: str | None,

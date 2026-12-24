@@ -6,7 +6,7 @@ let began = 0, there = 0;
 
 /** The shape of what Nora is still asked for, tacked where it will be. It shows itself only after a moment, so an answer that is quick is not announced.
     The shape of a whole page is announced to those who cannot see it; a part of one says what it waits for only where it is come upon. */
-export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }: { what?: string; like?: "list" | "rows" | "leaves" | "words" | "talk" | "page" | "map"; many?: number }) {
+export function Waiting({ what, like = "list", many = like === "list" ? 2 : 3 }: { what?: string; like?: "list" | "rows" | "leaves" | "words" | "talk" | "page" | "map" | "wall"; many?: number }) {
   const [since] = useState(() => {
     if (!there) began = performance.now();
     return Math.round(began - performance.now());

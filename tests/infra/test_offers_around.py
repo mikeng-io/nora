@@ -71,6 +71,7 @@ async def test_for_somebody_of_another_unit_an_offer_is_not_there(offers):
     ):
         for body in (answer, nothing):
             body.pop("observed_at", None)
+            body.pop("trace", None)
             for field in ("id", "subject", "recorded_at"):
                 (body["payload"] or {}).pop(field, None)
         assert answer == nothing
@@ -279,9 +280,10 @@ async def test_one_operation_sent_twice_at_once_is_one_pick(offers):
         both = [asyncio.create_task(offers.picks.record(pick, operation_id=operation,
                                                         now=offers.now)) for _ in range(2)]
         async with offers.engine.connect() as watch:
+            # Not pg_stat_activity: it is read once per transaction, maybe before both connect.
             async with asyncio.timeout(10):
                 while await watch.scalar(sa.text(  # noqa: ASYNC110
-                    "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) "
+                    "SELECT count(*) FROM pg_locks JOIN pg_database d ON d.oid = database "
                     "WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted"
                 )) < 2:
                     await asyncio.sleep(0.02)

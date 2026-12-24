@@ -347,6 +347,7 @@ class AdmissionService:
                         and row.kind == "entity" and row.state == "admitted"
                         and row.pointer_kind == "identity" and row.pointer_ref):
                     identities[ref] = await self._identity.identity(row.pointer_ref)
+            busy: dict[str, bool] = {}
             place, base = context, None
             if from_elsewhere(rows.get(changed_row(proposal)), context):
                 base = rows[changed_row(proposal)]
@@ -357,7 +358,9 @@ class AdmissionService:
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)
-                if subject is not None and (refusal := self._wake_room(rows.get(subject))):
+                if subject is not None and (
+                    refusal := await self._wake_room(rows.get(subject), busy)
+                ):
                     return refusal, ()
             choice = await self._choose(
                 proposal, place, shown, rows, ResolvedReferences(rooms, identities), topics,
@@ -369,15 +372,10 @@ class AdmissionService:
                 return choice, ()
             if base is not None and not keeps_scope(choice.row, base):
                 return Refusal("scope_widening", "citations"), ()
-            if context.occasion == "wake":
-                for entry in (choice, *choice.topics, *choice.deliveries):
-                    if refusal := self._wake_room(entry.row):
-                        return refusal, ()
-                    for link in entry.links:
-                        if link.source != entry.row.id and (
-                            refusal := self._wake_room(rows.get(link.source))
-                        ):
-                            return refusal, ()
+            if context.occasion == "wake" and (
+                refusal := await self._wake_rooms(choice, rows, busy)
+            ):
+                return refusal, ()
             references = [part.row.source_ref for part in (choice, *choice.topics)]
             references.extend(
                 rows[link.target].source_ref
@@ -575,7 +573,9 @@ class AdmissionService:
                     refusal := await self._not_theirs_to_ask(row, context)
                 ):
                     return refusal
-                if context.occasion == "wake" and (refusal := self._wake_room(row)):
+                if context.occasion == "wake" and (
+                    refusal := await self._wake_room(row, {})
+                ):
                     return refusal
             return await self._store.close(proposal.id, proposal.witness, context)
         except AdmissionUnavailableError as exc:
@@ -619,13 +619,27 @@ class AdmissionService:
             return None
         return Refusal("not_a_speaker", "base")
 
-    def _wake_room(self, row: RowFacts | None) -> Refusal | None:
+    async def _wake_rooms(
+        self, choice: Admitted, rows: Mapping[str, RowFacts], busy: dict[str, bool],
+    ) -> Refusal | None:
+        """The first refusal of a row the wake would write or link from."""
+        for entry in (choice, *choice.topics, *choice.deliveries):
+            sources = (rows.get(x.source) for x in entry.links if x.source != entry.row.id)
+            for row in (entry.row, *sources):
+                if refusal := await self._wake_room(row, busy):
+                    return refusal
+        return None
+
+    async def _wake_room(self, row: RowFacts | None, busy: dict[str, bool]) -> Refusal | None:
+        """Refuse a wake write to a held room's intention, reading each room's slot once."""
         if row is None or row.kind != "intention" or row.origin_room is None:
             return None
         room = self._room_slots.resolve(row.origin_room, row.unit)
         if room is None:
             return Refusal("unresolved_room", "origin_room")
-        if self._room_slots.held(room):
+        if room not in busy:
+            busy[room] = await self._room_slots.held(room)
+        if busy[room]:
             return Refusal("room_busy", "origin_room")
         return None
 

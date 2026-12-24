@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { MapEvent } from "../api/proposed";
+import type { Event } from "../threads/event";
 import { zone } from "../zone";
 import { eventTime } from "./Events";
 import { atTime, change, dateOf, dayOf, dayOfDate, instant, MINUTE, play, seek, showDay, span, startOf, startView, view } from "./moment";
@@ -60,6 +60,13 @@ test("from day to day the hour that is shown stays, over a night on which the cl
 test("what is in the evening for the group is tonight, and a day of the map is called what they call it", () => {
   vi.stubEnv("TZ", "America/New_York"); zone.set("Asia/Hong_Kong");
   clock.ms = Date.parse("2026-12-31T17:00:00Z");
-  const event = { from: "2027-01-01T11:30:00Z", to: null } as MapEvent;
+  const event = { from: "2027-01-01T11:30:00Z", to: null } as Event;
   expect([eventTime({ event, day: 0 }), dayWords(startOf(1)), dayWords(startOf(-1))]).toEqual(["Tonight, 19:30", "Sat 2 Jan", "Thu, 31 Dec 2026"]);
+});
+
+test("an event says no more of its time than Nora was told, and one that is far off has its date", () => {
+  zone.set("Asia/Hong_Kong");
+  clock.ms = Date.parse("2026-12-20T02:00:00Z");
+  const when = (day: number, event: Partial<Event>) => eventTime({ event: { from: null, to: null, part: null, ...event } as Event, day });
+  expect([when(2, { part: "morning" }), when(0, { part: "evening" }), when(0, {}), when(2, {}), when(16, { from: "2027-01-05T11:30:00Z" })]).toEqual(["Tuesday, in the morning", "Today, in the evening", "Today", "Tuesday", "5 Jan 2027, 19:30"]);
 });

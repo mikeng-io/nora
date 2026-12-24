@@ -54,9 +54,8 @@ base_url = "http://instagram-bridge:18082"  # bridge holds the cookie session; n
 [platforms.telegram]
 enabled = false                  # off by default; needs a bot token and deploy/telegram-bridge/compose.yaml
 base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the app never does
-# Bridge only. account_key = the stream leg the bridge and publisher both carry
-# (TELEGRAM_BRIDGE_ACCOUNT_KEY); it must be set to an opaque value to enable.
-# account_key = "telegram-acct-1"
+# account_key = "telegram-acct-1"  # opaque, and the bridge's own TELEGRAM_BRIDGE_ACCOUNT_KEY
+# webhook = false                  # `nora work-door` only: docs/operations/work-door.md
 
 # [bridges] — the durable inbound handoff (docs/design/platform/README.md). Any
 # platform with mode = "bridge" requires redis_url_env to resolve at boot.
@@ -261,6 +260,8 @@ vision_reasoning_effort = "low"
 vision_max_bytes = 8388608   # 8 MiB, ~10.7 MiB base64 body; ceiling on bytes sent to the model
 vision_timeout_seconds = 120.0
 sticker_descriptions = true
+small_copies = false          # previews of held posts for the portal's gallery; turned on, it first works
+                              # through every post already held, 20 a minute
 
 comprehension = true
 comprehension_text_model = ""
@@ -279,8 +280,8 @@ access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var n
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
 [media.recognition]
-enabled = false            # learns the unit's members and names them in social posts, without
-                           # telling them; anyone can ask Nora in chat to stop recognising them
+enabled = false            # lets members say yes, in the web app, to being recognised; whoever
+                           # did is learned and named in social posts, and nobody else is
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 
@@ -737,6 +738,13 @@ enabled = false
 # tz_name = "Asia/Hong_Kong"
 # metrics_port = 9103
 
+# [work_queue] — on AWS, what starts a Nora who runs without loops of her own (`nora work-door`) and
+# what the public API door sends beside her. Both keys or neither; the queue's ARN names its region.
+# At home leave it out: `nora run` never reads it.
+[work_queue]
+queue = ""                 # e.g. "arn:aws:sqs:ap-southeast-1:123456789012:nora-work.fifo"; FIFO only
+schedule_role = ""         # the role a schedule sends with, e.g. "arn:aws:iam::123456789012:role/nora-schedule"
+
 [otp]
 enabled = false
 # secret_env = "NORA_OTP_SECRET"        # HMAC key codes are hashed under; required when enabled
@@ -769,6 +777,7 @@ enabled = true
 exporter = "file"                     # console | otlp_http | file
 endpoint = ""
 headers_env = ""                      # env var NAME holding OTLP auth headers, never the value (DEC-8); read only when exporter is "otlp_http"
+# aws_log_group = "/nora/spans"       # for functions on AWS only: docs/operations/configuration.md
 
 [obs.errors]
 enabled = false
@@ -862,6 +871,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # pool_size = 4                    # requests' connections, no overflow; +7 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
+# live_changes = true              # false: no change stream, for a door paid for by the second
 
 # [api.notifications] — tell a device a person let be notified that Nora wrote to the portal, never
 # what. Off by default. Needs [api.public] with an https portal_origin. The push service of the

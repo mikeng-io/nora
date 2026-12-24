@@ -1,8 +1,9 @@
 # Nora on AWS
 
-For whoever runs Nora on a machine in AWS. A small
+For whoever runs Nora in AWS. A small
 [CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) app, `app.py`, writes one CloudFormation
-template that asks for one thing, the address of a PostgreSQL. Its stack makes:
+template. It asks for the address of a PostgreSQL, of Nora's image and of her four files. Its stack
+makes:
 
 - **a private S3 bucket**, set up as [Files in Amazon S3](../../docs/operations/configuration.md#files-in-amazon-s3)
   asks, which also explains why. AWS chooses its name.
@@ -14,8 +15,20 @@ template that asks for one thing, the address of a PostgreSQL. Its stack makes:
 - **an address in front of it** (an API Gateway HTTP API) that lets only calls signed by the right
   AWS role through, and two sets of rights to call it.
 
-It makes no role for Nora: attach the rights to the ones your machine has. Nora signs her calls to
-the sign-in service as that role.
+- **Nora's web API** ([`nora public-door`](../../docs/operations/configuration.md#the-public-api-door))
+  as a Lambda function with an address of its own, and a second function that brings her database's
+  schema up to date before each new image is used.
+- **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
+  (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
+  a sign-in code. Once an hour a schedule has it look for work whose message was lost.
+- **an address for Telegram** as a fourth function, which
+  [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message.
+
+Signal and Discord need a bridge that always runs. The stack has none yet: it would be a second small
+task, at about $13 a month in Singapore.
+
+For a Nora on a machine of yours the stack makes no role: attach the rights to the one the machine has.
+She signs her calls to the sign-in service as that role.
 
 ## What it costs
 
@@ -27,11 +40,27 @@ At list price, a month of 730 hours, with nobody signing in:
 | [the task's public address](https://aws.amazon.com/vpc/pricing/) | $3.65 | $3.65 |
 | [four secrets](https://aws.amazon.com/secrets-manager/pricing/) | $1.60 | $1.60 |
 | [the private name the gateway finds it by](https://aws.amazon.com/route53/pricing/) | $0.50 | $0.50 |
-| **together** | **$14.75** | **$12.96** |
+| the secret with Nora's files | $0.40 | $0.40 |
+| [her last two images](https://aws.amazon.com/ecr/pricing/), 0.4 GB each | $0.08 | $0.08 |
+| the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
+| **together** | **$15.40** | **$13.61** |
 
-On top come [calls](https://aws.amazon.com/api-gateway/pricing/), at about $1 a million, logs, which
+The registry keeps up to five images, and the three older ones add at most $0.12. The
+[functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
+thousand calls of the web API cost less than $0.01. A start is paid as well: a thousand of them, at 6
+to 10 seconds each, cost $0.14 to $0.23. A thousand messages that she answers in 10 seconds each cost
+about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
+for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
+can be the largest part: one an hour, day and night, would be about $146 a month. AWS asks the queue for messages about 650,000 times a month, and
+[the first million](https://aws.amazon.com/sqs/pricing/) are free.
+
+A thousand answers leave about 0.5 GB of [traces](https://aws.amazon.com/cloudwatch/pricing/). An account
+has 5 GB of logs a month free, and its first three dashboards, of which the stack makes one.
+
+On top come [calls](https://aws.amazon.com/api-gateway/pricing/), at about $1 a million, logs and traces, which
 are kept for 30 days, and the files, at about $0.025 a month for each GB
-[in S3](https://aws.amazon.com/s3/pricing/). The database is paid where you have it.
+[in S3](https://aws.amazon.com/s3/pricing/). The database is paid where you have it, and the hourly
+look wakes one that sleeps.
 
 ## Deploy
 
@@ -48,41 +77,223 @@ postgresql://ROLE:PASSWORD@HOST/DATABASE
 One PostgreSQL server holds one installation: a second one would take over the sign-in databases of
 the first.
 
-You also need [uv](https://docs.astral.sh/uv/) and Node.js 22 or later. In this folder, write the
-template:
+You also need Docker, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, which writing the
+template uses, and the [AWS command line](https://docs.aws.amazon.com/cli/), signed in.
+
+**1. Nora's image.** A function takes its image only from your own account's registry, in the
+stack's Region, and only for one kind of processor, here ARM. In the root of this repository, with a
+new `TAG` for each image:
 
 ```bash
-uv run python app.py
+REGISTRY=ACCOUNT.dkr.ecr.REGION.amazonaws.com
+aws ecr create-repository --repository-name nora   # once, and the rule below too
+aws ecr put-lifecycle-policy --repository-name nora --lifecycle-policy-text '{"rules": [
+  {"rulePriority": 1, "action": {"type": "expire"}, "selection": {
+    "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5}}]}'
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+docker build --platform linux/arm64 --network=host -t nora .
+docker build --platform linux/arm64 --provenance=false -t "$REGISTRY/nora:TAG" deploy/aws
+docker push "$REGISTRY/nora:TAG"
 ```
 
-That needs no AWS account. Then deploy it in one of two ways:
+The rule keeps the last five images, so that an update that fails finds the one before it.
+
+**2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in one
+secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml` needs
+`portal_origin` in `[api.public]`, and `secret.toml` needs `MEDIA_ENCRYPTION_KEY`, from `openssl rand
+-base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
+reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
+and `keto_key_env`. The database, the bucket, the queue, the sign-in service and `[obs.tracing]` are
+filled in for you, and `[subagent]` and `[computer]` are off. For her to answer on Telegram with Amazon's
+model, `config.toml` also needs these values, in the tables that are there:
+
+```toml
+[platforms.signal]
+enabled = false
+
+[platforms.telegram]
+enabled = true
+webhook = true
+account_key = "ANY-NAME"           # not "default"; keep it once chosen
+base_url = "http://127.0.0.1:18094"
+
+[providers.aws]
+api = "bedrock-converse"
+region = "REGION"
+
+[llm]
+provider = "aws"
+model = "global.amazon.nova-2-lite-v1:0"
+reasoning_effort = "none"
+defer_tools = true                 # or each question carries the description of every tool
+
+[llm.limits]                       # a model that goes in circles is stopped here, and paid until here
+turns = 8
+total_tokens = 200000
+output_tokens = 6000
+
+[dreamer]
+model = "global.amazon.ergo-1.0"
+reasoning_effort = "medium"
+max_tokens = 16000
+
+[dreamer.budgets.cognition]
+turns = 25
+total_tokens = 1500000               # with what it only reads back, which is nearly all
+output_tokens = 40000
+
+[dreamer.budgets.review]
+turns = 15
+total_tokens = 300000
+output_tokens = 20000
+
+[judge]                            # must be another model than the one that reflects
+model = "global.amazon.nova-2-lite-v1:0"
+
+[lessons]
+check_max_tokens = 8192
+
+[media]
+comprehension = false
+
+[heartbeat]
+enabled = true                     # for reminders
+```
+
+She goes by the clock of `timezone` in `[cognition]`. `secret.toml` needs the four values of [Let
+Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her), whose first step makes the
+bot. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
+there and says no reminder. A reminder also needs `proactive = true` on the room.
+
+**The stack lets her call these two models and no other.** Nova 2 Lite answers in the room, and Ergo 1.0
+reflects. Nova is not enough for a reflection. On the same 63 made-up events, both first stopped at a
+limit of 600,000 tokens: Nova twice, for 25 and 37 cents, with one poor memory kept, and Ergo once,
+with good ones. With 1.5 million Ergo finished, in 15 calls and for about 20 cents. Nova was not tried
+with that limit. Nearly all that Ergo takes in is
+[read back at 3 cents a million tokens](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
+Nova checks what Ergo learned, because one model may not judge itself.
+
+In the folder with the files:
+
+```bash
+python3 -c 'import json, sys; print(json.dumps({name: "".join(
+  line for line in open(name) if line.strip()[:1] not in ("", "#")) for name in sys.argv[1:]}))' \
+  config.toml identity.toml policy.toml secret.toml |
+  aws secretsmanager create-secret --name nora-files --secret-string file:///dev/stdin
+```
+
+It prints the secret's `ARN`. To change the files later, end the command with
+`aws secretsmanager put-secret-value --secret-id nora-files --secret-string file:///dev/stdin`.
+
+**3. The stack.** In this folder, `uv run python app.py` writes the template, with no AWS account.
+Then deploy it in one of two ways:
 
 - **In the browser.** In the CloudFormation console choose *Create stack*, upload
-  `cdk.out/Nora.template.json`, name the stack `Nora`, paste the address and allow it to create IAM
-  resources.
-- **From the command line,** signed in to AWS. It shows the rights and asks first. `cdk bootstrap`
-  is not needed. The address is not kept in your shell's history this way:
+  `cdk.out/Nora.template.json`, name the stack `Nora`, paste the database's address, the image's
+  (`ImageUri`) and the secret's ARN (`NoraFiles`), and allow it to create IAM resources.
+- **From the command line.** The address is not kept in your shell's history this way:
 
   ```bash
-  read -rs ADDRESS && npx aws-cdk@2 deploy --parameters DatabaseAddress="$ADDRESS"
+  read -rs ADDRESS && aws cloudformation deploy --stack-name Nora --capabilities CAPABILITY_IAM \
+    --template-file cdk.out/Nora.template.json --parameter-overrides DatabaseAddress="$ADDRESS" \
+    ImageUri="$REGISTRY/nora:TAG" NoraFiles=ARN
   ```
+
+  A later one keeps every value you leave out.
+
+**4. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
+over once, [as described there](../../docs/engineering/managed-identity-handoff.md), with `--region` and
+three of the addresses of `SignInToml`: `--kratos-admin-url`, `--keto-read-url` and `--keto-write-url`.
+Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=verify-full`: put that in
+place of what Neon writes after the database's name, which it refuses. Until then she takes a message,
+answers nobody, and her log says `unmapped sender`.
+
+Nobody can sign in to the web app from this stack yet. Passkeys are still set up for `localhost`, and a
+sign-in code goes only by Signal or WhatsApp, which this stack does not run. Telegram is not affected.
+
+A new AWS account may run only 10 functions at once, which also protects the database. An older one
+may run 1,000, and Neon's smallest database takes about 105 connections. On such an account, keep
+the web API to 5 at once; the stack leaves this as you set it:
+
+```bash
+aws lambda put-function-concurrency --reserved-concurrent-executions 5 --function-name "$(
+  aws cloudformation describe-stack-resource --stack-name Nora --logical-resource-id PublicDoor \
+    --query StackResourceDetail.PhysicalResourceId --output text)"
+```
 
 The task makes a database and a role for each service, fills them, and starts. If it cannot, it
 stops, and after a few tries the stack fails and is undone; the reason stays in the CloudWatch log
 group whose name starts with `Nora-SignInLog`. The usual one is a wrong address. Delete a stack
 whose first try failed before you make it again: CloudFormation cannot update it.
 
-The stack's outputs say what is left to do:
+When the database's schema cannot be brought up to date, the stack fails at `Schema` and shows why.
+What keeps a function from starting is in the log group whose name starts with `Nora-FunctionLog`.
+`PublicDoorAddress` is where it answers: `/live`, and `/ready` once the database and the sign-in
+service answer too.
+
+**5. Telegram.** Give it the output `TelegramAddress` and the secret, with
+the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
+The output is the whole `url`, `/telegram` included.
+
+## Hand her a message
+
+This is what Telegram does. With `ROOM` and `PERSON` as in `policy.toml` and `identity.toml`, and a new
+`message_id` each time:
+
+```bash
+curl -i TELEGRAM_ADDRESS -H 'Content-Type: application/json' \
+  -H "X-Telegram-Bot-Api-Secret-Token: $TELEGRAM_WEBHOOK_SECRET" -d '{"update_id": 1, "message": {
+    "message_id": 1, "date": '"$(date +%s)"', "text": "Nora, hello",
+    "chat": {"id": ROOM, "type": "supergroup", "title": "Home"},
+    "from": {"id": PERSON, "is_bot": false, "first_name": "Ash"}}}'
+```
+
+It answers 200 once the message is recorded, and seconds later her reply is in the room. 401 is a wrong
+secret. To start work without a message, put what
+[the work door](../../docs/operations/work-door.md) takes on the queue, whose address is the output
+`WorkQueue`:
+
+```bash
+aws sqs send-message --queue-url WORK_QUEUE --message-group-id sweep \
+  --message-deduplication-id "$(uuidgen)" --message-body '{"kind": "sweep"}'
+```
+
+At most two pieces of work run at once, each for at most 30 minutes, and one room's follow each other.
+When a run ends without knowing what is left, the work stays recorded: the room's next message or the
+hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
+after 30 minutes, and work under the same key waits until then.
+
+## See how she runs
+
+In CloudWatch, the dashboard whose name starts with `Numbers` shows the calls, errors and duration of
+her functions, the age of the oldest message in the queue, and the tokens the model read, read back
+from what it kept, and wrote. An old message there means that her work is stuck.
+
+Each piece of her work is one trace, in the log group whose name starts with `Nora-Spans`: which calls it
+made, how long each took and how many tokens it used,
+[without what anybody wrote](../../docs/operations/configuration.md#her-traces-on-aws). In CloudWatch's
+Logs Insights, with that group chosen, this finds what took longest:
+
+```
+fields @timestamp, traceId, name, durationNano / 1000000 as milliseconds
+| sort durationNano desc
+| limit 20
+```
+
+`| filter traceId = "…"` in place of the last two lines shows all of one trace.
+
+## For a Nora on a machine of yours
+
+The stack's other outputs say what is left to do:
 
 1. Attach `WritePolicy` to the role Nora runs as, and `DoorPolicy` to the public door's role if it
    has its own.
 2. Put the four lines of `ConfigToml` into `config.toml`, in place of any `[media.rustfs]` table
    that is there. [The guide](../../docs/operations/configuration.md#files-in-amazon-s3) shows them,
    and says what else Nora needs to start with a bucket.
-3. Attach `SignInAdminPolicy` to the role Nora runs as and to the public door's: both use
-   `/kratos-admin/`, and the public door opens every session there. Whoever has the policy can sign
-   in as anybody, make people and change what they may do.
-   `SignInPolicy` opens `/kratos-public/` and `/keto-read/` alone, which is not enough for either.
+3. Attach `SignInAdminPolicy` to the role Nora runs as. Whoever has the policy can sign in as
+   anybody, make people and change what they may do.
+   `SignInPolicy` opens `/kratos-public/` and `/keto-read/` alone, which is not enough for her.
 4. Put the lines of `SignInToml` into `config.toml`, in the table `[identity.managed]`, in place of
    the same keys there, and take out `kratos_admin_key_env` and `keto_key_env`.
    [On AWS](../../docs/operations/ory.md#on-aws) says what they do, and how and from where a new
@@ -90,12 +301,22 @@ The stack's outputs say what is left to do:
 
 When the database's address or its password changes, update the stack with the new address, and then
 choose *Force new deployment* on its service in the ECS console: a running task does not read it
-again.
+again. A function that is running does not either, nor a change to Nora's files; any change to its
+configuration, such as its description, starts it anew.
 
 ## How it is kept closed
 
-- The pasted address goes into AWS Secrets Manager, and only the task's first step reads it. AWS
-  makes every other credential, and each service gets its own alone.
+- **Telegram's address** is open to the internet. A call without the secret you gave Telegram is
+  answered 401, and nothing in it is read. The other doors in that function have no address.
+  That function's AWS role lets it read who people are and what they may do, and put work on the queue.
+  With it, it sees the files' names but cannot read or delete one, and has no call that changes a person.
+  The function also holds the database's address, as her other functions do, so it can read and write
+  what her database holds.
+- **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
+  the sign-in service, put work on the queue, and call the one model.
+
+- The pasted address goes into AWS Secrets Manager, and the task's first step and Nora's functions read
+  it. AWS makes every other credential, and each service gets its own alone.
 - Every connection to the database checks its certificate.
 - Kratos and Keto cannot open the database in the address, where Nora keeps her own data. Every
   other role that could log in still can; one you make later needs `GRANT CONNECT` on it.
@@ -105,12 +326,19 @@ again.
   the one door the gateway names in a header, which a caller cannot set. Keto also opens two ports
   of its own, 4468 and 4469, on every address of the task; the task's security group closes them.
 
+- The web API's address is open to the internet, and Nora's door decides who gets in, as at home. Its
+  function reads the files, the address of the database and the bucket, and may call every door of the
+  sign-in service, because it opens people's sessions there.
+- Each run of it answers one call at a time, and one is cut off after a minute. When the account
+  has no run left, a call is refused.
+
 ## Take it away
 
 1. Put back what you had in `config.toml` for `[media.rustfs]` and `[identity.managed]`, or take it
    out if you had nothing there, and restart Nora. She does not start without her bucket, and no longer reaches the files in it.
 2. Detach the policies from their roles.
-3. Delete the stack, in the console or with `npx aws-cdk@2 destroy`.
+3. Delete the stack, in the console or with `aws cloudformation delete-stack --stack-name Nora`,
+   and then the secret `nora-files` and the registry `nora`, which it did not make.
 
 **The bucket and Nora's files stay,** still closed to the public, and still cost what they did. To
 delete them for good, empty and delete the bucket in the S3 console: its name starts with
@@ -120,13 +348,13 @@ delete them for good, empty and delete the bucket in the S3 console: its name st
 address finds them. To delete them for good, run there `DROP DATABASE kratos; DROP DATABASE keto;`
 and then `DROP ROLE kratos; DROP ROLE keto;`.
 
-The service's log group stays as well, and empties itself after 30 days.
+The two log groups stay as well, and empty themselves after 30 days.
 
 ## Check a change
 
 ```bash
 uv run pytest               # writes the template and reads it, with no AWS account
-uv run pytest test_run.py   # runs its task in Docker, against a PostgreSQL with TLS
+uv run pytest test_run.py   # runs its task and functions in Docker, against a PostgreSQL with TLS
 ```
 
 CI runs only the first.

@@ -45,6 +45,9 @@ from nora.memory.domain.acts import Outcome as Outcome
 from nora.memory.domain.admission import Refusal as Refusal
 from nora.memory.domain.admission import fields as fields
 from nora.memory.domain.admission_ports import AdmissionResult as AdmissionResult
+from nora.memory.domain.admission_ports import (
+    AdmissionUnavailableError as AdmissionUnavailableError,
+)
 from nora.memory.domain.admission_ports import RoomSlots as RoomSlots
 from nora.memory.domain.admission_ports import Unavailable as Unavailable
 from nora.memory.domain.admission_proposals import CloseIntention as CloseIntention
@@ -118,6 +121,7 @@ from nora.memory.domain.pass_inputs import (
 from nora.memory.domain.presentations import GraphProfileReader as GraphProfileReader
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
 from nora.memory.domain.proactive import DueIntention as DueIntention
+from nora.memory.domain.proactive import OpenClaim as OpenClaim
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
@@ -198,6 +202,10 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".app.skills_shown", __name__), name)
     if name == "HoldingChangeAudience":
         return getattr(import_module(".app.holding_notices", __name__), name)
+    if name == "ReleaseGuard":
+        return getattr(import_module(".app.api_reads", __name__), name)
+    if name in ("MemberPosts", "posts_view"):
+        return getattr(import_module(".app.member_posts", __name__), name)
     if name == "intake_operations_route":
         return getattr(import_module(".adapters.intake_api", __name__), name)
     if name == "SubjectClaimsRead":

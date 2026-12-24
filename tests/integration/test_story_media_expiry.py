@@ -38,6 +38,7 @@ from nora.infra.sql.schema import (
     STICKER_INDEX,
 )
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
+from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SONGS, MUSIC_SOUNDS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.obs.metrics import Metrics
@@ -547,6 +548,10 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     "messages.raw_json": lambda sha: (MESSAGES, {
         **_row("messages"), "platform": "portal",
         "raw_json": json.dumps({"files": [{"sha256": sha}]}),
+    }),
+    "small_copy.small_sha256": lambda sha: (SMALL_COPY, {
+        "original_sha256": "0" * 64, "state": "kept", "small_sha256": sha,
+        "width": 1, "height": 1, "original_width": 1, "original_height": 1,
     }),
 }
 

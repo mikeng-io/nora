@@ -26,10 +26,8 @@ class LearnApart:
     async def __call__(
         self, faces: Sequence[Face], settings: MatcherSettings, *,
         confirmed: Collection[Confirmation], refused: Collection[Refusal],
-        withheld: Collection[str],
     ) -> Learning:
-        work = pickle.dumps((
-            tuple(faces), settings, tuple(confirmed), tuple(refused), tuple(withheld)))
+        work = pickle.dumps((tuple(faces), settings, tuple(confirmed), tuple(refused)))
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-m", __name__, stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
@@ -57,9 +55,9 @@ def main() -> None:
 
     with contextlib.suppress(OSError):
         os.nice(10)
-    faces, settings, confirmed, refused, withheld = pickle.load(  # noqa: S301 - our own parent
+    faces, settings, confirmed, refused = pickle.load(  # noqa: S301 - our own parent
         sys.stdin.buffer)
-    learned = learn(faces, settings, confirmed=confirmed, refused=refused, withheld=withheld)
+    learned = learn(faces, settings, confirmed=confirmed, refused=refused)
     sys.stdout.buffer.write(pickle.dumps(learned))
 
 

@@ -22,7 +22,8 @@ def line_files_blob_route(reads: LineFileReads) -> BlobRoute:
         file = read.payload
         return cast("Read[BlobPayload]", replace(cast("Any", read), payload=None if file is None
                     else BlobPayload(media_type=file.media_type, content=file.blob,
-                                     filename=file.filename, attachment=not file.inline)))
+                                     filename=file.filename, attachment=not file.inline,
+                                     name=file.name)))
 
     return BlobRoute(
         contract=ContractName.FILES,

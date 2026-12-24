@@ -7,7 +7,9 @@ import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
+import { undone } from "../gate/returned";
 import { group } from "../threads/group";
+import { hush } from "./push";
 import { attempt, store } from "./store";
 
 type Session = {
@@ -79,16 +81,29 @@ export function recall() {
 /** It may be somebody else by now, so the page is nobody's until she says. */
 export function askAgain() {
   seen = said();
+  // What one person wanted to do is never told to the next.
+  undone.set(false);
   become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
 }
 
 /** Whether the last one here never signed out. Where nobody is signed in all the same, their session ended by itself. */
 export const neverLeft = () => last() !== null;
 
+/** Who was asked on this device about their face since they signed in, so that a page loaded anew does not ask again. */
+const FACES = "nora/faces-asked";
+export const facesAsked = {
+  /** This person's stay here, which is another one each time they sign in. */
+  stay: (person: string) => `${person} ${attempt(() => localStorage.getItem(TURN), null)}`,
+  of: (stay: string) => attempt(() => localStorage.getItem(FACES) === stay, false),
+  keep: (stay: string) => attempt(() => localStorage.setItem(FACES, stay), undefined),
+};
+
 /** Someone leaves, or is about to come. `ended`: nobody asked for it, their session ended by itself. */
 export function signedOut(ended = false) {
-  attempt(() => localStorage.removeItem(LAST), undefined);
+  for (const key of [LAST, FACES]) attempt(() => localStorage.removeItem(key), undefined);
   attempt(() => localStorage.setItem(TURN, `${ended ? ENDED : ""}${crypto.randomUUID()}`), undefined);
+  // Nora forgets the device with its session; the browser gives up its half, so nothing rings for somebody who left.
+  void hush();
   askAgain();
 }
 

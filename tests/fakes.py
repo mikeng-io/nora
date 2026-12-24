@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import heapq
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -493,3 +494,25 @@ class FakeDiscordClient:
 
     async def fetch_channel(self, channel_id: int):
         return self.get_channel(channel_id)
+
+
+class HeldLoopTime(FakeClock):
+    """The running event loop's own time, moved only by `advance`, so no pause ends by itself.
+    I/O still completes. Use as a context manager inside the loop."""
+
+    def __enter__(self) -> HeldLoopTime:
+        self._loop: Any = asyncio.get_running_loop()
+        # A whole second, so times a test adds up come out the same on every machine.
+        self.start = self.t = float(int(self._loop.time()) + 1)
+        self._loop.time = self
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        del self._loop.time
+
+    async def until(self, check: Any, *, seconds: float = 20.0) -> None:
+        """Let the loop work until `check()` holds; `seconds` bound only a failing test."""
+        deadline = time.monotonic() + seconds
+        while not await check():
+            assert time.monotonic() < deadline, "it did not happen while time stood still"
+            await asyncio.sleep(0)

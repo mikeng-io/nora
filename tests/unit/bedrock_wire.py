@@ -91,9 +91,19 @@ class _Raw:
         self.closed.set()
 
 
+def _refused_mark(asked: dict[str, Any], *, nova: bool) -> str | None:
+    """Bedrock's refusal, as Nova 2 Lite gave it: in a message a mark goes directly after a text."""
+    for place, message in enumerate(asked["messages"]):
+        for at, block in enumerate(message["content"]):
+            if "cachePoint" in block and not (nova and at and "text" in message["content"][at - 1]):
+                return (f"Malformed input request: #/messages/{place}/content/{at}: "
+                        "extraneous key [cachePoint] is not permitted")
+    return None
+
+
 class BedrockWire:
     """Answers each HTTP attempt with the next reply: events, `(status, code, message)` (the
-    message is optional), or an exception."""
+    message is optional), or an exception. A mark that Bedrock refuses is refused here too."""
 
     def __init__(self, *replies: Any, region: str = REGION) -> None:
         self.replies = list(replies)
@@ -113,7 +123,8 @@ class BedrockWire:
             key.lower(): value.decode() if isinstance(value, bytes) else str(value)
             for key, value in request.headers.items()})
         self.arrived.set()
-        reply = self.replies.pop(0)
+        refused = _refused_mark(self.requests[-1], nova="nova" in request.url)
+        reply = (400, "ValidationException", refused) if refused else self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
         if isinstance(reply, tuple):

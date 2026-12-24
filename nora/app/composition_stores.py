@@ -8,10 +8,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from nora.access import IdentityAccess
-from nora.agent.registry import ToolRegistry
-from nora.app.composition_helpers import _otp_secrets
+from nora.agent.catalog.groups import tool_names
 from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
 from nora.config_reload import ReloadFiles
@@ -37,6 +37,8 @@ from nora.infra.sql.reasoning_strip import SqlReasoningStripStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
+from nora.infra.sql.work_nudges import nudges_of, send_after_commit
+from nora.infra.work_queue import work_queue
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.persons import PersonsError
@@ -87,7 +89,7 @@ class DatabaseWiring:
 
 def database(
     allowlist: Any, cfg: Any, metrics: Any, persons: Any,
-    *, semantic_clock: Callable[[], datetime] | None = None,
+    *, semantic_clock: Callable[[], datetime] | None = None, loops: bool = True,
 ) -> DatabaseWiring:
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
@@ -114,6 +116,9 @@ def database(
             clock=semantic_clock,
         ),
     )
+    queue = None if loops else work_queue(cfg.work_queue)
+    send_after_commit(engine, LoopNudges(semantic_clock, queue=queue) if semantic_clock
+                      else LoopNudges(queue=queue))
     return DatabaseWiring(engine=engine)
 
 
@@ -235,7 +240,7 @@ def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring
             display_name=cfg.doctrine.display_name,
             trigger=cfg.engagement.trigger.text,
             language_hint=cfg.doctrine.language_hint,
-            tool_names=ToolRegistry(content_checks=content_checks).tool_names(),
+            tool_names=tool_names(),
             metrics=metrics,
         )
         doctrine = doctrine_store.get(applies_to="tag")
@@ -268,6 +273,20 @@ def instructions(cfg: Any, metrics: Any)-> InstructionsWiring:
     return InstructionsWiring(dreamer_instructions=dreamer_instructions)
 
 
+def _otp_secrets(cfg: Any)-> tuple[bytes, str]:
+    """The HMAC key and the API bearer token, checked at BOOT when `[otp]"""
+    values = []
+    for name in (cfg.otp.secret_env, cfg.otp.api_token_env):
+        value = cfg.credentials.get(name, "").strip()
+        if not value:
+            raise StartupError(
+                f"[otp] enabled = true but {name} is unset or empty (the value "
+                "lives in .env, DEC-8); refusing to start"
+            )
+        values.append(value)
+    return values[0].encode(), values[1]
+
+
 @dataclass(frozen=True)
 class OtpWiring:
     otp: Any
@@ -288,6 +307,7 @@ def code_service(
         secret=secret, ttl=timedelta(seconds=cfg.otp.ttl_seconds),
         max_attempts=cfg.otp.max_attempts, max_per_hour=cfg.otp.max_per_hour,
         max_per_day=cfg.otp.max_per_day, clock=lambda: datetime.now(UTC),
+        nudges=nudges_of(engine),
     )
 
 
@@ -332,7 +352,7 @@ class IdentityBackendWiring:
 
 async def identity_backend(
     allowlist: Any, cfg: Any, metrics: Any, persons: Any, owner: Any = None,
-    *, record: bool, semantic_clock: Callable[[], datetime] | None = None,
+    *, record: bool, semantic_clock: Callable[[], datetime] | None = None, loops: bool = True,
 ) -> IdentityBackendWiring:
     """Select one authority, building its database before identity services.
 
@@ -343,7 +363,7 @@ async def identity_backend(
     stores_database = database(
         allowlist=allowlist, cfg=cfg, metrics=metrics,
         persons=persons if cfg.identity.backend == "file" else EmptyPersons(),
-        semantic_clock=semantic_clock,
+        semantic_clock=semantic_clock, loops=loops,
     )
     from nora.app.audience import RecordingCircles
 

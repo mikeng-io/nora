@@ -4,9 +4,13 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.graph_revocation_schema import GRAPH_AGGREGATE_REVOCATION
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema import PRESENCE_STAYS, SOCIAL_ITEM, SOCIAL_ITEM_COUNT
 from nora.memory import WakeClaim, WakeClosed, WakeInput
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown
@@ -23,6 +27,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots
 from tests.infra.test_situation_staleness import intention
 from tests.infra.test_wake_claims import GROUP
+from tests.infra.test_wake_gatherings import _gathering_build, _gathering_spans
 from tests.infra.test_wake_runner import WakeModel, _stored_message, observation, runner
 
 _WAKE_PASS = replace(CONTEXT, unit=UNIT, occasion="wake", writer="reflection")
@@ -134,7 +139,7 @@ async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario
     assembled = await _assembler(scenario).assemble(
         "wake", WakeInput(claimed_stimuli), (), SCOPE, await scenario.now(),
     )
-    assert assembled.agenda_stimuli == (base_id,)
+    assert [s.graph_id for s in assembled.agenda_stimuli] == [base_id]
 
     if case == "retire":
         # Non-wake resolve_rows must keep its general inactive-anchor rule unchanged.
@@ -198,7 +203,7 @@ async def test_full_80_stimulus_wake_keeps_all_stimuli_and_standing_intentions(s
     assembled = await _assembler(scenario).assemble(
         "wake", WakeInput(claimed_stimuli), (), SCOPE, now,
     )
-    assert assembled.agenda_stimuli == tuple(s.graph_id for s in claimed_stimuli)
+    assert assembled.agenda_stimuli == tuple(claimed_stimuli)
 
 
 async def test_wake_opens_claimed_stimuli_when_secondary_refs_exceed_anchor_cap(scenario):
@@ -223,4 +228,185 @@ async def test_wake_opens_claimed_stimuli_when_secondary_refs_exceed_anchor_cap(
 
     assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
     assert assembled.status == "partial"
-    assert assembled.agenda_stimuli == tuple(s.graph_id for s in claimed_stimuli)
+    assert assembled.agenda_stimuli == tuple(claimed_stimuli)
+
+
+async def test_a_full_batch_with_more_links_than_one_read_holds_still_finds_its_intention(scenario):
+    await pointers(scenario)
+    now = await scenario.now()
+    stimuli = []
+    for index in range(80):
+        at = now - timedelta(minutes=5) + timedelta(seconds=index)
+        await _stored_message(scenario, f"msg-{index:02d}", f"Batch message {index}.", at=at)
+        stimuli.append(replace(observation(f"msg-{index:02d}"), eligible_at=at))
+    for told in ("told-1", "told-2", "told-3", "told-4"):  # four links each, past the cap of 256
+        await scenario.item(told)
+        for stimulus in stimuli:
+            await write_edge(scenario, told, stimulus.graph_id, "cites")
+    await intention(scenario, "answers-the-last")
+    await write_edge(scenario, "answers-the-last", "msg-79", "rests_on")
+
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput(tuple(stimuli)), SCOPE, now)
+    assert (seeds.cause, seeds.partial) == (None, None)
+    assert "answers-the-last" in seeds.wake_anchors
+
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, tuple(stimuli), now, "wake-many-links")
+    assert isinstance(await runner(scenario, model).run(wake), WakeClosed)
+
+
+async def test_one_row_with_more_links_than_a_read_holds_leaves_the_pass_partial(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "cited-often", "Generated message.", at=AT)
+    for index in range(257):
+        await scenario.item(f"citing-{index:03d}")
+        await write_edge(scenario, f"citing-{index:03d}", "cited-often", "cites")
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput((observation("cited-often"),)), SCOPE, await scenario.now())
+    assert (seeds.cause, seeds.partial) == (None, "anchor_links_bound")
+
+
+async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_is_shown_whole(
+    scenario,
+):
+    await pointers(scenario)
+    now = await scenario.now()
+    stimuli = []
+    for index in range(40):
+        rows = tuple(f"left-{index:02d}-{n}" for n in range(8))  # 320 rows, past the cap of 256
+        for row in rows:
+            await scenario.item(row)
+        stimuli.append(GraphStimulus(
+            UNIT, "leftovers", rows[0], AT, "graph_deed", f"signal:{ROOM}", PERSON,
+            dependents=rows[1:],
+        ))
+    data = WakeInput(tuple(stimuli))
+    seeds = await reader(scenario).build(declaration("wake"), data, SCOPE, now)
+    assert (seeds.cause, seeds.partial) == (None, None)
+    assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
+    assert assembled.agenda_stimuli == tuple(stimuli)
+
+
+async def test_a_stimulus_that_cannot_be_shown_does_not_stop_the_rest(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "readable", "Generated message.", at=AT)
+    await scenario.claim("unreadable", lineage=[["unresolved", None, None]])
+    lost = replace(observation("unreadable"), kind="verdict", source="verify", room=None)
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (observation("readable"), lost), await scenario.now(), "wake-left-out")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+    assert "Generated message." in model.prompt()
+
+
+async def test_a_wake_finds_the_head_of_an_intention_revised_many_times(scenario):
+    await pointers(scenario)
+    rows = [f"revision-{index:02d}" for index in range(40)]
+    for index, row in enumerate(rows):
+        last = index == len(rows) - 1
+        await intention(scenario, row, state="open" if last else "superseded",
+                        replaces=rows[index - 1] if index else None)
+    first = replace(observation(rows[0]), kind="dependency", source="intention")
+    seeds = await reader(scenario).build(
+        declaration("wake"), WakeInput((first,)), SCOPE, await scenario.now())
+    assert (seeds.cause, seeds.stimulus_heads) == (None, {rows[0]: rows[-1]})
+
+
+async def test_a_wake_shows_a_post_and_its_count_from_before_its_own_window(scenario):
+    await pointers(scenario)
+    old, now = AT - timedelta(days=800), await scenario.now()
+    await scenario.social("old-post", PERSON)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(SOCIAL_ITEM).values(taken_at=old, occurred_at=old))
+        await conn.execute(sa.insert(REGISTRY).values(id="old-count", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(SOCIAL_ITEM_COUNT).values(
+            graph_id="old-count", unit=UNIT, network="instagram", item_id="old-post",
+            likes=3, likes_hidden=False, occurred_at=AT, asserted_at=AT, identities=[PERSON],
+        ))
+    stimuli = tuple(
+        replace(observation(id_), source=source)
+        for id_, source in (("old-post", "social_item"), ("old-count", "social_item_count"))
+    )
+    assembled = await _assembler(scenario).assemble("wake", WakeInput(stimuli), (), SCOPE, now)
+    assert assembled.agenda_stimuli == stimuli
+
+
+@pytest.mark.parametrize("revisions", [6, 12])
+async def test_a_changed_belief_reaches_a_wake_however_often_its_intention_was_revised(
+    scenario, revisions,
+):
+    await pointers(scenario)
+    await _stored_message(scenario, "observed-source", "I prefer copper lanterns.", at=AT)
+    await _stored_message(scenario, "beside-it", "Unrelated generated message.", at=AT)
+    admission = service(scenario, slots(scenario))
+    base = "claim:belief"
+    await admission.admit(
+        (_claim_proposal(base, "Original preference."),), _WAKE_PASS, ("observed-source",))
+    for index in range(revisions):  # each earlier revision keeps its own link to the belief
+        row = f"plan-{index:02d}"
+        await intention(scenario, row, content="Buy the lantern.",
+                        state="open" if index == revisions - 1 else "superseded",
+                        replaces=f"plan-{index - 1:02d}" if index else None)
+        await write_edge(scenario, row, base, "rests_on")
+    revised = await admission.admit(
+        (Revise(base=base, replacement=_claim_proposal("claim:belief-2", "New preference.")),),
+        _WAKE_PASS, ("observed-source", base))
+    assert revised.revisions[0].id == "claim:belief-2"
+    [changed] = [s for s in await SqlGraphStimuli(scenario.engine).read(UNIT)
+                 if s.source == "admission" and s.graph_id == base]
+    assert len(changed.dependents) == revisions
+
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (observation("beside-it"), changed), await scenario.now(), "wake-plan")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == ()
+    agenda = _block(model.prompt(), "changes")
+    assert "New preference." in agenda and agenda.count("Buy the lantern.") == 1
+
+
+async def test_of_two_stimuli_on_one_row_only_the_one_not_shown_is_given_back(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "one-row", "Generated message.", at=AT)
+    shown = observation("one-row")
+    lost = replace(shown, kind="leftovers", dependents=("gone",))
+    assert lost.item_refs == ("gone",)
+    wake = WakeClaim(GROUP, (lost, shown), await scenario.now(), "wake-one-row")
+    outcome = await runner(scenario, WakeModel([])).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+
+
+async def test_a_stay_whose_input_was_taken_back_does_not_stop_the_rest(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "readable", "Generated message.", at=AT)
+    build = await _gathering_build(scenario)
+    await _gathering_spans(scenario, build, "walk", (PERSON,), AT - timedelta(hours=1), AT)
+    async with scenario.engine.begin() as conn:
+        stay = (await conn.execute(sa.select(PRESENCE_STAYS).limit(1))).mappings().one()
+        await conn.execute(sa.insert(GRAPH_AGGREGATE_REVOCATION).values(
+            unit=UNIT, family="presence_stays", native_key=str(stay["id"]),
+            build_id=stay["build_id"], revoked_at=AT, restored=False,
+        ))
+    lost = replace(observation(stay["graph_id"]), kind="aggregate_crossing",
+                   source="presence_stays")
+    wake = WakeClaim(GROUP, (lost, observation("readable")), await scenario.now(), "wake-stay")
+    outcome = await runner(scenario, WakeModel([])).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+
+
+async def test_an_old_row_whose_head_may_not_be_shown_is_given_back_alone(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "readable", "Generated message.", at=AT)
+    rows = [f"moved-{index:02d}" for index in range(14)]
+    for index, row in enumerate(rows):
+        last = index == len(rows) - 1
+        await intention(scenario, row, state="open" if last else "superseded",
+                        exposure="operator" if last else "internal", content="Hidden plan.",
+                        replaces=rows[index - 1] if index else None)
+    lost = replace(observation(rows[0]), kind="dependency", source="intention")
+    readable = replace(observation("readable"), dependents=(rows[1],))
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, (lost, readable), await scenario.now(), "wake-hidden-head")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed) and outcome.left_out == (lost,)
+    assert "Hidden plan." not in model.prompt()

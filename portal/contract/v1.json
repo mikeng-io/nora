@@ -212,6 +212,106 @@
     "title": "Attached",
     "type": "object"
    },
+   "AttachmentBlob": {
+    "description": "The file's bytes. A shared room's is a download, `application/octet-stream` unless its bytes\nprove a type no browser runs, and not sent when it is a picture or a video. A direct room's is\nsent as its message in `graph` `messages` sends it, under the same key.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "key": {
+      "description": "What its bytes are read under. It grants nothing.",
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "description": "What the sender's app called it, which may be wrong; empty when unknown, or when it is no plain type.",
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "AttachmentBlob",
+    "type": "object"
+   },
+   "AttachmentItem": {
+    "description": "One file somebody sent.",
+    "properties": {
+     "blob": {
+      "$ref": "#/components/schemas/AttachmentBlob"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As its sender named it. Null when it had no name, or one that holds what nobody is shown, such as a phone number.",
+      "title": "Name"
+     },
+     "sent_at": {
+      "format": "date-time",
+      "title": "Sent At",
+      "type": "string"
+     },
+     "sent_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when Nora does not know them, or they can no longer be named."
+     },
+     "source": {
+      "description": "Where it was sent, told apart by `kind`. Other kinds may come; ignore one you do not know.",
+      "discriminator": {
+       "mapping": {
+        "direct": "#/components/schemas/DirectSource",
+        "room": "#/components/schemas/RoomSource"
+       },
+       "propertyName": "kind"
+      },
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/RoomSource"
+       },
+       {
+        "$ref": "#/components/schemas/DirectSource"
+       }
+      ],
+      "title": "Source"
+     }
+    },
+    "required": [
+     "id",
+     "sent_at",
+     "source",
+     "blob"
+    ],
+    "title": "AttachmentItem",
+    "type": "object"
+   },
    "BlobRef": {
     "description": "The bytes of a file: the key they are read or sent under, their SHA-256 in hex, their type\nand size, and how large a picture is as it is seen.",
     "properties": {
@@ -571,8 +671,11 @@
           "intake.dispute",
           "intake.forget",
           "intake.message",
+          "intake.name_own_face",
           "intake.pick",
+          "intake.refuse_name",
           "intake.remove_place",
+          "intake.remove_reference",
           "intake.rename_place",
           "intake.save_place",
           "intake.stop",
@@ -754,6 +857,21 @@
      "attestationObject"
     ],
     "title": "CreatedPasskey",
+    "type": "object"
+   },
+   "DirectSource": {
+    "description": "A direct room of the caller's own.",
+    "properties": {
+     "kind": {
+      "const": "direct",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "DirectSource",
     "type": "object"
    },
    "DocumentBlobRef": {
@@ -1417,6 +1535,121 @@
      "revised"
     ],
     "title": "ExportItem",
+    "type": "object"
+   },
+   "FaceOperationItem": {
+    "description": "One recorded saying: the caller's id, what it was about and what it came to.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "name_own_face",
+       "refuse_name",
+       "remove_reference"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_mark",
+         "no_such_medium",
+         "no_such_reference",
+         "recognition_off",
+         "already_named",
+         "taken_back",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     },
+     "turned_off": {
+      "default": false,
+      "description": "Whether this removed the caller's last reference and so turned their recognition off.",
+      "title": "Turned Off",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "FaceOperationItem",
+    "type": "object"
+   },
+   "FaceReferenceItem": {
+    "description": "One picture the caller's face was learned from.",
+    "properties": {
+     "confirmed": {
+      "description": "Whether the caller said themselves that it shows them.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "learned_from_at": {
+      "description": "When the picture was posted.",
+      "format": "date-time",
+      "title": "Learned From At",
+      "type": "string"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when there is none, or when the caller may not see the picture."
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "unit",
+     "learned_from_at",
+     "confirmed"
+    ],
+    "title": "FaceReferenceItem",
     "type": "object"
    },
    "Holding": {
@@ -2588,6 +2821,406 @@
     "title": "ManagementOperationItem",
     "type": "object"
    },
+   "MarkBox": {
+    "description": "Where a face is, in fractions of the picture's width and height as it is shown upright.",
+    "properties": {
+     "height": {
+      "title": "Height",
+      "type": "number"
+     },
+     "width": {
+      "title": "Width",
+      "type": "number"
+     },
+     "x": {
+      "title": "X",
+      "type": "number"
+     },
+     "y": {
+      "title": "Y",
+      "type": "number"
+     }
+    },
+    "required": [
+     "x",
+     "y",
+     "width",
+     "height"
+    ],
+    "title": "MarkBox",
+    "type": "object"
+   },
+   "MediaCopy": {
+    "description": "The small copy: a WebP still, upright, at most 640 pixels on its long side.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "title": "Height",
+      "type": "integer"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "width": {
+      "title": "Width",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "width",
+     "height"
+    ],
+    "title": "MediaCopy",
+    "type": "object"
+   },
+   "MediaDetail": {
+    "description": "A picture or video with its own bytes, its post's caption and what Nora says it shows.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Caption"
+     },
+     "full": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaFile"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when it is of a type a browser is not sent, such as HEIC."
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Height"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "picture",
+       "video"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "people": {
+      "description": "The people Nora is sure are in it and who may be named.",
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "reading": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reading"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A video's length; null for a picture or when unknown.",
+      "title": "Seconds"
+     },
+     "shared_at": {
+      "description": "When it was posted, never when it was taken, which Nora does not know.",
+      "format": "date-time",
+      "title": "Shared At",
+      "type": "string"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while there is none, or when none can be made."
+     },
+     "source": {
+      "$ref": "#/components/schemas/PostSource",
+      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know."
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "shared_at",
+     "source",
+     "people"
+    ],
+    "title": "MediaDetail",
+    "type": "object"
+   },
+   "MediaFile": {
+    "description": "The picture or video itself; its measures are the item's own.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Height"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Width"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "MediaFile",
+    "type": "object"
+   },
+   "MediaItem": {
+    "description": "One picture or video, as the signed-in person may see it.",
+    "properties": {
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Height"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "picture",
+       "video"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "people": {
+      "description": "The people Nora is sure are in it and who may be named.",
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A video's length; null for a picture or when unknown.",
+      "title": "Seconds"
+     },
+     "shared_at": {
+      "description": "When it was posted, never when it was taken, which Nora does not know.",
+      "format": "date-time",
+      "title": "Shared At",
+      "type": "string"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while there is none, or when none can be made."
+     },
+     "source": {
+      "$ref": "#/components/schemas/PostSource",
+      "description": "Where it came from, told apart by `kind`. Other kinds may come; ignore one you do not know."
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while nobody has measured it.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "shared_at",
+     "source",
+     "people"
+    ],
+    "title": "MediaItem",
+    "type": "object"
+   },
+   "MediaMark": {
+    "description": "One face in a picture, or somebody named in the post whose face was not found. An\n`unnamed` face never says why it has no name. Given to a person's own session only.",
+    "properties": {
+     "at_second": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The moment in a video; null for a picture, and in a video for now.",
+      "title": "At Second"
+     },
+     "box": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MarkBox"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null when the face was not found again, as always in a video."
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null for `unnamed`."
+     },
+     "state": {
+      "description": "`recognised`: Nora is sure of who it is. `confirmed`: the caller said that it is them; everybody else is told `recognised`. `maybe_you`: it may be the caller, and nobody else is told so. Other states may come; show one you do not know as its `person` says.",
+      "enum": [
+       "recognised",
+       "confirmed",
+       "maybe_you",
+       "unnamed"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "MediaMark",
+    "type": "object"
+   },
    "MessageAbout": {
     "description": "What a person's portal line was asked about, as it was sent.",
     "properties": {
@@ -3649,6 +4282,45 @@
     "title": "PagePayload[AccountItem]",
     "type": "object"
    },
+   "PagePayload_AttachmentItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AttachmentItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[AttachmentItem]",
+    "type": "object"
+   },
    "PagePayload_ChangeItem_": {
     "properties": {
      "complete": {
@@ -3922,6 +4594,45 @@
     "title": "PagePayload[ExportItem]",
     "type": "object"
    },
+   "PagePayload_FaceReferenceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/FaceReferenceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[FaceReferenceItem]",
+    "type": "object"
+   },
    "PagePayload_Holding_": {
     "properties": {
      "complete": {
@@ -4115,6 +4826,84 @@
      "complete"
     ],
     "title": "PagePayload[LinkItem]",
+    "type": "object"
+   },
+   "PagePayload_MediaItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MediaItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MediaItem]",
+    "type": "object"
+   },
+   "PagePayload_MediaMark_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MediaMark"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MediaMark]",
     "type": "object"
    },
    "PagePayload_MessageItem_": {
@@ -5614,6 +6403,38 @@
     "title": "PositionReading",
     "type": "object"
    },
+   "PostSource": {
+    "description": "The post a picture or video came with.",
+    "properties": {
+     "kind": {
+      "const": "post",
+      "title": "Kind",
+      "type": "string"
+     },
+     "network": {
+      "title": "Network",
+      "type": "string"
+     },
+     "posted_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who posted it; null when they can no longer be named."
+     }
+    },
+    "required": [
+     "kind",
+     "network"
+    ],
+    "title": "PostSource",
+    "type": "object"
+   },
    "ProofByCode": {
     "additionalProperties": false,
     "description": "With a code that the `code` step had sent to an account of the person's own.",
@@ -5798,7 +6619,7 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own recognition: off, on, or not started (this deployment\nrecognises nobody).",
+    "description": "The holder's own answer to being recognised in pictures: on (yes), off (no), or\nunanswered, which counts as no and is when to ask them. `not_started`: this deployment\nrecognises nobody, so there is nothing to ask. `since` is when they said yes or no.",
     "properties": {
      "since": {
       "anyOf": [
@@ -5816,6 +6637,7 @@
       "enum": [
        "off",
        "on",
+       "unanswered",
        "not_started"
       ],
       "title": "State",
@@ -6189,6 +7011,25 @@
      "voice"
     ],
     "title": "RoomSettingsItem",
+    "type": "object"
+   },
+   "RoomSource": {
+    "description": "The group room a file was sent in.",
+    "properties": {
+     "kind": {
+      "const": "room",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "$ref": "#/components/schemas/RoomRef"
+     }
+    },
+    "required": [
+     "kind",
+     "room"
+    ],
+    "title": "RoomSource",
     "type": "object"
    },
    "ScopeKind": {
@@ -7867,13 +8708,129 @@
     "title": "ApproveDraftOperation",
     "type": "object"
    },
+   "attachments.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachmentItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[AttachmentItem]",
+    "type": "object"
+   },
+   "attachments.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_AttachmentItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[AttachmentItem]]",
+    "type": "object"
+   },
    "changes.files_notice": {
     "additionalProperties": false,
     "description": "One `data:` line of the stream: something in `files` changed.",
     "properties": {
      "collection": {
       "enum": [
+       "attachments",
        "documents",
+       "exports",
+       "media",
+       "references",
        "revisions"
       ],
       "type": "string"
@@ -8906,6 +9863,21 @@
       "minimum": 1,
       "type": "integer"
      },
+     "room": {
+      "anyOf": [
+       {
+        "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
+     },
      "state": {
       "default": "active",
       "enum": [
@@ -9642,6 +10614,9 @@
         "$ref": "#/components/schemas/PlaceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/FaceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -9682,7 +10657,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem]]",
+    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem, FaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -9711,6 +10686,9 @@
         "$ref": "#/components/schemas/PlaceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/FaceOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -9751,7 +10729,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem]]",
+    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem, ApprovalOperationItem, PickOperationItem, PlaceOperationItem, FaceOperationItem]]",
     "type": "object"
    },
    "intake_operations.stop": {
@@ -10577,6 +11555,261 @@
      "kind"
     ],
     "title": "UnlinkOperation",
+    "type": "object"
+   },
+   "media.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MediaDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[MediaDetail]",
+    "type": "object"
+   },
+   "media.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MediaItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MediaItem]]",
+    "type": "object"
+   },
+   "media.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "media",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Nora's own id of somebody named in the picture.",
+      "title": "Person"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The earliest time it was posted; that time itself is included.",
+      "title": "Since"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The time before which it was posted; that time itself is not included.",
+      "title": "Until"
+     },
+     "words": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Words",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection",
+     "unit",
+     "words"
+    ],
+    "type": "object"
+   },
+   "media_marks.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MediaMark_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MediaMark]]",
     "type": "object"
    },
    "message_operations.message": {
@@ -11755,6 +12988,99 @@
     "title": "ReadEnvelope[PagePayload[OfferItem]]",
     "type": "object"
    },
+   "own_face_operations.name_own_face": {
+    "additionalProperties": false,
+    "description": "*That's me*: the caller says that a face in a picture is their own.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "name_own_face",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The id of a mark that has a place.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "NameOwnFaceOperation",
+    "type": "object"
+   },
+   "own_face_operations.refuse_name": {
+    "additionalProperties": false,
+    "description": "*Not me*: the caller's name goes from a picture for good. The answer never says whether\nanything named them there.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "refuse_name",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The id of a picture or video.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "RefuseNameOperation",
+    "type": "object"
+   },
+   "own_face_operations.remove_reference": {
+    "additionalProperties": false,
+    "description": "The caller removes one of their own references.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove_reference",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The id of a reference.",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "RemoveReferenceOperation",
+    "type": "object"
+   },
    "page_faults.report": {
     "additionalProperties": false,
     "description": "That a page broke, and where in the program. It has no room for an error's own words, an\naddress, a record's id or a person.",
@@ -12433,6 +13759,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[ProofItem]]",
+    "type": "object"
+   },
+   "references.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_FaceReferenceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[FaceReferenceItem]]",
     "type": "object"
    },
    "resources.item": {
@@ -14010,6 +15392,249 @@
     "summary": "Nora API contract document"
    }
   },
+  "/v1/files/attachments": {
+   "get": {
+    "description": "The files people sent in the rooms of a unit that the caller may view now, and in the caller's own direct rooms there, newest first by when each was sent. Pictures and videos are not among them, nor are the files of a message with a timer or that opens a single time, nor one its sender took off again. A page may hold fewer than `limit` and still have a cursor. With `room`, only that room's; one the caller may not view answers like one that does not exist.",
+    "operationId": "list_attachments",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "A room's id, as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/attachments.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/attachments.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "attachments",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "attachments",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/attachments/{id}": {
+   "get": {
+    "operationId": "get_attachments",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/attachments.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/attachments.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "attachments",
+    "x-nora-contract": "files",
+    "x-nora-kind": "item",
+    "x-nora-name": "attachments",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/files/blobs/{key}": {
    "get": {
     "operationId": "get_document_blobs",
@@ -14235,6 +15860,12 @@
          "type": "string"
         }
        },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
        "ETag": {
         "description": "Quoted content hash.",
         "schema": {
@@ -14424,6 +16055,12 @@
        },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
         "schema": {
          "type": "string"
         }
@@ -14768,6 +16405,26 @@
        ],
        "title": "State",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Room"
       }
      },
      {
@@ -15212,6 +16869,26 @@
     "parameters": [
      {
       "in": "query",
+      "name": "room",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Only this room's, by its id as `GET /v1/management/rooms` gives it.",
+       "title": "Room"
+      }
+     },
+     {
+      "in": "query",
       "name": "cursor",
       "required": false,
       "schema": {
@@ -15415,6 +17092,388 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/files/media": {
+   "get": {
+    "description": "The pictures and videos of the posts Nora holds in a unit, newest first by when each was posted, one row for each picture or video; those of one post keep its order. With `person`, only those that name them; somebody nobody may name answers like somebody who is in none.",
+    "operationId": "list_media",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Nora's own id of somebody named in the picture.",
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "The earliest time it was posted; that time itself is included.",
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "The time before which it was posted; that time itself is not included.",
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/media.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/media.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "media",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "media",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/media/{id}": {
+   "get": {
+    "operationId": "get_media",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/media.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/media.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "media",
+    "x-nora-contract": "files",
+    "x-nora-kind": "item",
+    "x-nora-name": "media",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/media/{id}/marks": {
+   "get": {
+    "operationId": "list_media_marks",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/media_marks.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/media_marks.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "marks",
+    "x-nora-contract": "files",
+    "x-nora-kind": "sub_list",
+    "x-nora-name": "media_marks",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "x-nora-parent": "media"
    }
   },
   "/v1/files/operations": {
@@ -15741,7 +17800,14 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/documents.query"
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/documents.query"
+         },
+         {
+          "$ref": "#/components/schemas/media.query"
+         }
+        ]
        }
       }
      },
@@ -15752,7 +17818,14 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/documents.list"
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/documents.list"
+          },
+          {
+           "$ref": "#/components/schemas/media.list"
+          }
+         ]
         }
        }
       },
@@ -15818,7 +17891,14 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/documents.list"
+           "anyOf": [
+            {
+             "$ref": "#/components/schemas/documents.list"
+            },
+            {
+             "$ref": "#/components/schemas/media.list"
+            }
+           ]
           },
           {
            "properties": {
@@ -15842,10 +17922,115 @@
      "person"
     ],
     "x-nora-collections": [
-     "documents"
+     "documents",
+     "media"
     ],
     "x-nora-contract": "files",
     "x-nora-kind": "query",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/files/references": {
+   "get": {
+    "description": "The pictures Nora learned the caller's own face from in one unit, newest first. Another person's are never listed. Given to a person's own session only.",
+    "operationId": "list_references",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/references.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/references.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "references",
+    "x-nora-contract": "files",
+    "x-nora-kind": "list",
+    "x-nora-name": "references",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -17112,8 +19297,11 @@
           "dispute": "#/components/schemas/intake_operations.dispute",
           "forget": "#/components/schemas/intake_operations.forget",
           "message": "#/components/schemas/message_operations.message",
+          "name_own_face": "#/components/schemas/own_face_operations.name_own_face",
           "pick": "#/components/schemas/pick_operations.pick",
+          "refuse_name": "#/components/schemas/own_face_operations.refuse_name",
           "remove_place": "#/components/schemas/place_operations.remove_place",
+          "remove_reference": "#/components/schemas/own_face_operations.remove_reference",
           "rename_place": "#/components/schemas/place_operations.rename_place",
           "save_place": "#/components/schemas/place_operations.save_place",
           "stop": "#/components/schemas/intake_operations.stop"
@@ -17147,6 +19335,15 @@
          },
          {
           "$ref": "#/components/schemas/place_operations.remove_place"
+         },
+         {
+          "$ref": "#/components/schemas/own_face_operations.name_own_face"
+         },
+         {
+          "$ref": "#/components/schemas/own_face_operations.refuse_name"
+         },
+         {
+          "$ref": "#/components/schemas/own_face_operations.remove_reference"
          }
         ]
        }
@@ -17312,7 +19509,10 @@
      "pick",
      "save_place",
      "rename_place",
-     "remove_place"
+     "remove_place",
+     "name_own_face",
+     "refuse_name",
+     "remove_reference"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -19321,7 +21521,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "oneOf": [
+         "anyOf": [
           {
            "$ref": "#/components/schemas/subjects.list"
           },
@@ -19394,7 +21594,7 @@
         "schema": {
          "anyOf": [
           {
-           "oneOf": [
+           "anyOf": [
             {
              "$ref": "#/components/schemas/subjects.list"
             },
@@ -20524,6 +22724,12 @@
          "type": "string"
         }
        },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
        "ETag": {
         "description": "Quoted content hash.",
         "schema": {
@@ -20557,6 +22763,12 @@
        },
        "Cache-Control": {
         "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
         "schema": {
          "type": "string"
         }

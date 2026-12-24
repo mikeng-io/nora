@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -38,6 +39,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.room_holds import room_held
 
 RowData = Mapping[str, Any] | sa.RowMapping
 
@@ -442,12 +444,13 @@ class SqlCognitiveGraph:
         before_lock: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         before_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         after_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
+        within: AsyncConnection | None = None,
     ) -> None:
-        """Write a model proposal and all its edges as one graph transaction. `before_lock`
-        takes the locks that come before the unit's claim lock."""
+        """Write a model proposal and all its edges as one graph transaction, or as part of the
+        one open on `within`. `before_lock` takes the locks that come before the unit's."""
         committing = False
         try:
-            async with self._engine.begin() as conn:
+            async with self._engine.begin() if within is None else nullcontext(within) as conn:
                 if before_lock is not None:
                     await before_lock(conn)
                 if table is CLAIM:
@@ -583,13 +586,13 @@ class SqlCognitiveGraph:
 
     async def end_intention_by_clock_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *, ended_at: datetime,
-        room_busy: Callable[[], bool],
+        room: str | None,
     ) -> None:
         row = INTENTION.c
         locked = sa.select(row.id).where(
             row.unit == intention["unit"], row.id == intention["id"], row.state == "open",
         ).with_for_update(skip_locked=True)
-        if await conn.scalar(locked) is None or room_busy():
+        if await conn.scalar(locked) is None or (room is not None and await room_held(conn, room)):
             return
         await conn.execute(sa.update(INTENTION).where(
             row.unit == intention["unit"], row.id == intention["id"],

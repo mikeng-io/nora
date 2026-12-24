@@ -43,7 +43,10 @@ from nora.config_plugins import (
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
+from nora.config_telegram import TelegramPlatformConfig
+from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
+from nora.config_work_queue import WorkQueueConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
     DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
@@ -126,17 +129,6 @@ class InstagramPlatformConfig(BaseModel):
     enabled: bool = False
     base_url: str = "http://instagram-bridge:18082"
     mode: Literal["direct", "bridge"] = "direct"
-    account_key: str = "default"
-
-
-class TelegramPlatformConfig(BaseModel):
-    """Telegram runs only through its bridge, which holds the bot token; the app never does."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    base_url: str = "http://telegram-bridge:18094"
-    mode: Literal["bridge"] = "bridge"
     account_key: str = "default"
 
 
@@ -422,8 +414,8 @@ class MediaConfig(BaseModel):
     # Keep vision_model as an alias for the image model only.
     describe: DescribersConfig = DescribersConfig()
 
-    # Sticker interpretation costs model calls. Disabling it still allows custody and
-    # reuse of previously fetched bytes.
+    small_copies: bool = False  # Off, those made are still deleted with their originals.
+    # Sticker interpretation costs model calls. Off, bytes fetched before are kept and reused.
     sticker_descriptions: bool = False
     # One comprehension read per medium, shared; off, custody still records a voice note's words.
     comprehension: bool = True
@@ -1680,22 +1672,6 @@ class MetricsConfig(BaseModel):
     port: int
 
 
-class TracingConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool
-    exporter: Literal["console", "otlp_http", "file"]
-    endpoint: str
-    # OTLP headers as comma-separated key=value pairs from the named variable; empty sends none.
-    headers_env: str = ""
-
-    @model_validator(mode="after")
-    def _check_otlp_endpoint(self) -> TracingConfig:
-        if self.exporter == "otlp_http" and not self.endpoint:
-            raise ValueError("obs.tracing.endpoint is required when exporter is 'otlp_http'")
-        return self
-
-
 class ErrorsConfig(BaseModel):
     """Optional Sentry error capture. Tracing is configured separately."""
 
@@ -1964,9 +1940,9 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     agent: AgentConfig = AgentConfig()
     content_checks: ContentChecksConfig = ContentChecksConfig()
     platforms: PlatformsConfig
-    # `[bridges]`: the durable inbound handoff (docs/design/platform/).
-    # Platforms with `mode = "bridge"` read `redis_url_env`.
+    # The durable inbound handoff: platforms with `mode = "bridge"` read `redis_url_env`.
     bridges: BridgesConfig = Field(default_factory=BridgesConfig)
+    work_queue: WorkQueueConfig = WorkQueueConfig()
     llm: LLMConfig
     memory: MemoryConfig = MemoryConfig()
     store: StoreConfig
@@ -1998,8 +1974,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     # Optional and defaulted, see `ComputerConfig`. Ships INERT (`enabled = false`): no runtime is
     # built and every computer tool answers `unavailable`.
     computer: ComputerConfig = ComputerConfig()
-    # Optional and defaulted, see `OtpConfig`. Ships INERT (`enabled = false`):
-    # no service is built and no `/app/v1/otp/*` route is mounted.
+    # Ships INERT (`enabled = false`): no service is built, no `/app/v1/otp/*` route is mounted.
     otp: OtpConfig = OtpConfig()
     # Optional and defaulted — see `ImageGenConfig`. Ships INERT (`enabled = false`); a
     # misconfigured lane degrades the tool to `unavailable` rather than crashing the daemon.
