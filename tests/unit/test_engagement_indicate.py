@@ -10,12 +10,17 @@ just that *a* reaction happened.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
+
+import pytest
 
 from nora.app.runtime import BackgroundTasks
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import ReactionResult
 from nora.engagement.stages import indicate
 from nora.obs.metrics import Metrics
+from tests.unit.test_engagement_pipeline import _build_pipeline, _ReactingAdapter, _request
+from tests.unit.test_engagement_pipeline import _msg as _tag
 
 
 class _Recorder:
@@ -253,3 +258,21 @@ async def test_a_platform_with_no_message_handle_still_reacts():
 
     assert adapter.calls[0][1] == "+852111"      # the author is still carried
     assert adapter.calls[0][3] == ""             # no handle, and that is correct
+
+
+@pytest.mark.parametrize("durable", [False, True])
+async def test_no_progress_mark_is_tried_where_telegram_would_refuse_it(durable):
+    adapter = _ReactingAdapter()
+    adapter.platform = "telegram"
+    pipeline, metrics, _audit, background = _build_pipeline(adapter=adapter)
+
+    request = _request(replace(_tag(), platform="telegram"))
+    if durable:
+        await pipeline.run_durable(request, bound_adapter=adapter)
+    else:
+        await pipeline.run(request)
+    await _drain(background)
+
+    assert adapter.texts == ["今晚七點半得"]
+    assert adapter.reactions == []
+    assert metrics.get("nora_reactions_total") == 0.0

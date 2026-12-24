@@ -72,6 +72,9 @@ log = logging.getLogger("nora.engagement.pipeline")
 # only when no usable reply can be recovered.
 _EXHAUSTED_FALLBACK = "唔好意思，我一時搞唔掂，遲啲再問我啦 😅"  # noqa: RUF001 — Cantonese fullwidth punctuation is intended
 
+# A mark that a platform cannot show would be kept as an act of hers that failed.
+_WITHOUT_REACTIONS = frozenset({PORTAL, "telegram"})
+
 # Retained traces cover a subset of turns but must use the same outcome labels.
 _ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = (
     VALID_OUTCOMES - {TOOL_DELIVERY_OUTCOME}
@@ -346,8 +349,8 @@ class EngagementPipeline:
 
     def _begin_indicator(self, request: EngagementRequest,
                          adapter: Any = None) -> Indicator | None:
-        """Start progress feedback only when reactions are enabled: never on the portal."""
-        if not self._reactions or request.message.platform == PORTAL:
+        """Start progress feedback only when reactions are enabled, on a platform that has them."""
+        if not self._reactions or request.message.platform in _WITHOUT_REACTIONS:
             return None
         return indicate.begin(
             adapter=adapter or self._adapter_for(request.message.platform),
