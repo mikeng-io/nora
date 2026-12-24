@@ -732,3 +732,17 @@ test("a note of hers is called by its name, tells the rest where it is opened, a
   expect([...box.querySelectorAll(".gself .noted")].map((p) => [p.textContent, !!p.closest("details")])).toEqual([["It waits for the client.", false], [text, true]]);
   expect(find(".gself").textContent).toContain("Status: Waiting for approval");
 });
+
+test("the address keeps whose rows are looked at, the list has only those, and a press leads back to all of them", async () => {
+  await open([row("said", "item", "message", 30, { by: "ann" }), row("wrote", "item", "message", 3, { by: "ben" })], { who: "ann" });
+  expect(find(".gonly").textContent).toBe("Only Ann");
+  expect(find<HTMLAnchorElement>(".gonly a").getAttribute("href")).toBe("/people/ann");
+  await click(find(".glistb"));
+  expect(lines()).toEqual([expect.stringContaining("words of said")]);
+  await click(find(".gonly button"));
+  expect([find(".gonly"), lines().length]).toEqual([null, 2]);
+  // The list stands by days, the newest first, each under its name.
+  expect([...box.querySelectorAll(".glist h3")].map((h) => h.textContent)).toEqual(["Today", "Yesterday"]);
+  await click(find(".glist .facepick button[aria-label='Only Ann']"));
+  expect([find(".gonly")?.textContent, lines().length]).toEqual(["Only Ann", 1]);
+});

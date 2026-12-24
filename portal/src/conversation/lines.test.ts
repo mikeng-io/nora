@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PortalLine } from "../api/messages";
-import { addresses, answered, answering, onlyLink, partOf, placeOf, shortly, shown } from "./lines";
+import { addresses, answered, answering, onlyLink, onlyShared, partOf, piecesOf, placeOf, shortly, shown } from "./lines";
 
 const lines = ["l1", "l2", "l3"].map((id): PortalLine => ({ id, from: "person", text: "", at: "2026-12-22T10:00:00Z", files: [], about: null, answers: null, answer: null, step: null, card: null }));
 
@@ -50,4 +50,12 @@ it("a web address is told by its site and the last of it that reads as words", (
   for (const [address, site, page] of all) expect(placeOf(address)).toEqual({ site, page });
   expect(shortly("see https://example.org/the-last-tram, then call")).toBe("see example.org · the last tram, then call");
   expect([onlyLink(" https://example.org/a \n"), onlyLink("see https://example.org/a")]).toEqual([true, false]);
+});
+
+it("says what was passed on by its own words, else by whose it is, and drops marks that only make a word heavy", () => {
+  expect([
+    "look [shared reel by @cook https://example.org/r/1 — Noodles at home]", "[shared post by @cook]", "[embed]", "**Nine** at `gate 4`, see https://example.org/hiking",
+  ].map(shortly)).toEqual(["look Noodles at home", "A post by @cook", "A card with no words", "Nine at gate 4, see example.org · hiking"]);
+  expect(["[shared story]", " [embed] ", "[shared story] nice"].map(onlyShared)).toEqual([true, true, false]);
+  expect(piecesOf("[shared reel by @cook https://example.org/r/1]")).toMatchObject([{ leads: "https://example.org/r/1" }]);
 });
