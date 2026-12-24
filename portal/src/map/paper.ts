@@ -1,6 +1,9 @@
 import type { StyleSpecification } from "maplibre-gl";
 import { inLanguage } from "../i18n";
-import type { Extent } from "./library";
+import { BASEMAP, type Extent } from "./extent";
+
+/** The city's tiles, all in one file. */
+export const CITY = `${BASEMAP}/city.bin`;
 
 /** The city in Nora's own paper and night colours (docs/design/appearance/colour.md). */
 const DAY = {
@@ -35,7 +38,7 @@ const HEIGHT = ["case", [">", ["coalesce", ["get", "height"], LOW], TALLEST], LO
 
 /** The hills' heights. The ground and its shading each read them on their own, as the map library asks. */
 const dem = (reach: Extent) => ({
-  type: "raster-dem" as const, tiles: [`${location.origin}/basemap/terrain/{z}/{x}/{y}.png`], encoding: "terrarium" as const,
+  type: "raster-dem" as const, tiles: [`${BASEMAP}/terrain/{z}/{x}/{y}.png`], encoding: "terrarium" as const,
   tileSize: 256, minzoom: 9, maxzoom: 13, bounds: reach, attribution: HILLS,
 });
 
@@ -45,17 +48,16 @@ export type StyleOptions = { dark: boolean; words: boolean; reach: Extent };
 /** The whole map style, from tiles, terrain and fonts the portal serves itself. */
 export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecification {
   const c = paperOf(dark);
-  const here = location.origin;
   const label = (size: number) => ({ "text-font": ["Noto Sans Medium"], "text-size": size, "text-max-width": 7, "text-padding": 6 });
   const ink = { "text-color": c.word, "text-halo-color": c.halo, "text-halo-width": 1.4 };
   return {
     version: 8,
-    glyphs: `${here}/basemap/fonts/{fontstack}/{range}.pbf`,
+    glyphs: `${BASEMAP}/fonts/{fontstack}/{range}.bin`,
     transition: { duration: 320, delay: 0 },
     light: { anchor: "map", color: "#FFFFFF", intensity: dark ? 0.25 : 0.32, position: [1.4, 210, 40] },
     sky: { "sky-color": c.haze, "horizon-color": c.haze, "fog-color": c.haze, "sky-horizon-blend": 1, "horizon-fog-blend": 1, "fog-ground-blend": 0.75 },
     sources: {
-      city: { type: "vector", url: `pmtiles://${here}/basemap/city.pmtiles`, attribution: CREDIT },
+      city: { type: "vector", url: `pmtiles://${CITY}`, attribution: CREDIT },
       hills: dem(reach),
       slopes: dem(reach),
       ring: { type: "geojson", data: NOTHING },

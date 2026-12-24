@@ -185,5 +185,7 @@ scripts/basemap.sh
 
 (it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
 city). Inside the box, all of Hong Kong unless told otherwise, is everything down to each building;
-outside it is the outline of the world. Without them the page says the map could not be drawn, and the list beside it still
+outside it is the outline of the world. The script puts them in a folder named after what is in it and tells the
+build by `area.json`, so they are kept for good, and a map fetched anew needs a new build. `src/map/pieces.ts` keeps
+each tile that was read on the device. `mapper.js` asks for the first of it as Circle opens. Without them the page says the map could not be drawn, and the list beside it still
 says where everyone is.

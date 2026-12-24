@@ -96,6 +96,8 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
+  What was read of it stays on the device, so that it is there at once the next time, and goes when
+  somebody signs out, since it shows where they looked.
 - A place somebody saved is shown to everybody in its unit. One the provider holds, and
   whose home it is, is shown to the people of its circle. Neither is shown to anybody else.
   What an event says of a place outside the viewer's reach is its name alone, as

@@ -35,6 +35,7 @@ FILES = {
     "manifest.webmanifest": "{}",
     "assets/index-1a2b3c4d.js": "// a hashed file",
     "basemap/area.json": "{}",
+    "basemap/1a2b3c/city.bin": "a hashed map",
 }
 WAIT = 20
 
@@ -235,12 +236,19 @@ def test_everything_the_portal_sends_carries_the_security_headers(portal, path):
     ("/worker.js", "no-store"),
     ("/manifest.webmanifest", "no-store"),
     ("/assets/index-1a2b3c4d.js", "public, max-age=31536000, immutable"),
-    ("/basemap/area.json", "public, max-age=86400"),
+    ("/basemap/1a2b3c/city.bin", "public, max-age=31536000, immutable"),
+    ("/basemap/area.json", "no-store"),
 ])
 def test_only_a_file_that_never_changes_under_its_name_is_kept_for_long(portal, path, kept):
     answer = portal.get(path)
     assert (answer.status, answer.headers.get_all("Cache-Control")) == (200, [kept])
     assert answer.body == FILES[path.strip("/") or "index.html"]
+
+
+def test_a_piece_of_the_map_can_be_asked_for_alone(portal):
+    answer = portal.get("/basemap/1a2b3c/city.bin", Range="bytes=2-7")
+    assert (answer.status, answer.body) == (206, "hashed")
+    assert answer.headers["Content-Range"] == "bytes 2-7/12"
 
 
 # Without an issuer its addresses are like any other: the last is one, where none is added.
@@ -251,7 +259,7 @@ def test_an_unknown_address_is_a_page_of_the_app(portal, path):
     assert answer.headers["Content-Type"].startswith("text/html")
 
 
-@pytest.mark.parametrize("path", ["/assets/gone-00000000.js", "/basemap/gone.png"])
+@pytest.mark.parametrize("path", ["/assets/gone-00000000.js", "/basemap/1a2b3c/gone.png"])
 def test_a_missing_file_of_the_app_is_missing_and_never_kept(portal, path):
     answer = portal.get(path)
     assert (answer.status, answer.headers["Cache-Control"]) == (404, "no-store")

@@ -54,15 +54,11 @@ http://:8080 {
 
 			# Only what is there may be kept: a file missing under a hashed name is asked for again.
 			@hashed {
-				path /assets/*
+				path /assets/* /basemap/*
+				not path /basemap/area.json
 				file
 			}
 			header @hashed Cache-Control "public, max-age=31536000, immutable"
-			@map {
-				path /basemap/*
-				file
-			}
-			header @map Cache-Control "public, max-age=86400"
 
 			# An address without a file is a page of the app, but never a missing file of it.
 			@page {
