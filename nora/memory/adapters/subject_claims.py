@@ -212,11 +212,17 @@ def _content_text(value: object) -> str:
 
 def _is_dm_origin(unit: str) -> sa.ColumnElement[Any]:
     """What tells a direct origin from a shared one: the kind of each of the unit's rooms."""
-    # It names no claim, so the unit's messages are read once, not once per claim.
-    msg = MESSAGES.c
-    return sa.select(sa.func.array_agg(sa.distinct(
-        msg.conversation_type + ":" + msg.platform + ":" + msg.conversation_id,
-    ))).where(msg.unit == unit, visible_message_parent()).scalar_subquery()
+    # It names no claim, so it is read once, not once per claim. The few rooms come first: whether
+    # a message is visible is asked until one is, not of every message.
+    msg, seen = MESSAGES.c, MESSAGES.alias("any_message").c
+    rooms = sa.select(seen.conversation_type, seen.platform, seen.conversation_id).where(
+        seen.unit == unit).distinct().subquery().c
+    return sa.select(sa.func.array_agg(
+        rooms.conversation_type + ":" + rooms.platform + ":" + rooms.conversation_id,
+    )).where(sa.exists().where(
+        msg.unit == unit, msg.conversation_id == rooms.conversation_id,
+        msg.platform == rooms.platform, msg.conversation_type == rooms.conversation_type,
+        visible_message_parent())).scalar_subquery()
 
 
 def _room_kinds(rooms: Iterable[str | None] | None) -> dict[str, tuple[str, str]]:

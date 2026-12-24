@@ -10,6 +10,7 @@ from nora.domain.managed import (
     AccessQuestion,
     CheckResult,
     PersonLifecycle,
+    PersonStanding,
     Verdict,
     check_unavailable,
     split_room_scope_id,
@@ -233,28 +234,31 @@ class PortalScopes:
             units[unit_scope.id] = workspace.id
         people: dict[str, PersonRef] = {}
         person_units: dict[str, set[str]] = {viewer: set(units)}
-        await self._person(viewer, people)
+        rosters = await self._bindings.rosters_of(visible)
+        standings = await self._bindings.standings_of({viewer, *(
+            member.person_id for members in rosters.values() for member in members)})
+        self._person(standings.get(viewer), people)
         for scope in visible:
             parent = parents.get(scope)
             unit = scope.id if scope.kind is ScopeKind.UNIT else (
                 parent.id if parent is not None else None)
-            for member in await self._bindings.members_of(scope):
-                canonical = await self._bindings.canonical_person(member.person_id)
-                if canonical is None:
-                    raise ValueError("unresolved scoped member")
-                await self._person(canonical, people)
+            for member in rosters[scope]:
+                standing = standings.get(member.person_id)
+                canonical = self._person(standing, people)
                 if unit is not None and canonical in people:
                     person_units.setdefault(canonical, set()).add(unit)
         return PortalAccess(MappingProxyType(people), frozenset(rooms), MappingProxyType(units),
             MappingProxyType({pid: frozenset(value) for pid, value in person_units.items()}))
 
-    async def _person(self, person_id: str, people: dict[str, PersonRef]) -> None:
-        if person_id in people:
-            return
-        person = await self._bindings.person(person_id)
-        if person is None:
+    @staticmethod
+    def _person(standing: PersonStanding | None, people: dict[str, PersonRef]) -> str:
+        """The person's canonical id; kept in `people` when active."""
+        if standing is None:
             raise ValueError("missing scoped person")
-        if await self._bindings.identity_held(person_id) is not False:
+        if standing.held:
             raise ValueError("identity publication incomplete")
+        person = standing.person
         if person.lifecycle is PersonLifecycle.ACTIVE:
-            people[person_id] = PersonRef(person_id, person.display_name or person_id)
+            people[person.person_id] = PersonRef(
+                person.person_id, person.display_name or person.person_id)
+        return person.person_id

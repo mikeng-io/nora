@@ -3,6 +3,8 @@
 from collections.abc import Awaitable, Callable, Collection, Sequence
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.identity import BoundAccount, Identifier
@@ -11,13 +13,15 @@ from nora.domain.managed import (
     ManagedAccount,
     OperationRecord,
     PersonLifecycle,
+    PersonStanding,
 )
 from nora.domain.management import Scope
-from nora.infra.sql.managed_rows import _accounts_from, _operation_from
+from nora.infra.sql.managed_rows import _accounts_from, _operation_from, _person_from
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
     MANAGED_IDENTIFIER,
+    MANAGED_IDENTITY_HOLD,
     MANAGED_OPERATION,
     MANAGED_PERSON,
 )
@@ -40,6 +44,32 @@ async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str,
     if rows[0].person_id is None:
         return None
     return (rows[0].person_id, *(r.former_person_id for r in rows if r.former_person_id))
+
+
+async def stored_standings(
+    engine: AsyncEngine, person_ids: Collection[str],
+) -> dict[str, PersonStanding]:
+    """Whom each of these ids names, with every former id and any hold, in one snapshot."""
+    if not person_ids:
+        return {}
+    asked, former = MANAGED_ALIAS.alias("asked").c, MANAGED_ALIAS.alias("former").c
+    person, hold = MANAGED_PERSON.c, MANAGED_IDENTITY_HOLD.c
+    ids = sa.select(sa.func.unnest(
+        sa.cast(sorted(set(person_ids)), pg.ARRAY(sa.Text))).label("id")).subquery().c
+    named = sa.func.coalesce(
+        sa.select(asked.person_id).where(asked.former_person_id == ids.id).scalar_subquery(),
+        ids.id)
+    formers = sa.select(sa.func.array_agg(aggregate_order_by(
+        former.former_person_id, former.former_person_id))).where(
+            former.person_id == person.person_id).scalar_subquery()
+    held = sa.exists().where(hold.person_id.in_((person.person_id, ids.id)))
+    query = sa.select(MANAGED_PERSON, ids.id.label("asked"), formers.label("formers"),
+                      held.label("held")).join_from(ids.id.table, MANAGED_PERSON,
+                                                    person.person_id == named)
+    async with engine.connect() as conn:
+        return {row.asked: PersonStanding(
+                    _person_from(row), (row.person_id, *(row.formers or ())), row.held)
+                for row in await conn.execute(query)}
 
 
 async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundAccount, ...]:

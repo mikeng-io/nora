@@ -1,6 +1,7 @@
 """Selected managed account ownership at the presence write and refresh boundaries."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from typing import TypeVar
 
@@ -33,25 +34,19 @@ class ManagedPresenceAccounts:
         self._observations = observations
         self._record = record
 
-    async def _owner(self, member_id: str, *, recheck: bool = False) -> str | None:
-        for attempt in range(2 if recheck else 1):
-            account = await self._bindings.account_for("life360", "member_id", member_id)
-            if account is None:
-                return None
-            person = await self._bindings.canonical_person(account.person_id)
-            if person is None or await self._bindings.identity_held(person):
-                return None
-            if await self._bindings.person_lifecycle(person) is not PersonLifecycle.ACTIVE:
-                return None
-            state = await self._registry.identity_state(external_id=person)
-            if state.verdict is Verdict.UNAVAILABLE:
-                raise RuntimeError("managed presence identity is unavailable")
-            if recheck and await self._bindings.canonical_person(person) != person:
-                if attempt == 0:
-                    continue
-                raise RuntimeError("managed presence identity changed during resolution")
-            return person if state.verdict is Verdict.ALLOWED else None
-        raise RuntimeError("managed presence identity changed during resolution")
+    async def _owner(self, member_id: str) -> str | None:
+        account = await self._bindings.account_for("life360", "member_id", member_id)
+        if account is None:
+            return None
+        person = await self._bindings.canonical_person(account.person_id)
+        if person is None or await self._bindings.identity_held(person):
+            return None
+        if await self._bindings.person_lifecycle(person) is not PersonLifecycle.ACTIVE:
+            return None
+        state = await self._registry.identity_state(external_id=person)
+        if state.verdict is Verdict.UNAVAILABLE:
+            raise RuntimeError("managed presence identity is unavailable")
+        return person if state.verdict is Verdict.ALLOWED else None
 
     @asynccontextmanager
     async def recording(self, member_id: str) -> AsyncIterator[str | None]:
@@ -124,14 +119,32 @@ class ManagedPresenceAccounts:
     async def _circles(
         self, observations: tuple[CircleObservation, ...],
     ) -> dict[str, frozenset[str]]:
-        circles: dict[str, set[str]] = {}
-        for circle in observations:
-            members = circles.setdefault(circle.circle_id, set())
-            for member_id in circle.member_ids:
-                person = await self._owner(member_id, recheck=True)
-                if person is not None:
-                    members.add(person)
-        return {circle_id: frozenset(people) for circle_id, people in circles.items()}
+        owners = await self._owners({m for circle in observations for m in circle.member_ids})
+        return {circle.circle_id: frozenset(
+            owners[member] for member in circle.member_ids if member in owners)
+            for circle in observations}
+
+    async def _owners(self, member_ids: Collection[str]) -> dict[str, str]:
+        """The active person behind each of these accounts, all asked together; an account of
+        nobody is left out. People who changed meanwhile are asked once more."""
+        for _ in range(2):
+            held = {identifier.value: account.person_id
+                    for account in await self._bindings.accounts_on("life360")
+                    for identifier in account.identifiers
+                    if identifier.kind == "member_id" and identifier.value in member_ids}
+            standings = await self._bindings.standings_of(set(held.values()))
+            usable = [p for p, standing in standings.items() if standing.usable]
+            states = dict(zip(usable, await asyncio.gather(*(
+                self._registry.identity_state(external_id=person) for person in usable)),
+                strict=True))
+            if any(state.verdict is Verdict.UNAVAILABLE for state in states.values()):
+                raise RuntimeError("managed presence identity is unavailable")
+            after = await self._bindings.standings_of(usable)
+            if all(person in after and after[person].person.person_id == person
+                   for person in usable):
+                return {member: person for member, person in held.items()
+                        if person in states and states[person].verdict is Verdict.ALLOWED}
+        raise RuntimeError("managed presence identity changed during resolution")
 
     async def current_circles(self) -> dict[str, frozenset[str]]:
         """Resolve each current observed circle to its active canonical people without taking

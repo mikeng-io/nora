@@ -33,6 +33,7 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
     complete,
     denied,
@@ -47,6 +48,7 @@ from nora.infra.sql.identity_views import (
     stored_identifiers_of,
     stored_identity_family,
     stored_latest_profile_operation,
+    stored_standings,
 )
 from nora.infra.sql.managed_client_sign_ins import SignInsEnded, SqlClientSignIns
 from nora.infra.sql.managed_publication import (
@@ -274,18 +276,8 @@ class SqlBindingStore(SqlClientSignIns):
             canonical = await self._canonical(conn, person_id)
             if canonical is None:
                 return ()
-            rows = (
-                await conn.execute(
-                    sa.select(MANAGED_ACCOUNT).where(
-                        MANAGED_ACCOUNT.c.person_id == canonical,
-                        MANAGED_ACCOUNT.c.state == AccountState.BOUND.value,
-                    )
-                )
-            ).fetchall()
-            out = []
-            for row in rows:
-                out.append((await self._account_from_row(conn, row)).bound_account())
-            return tuple(out)
+        return tuple(account.bound_account()
+                     for account in await self.bound_accounts((canonical,)))
 
     async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
         return await stored_accounts_on(self._engine, platform)
@@ -619,24 +611,30 @@ class SqlBindingStore(SqlClientSignIns):
                 for r in rows
             )
 
-    async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+        return await stored_standings(self._engine, person_ids)
+
+    async def rosters_of(
+        self, scopes: Collection[Scope],
+    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
+        found: dict[Scope, list[ManagedMembership]] = {scope: [] for scope in scopes}
+        if not found:
+            return {}
+        held = MANAGED_MEMBERSHIP.c
         async with self._engine.connect() as conn:
-            rows = (
-                await conn.execute(
-                    sa.select(MANAGED_MEMBERSHIP).where(
-                        MANAGED_MEMBERSHIP.c.scope_kind == scope.kind.value,
-                        MANAGED_MEMBERSHIP.c.scope_id == scope.id,
-                        MANAGED_MEMBERSHIP.c.state == MembershipState.MEMBER.value,
-                    )
-                )
-            ).fetchall()
+            rows = (await conn.execute(sa.select(MANAGED_MEMBERSHIP).where(
+                sa.tuple_(held.scope_kind, held.scope_id).in_(
+                    sorted((scope.kind.value, scope.id) for scope in found)),
+                held.state == MembershipState.MEMBER.value))).fetchall()
             supports = await supports_for(conn, rows)
-            return tuple(
-                _membership_from(
-                    r, supports.get(
-                        (r.person_id, r.scope_kind, r.scope_id), frozenset()))
-                for r in rows
-            )
+        for r in rows:
+            member = _membership_from(
+                r, supports.get((r.person_id, r.scope_kind, r.scope_id), frozenset()))
+            found[member.scope].append(member)
+        return {scope: tuple(members) for scope, members in found.items()}
+
+    async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
+        return (await self.rosters_of((scope,)))[scope]
 
     async def consolidate(self, *, survivor: str, former: str) -> Outcome:
         async with self._engine.begin() as conn:

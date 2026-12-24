@@ -272,16 +272,10 @@ class IdentityAccess:
             return frozenset(ref.person_id for ref in await self.person_refs())
         if self._persons is not None:
             return self._persons.direct_addresses(platform)
-        out: set[str] = set()
-        for person in await self._bindings.persons():
-            # `persons()` is the ACTIVE roster — a suspended person's direct
-            # address is not a sendable target.
-            for account in await self._bindings.accounts_for(person.person_id):
-                if account.platform != platform:
-                    continue
-                if (t := direct_account_target(account)) is not None:
-                    out.add(t.conversation_id)
-        return frozenset(out)
+        # Only active people's accounts: a suspended person's address is no sendable target.
+        return frozenset(target.conversation_id
+                         for account in await self._bindings.accounts_on(platform)
+                         if (target := direct_account_target(account)) is not None)
 
     async def dm_address_allowed(self, platform: str, address: str) -> bool:
         """Whether a 1:1 to `address` may leave — the per-call read the
