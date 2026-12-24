@@ -35,8 +35,8 @@
 }
 
 http://:8080 {
-	# The way to the issuer, where issuer.compose.yaml puts it there. Otherwise there is none.
-	import /etc/caddy/more/*.caddy
+	# The way to the issuer, where the release's wrapper names its file. Otherwise there is none.
+	import {$NORA_ISSUER_ROUTES:/etc/caddy/none/*.caddy}
 
 	# The door sets its own headers. Files, uploads and live changes pass as they arrive.
 	@door path /v1 /v1/* /.well-known/*

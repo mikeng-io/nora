@@ -23,9 +23,10 @@ migrations, requires healthy Kratos and Keto, then reconciles Nora. Postgres
 keeps its normal network and continues serving throughout the network attach.
 
 The internal Ory network contains the provisioning and migration containers,
-Kratos, Keto, `db`, `nora`, `presence` and `analytics`. The Ory containers
+Kratos, Keto, `db`, `nora`, `presence`, `analytics` and, while it runs, the
+[public API door](configuration.md#the-public-api-door). The Ory containers
 join only that network, except a Kratos that
-[signs people in with Discord](#signing-in-with-discord), and publish no ports. The portal and other base services
+[signs people in with Discord](#signing-in-with-discord), and publish no ports. Both portals and the other base services
 stay outside it. Access to Kratos admin and Keto write is granted by network
 membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
 for authenticated gateways.
@@ -114,6 +115,7 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    hydra_admin_url = "http://hydra:4445"
 
    [api.public]
+   enabled = true
    portal_origin = "https://nora.example"
    url = "https://nora.example"
    ```
@@ -121,17 +123,10 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
    The host in `hydra_admin_url` must be exactly `hydra`, the service's name. With any other, Nora is taken
    to ask an issuer that runs elsewhere, and the apply installs none without a word.
 4. **Apply with the wrapper.** It makes the role and the database, migrates, waits until the issuer is
-   healthy, and then recreates Nora. `nora public-door` needs the admin address too: join it to
-   `ory-issuer` as you did to `ory`, and restart it.
-5. **Open the way to it** on the portal's origin, from the checkout that runs the file server:
-
-   ```bash
-   docker compose -f deploy/portal/compose.yaml -f deploy/portal/issuer.compose.yaml up -d
-   ```
-
-   [Its page](../../deploy/portal/README.md#the-way-to-the-issuer) says which addresses pass. The release's
-   project is taken to be `nora`; for another, set `NORA_ISSUER_NETWORK` to `<project>_ory-issuer`.
-6. **Check it** from outside. The first line it prints must be your origin and nothing more:
+   healthy, and then recreates Nora. While `[api.public]` is enabled it also joins the public door to the
+   issuer and opens [the way to it](../../deploy/portal/README.md#the-way-to-the-issuer) on the portal's
+   origin. A `nora public-door` you run yourself you join to `ory-issuer` yourself.
+5. **Check it** from outside. The first line it prints must be your origin and nothing more:
 
    ```bash
    curl -s https://nora.example/.well-known/openid-configuration | jq -r .issuer
@@ -139,17 +134,16 @@ It keeps to the `hydra` role and database, and nobody but you registers a client
 
 Back up the `hydra` database with the other three; to move it, set `ORY_HYDRA_DSN` as for theirs.
 
-To remove the issuer, first take everything of yours off its network. Docker keeps a network that something
-still uses, and the apply would then fail with the issuer's containers already gone:
+To remove the issuer, unset `hydra_admin_url`, `url` and the apps, and apply. Its containers, the way to it
+and its network go, the release's own door is taken off that network, and its database stays. **First take
+off whatever you joined to it yourself**, such as a public door of your own:
 
 ```bash
-docker compose -f deploy/portal/compose.yaml -f deploy/portal/issuer.compose.yaml rm -sf portal-issuer
-docker compose -f deploy/portal/compose.yaml up -d
-docker network disconnect nora_ory-issuer <the public door's container>
+docker network disconnect nora_ory-issuer <its container>
 ```
 
-Then unset `hydra_admin_url`, `url` and the apps, apply, and restart the public door. The issuer's
-containers and network go, and its database stays.
+Docker keeps a network that something still uses, and the apply would then fail with the issuer's
+containers already gone.
 
 ### Letting an app know who somebody is
 
@@ -244,13 +238,14 @@ for a proof and the account it was added through are kept in the identity's
 `metadata_admin.proofs`, by Nora's id for the proof.
 
 Signing in with a code, and every change of a proof, need Kratos's recovery turned on with
-codes: Nora opens the session through Kratos's admin recovery code. An installation whose
-Kratos has `selfservice.flows.recovery.enabled` or `selfservice.methods.code.enabled` off
+codes: Nora opens the session through Kratos's admin recovery code. A Kratos that has
+`selfservice.flows.recovery.enabled` or `selfservice.methods.code.enabled` off
 opens none, and Nora answers that sign-in is unavailable.
 
-An installation offers passkeys only once its Kratos is given these settings, as
-`deploy/ory/kratos/kratos.dev.yaml` shows. The released `ory-kratos` config has none of
-them, so there `ways` says that no passkey is offered.
+The released Kratos has the sign-in settings of `deploy/ory/kratos/kratos.dev.yaml`, which her
+sign-in is tested against, all but the passkey. That one names the portal, so the installed wrapper
+adds it from `[api.public] portal_origin` while that door is enabled; without it `ways` says that no
+passkey is offered. A Kratos of your own needs them all. What they are for:
 
 | setting | value | because |
 |---|---|---|
@@ -258,6 +253,8 @@ them, so there `ways` says that no passkey is offered.
 | `selfservice.methods.totp` | enabled, `issuer` as the app should name it | the second factor |
 | `selfservice.methods.code.passwordless_enabled` | `true` | Kratos otherwise refuses to remove a last passkey; no identity has an address, so it signs nobody in |
 | `session.whoami.required_aal`, `selfservice.flows.settings.required_aal` | `aal1` | otherwise whoever sets up a second factor can no longer sign in with a code |
+| `session.lifespan` | `720h` | how long somebody stays signed in; Kratos's own is a day |
+| `selfservice.methods.password`, `link`, `selfservice.flows.registration`, `verification` | off | nobody signs in with a password or a mail, and a stranger gets no identity |
 
 `rp.id` is final: passkeys made for one host stop working when it changes.
 

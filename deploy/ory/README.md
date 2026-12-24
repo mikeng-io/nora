@@ -80,11 +80,11 @@ The wrapper can start Ory in file mode, before rehearsal, handoff, first-admin
 bootstrap and the managed backend switch. Kratos and Keto each own a dedicated
 database with a scoped login on Nora's Postgres and publish no host ports.
 The internal Ory network admits only the setup containers, both Ory servers,
-`db`, `nora`, `presence` and `analytics`. Its membership controls access to
+`db`, `nora`, `presence`, `analytics` and the public API door while it runs. Its membership controls access to
 Kratos admin and Keto write.
 [The issuer](../../docs/operations/ory.md#the-issuer), Hydra, is a second extension on a
-network with `db` and `nora` alone, installed once `[identity.managed] hydra_admin_url`
-names it. See the
+network with `db`, `nora`, that door and the portal's relay to its public port, installed once
+`[identity.managed] hydra_admin_url` names it. See the
 [installed services procedure](../../docs/operations/ory.md#installed-release-services)
 for credentials, backup of all the databases and globals, Postgres move-out
 and the ordered teardown before rolling back to a release without the key.

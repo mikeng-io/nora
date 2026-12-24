@@ -40,6 +40,10 @@ ORY_SERVICES = ('ory-provision', *ORY_MIGRATIONS, *ORY_SERVERS)
 ISSUER_EXTENSION = 'x-nora-issuer'
 ISSUER_LABEL = 'io.nora.release.issuer=true'
 ISSUER_SERVICES = ('hydra-provision', 'hydra-migrate', 'hydra')
+PORTAL_EXTENSION = 'x-nora-portal'
+PORTAL_LABEL = 'io.nora.release.portal=true'
+PORTAL_SERVICES = ('public-door', 'portal', 'portal-relay')
+PORTAL_ISSUER = 'portal-issuer'  # the relay to the issuer, there only while one is installed
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -120,7 +124,8 @@ def reload_services(resolved: dict, images: dict, request: Path) -> list[str]:
         raise ValueError('invalid scoped config reload request')
     if set(files) & {'secret.toml', '.env'}:
         return [name for name in images if name not in {
-            'stt', 'signal-bridge', 'discord-bridge', 'http-egress'}]
+            'stt', 'signal-bridge', 'discord-bridge', 'http-egress', 'portal', 'portal-relay',
+            PORTAL_ISSUER}]
     targets = {'/app/' + f for f in files}
     readers = [name for name in images if any(
         v['target'] in targets for v in resolved['services'][name].get('volumes', []))]
@@ -220,27 +225,99 @@ def validate_ory_dsn(dsn: str, role: str) -> None:
         raise ValueError('malformed Ory DSN')
 
 
+def release_model(prefix: list[str], stage: str) -> dict:
+    # Keep interpolation tokens intact until an overlay is added as a Compose file.
+    return json.loads(run([*prefix, 'config', '--no-interpolate', '--no-env-resolution',
+                           '--no-path-resolution', '--format', 'json'], stage=stage, output=True))
+
+
+def overlay_file(overlay: dict, name: str, directory: Path) -> list[str]:
+    with tempfile.NamedTemporaryFile(mode='w', prefix=f'{name}-', suffix='.json',
+                                     dir=directory, delete=False) as private:
+        json.dump(overlay, private)
+    return ['-f', private.name]
+
+
 def ory_overlay(prefix: list[str], directory: Path, issuer: str | None = None) -> list[str]:
     """Ory's part of the release as Compose files, with the issuer's where it has a URL."""
-    # Keep interpolation tokens intact until the overlay is added as a Compose file.
-    model = json.loads(run([*prefix, 'config', '--no-interpolate', '--no-env-resolution',
-                            '--no-path-resolution', '--format', 'json'],
-                           stage='ory-release-config', output=True))
-    options = private_overlay(model[ORY_EXTENSION], directory)
+    model = release_model(prefix, 'ory-release-config')
+    options = overlay_file(model[ORY_EXTENSION], 'ory', directory)
     if issuer is None:
         return options
     if ISSUER_EXTENSION not in model:
         raise ValueError('this release carries no issuer')
     overlay = model[ISSUER_EXTENSION]
     overlay['services']['hydra']['environment']['URLS_SELF_ISSUER'] = issuer
-    return [*options, *private_overlay(overlay, directory)]
+    return [*options, *overlay_file(overlay, 'issuer', directory)]
 
 
-def private_overlay(overlay: dict, directory: Path) -> list[str]:
-    with tempfile.NamedTemporaryFile(mode='w', prefix='ory-', suffix='.json',
-                                     dir=directory, delete=False) as private:
-        json.dump(overlay, private)
-    return ['-f', private.name]
+def portal_settings(config: dict) -> dict:
+    """`[api.public]` while it is enabled, else nothing."""
+    door = config.get('api', {}).get('public', {})
+    enabled = door.get('enabled', False)
+    if not isinstance(enabled, bool):
+        raise ValueError('[api.public] enabled requires a TOML boolean')
+    return door if enabled else {}
+
+
+def passkey_settings(origin: str) -> dict[str, str]:
+    """What Kratos needs before it offers passkeys, which belong to the portal's one origin."""
+    host = urlsplit(origin).hostname
+    if not host:
+        return {}  # the candidate's own check refuses this setting by its name
+    prefix = 'SELFSERVICE_METHODS_PASSKEY_'
+    return {prefix + 'ENABLED': 'true', prefix + 'CONFIG_RP_DISPLAY_NAME': 'Nora',
+            prefix + 'CONFIG_RP_ID': host, prefix + 'CONFIG_RP_ORIGINS': json.dumps([origin])}
+
+
+def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, ory: bool,
+                   issuer: bool = False) -> dict:
+    """The release's portal services for this host: the door gets the credentials config.toml
+    names for it and, with Ory installed, its network; Kratos learns the portal's origin. With an
+    issuer installed, the door reaches it and the file server passes on its public side."""
+    door = overlay['services']['public-door']
+    # Compose reads literal dollars escaped.
+    door['environment'].update(
+        {name: value.replace('$', '$$') for name, value in credentials.items()})
+    if ory:
+        door['networks'].append('ory')
+        overlay['services']['kratos'] = {'environment': passkey_settings(origin)}
+    if issuer:
+        door['networks'].append('ory-issuer')
+        overlay['services']['portal']['environment'].append(
+            'NORA_ISSUER_ROUTES=/etc/caddy/issuer.caddy')
+    else:
+        overlay['services'].pop(PORTAL_ISSUER, None)
+    return overlay
+
+
+def portal_images(overlay: dict, manifest: dict) -> dict[str, str]:
+    """The images to verify: Nora's own for the door, the release's, and the pinned relays."""
+    images = {name: overlay['services'][name]['image']
+              for name in (*PORTAL_SERVICES, PORTAL_ISSUER) if name in overlay['services']}
+    released = manifest['artifacts']['portal']['image']
+    if (not re.fullmatch(re.escape(REGISTRY) + r'portal@sha256:[0-9a-f]{64}', released)
+            or images['portal'] != released
+            or images['public-door'] != manifest['services']['nora']
+            or images.get(PORTAL_ISSUER, images['portal-relay']) != images['portal-relay']
+            or not re.fullmatch(r'alpine/socat:[0-9.]+@sha256:[0-9a-f]{64}',
+                                images['portal-relay'])):
+        raise ValueError('portal images differ from pinned manifest')
+    return images
+
+
+def teardown_portal(project: str) -> None:
+    # Only what a release labelled; run before Ory's, whose network the door may still hold.
+    owned = ['--filter', f'label=com.docker.compose.project={project}',
+             '--filter', f'label={PORTAL_LABEL}']
+    containers = run(['docker', 'ps', '-aq', *owned],
+                     stage='portal-find-containers', output=True).splitlines()
+    if containers:
+        run(['docker', 'rm', '-f', *containers], stage='portal-remove-containers')
+    networks = run(['docker', 'network', 'ls', '-q', *owned],
+                   stage='portal-find-networks', output=True).splitlines()
+    if networks:
+        run(['docker', 'network', 'rm', *networks], stage='portal-remove-networks')
 
 
 def ory_network(project: str, part: str = 'ory', name: str = 'ory') -> str | None:
@@ -311,7 +388,7 @@ def teardown_ory(project: str, part: str = 'ory', label: str = ORY_LABEL, name: 
         return
     # Direct detaches are retryable before the guarded owned-service recreate.
     # A foreign endpoint is left alone and makes network removal fail closed.
-    for service in ('db', *consumers):
+    for service in ('db', *consumers, 'public-door'):
         attached = run(['docker', 'ps', '-aq', '--filter', project_filter, '--filter',
                         f'label=com.docker.compose.service={service}', '--filter',
                         f'network={network}'], stage=f'{part}-find-endpoint',
@@ -338,6 +415,24 @@ def validate_final_compose(resolved: dict, images: dict, runtime: Path, project:
         raise ValueError('STT requires 8 GiB without swap')
 
 
+def validate_credentials(service: dict, config: Path, check: str, stage: str) -> None:
+    """Run `check` in the candidate image with the service's own credentials and no network."""
+    environment = service.get('environment')
+    if not isinstance(environment, dict):
+        return
+    if any(not isinstance(v, str) or '\n' in v or '\r' in v for v in environment.values()):
+        raise ValueError('invalid candidate credential environment')
+    candidate_env = config.with_name(f'{stage}.env')
+    # Compose renders literal dollars escaped for a second parse.
+    decoded = {k: v.replace('$$', '$') for k, v in environment.items()}
+    candidate_env.write_text(''.join(f'{k}={v}\n' for k, v in decoded.items()))
+    candidate_env.chmod(0o600)
+    run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+         '--env-file', str(candidate_env), '-v', f'{config}:/tmp/config.toml:ro',
+         '--entrypoint', '/app/.venv/bin/python', service['image'], '-c',
+         f'from pathlib import Path; {check}'], stage=stage)
+
+
 def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str) -> None:
     """Under the shared lock, allow preflight retries but never repeat a failed recreation."""
     with tempfile.TemporaryDirectory(prefix='nora-release-', dir=Path(__file__).parent) as private:
@@ -354,13 +449,13 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         raise RuntimeError('candidate blocked after failed/interrupted deployment; '
                            'inspect privately')
     try:
-        from secret_delivery import prepare, source
+        from secret_delivery import prepare, public_door_credentials, source
     except ModuleNotFoundError:
-        from scripts.secret_delivery import prepare, source
+        from scripts.secret_delivery import prepare, public_door_credentials, source
     config_bytes = (runtime / 'config.toml').read_bytes()
-    host_config = tomllib.loads(config_bytes.decode())
-    ory = deploy_ory_enabled(host_config)
-    issuer = installed_issuer(host_config) if ory else None
+    settings = tomllib.loads(config_bytes.decode())
+    ory, door = deploy_ory_enabled(settings), portal_settings(settings)
+    issuer = installed_issuer(settings) if ory else None
     if ory:
         validate_ory_secrets(source(runtime))
     if issuer:
@@ -369,6 +464,15 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
     if ory:
         prefix = [*prefix, *ory_overlay(prefix, private, issuer)]
+    portal = release_model(prefix, 'portal-release-config').get(PORTAL_EXTENSION) if door else None
+    if portal:
+        overlay = portal_overlay(portal, door.get('portal_origin', ''),
+                                 public_door_credentials(settings, source(runtime)), ory=ory,
+                                 issuer=issuer is not None)
+        images = {**images, **portal_images(overlay, manifest)}
+        prefix = [*prefix, *overlay_file(overlay, 'portal', private)]
+    elif door:
+        print('PORTAL: this release carries no web app; its services are removed', flush=True)
     # Resolve only in this captured host process; never return this config to Komodo.
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
@@ -396,22 +500,14 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
              '-v', f'{config}:/tmp/config.toml:ro', '--entrypoint', '/app/.venv/bin/nora',
              images['nora'], 'config', 'validate', '--config', '/tmp/config.toml'],  # noqa: S108 -- container path
             stage='config-validation')
-        environment = nora.get('environment')
-        if isinstance(environment, dict):
-            if any(not isinstance(v, str) or '\n' in v or '\r' in v
-                   for v in environment.values()):
-                raise ValueError('invalid candidate credential environment')
-            candidate_env = Path(temporary) / 'candidate.env'
-            # Compose renders literal dollars escaped for a second parse.
-            decoded = {k: v.replace('$$', '$') for k, v in environment.items()}
-            candidate_env.write_text(''.join(f'{k}={v}\n' for k, v in decoded.items()))
-            candidate_env.chmod(0o600)
-            run(['docker', 'run', '--rm', '--network', 'none',
-                 '--user', f'{os.getuid()}:{os.getgid()}',
-                 '--env-file', str(candidate_env), '-v', f'{config}:/tmp/config.toml:ro',
-                 '--entrypoint', '/app/.venv/bin/python', images['nora'], '-c',
-                 'from pathlib import Path; from nora.config import load; '
-                 'load(Path("/tmp/config.toml"))'], stage='credential-validation')
+        validate_credentials(
+            nora, config, 'from nora.config import load; load(Path("/tmp/config.toml"))',
+            'credential-validation')
+        if portal:
+            validate_credentials(
+                resolved['services']['public-door'], config,
+                'from nora.app.public_door_process import public_door_process; '
+                'public_door_process(Path("/tmp/config.toml"))', 'public-door-validation')
         # Derive grants from the exact copied config the candidate validated.
         prefix = [*prefix, *stt_device_overlay(config, Path(__file__).parent)]
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
@@ -429,6 +525,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
+    if not portal:
+        teardown_portal(project)
     if not issuer:
         teardown_issuer(project)
     if ory:

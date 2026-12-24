@@ -45,6 +45,7 @@ updates:
   - /deploy/http-egress
   - /deploy/komodo
   - /deploy/otel-queue-fixture/langfuse-sink
+  - /deploy/portal
   - /deploy/signal-bridge
   - /deploy/signal-cli
   - /deploy/stt
@@ -132,6 +133,7 @@ updates:
   - /deploy/computer/render
   - /deploy/voice-sidecar
   - /deploy/whatsapp-bridge
+  - /portal
   - /voice-lab/spikes/sidecar
   schedule:
     interval: monthly

@@ -106,6 +106,20 @@ def service_references(config: dict) -> dict[str, set[str]]:
     }
 
 
+def public_door_credentials(config: dict, values: dict[str, str]) -> dict[str, str]:
+    """The credentials config.toml names for what the public API door reads, and no other."""
+    media = config.get("media", {})
+    read = {
+        **{k: config[k] for k in ("store", "obs") if k in config},
+        "media": {k: media[k] for k in ("rustfs", "encryption_key_env") if k in media},
+        "otp": {"secret_env": config.get("otp", {}).get("secret_env", "")},
+        "presence": {
+            "directory_key_env": config.get("presence", {}).get("directory_key_env", "")},
+        "ory": config.get("identity", {}).get("managed", {}),
+    }
+    return {name: values[name] for name in sorted(references(read)) if name in values}
+
+
 def _portal_environment(config: dict, values: dict[str, str]) -> dict[str, str]:
     identity = config.get("identity", {})
     backend = identity.get("backend", "file")

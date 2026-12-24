@@ -7,9 +7,9 @@ import json
 import threading
 
 import pytest
-import yaml
 
-from tests.infra.test_portal_files_server import COMPOSE, ISSUER_COMPOSE, PAGE, Door, serving
+from scripts.komodo_deploy import portal_overlay
+from tests.infra.test_portal_files_server import PAGE, RECIPE, Door, released, serving
 
 
 @pytest.fixture(scope="module")
@@ -87,15 +87,23 @@ def test_an_address_of_the_issuers_outside_oauth_is_a_page_of_the_app(portal, pa
 
 
 def test_the_file_server_reaches_the_issuers_public_port_alone():
-    added = yaml.safe_load(ISSUER_COMPOSE.read_text())
-    relay = added["services"]["portal-issuer"]
-    assert set(added["services"]["portal"]) == {"volumes"}  # it joins no network by this
-    assert relay["networks"] == ["inside", "issuer"] and "ports" not in relay
+    services = released()["services"]
+    relay = services["portal-issuer"]
+    assert services["portal"]["networks"] == ["portal"]
+    assert relay["networks"] == ["portal", "ory-issuer"] and "ports" not in relay
     assert [part.split(",")[0] for part in relay["command"]] == [
         "TCP-LISTEN:4444", "TCP:hydra:4444"]
     listen = dict(part.partition("=")[::2] for part in relay["command"][0].split(",")[1:])
     assert int(listen["max-children"]) + 50 < relay["pids_limit"]
-    assert added["networks"] == {"issuer": {
-        "external": True, "name": "${NORA_ISSUER_NETWORK:-nora_ory-issuer}"}}
-    assert relay["image"] == yaml.safe_load(
-        COMPOSE.read_text())["services"]["portal-relay"]["image"]
+
+
+def test_the_image_carries_the_way_to_the_issuer_where_the_wrapper_names_it():
+    named = portal_overlay(released(), "", {}, ory=True, issuer=True)
+    [route] = [value.partition("=")[2] for value in named["services"]["portal"]["environment"]
+               if value.startswith("NORA_ISSUER_ROUTES=")]
+    folder, _, file = route.rpartition("/")
+    [copied] = [line.split()[1:] for line in RECIPE.read_text().splitlines()
+                if line.startswith("COPY deploy/portal/")]
+    assert copied == ["deploy/portal/Caddyfile", f"deploy/portal/{file}", f"{folder}/"]
+    kept = RECIPE.with_name("Dockerfile.dockerignore").read_text().splitlines()
+    assert f"!deploy/portal/{file}" in kept

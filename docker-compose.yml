@@ -1387,6 +1387,139 @@ volumes:
   # ownership trick: the app's node user needs it writable on first boot.
   app-downloads:
 
+# The public API door and the web app's file server (deploy/portal/README.md). The release wrapper
+# adds them only with `[api.public] enabled`; the door joins the `ory` network when Ory is installed.
+x-nora-portal:
+  services:
+    # Nora's own image, so the door is always the version of the Nora beside it.
+    public-door:
+      image: nora:latest
+      container_name: nora-public-door
+      labels: &portal-label
+        io.nora.release.portal: "true"
+      restart: unless-stopped
+      networks: [nora, face-recogniser, portal]
+      extra_hosts: ["host.docker.internal:host-gateway"]
+      entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.public_door_process"]
+      command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]
+      # What the door reads and nothing else. The wrapper adds the names config.toml gives them.
+      environment:
+        DATABASE_URL: postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+        RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
+        RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
+        MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
+        NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
+        NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
+        SENTRY_DSN: ${SENTRY_DSN:-}
+        LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
+        TZ: Asia/Hong_Kong
+      volumes:
+        - ./config.toml:/app/config.toml:ro
+        - ./identity.toml:/app/identity.toml:ro
+        - ./policy.toml:/app/policy.toml:ro
+      read_only: true
+      tmpfs: ["/tmp:size=64m"]
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 512
+      mem_limit: 2g  # it checks up to four files of 100 MB at once, and takes in four more
+      healthcheck:
+        # Ready: its database has the schema, and Kratos and Keto answer.
+        test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9111/ready"]
+        interval: 30s
+        timeout: 5s
+        start_period: 60s
+        start_interval: 2s
+        retries: 3
+      logging: &portal-logging
+        driver: json-file
+        options: {max-size: "10m", max-file: "3"}
+
+    portal:
+      build:
+        context: .
+        dockerfile: deploy/portal/Dockerfile
+        network: host
+      image: nora-portal:latest
+      container_name: nora-portal
+      labels: *portal-label
+      restart: unless-stopped
+      networks: [portal]
+      environment:
+        - NORA_PUBLIC_DOOR=public-door:9111
+      user: "65532:65532"
+      read_only: true
+      tmpfs: ["/data:uid=65532,gid=65532,mode=0700,size=1m"]  # Caddy's own notes; nothing in it matters
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 512
+      mem_limit: 512m
+      healthcheck:
+        # The files alone: whether the door answers is the door's own readiness.
+        test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+        interval: 30s
+        timeout: 5s
+        start_period: 10s
+        start_interval: 1s
+        retries: 3
+      logging: *portal-logging
+
+    # Publishes the port, since nothing on `portal` can. It forwards bytes and reads none of them.
+    portal-relay:
+      image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+      container_name: nora-portal-relay
+      labels: *portal-label
+      restart: unless-stopped
+      networks: [portal, portal-front]
+      ports: ["127.0.0.1:${NORA_PORTAL_PORT:-3401}:8080"]
+      # One process for each connection, and a restart cuts everybody off. So at most 400, below
+      # `pids_limit` here and in `portal`, and buffers that 400 callers who read nothing still fit.
+      command:
+        - TCP-LISTEN:8080,fork,reuseaddr,backlog=256,max-children=400,rcvbuf=65536,sndbuf=65536
+        - TCP:portal:8080,rcvbuf=65536,sndbuf=65536
+      user: "65532:65532"
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 512
+      mem_limit: 384m
+      logging: *portal-logging
+
+    # Hydra answers its public and its admin side in one container. The file server, which reads
+    # what strangers send, is not to reach the admin side, so this forwards the public port and no
+    # other. The wrapper leaves it out unless the issuer is installed.
+    portal-issuer:
+      image: alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0
+      container_name: nora-portal-issuer
+      labels:  # both, so it goes with whichever of the two is switched off
+        io.nora.release.portal: "true"
+        io.nora.release.issuer: "true"
+      restart: unless-stopped
+      networks: [portal, ory-issuer]
+      command:
+        - TCP-LISTEN:4444,fork,reuseaddr,backlog=64,max-children=100,rcvbuf=65536,sndbuf=65536
+        - TCP:hydra:4444,rcvbuf=65536,sndbuf=65536
+      user: "65532:65532"
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 160
+      mem_limit: 128m
+      logging: *portal-logging
+
+  networks:
+    # The file server, the relay and the door. Internal gives no way out to the internet;
+    # `isolated` (Docker Engine 28+) also takes the host's address off it, so no port of the host
+    # is reached.
+    portal:
+      internal: true
+      labels: *portal-label
+      driver_opts:
+        com.docker.network.bridge.gateway_mode_ipv4: isolated
+    # The relay alone, to publish its port.
+    portal-front:
+      labels: *portal-label
+
 # The release wrapper materialises this extension only with deploy_ory enabled.
 # Compose interpolates extensions too. Escape literal dollars for both readers.
 x-nora-ory:
@@ -1553,10 +1686,43 @@ x-nora-ory:
           schemas:
             - id: nora_identity
               url: file:///etc/kratos/identity.schema.json
+        # How Nora signs people in, as deploy/ory/kratos/kratos.dev.yaml explains. Passkeys belong
+        # to one site, so the wrapper turns them on with `[api.public] portal_origin`.
+        session:
+          lifespan: 720h
+          whoami:
+            required_aal: aal1
+        feature_flags:
+          use_continue_with_transitions: true
         selfservice:
           default_browser_return_url: http://kratos:4433/
           allowed_return_urls:
             - http://kratos:4433/
+          methods:
+            password:
+              enabled: false
+            link:
+              enabled: false
+            totp:
+              enabled: true
+              config:
+                issuer: Nora
+            code:
+              enabled: true
+              passwordless_enabled: true
+              config:
+                lifespan: 5m
+          flows:
+            settings:
+              required_aal: aal1
+            registration:
+              enabled: false
+            verification:
+              enabled: false
+            recovery:
+              enabled: true
+              use: code
+              ui_url: http://kratos:4433/recovery
     ory-keto:
       content: |
         serve:
