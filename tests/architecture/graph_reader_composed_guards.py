@@ -37,6 +37,7 @@ _INDEX = "nora.subject.sandbox_index"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
 _SOURCE_CUT = "nora.subject.source_cut"
+_SUBJECT = "nora.memory.adapters.subject_claims"
 SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
@@ -53,6 +54,14 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 # Each section pins the projection, its shared guard and the intervening
 # routing. A SQL guard on one branch cannot establish the rest of a union.
 _COMPOSITIONS = (
+    (
+        # A room's kind counts only where one of its messages is visible.
+        _sites(_SUBJECT, ("_is_dm_origin", "44c40221c9b8ee5d76b2"),
+               ("_is_dm_origin", "4154ff2a20e7f2c642bb")),
+        _nodes(_SUBJECT, _is_dm_origin="0284bdea46ba51461715")
+        | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
+                 visible_message_parent="2d963ded769efa9dac03"),
+    ),
     (
         {SOURCE_WATERMARK},
         _nodes(_SOURCE_CUT, source_snapshot="0b52fb6b55b885db0e03",

@@ -5947,14 +5947,32 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_is_dm_origin",
-    "fingerprint": "6cba305067df34541f08",
+    "fingerprint": "4154ff2a20e7f2c642bb",
     "count": 1,
     "tables": "claim, messages",
     "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
     "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded.",
-    "replaces": "a09de449f28c7366a52a",
-    "replacement_reason": "Read the unit's room kinds once to check both origin_room and lineage."
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_is_dm_origin",
+    "fingerprint": "44c40221c9b8ee5d76b2",
+    "count": 1,
+    "tables": "claim, messages",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
+    "guard": "guarded",
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_is_dm_origin",
+    "fingerprint": "45a13a9188a696340bfe",
+    "count": 1,
+    "tables": "claim, messages",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
+    "guard": "guarded",
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
   },
   {
     "module": "nora.memory.adapters.verify",
