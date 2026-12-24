@@ -207,6 +207,7 @@ be by a key that an index serves:
 SET TimeZone = 'UTC';
 WITH added(tablename, columns) AS (VALUES
   ('presence_event', '{coverage}'), ('intention_verdict', '{coverage}'),
+  ('presence_fixes', '{arrived_ms}'),
   ('graph_stimulus', '{coverage,platform,event_kind}'),
   ('graph_stimulus_claim', '{trigger_rule,trigger_room,close_reason,deferred}'),
   ('pending_pass_stimulus', '{lost_tools,lost_room,lost_intention}'),
