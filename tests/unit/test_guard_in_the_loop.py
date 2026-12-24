@@ -11,9 +11,12 @@ from nora.agent import factory
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.app.agent_runner import LiveAgentRunner
+from nora.domain import audience
 from nora.domain.identity import room_handle
+from nora.domain.models import ConversationTarget
 from nora.domain.rollup import room_key
 from nora.domain.self_presence import KnownRoom, Presence
+from nora.engagement.stages import deliver
 from nora.obs.metrics import Metrics
 from tests.fakes import FixedModelSource
 from tests.unit.test_agent_runner_follow_up import _ctx, _doctrine, _ScriptedModel
@@ -90,33 +93,46 @@ def _guard(**kw) -> ReplyGuard:
                       terminal=frozenset({"message_send"}), metrics=Metrics(), **kw)
 
 
-def _three_times(guard: ReplyGuard, name: str, inputs: list[dict]) -> bool:
-    """Whether the turn is ended after these calls, each refused with the same answer."""
+NOT_TAKEN = json.dumps({"status": "unavailable", "note": "Nobody saw it."})
+
+
+def _three_times(
+    guard: ReplyGuard, name: str, inputs: list[dict], answer: str = REFUSED,
+) -> bool:
+    """Whether the turn is ended after these calls, each with the same answer."""
     for tool_input in inputs:
         guard._model_calls += 1
         guard._after_tool(SimpleNamespace(
             tool_use={"name": name, "input": tool_input, "toolUseId": "t"},
-            result={"status": "success", "content": [{"text": REFUSED}]}))
+            result={"status": "success", "content": [{"text": answer}]}))
     event = SimpleNamespace(cancel=None, agent=None)
     guard._before_model(event)
     return bool(event.cancel)
 
 
-@pytest.mark.parametrize(("name", "inputs", "ended"), [
+@pytest.mark.parametrize(("name", "inputs", "answer", "ended"), [
     pytest.param("message_send", [{"text": "a"}, {"text": "b"}, {"text": "c", "more": False}],
-                 True, id="other-words-are-the-same-send"),
+                 NOT_TAKEN, True, id="other-words-do-not-help-a-send-nobody-blocked"),
+    pytest.param("message_send", [{"text": "a"}, {"text": "b"}, {"text": "c"}],
+                 REFUSED, False, id="other-words-can-pass-a-guard"),
     pytest.param("message_send", [{"text": "a"}, {"text": "a", "room": "room:x"}, {"text": "a"}],
-                 False, id="another-room-is-another-send"),
+                 NOT_TAKEN, False, id="another-room-is-another-send"),
     pytest.param("graph_search", [{"query": "a"}, {"query": "b"}, {"query": "c"}],
-                 False, id="another-search-is-another-call"),
+                 REFUSED, False, id="another-search-is-another-call"),
 ])
-def test_what_counts_as_the_same_call(name, inputs, ended):
-    assert _three_times(_guard(gives_up=True), name, inputs) is ended
+def test_what_counts_as_the_same_call(name, inputs, answer, ended):
+    assert _three_times(_guard(gives_up=True), name, inputs, answer) is ended
 
 
-def test_a_turn_nobody_waits_for_is_told_and_goes_on():
-    """Its last draft is delivered to no one, so ending it could lose a reminder."""
-    assert not _three_times(_guard(), "message_send", [{"text": "a"}] * 3)
+@pytest.mark.parametrize(("turn", "ended"), [(audience.TAG, True), (audience.HEARTBEAT, False)])
+def test_only_a_turn_that_answers_someone_is_ended(turn, ended):
+    """The last draft of any other reaches no one, so ending it could lose a reminder."""
+    guard = deliver.build(
+        store=None, adapter=None, target=ConversationTarget("telegram", "g1", "group"),
+        doctrine=_doctrine(), canary="", tag_id="tag-1", nora_sender_id="nora",
+        conversation_id="g1", budgets={"message_send": 9}, terminal=("message_send",),
+        metrics=Metrics(), audience=turn, composer=None).guard
+    assert _three_times(guard, "message_send", [{"text": "a"}] * 3) is ended
 
 
 @pytest.mark.parametrize("answers", [

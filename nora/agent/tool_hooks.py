@@ -56,22 +56,22 @@ _FAILED = frozenset(
     {"refused", "bad_arguments", "unavailable", "failed", "error", "nothing_found"})
 
 _FAILED_TWICE = (
-    "This same call has now given you nothing twice, in the same way. Change it, or say what you "
-    "could not do or find."
+    "This same call has now given you nothing twice, in the same way. Do something else, or say "
+    "what you could not do or find."
 )
 
 
-def _failure(result: Any) -> str | None:
-    """The answer of a call that did nothing, or None for any other."""
+def _failure(result: Any) -> tuple[str, str] | None:
+    """How a call that did nothing answered, status and text, or None for any other."""
     try:
         text = result["content"][0]["text"]
         if result.get("status") == "error":
-            return str(text)
+            return "error", str(text)
         payload = json.loads(text)
     except (KeyError, IndexError, TypeError, ValueError):
         return None
-    failed = isinstance(payload, dict) and payload.get("status") in _FAILED
-    return text if failed else None
+    status = payload.get("status") if isinstance(payload, dict) else None
+    return (status, text) if status in _FAILED else None
 
 
 def _list_tool_names(names: Any) -> str:
@@ -498,8 +498,9 @@ class ReplyGuard(HookProvider):
         failure = _failure(result)
         if result is None or failure is None:
             return
-        # Other words do not make it another send: only where it goes does.
-        said = tool_input.get("room") if name == "message_send" else tool_input
+        # A message no guard blocked fails the same way in any words: only where it goes counts.
+        unsent = name == "message_send" and failure[0] == "unavailable"
+        said = tool_input.get("room") if unsent else tool_input
         key = json.dumps([name, said, failure], sort_keys=True, default=str)
         times, after = self._failures.get(key, (0, 0))
         if times and after == self._model_calls:

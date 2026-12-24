@@ -15,6 +15,7 @@ from nora.agent.links import LinkCarry
 from nora.agent.outbound import OutboundComposer
 from nora.agent.reasoning_strip import ReasoningStripWatch
 from nora.doctrine.loader import Doctrine
+from nora.domain.audience import TAG
 from nora.domain.models import ConversationTarget
 from nora.obs.tracing import annotate, span
 
@@ -90,7 +91,7 @@ def build(
         param_names=param_names,
         here=here,
         # Only a turn that answers someone delivers the draft that ends it early.
-        gives_up=audience == "tag",
+        gives_up=audience == TAG,
     )
     tool_call_log = ToolCallLog(
         conversation_id=conversation_id, conversation_type=target.conversation_type,

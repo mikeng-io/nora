@@ -12,7 +12,7 @@ from nora.agent.toolkit.files import (
     _handle_hex,
     _is_external_reference,
 )
-from nora.agent.toolkit.results import HELD, _record_media, _send_status
+from nora.agent.toolkit.results import HELD, _record_media, _send_status, held_note
 from nora.domain.media import (
     HANDLE_CHARS,
     MediaBlob,
@@ -524,7 +524,8 @@ async def _image_create__store_blob(c):
             None,
             {
                 "status": "held_for_review",
-                "note": "The image is ready. Delivery is on hold. Do not make it again.",
+                "note": held_note(
+                    c.deliverer, "The image is ready. Delivery is on hold. Do not make it again."),
             },
         )
     if not c.sent:

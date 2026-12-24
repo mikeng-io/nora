@@ -7,7 +7,13 @@ from typing import cast
 from nora.agent.egress import scan_outside
 from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
-from nora.agent.toolkit.results import HELD, _record, _send_status, send_message_text
+from nora.agent.toolkit.results import (
+    HELD,
+    MAY_HAVE_ARRIVED,
+    _record,
+    _send_status,
+    send_message_text,
+)
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
 from nora.conversation.adapters.tools.cards import with_cards
 from nora.conversation.adapters.tools.shared import platform_message_id_of
@@ -388,12 +394,11 @@ def _make_message_send(deps):
 _HELD_NOTES = {
     STOPPED: "A person stopped the matter this message is for, so nothing was sent. "
              "Do not send it again or in other words.",
-    "send_uncertain": "The message may or may not have reached the room. "
-                      "Do not send it again or in other words, and do not say it arrived.",
+    "send_uncertain": MAY_HAVE_ARRIVED,
 }
 _NOT_TAKEN = (
     "The message did not go out and nobody saw it. Its words are not the reason, so do not "
-    "reword it. Send it once more as it is, or stop."
+    "reword it. You may try once more with the same words."
 )
 #: What kept a message back when no guard judged its words.
 _NOT_SENT = {

@@ -34,6 +34,11 @@ HELD: Literal["held_for_review"] = "held_for_review"
 REFUSED: Literal["refused"] = "refused"
 UNAVAILABLE: Literal["unavailable"] = "unavailable"
 
+MAY_HAVE_ARRIVED = (
+    "It may or may not have reached the room. Do not send it again or in other words, and do "
+    "not say it arrived."
+)
+
 
 class _Holds(Protocol):
     """The one thing `_send_status` needs of a `Deliverer`. A Protocol and not"""
@@ -58,6 +63,12 @@ def _send_status(
     if getattr(deliverer, "last_outcome", None) == "send_uncertain":
         return HELD  # It may have arrived, so a second one could stand beside it.
     return HELD if deliverer.held_count > held_before else REFUSED
+
+
+def held_note(deliverer: Any, note: str) -> str:
+    """`note` for a held delivery, or the truth about one that may have arrived."""
+    uncertain = getattr(deliverer, "last_outcome", None) == "send_uncertain"
+    return MAY_HAVE_ARRIVED if uncertain else note
 
 
 async def send_message_text(
