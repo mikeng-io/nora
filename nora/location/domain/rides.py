@@ -17,17 +17,19 @@ Point = tuple[float, float]
 #: of about every 45 s.
 SILENT_MS = 180_000
 APART_M = 1_000.0
-#: How far a station may lie from the last position before a ride or the first after it.
-NEAR_M = 500.0
+#: How far a station may lie from the last position before a ride or the first after it: a walk
+#: ends at its entrance, and a road tunnel under the harbour begins further off.
+NEAR_M = 300.0
 STOP_S = 35.0
 CHANGE_S = 240.0
 MOST_CHANGES = 2
 #: How a silence compares with its ride: part of the ride can be seen, and there is walking and
 #: waiting beside it.
 SHORTEST, LONGEST, BESIDE_S = 0.6, 1.6, 420.0
-#: Whoever goes to a train or comes from one walks, or is heard of on its track.
+#: Whoever goes to a train or comes from one walks, or is heard of on its track. A queue before a
+#: road tunnel is as slow as a walk, so all that was heard on that side of the silence must fit.
 WALKING_MPS = 2.5
-ON_TRACK_M = 100.0
+ON_TRACK_M = 60.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +120,7 @@ class RideGuesser:
             if route is None:
                 continue
             first, last = self._tracks[route[0].line], self._tracks[route[-1].line]
-            before = _went(line[i - 1], left, first) if i > 0 else None
-            after = _went(back, line[i + 2], last) if i + 2 < len(line) else None
+            before, after = _went(line[:i + 1], first), _went(line[i + 1:], last)
             # One end may say nothing, but neither may say that they went by road.
             if False not in (before, after) and True in (before, after):
                 out.append(Guess(
@@ -192,10 +193,10 @@ def _at(fix: PresenceFix) -> Point:
     return fix.lat, fix.lng
 
 
-def _went(one: PresenceFix, other: PresenceFix, track: Sequence[Point]) -> bool | None:
-    """Whether they went on foot or on the line's track; None where too long lies between."""
-    if other.ts - one.ts >= SILENT_MS or other.ts <= one.ts:
-        return None
-    if metres(_at(one), _at(other)) / ((other.ts - one.ts) / 1000) <= WALKING_MPS:
-        return True
-    return max(off_path(_at(one), track), off_path(_at(other), track)) <= ON_TRACK_M
+def _went(side: Sequence[PresenceFix], track: Sequence[Point]) -> bool | None:
+    """Whether they went on foot or on the line's track all the way; None where nothing says."""
+    steps = [(a, b) for a, b in pairwise(side) if 0 < b.ts - a.ts < SILENT_MS]
+    return all(
+        metres(_at(a), _at(b)) / ((b.ts - a.ts) / 1000) <= WALKING_MPS
+        or max(off_path(_at(a), track), off_path(_at(b), track)) <= ON_TRACK_M
+        for a, b in steps) if steps else None

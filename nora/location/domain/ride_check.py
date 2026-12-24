@@ -1,38 +1,26 @@
 """How often a guessed ride is right, asked of trips whose positions are known: hide those in the
-middle, guess, and compare. It prints counts and nothing else, and writes nothing.
-
-    uv run python -m scripts.measure_ride_guesses [days]
-
-It reads the installation that the configuration names, with the lines its plugins know.
-"""
+middle, guess, and compare."""
 
 from __future__ import annotations
 
-import asyncio
-import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from itertools import pairwise
 from statistics import median
 
-import sqlalchemy as sa
-
-from nora.app.plugins import plugin_rail_lines
-from nora.config import load
-from nora.domain.presence import PresenceFix, WireState
-from nora.infra.sql.engine import create_sql_engine
-from nora.location import RailLine
-from nora.location.domain.rides import NEAR_M, ON_TRACK_M, SILENT_MS, RideGuesser, metres, off_path
+from nora.domain.presence import PresenceFix
+from nora.location.domain.rides import (
+    NEAR_M,
+    ON_TRACK_M,
+    SILENT_MS,
+    RailLine,
+    RideGuesser,
+    metres,
+    off_path,
+)
 
 #: How near the drawn ride must pass to what was received.
 CLOSE_M = 300.0
-_TRIPS = sa.text("""
-SELECT t.id, f.ts, f.lat, f.lng, f.is_driving
-  FROM presence_trips t JOIN rollup_build b ON b.id = t.build_id AND b.status = 'current'
-  JOIN presence_fixes f ON f.person_id = t.person_id AND f.ts BETWEEN t.started_ts AND t.ended_ts
- WHERE t.state = 'live' AND t.started_ts > (extract(epoch FROM now()) - :days * 86400) * 1000
-   AND f.wire_state = 'live' AND f.accuracy_m <= 100
- ORDER BY t.id, f.ts""")
 
 
 def _spot(fix: PresenceFix) -> tuple[float, float]:
@@ -48,7 +36,7 @@ def _closest(trip: Sequence[PresenceFix], stations: Sequence[tuple[float, float]
     return len(trip) - 1
 
 
-def check(
+def check_guesses(
     trips: Iterable[tuple[Sequence[PresenceFix], bool]], lines: Sequence[RailLine],
 ) -> Counter[str]:
     """Over trips with whether the phone said that they drove, counts by what each trip was."""
@@ -74,34 +62,3 @@ def check(
             out[f"{kind}, passes within {CLOSE_M:.0f} m"] += median(
                 off_path(p, path) for p in hidden) <= CLOSE_M
     return out
-
-
-async def _read(url: str, days: int) -> list[tuple[list[PresenceFix], bool]]:
-    engine = create_sql_engine(url)
-    try:
-        async with engine.connect() as conn:
-            await conn.execute(sa.text("SET TRANSACTION READ ONLY"))
-            rows = (await conn.execute(_TRIPS, {"days": days})).all()
-    finally:
-        await engine.dispose()
-    trips: dict[int, dict[int, tuple[PresenceFix, bool]]] = {}
-    for r in rows:
-        trips.setdefault(r.id, {}).setdefault(r.ts, (PresenceFix(
-            circle_id="", person_id="", ts=r.ts, lat=r.lat, lng=r.lng, accuracy_m=0.0,
-            wire_state=WireState.LIVE, recorded_at=r.ts), bool(r.is_driving)))
-    return [([fix for fix, _ in one.values()],
-             2 * sum(drove for _, drove in one.values()) > len(one)) for one in trips.values()]
-
-
-def main() -> int:
-    cfg = load()
-    url = cfg.credentials[cfg.store.database_url_env]
-    found = check(asyncio.run(_read(url, int((sys.argv[1:] or ["60"])[0]))),
-                  plugin_rail_lines(cfg))
-    for name, count in sorted(found.items()):
-        print(name, count)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

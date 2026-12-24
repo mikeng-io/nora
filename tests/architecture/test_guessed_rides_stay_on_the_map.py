@@ -11,6 +11,7 @@ _MAY = {
     "nora/location/wire.py",
     "nora/location/app/days.py",
     "nora/location/domain/days.py",
+    "nora/location/domain/ride_check.py",  # counts how often a guess is right, by hand
     "nora/location/adapters/days_api.py",
 }
 

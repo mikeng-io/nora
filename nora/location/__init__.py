@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     )
     from nora.location.app.place_ids import PlaceIds as PlaceIds
     from nora.location.app.place_ids import told_place_ids as told_place_ids
+    from nora.location.domain.ride_check import check_guesses as check_guesses
     from nora.location.domain.rides import RailLine as RailLine
     from nora.location.domain.rides import RailStop as RailStop
     from nora.location.wire import DoorPlaces as DoorPlaces
@@ -46,6 +47,10 @@ def __getattr__(name: str) -> Any:
         import importlib
 
         return importlib.import_module(f"{__name__}.wire").DoorPlaces
+    if name == "check_guesses":
+        import importlib
+
+        return importlib.import_module(f"{__name__}.domain.ride_check").check_guesses
     if name in _PLACE_ID_EXPORTS:
         import importlib
 

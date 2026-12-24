@@ -70,12 +70,15 @@ def test_a_change_of_line_is_two_rides_that_meet_where_they_changed() -> None:
     (_fixes((0, -5, 0), (1, 0, 0), (10, 350, 0), (11, 355, 0)), (NORTH,)),
     (_fixes((0, -5, 100), (1, 0, 0), (10, 300, 0), (11, 305, 0)), (NORTH,)),
     (_fixes((0, -5, 0), (1, 0, 0), (10, 300, 0), (11, 300, 50)), (NORTH,)),
+    (_fixes((0, -90, 40), (1, -8, 0), (3, 0, 0), (12, 300, 0), (13, 305, 0)), (NORTH,)),
+    (_fixes((0, -5, 0), (1, 0, 0), (10, 300, 0), (12, 307, 0), (13, 390, 40)), (NORTH,)),
     (_fixes((1, 0, 0), (10, 300, 0)), (NORTH,)),
     (_fixes((0, -5, 0), (1, 0, 0), (3.9, 100, 0), (5, 105, 0)), (NORTH,)),
     (_fixes((0, -5, 0), (1, 0, 0)), (NORTH,)),
 ], ids=[
     "two lines on one track", "two stations to begin at", "too quick for a train",
     "far too long", "no station where they came out", "there by road", "away by road",
+    "a queue on the road there", "a queue on the road away",
     "nothing said how they went", "no silence", "still under way",
 ])
 def test_a_silence_that_does_not_fit_one_ride_and_no_other_stays_a_gap(

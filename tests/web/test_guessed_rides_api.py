@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import sys
 from collections.abc import AsyncIterator
 from itertools import pairwise
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from nora.app import ride_check
 from nora.domain.presence import WireState
 from nora.infra.sql import create_sql_engine
 from nora.location import RailLine, RailStop
@@ -92,3 +96,27 @@ async def test_whoever_may_not_see_the_trip_is_told_no_guess(
     client = await aiohttp_client(world.app())
     assert await _trips(client, f"trips/{key}") is None
     assert (await _trips(client, date="2026-12-18"))["items"] == []
+
+
+def test_the_check_on_past_trips_prints_counts_and_nothing_else(
+    clean_pg_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One trip on foot to station a, along the track in four and a half minutes, and on."""
+    async def seed() -> None:
+        engine = create_sql_engine(clean_pg_url)
+        world = await build_world(engine)
+        await world.trip("bob", hour(9), hour(9 + 8 * _MINUTE), seen_by=())
+        rode = [(1.5 + n * 0.75, 1.0 + 0.04 * n / 6) for n in range(7)]
+        for minute, lat in ((0, 0.999), *rode, (8, 1.041)):
+            at = hour(9 + minute * _MINUTE)
+            await world.fixes("bob", at, at, spot=(lat, 2.0))
+        await engine.dispose()
+
+    asyncio.run(seed())
+    monkeypatch.setattr(ride_check, "load", lambda path, **_: SimpleNamespace(
+        store=SimpleNamespace(database_url_env="URL"), credentials={"URL": clean_pg_url}))
+    monkeypatch.setattr(ride_check, "plugin_rail_lines", lambda cfg: (_LINE,))
+    monkeypatch.setattr(sys, "argv", ["-c", "config.toml", "36500"])
+    ride_check.main()
+    assert capsys.readouterr().out.splitlines() == [
+        "rail 1", "rail, guessed 1", "rail, passes within 300 m 1"]

@@ -1,7 +1,6 @@
 """Rebuilds `nora_hk/transit/rail_lines.json`, the MTR's lines with their stations and track, from
 OpenStreetMap (ODbL): `uv run python plugins/hk/scripts/rail_lines.py`. Nothing is sent but the
-fixed question below. English station names are left out: the repository's privacy check refuses
-the list with them."""
+fixed question below."""
 
 from __future__ import annotations
 
@@ -115,10 +114,12 @@ def main() -> int:
     # A station's name is its key: each line has a stop of its own in it.
     names = {e["id"]: e["tags"]["name:zh"] for e in found
              if e["type"] == "node" and "name:zh" in e.get("tags", {})}
+    english = {e["tags"]["name:zh"]: e["tags"]["name:en"] for e in found
+               if e["type"] == "node" and {"name:zh", "name:en"} <= e.get("tags", {}).keys()}
     lines = [_service(relations[relation], names, (en, hant, hans), kmh)
              for relation, en, hant, hans, kmh in SERVICES]
     used = {key for line in lines for key in line["stops"]}
-    stations = {key: {"zh-Hant": key, "zh-Hans": key.translate(SIMPLIFIED)}
+    stations = {key: {"en": english[key], "zh-Hant": key, "zh-Hans": key.translate(SIMPLIFIED)}
                 for key in sorted(used)}
     head = json.dumps({
         "source": "© OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). "
