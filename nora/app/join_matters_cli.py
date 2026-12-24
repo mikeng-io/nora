@@ -15,12 +15,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import nora.memory as memory
-from nora.app.composition_lesson_check import reviser_client
-from nora.app.composition_models import lane
+from nora.app.operator_asking import add_steps, asking, new_files, tell
 from nora.app.operator_plan import beside, note_written, write_change, write_private, written_lines
-from nora.app.revise_cli import more_than_none
 from nora.config import Config
-from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.engine import create_sql_engine
 from nora.policy import Policy, load_policy
 
 
@@ -41,48 +39,24 @@ def add_parser(
         help="hang open matters that are one under one of them: first --find, then --apply its "
              "plan; run it after revise-claims, which says which situations are matters",
     )
-    step = join.add_mutually_exclusive_group(required=True)
-    step.add_argument(
-        "--find", type=Path, metavar="PLAN",
-        help="ask the reflection's model, print counts, and write a new plan here with every "
-             "group by name beside it; the memory is not changed",
-    )
-    step.add_argument("--apply", type=Path, metavar="PLAN", help="write the links of this plan")
-    step.add_argument("--undo", type=Path, metavar="PLAN", help="take back what --apply wrote")
-    join.add_argument("--per-minute", type=more_than_none(float), default=12.0,
-                      help="at most this many model calls a minute")
+    add_steps(join, examples="every group by name", writes="links")
     join.set_defaults(func=run)
 
 
 async def find(cfg: Config, url: str, plan: Path, *, per_minute: float) -> int:
-    examples = beside(plan, "examples.txt")
-    for path in (plan, examples):
-        if path.exists():
-            print(f"{path} is there already; name a new plan")
-            return 1
+    if (examples := new_files(plan)) is None:
+        return 1
     now, zone = datetime.now(UTC), ZoneInfo(cfg.cognition.timezone)
-    wiring, engine = lane(cfg), create_readonly_sql_engine(url)
-    connection = wiring.model_client_for("dreamer")
-    try:
+    async with asking(cfg, url) as (engine, model):
         found = await memory.wire.find_joins(
-            memory.wire.SqlMattersToJoin(engine),
-            reviser_client(
-                cfg, connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
-                temperature=wiring.tier.temperature, timeout_seconds=wiring.tier.timeout_seconds),
-            now, zone, per_minute=per_minute)
-    finally:
-        if (close := getattr(connection, "close", None)) is not None:
-            await close()
-        await engine.dispose()
+            memory.wire.SqlMattersToJoin(engine), model, now, zone, per_minute=per_minute)
     write_private(plan, json.dumps({"made_at": now.isoformat(), "joins": [
         {"unit": group.unit, "part": part.id, "main": group.main.id}
         for group in found.groups for part in group.parts]}, indent=1))
     write_private(examples, "\n\n".join(
         "\n".join([group.main.name, *(f"  - {part.name}" for part in group.parts)])
         for group in found.groups) + "\n")
-    for line in memory.wire.render_joins(found):
-        print(line)
-    print(f"look at {examples}, then re-run with --apply {plan}")
+    tell(memory.wire.render_joins(found), examples, plan)
     return 1 if found.failed_calls else 0
 
 

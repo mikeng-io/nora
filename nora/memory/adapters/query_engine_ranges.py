@@ -1,13 +1,14 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -38,7 +39,7 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.domain.conditions import OwnDelivery
-from nora.memory.domain.matters import AHEAD, MATTERS, SILENT_FOR
+from nora.memory.domain.matters import AHEAD, MATTERS, PLAN, SILENT_FOR
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -224,7 +225,10 @@ def _held(claim: Any) -> sa.ColumnElement[bool]:
 
 def not_over(claim: Any, at: datetime) -> sa.ColumnElement[bool]:
     """Not `is_over` in SQL, for a matter's columns: a word of one of its parts counts for it."""
-    since = at - SILENT_FOR
+    day_over = sa.func.timezone(ZONE, sa.func.date_trunc(
+        "day", sa.func.timezone(ZONE, claim.valid_from)) + timedelta(days=1))
+    since = sa.func.greatest(at - SILENT_FOR, sa.case(
+        (sa.and_(claim.sort == PLAN, day_over <= at), day_over)))
     e, part = EDGE.alias("part_edge"), CLAIM.alias("part")
     newer = sa.exists(sa.select(1).select_from(e.join(
         part, sa.and_(part.c.unit == e.c.unit, part.c.id == e.c.src_id),
@@ -245,7 +249,7 @@ async def open_anchor_ids(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """A unit's open intentions and its matters not closed at `at` that a member could be
     shown: from `rooms`, or `roomless`, never internal. By id, each kind capped on its own.
-    `with_event` leaves only the intentions that hold one, before the cap."""
+    `with_event` leaves only those that say when they take place, before the cap."""
     i, c = INTENTION.c, CLAIM.c
     no_room = sa.true() if roomless else sa.false()
     shown = ("external", "location")
@@ -253,14 +257,14 @@ async def open_anchor_ids(
         i.unit == unit, i.state == "open", i.exposure.in_(shown),
         (no_room & i.origin_room.is_(None)) | i.origin_room.in_(rooms),
     ).order_by(i.id)
-    if with_event:
-        holding = intentions.where(i.event.is_not(None)).limit(cap)
-        return tuple(await conn.scalars(holding)), ()
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
         matter_at(c, at), not_over(c, at),
         (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
+    if with_event:
+        intentions = intentions.where(i.event.is_not(None))
+        situations = situations.where(c.sort == PLAN, c.valid_from.is_not(None))
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
 

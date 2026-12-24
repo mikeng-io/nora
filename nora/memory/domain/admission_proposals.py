@@ -192,6 +192,8 @@ class CreateClaim(ProposalFields):
     value: str | None = None
     #: Of what sort a situation is; `apart` when a plan says that it is another event than one held.
     sort: str | None = None
+    #: The part of the day `valid_from` begins, while no hour is known.
+    part_of_day: str | None = None
     apart: bool = False
 
 

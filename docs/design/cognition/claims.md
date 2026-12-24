@@ -59,6 +59,14 @@ The first three are **matters**: they still want something, and only they are sh
 missing never refuses the claim; it then counts as noticed, unless it is still to begin or to end
 or an open intention rests on it.
 
+**A plan says its day** by the span it is valid for, and nothing else about time is kept beside it:
+from the day it begins to the day it ends, the same one for a dinner, with an hour only where
+somebody said one, and else the **part of the day** where that much is known. The reflection gives it
+as soon as it is known, and a revision moves it or takes it away. A plan is over by itself when its
+span is, and one that was given no end when nothing was said of it since the day it began. Its day
+is told as an [event](../agenda/README.md#an-event) is; an event that Nora holds for the same matter
+goes before it, because it also says where. Another situation's span only says when it holds.
+
 ### One matter, one situation
 
 What comes in about a matter that is open revises it. Reflection is shown the open matters, each by
@@ -70,14 +78,17 @@ that has a life of its own inside a matter, such as who is coming or a question 
 be a situation that **hangs under** it: it [draws on](graph.md#rows-edges-and-two-axes) the matter,
 which is its premise, so it is weighed again when the matter changes. It keeps hanging there when it
 is revised. Old ones that turn out to be one matter are hung together as upkeep, after the operator
-looked at which; nothing is merged or deleted.
+looked at which; nothing is merged or deleted. A question about a matter is a part of it, however
+small, and a matter that has parts never becomes one.
 
 **One written without an end** is given it later only where that is certain: the note
 names the event's own day and that day has clearly passed, or it was a single exchange
 that left nothing open and is over a month old. One an open intention hangs on is left
 alone. The operator sees which would end before any is written. Each is a revision by the
 operator with everything else as it was, so it can be taken back. It says nothing new, so
-it wakes no pass and what was drawn from the situation is not weighed again.
+it wakes no pass and what was drawn from the situation is not weighed again. **An open plan
+written without its day** is given it the same way, only where its own words name the day. A day
+that is past, or that could be read as two, is left alone.
 
 ## The parts of a claim
 

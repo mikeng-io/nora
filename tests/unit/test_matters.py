@@ -32,9 +32,9 @@ ZONE = ZoneInfo("Asia/Hong_Kong")
 AHEAD, PAST = NOW + timedelta(days=1), NOW - timedelta(days=1)
 
 
-def _matter(id_: str, *, people=("ann",), rooms=("group",), direct=()) -> MatterToJoin:
+def _matter(id_: str, *, people=("ann",), rooms=("group",), direct=(), parts=0) -> MatterToJoin:
     return MatterToJoin(id_, "plan", id_.title(), f"About {id_}", AHEAD, frozenset(people),
-                        frozenset(rooms), frozenset(direct))
+                        frozenset(rooms), frozenset(direct), parts)
 
 
 @pytest.mark.parametrize(("sort", "begins", "ends", "held", "matter"), [
@@ -60,7 +60,21 @@ def test_a_situation_is_a_matter_by_its_sort_and_without_one_by_what_is_ahead(
 def test_a_matter_is_over_when_its_time_passed_or_when_nothing_was_said_of_it_for_a_month(
     sort, ends, silent, held, over,
 ):
-    assert is_over(sort, ends, NOW - timedelta(days=silent), NOW, held=held) is over
+    assert is_over(sort, None, ends, NOW - timedelta(days=silent), NOW, held=held) is over
+
+
+@pytest.mark.parametrize(("sort", "begins", "said", "held", "over"), [
+    ("plan", "2026-12-19T20:00+08:00", "2026-12-18T12:00+08:00", False, True),
+    ("plan", "2026-12-20T09:00+08:00", "2026-12-18T12:00+08:00", False, False),
+    ("plan", "2026-12-19T20:00+08:00", "2026-12-20T09:00+08:00", False, False),
+    ("plan", "2026-12-19T20:00+08:00", "2026-12-18T12:00+08:00", True, False),
+    ("ongoing", "2026-12-19T20:00+08:00", "2026-12-18T12:00+08:00", False, False),
+], ids=["its day has passed", "its day goes on", "spoken of since", "a step is open", "a move"])
+def test_a_plan_that_says_no_end_is_over_after_its_day_unless_it_was_spoken_of_since(
+    sort, begins, said, held, over,
+):
+    begins, said = datetime.fromisoformat(begins), datetime.fromisoformat(said)
+    assert is_over(sort, begins, None, said, NOW, held=held) is over
 
 
 @pytest.mark.parametrize(("one", "other", "alike"), [
@@ -113,6 +127,13 @@ def test_an_answer_makes_groups_one_step_deep_of_the_notes_it_was_shown():
         {"main": 4, "parts": []}, {"main": 5, "parts": [4]}, {"main": 3}, {"main": 9, "parts": [3]},
     ])
     assert [(g.main.id, [p.id for p in g.parts]) for g in found] == [("dinner", ["names"])]
+
+
+def test_a_matter_that_has_parts_is_never_made_a_part_of_another():
+    held = [_matter("soup"), _matter("dinner", parts=12), _matter("release", parts=2)]
+    assert 'parts="12"' in render_matters_to_join(held, ZONE)
+    [found] = groups_of("u", held, [{"main": 1, "parts": [2, 3]}])
+    assert (found.main.id, [p.id for p in found.parts]) == ("dinner", ["soup"])
 
 
 def test_people_are_told_apart_by_numbers_and_never_by_their_ids():

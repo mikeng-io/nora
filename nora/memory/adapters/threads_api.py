@@ -64,7 +64,8 @@ THREADS_DESCRIPTION = (
     "The matters going on in a unit, as the signed-in person may see them, in the order they "
     "are owed. With `since` or `until`, only the open threads whose `event` lies in that span, "
     "in the order the events begin: `since` as now is what is coming. A thread without an "
-    "event, or whose event has no time, is not among them."
+    "event, or whose event has no time, is not among them. A plan's event is its own day, unless a "
+    "step of it holds one."
 )
 
 
@@ -170,7 +171,8 @@ class ThreadPlace(BaseModel):
 
 class ThreadEvent(BaseModel):
     """When and where it takes place, only as Nora was told: what nobody said is null. It has
-    `since`, or `date` when no hour is known, or neither when only the place is."""
+    `since`, or `date` when no hour is known, or neither when only the place is. `until` beside
+    `date` is the end of the last of several days."""
 
     since: datetime | None = Field(None, description="When it begins.")
     until: datetime | None = Field(None, description="When it ends; null when nobody said.")

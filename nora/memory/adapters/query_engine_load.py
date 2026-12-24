@@ -39,6 +39,7 @@ from nora.memory.adapters.retrieval_load import (
 )
 from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.domain.clock_projection import clock_projection
+from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphEdge, GraphRow
 from nora.memory.domain.registration import ITEM_SOURCES
@@ -128,10 +129,7 @@ async def _load_rows(
     published, publication_partial = {}, False
     if scheduled:
         published, publication_partial = await occurrence_counts(
-            read._conn,
-            read.unit,
-            scheduled,
-            ceiling,
+            read._conn, read.unit, scheduled, ceiling,
         )
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
@@ -195,6 +193,7 @@ async def _load_rows(
                 graph_id in shown,
                 unavailable=unavailable,
                 part=cast(ClaimPart | None, image.get("part")),
+                part_of_day=cast(PartOfDay | None, image.get("part_of_day")),
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
                 pointer_ref=ref if not unavailable else None,
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),

@@ -81,3 +81,13 @@ def test_the_page_has_a_label_for_every_word_of_the_vocabulary(language):
     labels = (Path(__file__).parents[2] / "portal/src/i18n" / f"{language}.ts").read_text("utf-8")
     assert [word for word in ATTRIBUTES if word != OTHER
             and f'"you.attribute.{word}": ' not in labels] == []
+
+
+@pytest.mark.parametrize("given,kept", [
+    ({"valid_from": "2026-12-27T00:00:00+08:00", "part_of_day": "Evening"}, "evening"),
+    ({"valid_from": "2026-12-27T19:30:00+08:00", "part_of_day": "evening"}, None),
+    ({"valid_from": "2026-12-27T00:00:00+08:00", "part_of_day": "noon"}, None),
+    ({"part_of_day": "evening"}, None),
+], ids=["a day alone", "an hour says more", "no such part", "no day"])
+def test_the_part_of_a_day_stands_only_beside_a_day_without_an_hour(given, kept):
+    assert _parsed(part="situation", sort="plan", **given).part_of_day == kept

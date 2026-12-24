@@ -614,6 +614,15 @@ in two steps. Nothing runs it by itself.
    changed since is left as it is. `--undo PLAN` takes back what was written, from
    `<plan>.applied.json`.
 
+## Open plans that do not say their day
+
+`nora memory date-plans` gives an open plan [its day](../design/cognition/claims.md#situations) where
+its own words name one, in the same two steps. Run it after `revise-claims`, which says which
+situations are plans. `--find PLAN` asks the reflection's model, prints counts with why the others
+stay, and writes up to 20 examples with the day each would get; `--apply PLAN` writes the days and
+`--undo PLAN` takes them back. A day that is past, a day without its month that is not the nearest,
+and a date such as 3/4 are left alone. Hours are not taken from old notes.
+
 ## Open matters that are one
 
 `nora memory join-matters` hangs open matters that turn out to be [one](../design/cognition/claims.md#one-matter-one-situation)

@@ -14,7 +14,7 @@ import { useLiveChanges } from "../shell/live";
 import { namesOf } from "../shell/people";
 import { askAgain, present } from "../shell/session";
 import { nowMs } from "../now";
-import { calendarDay, onDay } from "../time";
+import { calendar, calendarDay, dayLabel, onDay } from "../time";
 import { zone } from "../zone";
 import { Ahead } from "./Ahead";
 import { threadName } from "./called";
@@ -215,7 +215,28 @@ test("a time that has passed is not told in the list as one to come", async () =
   const past = new Date(nowMs() - 5 * 86_400_000).toISOString(), dinner = sample("thread-print");
   answers((path) => (path === LIST ? ok(page([{ ...dinner, event: { ...dinner.event!, since: past, until: past }, next: [] }])) : undefined));
   await show(() => <ThreadsPage />);
-  await sees(() => expect(box.querySelector(".now")?.textContent).toBe("Still open: Who brings the paper"));
+  await sees(() => expect(box.querySelector(".matters")?.textContent).toBe("Still open: Who brings the paper"));
+});
+
+test("a plan says its day in its row, and then nothing says that nothing is planned", async () => {
+  const day = (ahead: number) => calendar.dateAt(nowMs() + ahead * 86_400_000), dinner = sample("thread-print");
+  const plan = (event: object | null) => ({ ...dinner, parts: [], summary: null, next: [], event: event && { since: null, until: null, date: null, part_of_day: null, created_by: null, places: [], ...event } });
+  const row = async (event: object | null) => {
+    answers((path) => (path === LIST ? ok(page([plan(event)])) : undefined));
+    await show(() => <ThreadsPage />);
+    await sees(() => expect(titles()).toHaveLength(1));
+    const told = [box.querySelector(".matters")?.textContent, box.textContent!.includes("Nothing is planned.")];
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    return told;
+  };
+  const name = (date: string) => dayLabel(calendar.instant(date));
+  expect(await row({ date: day(3), part_of_day: "evening" })).toEqual([`${name(day(3))}, in the evening`, false]);
+  expect(await row({ date: day(3) })).toEqual([name(day(3)), false]);
+  expect(await row({ date: day(2), until: new Date(calendar.instant(day(5)) - 1).toISOString() })).toEqual([`${name(day(2))} to ${name(day(4))}`, false]);
+  expect((await row({ date: day(-1) }))[1]).toBe(true);
+  expect((await row(null))[1]).toBe(true);
+  await show(() => null);
 });
 
 test("of many notes of one matter the newest say how it stands, and the others wait behind Earlier", async () => {

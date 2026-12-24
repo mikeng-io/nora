@@ -625,6 +625,7 @@ def _serialize(
             attribute=proposal.attribute,
             value=proposal.value,
             sort=proposal.sort,
+            part_of_day=proposal.part_of_day,
         )
         if proposal.part == SIGHTING_PART:
             planes["trace"] = proposal.provenance["trace"]

@@ -43,6 +43,7 @@ _NOT_A_TRANSCRIPT = {
     "nora/memory/app/matters.py": "renders open matters that may be one, not a transcript",
     "nora/memory/adapters/presentation_blocks.py":
         "renders matters by name, not a transcript",
+    "nora/memory/app/plan_days.py": "renders open plans without a day, not a transcript",
     "nora/memory/app/situation_ends.py": "renders situations without an end, not a transcript",
     # The SKILL CATALOGUE — one element per installed skill, name and
     # when-to-load as attributes. Operator-installed metadata, not a message

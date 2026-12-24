@@ -240,7 +240,7 @@ class _MemberSession(SqlGraphRead):
     ) -> GraphReadResult[GraphRow]:
         """The unit's open intentions and open situations the member may see, with content; with
         `room`, a room key, only those from that shared room, and `with_event`, only those that
-        hold an event."""
+        say when they take place."""
         cap = self._budget.candidates
         refs = stored_room_refs(self.scope) if room is None else (
             room_refs(self.scope, room) if room in self.scope.rooms else ())

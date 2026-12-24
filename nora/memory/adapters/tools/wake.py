@@ -119,6 +119,19 @@ _PART_FIELDS = {
         "its own."
     ),
     "value": "The attribute's value alone, in a few words: No meat, or Waiting for approval.",
+    "valid_from": (
+        "When it begins: a time with offset, such as 2026-10-02T19:30+08:00, only when the hour "
+        "was said, else the day alone, such as 2026-10-02. Send it with every plan whose day is "
+        "known, together with valid_to."
+    ),
+    "valid_to": (
+        "When it ends: a time with offset, or its last day alone. A plan for one day has that day "
+        "in both. Leave out what nobody said."
+    ),
+    "part_of_day": (
+        "Only beside a valid_from that is a day alone, when no more than this is known of the "
+        "hour, such as evening for a dinner."
+    ),
 }
 
 

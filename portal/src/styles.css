@@ -577,7 +577,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .more { display: none; }
 .next-up { margin-bottom: 32px; }
 .going { margin-bottom: 4px; }
-.both-lists > section + section { margin-top: 40px; }
+.at-a-glance:has(> .matters) { flex-wrap: wrap; } .at-a-glance > .matters { flex: 1 1 168px; min-width: 0; }
+:not(.top) + .both-lists:not(:empty) { margin-top: 32px; } .both-lists > section + section { margin-top: 40px; } .both-lists ~ p { margin-top: 16px; }
 .at-a-glance { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .at-a-glance > .avs { flex: none; }
 .steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max(152px, 22%), 1fr); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; margin: 12px -10px 0; padding: 2px 26px 2px 2px; scroll-padding-inline: 2px; }
