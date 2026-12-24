@@ -29,6 +29,7 @@ from nora.infra.sql.media_revocation_prepare import backfill_media_revocations
 from nora.infra.sql.reminders import _row_to_reminder
 from nora.infra.sql.schema import PROFILE_DISPUTE, REMINDERS
 from nora.memory.adapters.claim_support import SqlClaimSupport
+from nora.memory.adapters.cutover_vectors import VectorSource, copy_vectors
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.legacy_agenda import insert_agenda_intention
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -78,6 +79,8 @@ class SettleInputs:
     self_ids: Callable[[str], frozenset[str]]
     opted_out: frozenset[str]
     emission: EmissionPolicy = DEFAULT_EMISSION_POLICY
+    #: Without it every search row waits for the embedding worker.
+    vectors: VectorSource | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +101,7 @@ class SettleReport:
     owed: int
     proactive: int
     gap: Mapping[str, Mapping[str, int]]
+    vectors: Mapping[str, int]
 
 
 async def plan_settle(
@@ -156,13 +160,14 @@ async def settle(
         await _hold_visibility(conn)
         for unit in await _units(conn):
             await rebuild_graph_search(conn, unit)
+    vectors = await copy_vectors(engine, inputs.vectors) if inputs.vectors else {}
     await backfill_receipt_inputs(engine)
     await bootstrap_ready(engine, inputs.emission)
     async with engine.begin() as conn:
         await _set_mark(conn, _DONE)
     return SettleReport(
         recounted, changed, disputes, forgets, refused, silenced, len(plan.owed), plan.proactive,
-        gap,
+        gap, vectors,
     )
 
 

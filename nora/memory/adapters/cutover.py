@@ -29,6 +29,7 @@ from nora.app.composition_stores import managed_identity
 from nora.app.wake_poller import wake_policy
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.reminders import PROACTIVE_KIND
+from nora.infra.embedder import fingerprint
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.item_registration import (
@@ -47,6 +48,7 @@ from nora.infra.sql.schema import (
 from nora.memory.adapters.cutover_check import check_settled
 from nora.memory.adapters.cutover_import import import_graph
 from nora.memory.adapters.cutover_settle import SettleInputs, plan_settle, settle
+from nora.memory.adapters.cutover_vectors import VectorSource
 from nora.memory.adapters.register_stored import _registration_policy
 from nora.memory.domain.cutover_rules import GraphImportError
 from nora.memory.domain.cutover_settle import SettleRulings, require_ruled, waiting
@@ -224,6 +226,7 @@ async def _inputs(
         self_ids=lambda platform: file.self_ids[platform],
         opted_out=await _opted_out(access, sorted(p for p in social if p)),
         emission=emission,
+        vectors=VectorSource(finished, fingerprint(cfg.memory.index.embedder_model)),
     )
 
 

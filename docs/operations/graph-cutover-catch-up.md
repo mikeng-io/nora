@@ -136,6 +136,10 @@ intentions. The order is fixed:
 5. **Gap.** `mark_gap` raises the stimulus each arrival since the unit's backfill began would have had
    live: see [who works the gap](#who-works-the-gap).
 6. **Search and readiness.** Search, receipt inputs and replay readiness are rebuilt by their own code.
+   Each search row then takes its vector from the finished copy when the model is the one the candidate
+   settings name and the input is the same, under the id that registration gave the row
+   (`nora/memory/adapters/cutover_vectors.py`). A withdrawn row takes none. The report counts the
+   vectors copied and, by reason, the rows left for the release's embedding worker.
 
 The settle reads every list first and refuses before writing while one isn't ruled, when a ruling
 answers no listed case or isn't `sent` or `send`, or when it names a claim its unit doesn't hold. It
@@ -214,7 +218,8 @@ The checks read the result alone and write nothing; each is a count that must be
   ones number what its plan owed, and no due stimulus from before the stop belongs to another open head.
 - **Owners.** No wake is claimed, and a trial gap run, rolled back, raises nothing.
 
-Production's own tables are checked by the runbook's digest of the dump against the result. A
+Production's own tables are checked by the runbook: its digest across the steps after registration,
+and its count of rows and files against the production dump. A
 rehearsal on production-sized data gives the time of each stage.
 
 ## Before the window
