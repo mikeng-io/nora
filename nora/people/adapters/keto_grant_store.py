@@ -4,8 +4,9 @@ rebuilds containment and statements in force via atomic `PATCH /admin/relation-t
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from nora.domain.access_contract import (
@@ -53,6 +54,9 @@ _STAMP = ("Identity", "grants", "stamp")
 _STAMP_FILTER = dict(zip(("namespace", "object", "relation"), _STAMP, strict=True))
 #: More subjects than this are marked as everyone, so the stamp stays one small read.
 _STAMP_MAX_SUBJECTS = 50
+#: An answer is kept while the stamp stands, which every publish replaces. Only an edit made in
+#: Keto by hand moves no stamp, so an answer is asked again after this long whatever it says.
+_HELD_SECONDS = 60.0
 #: What a publish says it replaced when it found no stamp, or entries that do not agree.
 _NO_VALUE = "none"
 #: The write counter every question reads: a write moves it when its change reaches everyone.
@@ -228,12 +232,23 @@ class KetoGrantStore(GrantStore):
     """`GrantStore` backed by Ory Keto v26.2.0 (`POST /relation-tuples/batch/check` and
     `PATCH /admin/relation-tuples`)."""
 
-    def __init__(self, client: KetoClient) -> None:
+    def __init__(
+        self, client: KetoClient, *, clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._client = client
+        self._clock = clock
         self._writing = asyncio.Lock()
         #: Per subject id, and `_EVERYONE` for all: odd while a write that reaches it is in
         #: flight, moved on twice per such write. Keys are never dropped, so none reads back.
         self._writes: dict[str | None, int] = {_EVERYONE: 0}
+        #: What Keto answered under one stamp, and since when. Never an answer it did not give.
+        self._held: dict[RelationTuple, CheckResult] = {}
+        self._held_at: frozenset[RelationTuple] = frozenset()
+        self._held_since = 0.0
+        #: Checks under way, by stamp and tuples: whoever asks the same meanwhile waits along.
+        self._checking: dict[
+            tuple[frozenset[RelationTuple], tuple[RelationTuple, ...]],
+            asyncio.Task[tuple[CheckResult, ...]]] = {}
 
     async def ask(
         self,
@@ -260,13 +275,62 @@ class KetoGrantStore(GrantStore):
             before = await self._client.all_tuples(**_STAMP_FILTER)
             if isinstance(before, CheckResult):
                 return _answers(tuple(before for _ in pending), plan)
-            checked = await self._check(pending)
+            held = self._held_under(before)
+            missing = tuple(row for row in pending if row not in held)
+            if not missing:
+                if self._counts(keys) == start:
+                    return _answers(tuple(held[row] for row in pending), plan)
+                continue
+            fresh = dict(zip(missing, await self._check_once(before, missing), strict=True))
             after = await self._client.all_tuples(**_STAMP_FILTER)
             if isinstance(after, CheckResult):
                 return _answers(tuple(after for _ in pending), plan)
             if self._counts(keys) == start and (after == before or _passed_by(before, after, mine)):
-                return _answers(checked, plan)
+                if after == before:
+                    self._hold(before, fresh)
+                return _answers(tuple(fresh.get(row) or held[row] for row in pending), plan)
         return tuple(check_unavailable("grants-changing") for _ in questions)
+
+    def _held_under(
+        self, stamp: frozenset[RelationTuple],
+    ) -> dict[RelationTuple, CheckResult]:
+        """What is known under this stamp; a change to another's rights ends none of it."""
+        held, now = _stamp_of(self._held_at), _stamp_of(stamp)
+        if held is None or now is None or self._clock() - self._held_since >= _HELD_SECONDS:
+            return {}
+        if (stamp != self._held_at and now.replaced == held.value
+                and _stamp_key(_EVERYONE) not in now.keys):
+            self._held = {row: answer for row, answer in self._held.items()
+                          if _stamp_key(row.subject_id) not in now.keys}
+            self._held_at = stamp
+        return dict(self._held) if stamp == self._held_at else {}
+
+    def _hold(
+        self, stamp: frozenset[RelationTuple], fresh: dict[RelationTuple, CheckResult],
+    ) -> None:
+        if _stamp_of(stamp) is None:
+            return
+        now = self._clock()
+        if stamp != self._held_at or now - self._held_since >= _HELD_SECONDS:
+            self._held, self._held_at, self._held_since = {}, stamp, now
+        self._held.update(
+            (row, answer) for row, answer in fresh.items()
+            if answer.verdict is not Verdict.UNAVAILABLE)
+
+    async def _check_once(
+        self, stamp: frozenset[RelationTuple], pending: tuple[RelationTuple, ...],
+    ) -> tuple[CheckResult, ...]:
+        """One check for all who ask the same at once; each reads the stamp again after it."""
+        if _stamp_of(stamp) is None:
+            return await self._check(list(pending))
+        key = (stamp, pending)
+        task = self._checking.get(key)
+        if task is None:
+            task = asyncio.create_task(self._check(list(pending)))
+            self._checking[key] = task
+            task.add_done_callback(lambda _: self._checking.pop(key, None))
+        # One who stops waiting does not end the check for the others.
+        return await asyncio.shield(task)
 
     def _plan(
         self, questions: Sequence[Question], registry: ResourceRegistry

@@ -1,5 +1,6 @@
 # Security fixes are grouped per ecosystem across the listed directories.
-# Keep routine version updates limited to the monthly Actions and base-image groups.
+# Keep routine version updates limited to the monthly Actions and base-image groups and the two
+# private-protocol bridges at the end.
 # Every update is assigned to the maintainer and carries the repo's own labels: the triage
 # workflow cannot label a Dependabot PR (its token is read-only), so this file does it.
 # Security-only ecosystems commit as `security(deps)`, a user-visible type, so a patched
@@ -132,7 +133,6 @@ updates:
   - /app
   - /deploy/computer/render
   - /deploy/voice-sidecar
-  - /deploy/whatsapp-bridge
   - /portal
   - /voice-lab/spikes/sidecar
   schedule:
@@ -154,7 +154,6 @@ updates:
       - '*'
 - package-ecosystem: gomod
   directories:
-  - /deploy/instagram-bridge
   - /deploy/http-egress
   schedule:
     interval: monthly
@@ -171,5 +170,44 @@ updates:
   groups:
     gomod-security:
       applies-to: security-updates
+      patterns:
+      - '*'
+# These two speak a platform's private protocol: a stale library stops working, and its advisories may never reach GitHub's database.
+- package-ecosystem: npm
+  directories:
+  - /deploy/whatsapp-bridge
+  schedule:
+    interval: weekly
+  assignees:
+  - mikeng-io
+  labels:
+  - dependencies
+  - 'type: security'
+  - 'area: deps'
+  commit-message:
+    prefix: security
+    include: scope
+  open-pull-requests-limit: 1
+  groups:
+    whatsapp-bridge:
+      patterns:
+      - '*'
+- package-ecosystem: gomod
+  directories:
+  - /deploy/instagram-bridge
+  schedule:
+    interval: weekly
+  assignees:
+  - mikeng-io
+  labels:
+  - dependencies
+  - 'type: security'
+  - 'area: deps'
+  commit-message:
+    prefix: security
+    include: scope
+  open-pull-requests-limit: 1
+  groups:
+    instagram-bridge:
       patterns:
       - '*'
