@@ -30,7 +30,7 @@ COMPOSERS = frozenset(
         "nora.app.wake_floor:WakeRoomFloor._cited",
         "nora.memory.adapters.wake_blocks:wake_blocks",
         "nora.memory.adapters.review_blocks:review_block",
-        "nora.memory.app.claim_naming:render_notes_to_name",
+        "nora.memory.app.reviser:render_claims_to_revise",
         "nora.domain.summons:_social_post",
         "nora.language.web_browse_render:render_retrieval",
         "nora.language.checkpoint_render:render_checkpoint",

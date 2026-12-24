@@ -1715,7 +1715,7 @@ CONSTRAINT ck_bridge_action_state CHECK ((state = ANY (ARRAY['prepared'::text, '
 CONSTRAINT ck_bridge_event_state CHECK ((state = ANY (ARRAY['open'::text, 'done'::text, 'intentional_skip'::text, 'failed_retained'::text, 'uncertain'::text])))
 CONSTRAINT ck_bridge_work_state CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text, 'intentional_skip'::text, 'retryable_failure'::text, 'failed_retained'::text, 'uncertain'::text, 'cancelled'::text])))
 CONSTRAINT ck_browser_tasks_status CHECK ((status = ANY (ARRAY['closed'::text, 'expired'::text, 'open'::text])))
-CONSTRAINT ck_claim_attribute CHECK (((attribute IS NULL) OR ((part = 'fact'::text) AND (attribute = ANY (ARRAY['home'::text, 'work'::text, 'education'::text, 'birthday'::text, 'languages'::text, 'relationship'::text, 'nickname'::text, 'owns'::text, 'diet'::text, 'request'::text, 'other'::text]))))),
+CONSTRAINT ck_claim_attribute CHECK ((((attribute IS NULL) = (value IS NULL)) AND ((attribute IS NULL) OR (part = 'fact'::text)))),
 CONSTRAINT ck_claim_basis CHECK ((basis = 'inferred'::text)),
 CONSTRAINT ck_claim_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_claim_content CHECK (((state = 'tombstoned'::text) OR (content IS NOT NULL))),
@@ -1727,7 +1727,7 @@ CONSTRAINT ck_claim_kind CHECK ((kind = 'claim'::text)),
 CONSTRAINT ck_claim_non_guess CHECK (((part = 'guess'::text) OR ((prediction IS NULL) AND (window_end IS NULL)))),
 CONSTRAINT ck_claim_part CHECK ((part = ANY (ARRAY['fact'::text, 'trait'::text, 'guess'::text, 'lesson'::text, 'situation'::text, 'grade'::text, 'skill'::text, 'sighting'::text]))),
 CONSTRAINT ck_claim_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
-CONSTRAINT ck_claim_state CHECK ((state = ANY (ARRAY['live'::text, 'superseded'::text, 'hidden'::text, 'awaiting_weighing'::text, 'retired'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_claim_state CHECK ((state = ANY (ARRAY['live'::text, 'superseded'::text, 'hidden'::text, 'awaiting_weighing'::text, 'retired'::text, 'tombstoned'::text])))
 CONSTRAINT ck_claim_support_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_claim_support_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_claim_support_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -1737,7 +1737,6 @@ CONSTRAINT ck_claim_support_graph_pair CHECK (((unit IS NULL) = (graph_id IS NUL
 CONSTRAINT ck_claim_support_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_claim_support_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_claim_support_tally CHECK (((support_count >= 0) AND ((support_count = 0) = (last_evidenced_at IS NULL))))
-CONSTRAINT ck_claim_value CHECK (((attribute IS NULL) = (value IS NULL)))
 CONSTRAINT ck_cognition_carry_state CHECK ((state = ANY (ARRAY['carried'::text, 'released'::text, 'struck'::text])))
 CONSTRAINT ck_cognition_self_wake_outcome CHECK ((outcome = ANY (ARRAY['recorded'::text, 'refused'::text]))),
 CONSTRAINT ck_cognition_self_wake_outcome_shape CHECK (((outcome = 'recorded'::text) OR (refusal_reason IS NOT NULL))),
@@ -6318,6 +6317,7 @@ participants text[] NOT NULL,
 participants text[] NOT NULL,
 parts := CASE p_source
 parts text[];
+parts_checked_at timestamp with time zone,
 pass text,
 pass text,
 pass text,
@@ -7216,7 +7216,6 @@ sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text,
 shape text,
-short_name text,
 shortcode text NOT NULL,
 side text NOT NULL,
 silence_reason text,
@@ -7454,6 +7453,7 @@ subject_id text,
 subject_id text,
 subject_ref text,
 subject_rows jsonb NOT NULL,
+summary text,
 supersede_reason text,
 supersede_source text,
 superseded_at bigint,
@@ -7536,6 +7536,7 @@ title text NOT NULL,
 title text NOT NULL,
 title text NOT NULL,
 title text NOT NULL,
+title text,
 title text,
 told_by text,
 tombstoned_at timestamp with time zone,

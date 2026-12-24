@@ -1,0 +1,58 @@
+"""A claim's title, summary, attribute and value: optional beside the content, never its price."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from nora.memory.domain.admission_proposals import CreateClaim, Revise
+from nora.memory.domain.claim_parts import unknown_attribute
+from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
+from tests.infra.test_pass_leftovers import CONTEXT
+
+WAKE = replace(CONTEXT, occasion="wake", writer="reflection")
+NOTE = "Generated note, long and careful."
+
+
+def _parsed(**fields):
+    raw = {"op": "create_claim", "part": "fact", "content": NOTE, "citations": ["seen"],
+           "reasoning": "told", "confidence": "high", **fields}
+    return parse_graph_operation(raw, WAKE, WAKE_OPERATIONS, {})
+
+
+@pytest.mark.parametrize("fields,kept", [
+    ({}, (None, None, None, None)),
+    ({"title": "  Works at\n a bakery ", "summary": "Bakes on weekdays.", "attribute": "work",
+      "value": "A bakery"}, ("Works at a bakery", "Bakes on weekdays.", "work", "A bakery")),
+    ({"title": "Release 8.0.3", "summary": "Built, not installed.", "attribute": "Status",
+      "value": "Installing"}, ("Release 8.0.3", "Built, not installed.", "status", "Installing")),
+    ({"title": "n" * 61, "summary": "s" * 281}, (None, None, None, None)),
+    ({"title": 7, "summary": [], "attribute": "work", "value": " "}, (None, None, None, None)),
+    ({"title": "Shoes", "attribute": "shoe size", "value": "42"}, ("Shoes", None, "other", "42")),
+    ({"title": "Works", "attribute": "work"}, ("Works", None, None, None)),
+    ({"part": "trait", "title": "Early riser", "attribute": "other", "value": "Early"},
+     ("Early riser", None, None, None)),
+], ids=["none given", "a person's", "a project's", "too long", "wrong types",
+        "a word the vocabulary lacks", "no value", "a trait has no attribute"])
+def test_a_part_that_does_not_fit_is_left_out_and_its_claim_is_kept(fields, kept):
+    claim = _parsed(**fields)
+    assert isinstance(claim, CreateClaim) and claim.content == NOTE
+    assert (claim.title, claim.summary, claim.attribute, claim.value) == kept
+
+
+def test_only_a_word_the_vocabulary_lacks_is_counted_as_unknown():
+    words = ("shoe size", " Status ", "other", "", None, 7)
+    assert [unknown_attribute({"attribute": word}) for word in words] == [
+        True, False, False, False, False, False]
+
+
+def test_a_lesson_is_given_no_part_people_would_read():
+    lesson = _parsed(part="lesson", title="Be brief", summary="Short answers.")
+    assert (lesson.title, lesson.summary) == (None, None)
+
+
+def test_a_revision_without_parts_does_not_keep_the_old_ones():
+    revised = _parsed(op="revise", base="claim:old")
+    assert isinstance(revised, Revise)
+    assert (revised.replacement.title, revised.replacement.summary) == (None, None)

@@ -1,4 +1,4 @@
-"""`nora memory name-claims`: a short name for every claim that was stored without one."""
+"""`nora memory revise-claims`: the reviser, run by hand over every claim that lacks a part."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from nora.app.composition_models import lane
 from nora.config import Config
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 
-#: Naming takes little thought, whatever the reflection itself is set to.
+#: It takes little thought, whatever the reflection itself is set to.
 _EFFORT = "low"
-_MAX_TOKENS = 4000
+_MAX_TOKENS = 6000
 
 
 def add_parser(
@@ -24,26 +24,26 @@ def add_parser(
 ) -> None:
     async def run(args: argparse.Namespace) -> int:
         cfg = config(args)
-        return await name_claims(
+        return await revise_claims(
             cfg, database_url(cfg), apply=args.apply, per_minute=args.per_minute,
             limit=args.limit)
 
-    names = commands.add_parser(
-        "name-claims", parents=[parent],
-        help="give claims stored without one the short name people read (a dry run that prints "
-             "counts unless --apply); run again to go on",
+    revise = commands.add_parser(
+        "revise-claims", parents=[parent],
+        help="give claims the title, summary and attribute they lack (a dry run that prints counts "
+             "unless --apply); run again to go on",
     )
-    names.add_argument(
+    revise.add_argument(
         "--apply", action="store_true",
         help="ask the reflection's model and write; without it nothing is asked or changed",
     )
-    names.add_argument(
+    revise.add_argument(
         "--per-minute", type=_more_than_none(float), default=12.0,
         help="at most this many model calls a minute",
     )
-    names.add_argument(
+    revise.add_argument(
         "--limit", type=_more_than_none(int), default=5_000, help="at most this many claims")
-    names.set_defaults(func=run)
+    revise.set_defaults(func=run)
 
 
 def _more_than_none(number: type[int] | type[float]) -> Callable[[str], float]:
@@ -56,11 +56,11 @@ def _more_than_none(number: type[int] | type[float]) -> Callable[[str], float]:
     return read
 
 
-async def name_claims(
+async def revise_claims(
     cfg: Config, url: str, *, apply: bool, per_minute: float, limit: int,
 ) -> int:
     """Print how many there are, or with `apply` ask the reflection's own model, slowly, and
-    store the names. 1 when a call failed."""
+    store the parts. 1 when a call failed."""
     def screen(text: str) -> str | None:
         return scan_reply(text, content_checks=cfg.content_checks.enabled)
 
@@ -75,14 +75,14 @@ async def name_claims(
                 connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
                 max_tokens=_MAX_TOKENS, temperature=wiring.tier.temperature,
                 timeout_seconds=wiring.tier.timeout_seconds, effort=_EFFORT,
-                agent_name="claim-names")
-        report = await memory.wire.name_claims(
-            memory.wire.SqlUnnamedClaims(engine), asked, screen,
+                agent_name="claim-reviser")
+        report = await memory.wire.revise_claims(
+            memory.wire.SqlClaimsToRevise(engine), asked, screen,
             per_minute=per_minute, limit=limit)
     finally:
         if close is not None:
             await close()
         await engine.dispose()
-    for line in memory.wire.render_naming(report):
+    for line in memory.wire.render_revision(report):
         print(line)
     return 1 if report.failed_calls else 0

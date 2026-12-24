@@ -127,7 +127,7 @@ class SqlSubjectClaims:
                 CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade, CLAIM.c.confidence,
                 CLAIM.c.valid_from, CLAIM.c.valid_to,
-                CLAIM.c.short_name, CLAIM.c.attribute, CLAIM.c.value,
+                CLAIM.c.title, CLAIM.c.summary, CLAIM.c.attribute, CLAIM.c.value,
                 _is_dm_origin(unit).label("room_kinds"),
             ).select_from(rows.source).where(
                 CLAIM.c.unit == unit, rows.allowed,

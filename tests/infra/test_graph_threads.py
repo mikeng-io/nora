@@ -436,14 +436,14 @@ async def test_a_situation_says_what_it_is_called_and_when_it_holds(world, scena
     ends = datetime.now(UTC) + timedelta(days=3)
     shown = {"origin_room": GROUP_KEY, "part": "situation", "exposure": "external"}
     await scenario.claim("claim:named", **shown, content={"text": "A long careful note"},
-                         short_name="Trip in May", valid_from=AT, valid_to=ends)
+                         title="Trip in May", summary="Booked.", valid_from=AT, valid_to=ends)
     await scenario.claim("claim:withheld", **shown, content={"text": f"Holds {CANARY}"},
-                         short_name="A name of what is withheld")
+                         title="A name of what is withheld", summary="And a summary")
     await world.intention(ROOM, content="Plan the party")
     page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
-    glance = {t.text: (t.short_name, t.since, t.until) for t in map(_to_item, page.items)}
-    assert glance == {"A long careful note": ("Trip in May", AT, ends),
-                      None: (None, None, None), "Plan the party": (None, None, None)}
+    glance = {t.text: (t.title, t.summary, t.since, t.until) for t in map(_to_item, page.items)}
+    assert glance == {"A long careful note": ("Trip in May", "Booked.", AT, ends),
+                      None: (None,) * 4, "Plan the party": (None,) * 4}
 
 
 async def test_a_settled_anchor_leaves_the_list_and_reads_settled(world, scenario):

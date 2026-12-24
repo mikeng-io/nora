@@ -22,7 +22,6 @@ from nora.infra.sql.rollups import SqlRollupStore
 from nora.memory.adapters.act_store import HoldRoom, SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
-from nora.memory.adapters.claim_naming import SqlUnnamedClaims as SqlUnnamedClaims
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.cutover_import import import_graph as import_graph
@@ -76,6 +75,7 @@ from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
+from nora.memory.adapters.reviser import SqlClaimsToRevise as SqlClaimsToRevise
 from nora.memory.adapters.room_picture_names import SqlRoomPictureNames as SqlRoomPictureNames
 from nora.memory.adapters.sighting_limits import names_person as names_person
 from nora.memory.adapters.sightings import SightingErasure as SightingErasure
@@ -101,8 +101,6 @@ from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.asked_about import AskedAboutRows
-from nora.memory.app.claim_naming import name_claims as name_claims
-from nora.memory.app.claim_naming import render_naming as render_naming
 from nora.memory.app.condition_matcher import DeliveryAudiences
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.events import IntentionEvents, PlaceNames
@@ -110,6 +108,8 @@ from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.app.reviser import render_revision as render_revision
+from nora.memory.app.reviser import revise_claims as revise_claims
 from nora.memory.app.sightings import AdmittedSightings
 from nora.memory.app.threads import ThreadReads
 from nora.memory.app.verify import IntentionVerifier

@@ -457,19 +457,6 @@
      "attribute": {
       "anyOf": [
        {
-        "enum": [
-         "home",
-         "work",
-         "education",
-         "birthday",
-         "languages",
-         "relationship",
-         "nickname",
-         "owns",
-         "diet",
-         "request",
-         "other"
-        ],
         "type": "string"
        },
        {
@@ -477,7 +464,7 @@
        }
       ],
       "default": null,
-      "description": "Which attribute a fact states; null for any other claim and while it is not said.",
+      "description": "Which attribute a fact states, one word such as `home` or `status`; words may be added. Null for any other claim and while it is not said.",
       "title": "Attribute"
      },
      "confidence": {
@@ -570,19 +557,6 @@
       ],
       "default": null
      },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "What it is called, in a few words; null while it has no such name.",
-      "title": "Short Name"
-     },
      "since": {
       "anyOf": [
        {
@@ -613,6 +587,19 @@
       "title": "State",
       "type": "string"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now, in a sentence or two; null while it has no summary.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -624,6 +611,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it is called, in a few words; null while it has no title.",
+      "title": "Title"
      },
      "unit": {
       "title": "Unit",
@@ -8213,19 +8213,6 @@
       ],
       "default": null
      },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "What a situation is called, in a few words; null while it has no such name, and for an intention.",
-      "title": "Short Name"
-     },
      "since": {
       "anyOf": [
        {
@@ -8256,6 +8243,19 @@
       "title": "Stopped",
       "type": "boolean"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now of a situation, in a sentence or two; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -8267,6 +8267,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no title, and for an intention.",
+      "title": "Title"
      },
      "unit": {
       "title": "Unit",
@@ -8551,19 +8564,6 @@
       ],
       "default": null
      },
-     "short_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "What a situation is called, in a few words; null while it has no such name, and for an intention.",
-      "title": "Short Name"
-     },
      "since": {
       "anyOf": [
        {
@@ -8594,6 +8594,19 @@
       "title": "Stopped",
       "type": "boolean"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now of a situation, in a sentence or two; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -8605,6 +8618,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no title, and for an intention.",
+      "title": "Title"
      },
      "unit": {
       "title": "Unit",

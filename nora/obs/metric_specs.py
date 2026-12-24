@@ -784,6 +784,17 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Due intention occurrences parked after repeated failed passes.",
         (),
     ),
+    _CounterSpec("nora_claim_attribute_unknown_total",
+                 "Facts whose attribute the vocabulary lacks, stored as `other`, by writer "
+                 "(reflection / reviser).", ("writer",)),
+    _CounterSpec("nora_claim_reviser_claims_total",
+                 "Claims the reviser looked at for a missing title, summary or attribute, by "
+                 "outcome (filled / left).", ("outcome",)),
+    _CounterSpec("nora_claim_reviser_calls_total",
+                 "Model calls of the reviser, by outcome (ok / failed).", ("outcome",)),
+    _CounterSpec("nora_claim_reviser_tokens_total",
+                 "Estimated tokens of the reviser's calls, by direction (in / out).",
+                 ("direction",)),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
     _CounterSpec("nora_wake_stimulus_unreadable_total",

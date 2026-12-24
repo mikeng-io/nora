@@ -24,7 +24,7 @@ from nora.memory.app.api_reads import (
 from nora.memory.app.api_reads import PrimaryRoom as PrimaryRoom
 from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
-from nora.memory.domain.graph import ClaimAttribute, Confidence
+from nora.memory.domain.graph import Confidence
 
 _CLAIMS_SOURCE = "graph.claims"
 
@@ -51,7 +51,6 @@ _REASONING_MODES: dict[str, ClaimReasoning] = {
     "abduced": "abduced",
 }
 _CONFIDENCES: dict[str, Confidence] = {level: level for level in get_args(Confidence)}
-_ATTRIBUTES: dict[str, ClaimAttribute] = {name: name for name in get_args(ClaimAttribute)}
 _GUESS_VERDICTS: dict[str, ClaimVerdict] = {
     "confirmed": "confirmed",
     "refuted": "refuted",
@@ -112,9 +111,10 @@ class ShownClaim:
     from_direct_room: bool
     sources: tuple[ClaimSourceView, ...]
     confidence: Confidence | None
-    #: What a person reads of it at a glance; none where its text is withheld.
-    short_name: str | None
-    attribute: ClaimAttribute | None
+    #: The parts beside its text; none where that is withheld.
+    title: str | None
+    summary: str | None
+    attribute: str | None
     value: str | None
 
 
@@ -206,9 +206,9 @@ class SubjectClaimReads:
                 verdict = _GUESS_VERDICTS[raw_grade]
 
         text = self._safe_text(str(claim["content"]))
-        short_name, value = (
+        title, summary, value = (
             self._safe_text(said) if text is not None and isinstance(said, str) else None
-            for said in (claim.get("short_name"), claim.get("value"))
+            for said in (claim.get("title"), claim.get("summary"), claim.get("value"))
         )
         return ShownClaim(
             id=str(claim["id"]),
@@ -228,8 +228,9 @@ class SubjectClaimReads:
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
             confidence=_CONFIDENCES.get(claim.get("confidence") or ""),
-            short_name=short_name,
-            attribute=_ATTRIBUTES.get(claim.get("attribute") or "") if value else None,
+            title=title,
+            summary=summary,
+            attribute=claim.get("attribute") if value else None,
             value=value,
         )
 

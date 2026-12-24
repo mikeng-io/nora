@@ -34,7 +34,8 @@ EXTRAS = {
     "entity": {"name", "aliases", "pointer_kind", "pointer_ref",
                "source_ref_kind", "source_ref_value"},
     "claim": {"part", "content", "prediction", "window_end", "grade",
-              "short_name", "attribute", "value"},
+              "title", "summary", "attribute", "value",
+              "parts_checked_at"},
     "intention": {
         "owner", "owed_to", "form", "content", "done_when_form", "done_when",
         "holds_while_form", "holds_while", "drop_when_form", "drop_when",
@@ -259,7 +260,6 @@ async def test_a_kind_row_whose_registry_kind_disagrees_is_refused(engine) -> No
     ("claim", {"part": "fact", "grade": "holds"}),
     ("claim", {"part": "grade", "grade": "unknown"}),
     ("claim", {"attribute": "home"}),
-    ("claim", {"attribute": "shoe size", "value": "42"}),
     ("claim", {"part": "trait", "attribute": "home", "value": "By the harbour"}),
     ("edge", {"state": "livex"}),
     ("entity", {"exposure": "public"}),

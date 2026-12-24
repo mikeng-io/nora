@@ -591,7 +591,8 @@ def _serialize(
             window_end=proposal.window_end,
             valid_from=proposal.valid_from,
             valid_to=proposal.valid_to,
-            short_name=proposal.short_name,
+            title=proposal.title,
+            summary=proposal.summary,
             attribute=proposal.attribute,
             value=proposal.value,
         )

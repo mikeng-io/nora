@@ -15,8 +15,8 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
-from nora.memory.domain.claim_label import claim_label
-from nora.memory.domain.graph import ClaimAttribute, Confidence, Grade, Reasoning
+from nora.memory.domain.claim_parts import claim_parts
+from nora.memory.domain.graph import Confidence, Grade, Reasoning
 from nora.memory.domain.operation_fields import (
     AboutInput,
     InvalidFieldError,
@@ -61,8 +61,9 @@ class SkillInput(TypedDict):
 class ClaimFields(EvidenceInput):
     part: Literal["fact", "trait", "guess", "situation", "lesson", "skill"]
     content: str
-    short_name: NotRequired[str]
-    attribute: NotRequired[ClaimAttribute]
+    title: NotRequired[str]
+    summary: NotRequired[str]
+    attribute: NotRequired[str]
     value: NotRequired[str]
     skill: NotRequired[SkillInput]
     prediction: NotRequired[str]
@@ -200,14 +201,15 @@ def parse_graph_operation(
             )
         body = _string(raw, "content")
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
-        label = claim_label(raw, part)
+        said = claim_parts(raw, part)
         claim = CreateClaim(
             **shared, id=graph_id, part=part, content=content,
             prediction=_string(raw, "prediction") if "prediction" in raw else None,
             window_end=_instant(raw, "window_end"),
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
-            short_name=label.short_name, attribute=label.attribute, value=label.value,
+            title=said.title, summary=said.summary, attribute=said.attribute,
+            value=said.value,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:

@@ -183,9 +183,10 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
-    #: What a person reads of it at a glance. A revision without one has none: the name of the
-    #: note it replaces is not its own.
-    short_name: str | None = None
+    #: The parts beside the content. A revision has its own or none: what the claim it replaces
+    #: was called and said is not said of it.
+    title: str | None = None
+    summary: str | None = None
     attribute: str | None = None
     value: str | None = None
 

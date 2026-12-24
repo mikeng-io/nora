@@ -31,6 +31,8 @@ from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import GradeCheck, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
+from nora.memory.domain.attributes import ATTRIBUTES
+from nora.memory.domain.claim_parts import unknown_attribute
 from nora.memory.domain.graph_operations import (
     WAKE_PARTS,
     EntityInput,
@@ -88,20 +90,21 @@ _INSTANT_FIELDS = frozenset(
 )
 
 
-#: What people read of a claim at a glance, written beside its content.
-_LABEL_FIELDS = {
-    "short_name": (
-        "What people see this claim called: a few words a person would say, in the language of "
-        "content. No clock times, evidence or doubt. Send it with a fact, trait, guess or "
-        "situation."
+#: The parts of a claim beside its content, for any subject: a person, a group, a place, a project.
+_PART_FIELDS = {
+    "title": (
+        "What the claim is called: a few words, in the language of content, without clock times, "
+        "evidence or doubt. Send it with every fact, trait, guess and situation."
+    ),
+    "summary": (
+        "What holds now, in one or two plain sentences, without quotes, clock times or who said "
+        "it. Send it with every fact, trait, guess and situation."
     ),
     "attribute": (
-        "For a fact: which attribute it states, with its value. Use request for what a person "
-        "asks of you about themselves, and other when nothing else fits."
+        "For a fact about one subject: which attribute it states, with its value. Use other when "
+        "no word fits, and none for what connects two subjects."
     ),
-    "value": (
-        "The attribute's value alone, in a few words that are true of everyone the fact is about."
-    ),
+    "value": "The attribute's value alone, in a few words.",
 }
 
 
@@ -112,8 +115,10 @@ def _describe_inputs(name: str, schema: dict) -> None:
         for field_name, field in owner.get("properties", {}).items():
             if field_name in _INSTANT_FIELDS:
                 field.setdefault("description", _INSTANT)
-            if name == "graph_propose" and field_name in _LABEL_FIELDS:
-                field["description"] = _LABEL_FIELDS[field_name]
+            if name == "graph_propose" and field_name in _PART_FIELDS:
+                field["description"] = _PART_FIELDS[field_name]
+                if field_name == "attribute":
+                    field["enum"] = list(ATTRIBUTES)
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "
@@ -335,6 +340,8 @@ class WakeToolSurface:
                 and target not in refs
             ):
                 raw = {**raw, "confirmed_by": resolve_graph_handle(target)}
+            if isinstance(raw, Mapping) and unknown_attribute(raw):
+                self._metrics.inc("nora_claim_attribute_unknown_total", writer="reflection")
             parsed.append(parse_graph_operation(
                 raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
             ))

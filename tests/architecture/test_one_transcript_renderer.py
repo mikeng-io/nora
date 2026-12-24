@@ -39,7 +39,7 @@ _NOT_A_TRANSCRIPT = {
     # The `<lessons>` block: one element per active lesson, her own practice.
     # The doctrine check's law list: one element per law rule, doctrine text.
     "nora/language/doctrine_check.py": "renders law rules for the doctrine check, not a transcript",
-    "nora/memory/app/claim_naming.py": "renders claims that need a name, not a transcript",
+    "nora/memory/app/reviser.py": "renders claims that lack a part, not a transcript",
     # The SKILL CATALOGUE — one element per installed skill, name and
     # when-to-load as attributes. Operator-installed metadata, not a message
     # anybody sent, so the transcript rule does not apply; it is here because

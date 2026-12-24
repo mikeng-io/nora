@@ -1,4 +1,4 @@
-"""Naming the claims that were stored without a name: what is asked together, and what is kept."""
+"""The reviser: which claims are asked about together, what is kept, and what is left alone."""
 
 from __future__ import annotations
 
@@ -6,29 +6,29 @@ import json
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 
-from nora.memory.app.claim_naming import (
+from nora.memory.app.reviser import (
     BATCH,
     INSTRUCTION,
-    UnnamedClaim,
+    ClaimToRevise,
     batches,
-    name_claims,
-    render_naming,
+    render_revision,
+    revise_claims,
 )
-from nora.memory.domain.claim_label import ClaimLabel
+from nora.memory.domain.claim_parts import ClaimParts
 
 ROOM, DIRECT = ("external", "room"), ("external", "direct")
 
 
 class _Claims:
-    def __init__(self, *claims: UnnamedClaim) -> None:
+    def __init__(self, *claims: ClaimToRevise) -> None:
         self.claims, self.stored = claims, {}
 
-    async def unnamed(self, limit: int) -> Sequence[UnnamedClaim]:
+    async def due(self, limit: int) -> Sequence[ClaimToRevise]:
         return [c for c in self.claims if c.id not in self.stored][:limit]
 
-    async def name(self, unit: str, labels: Mapping[str, ClaimLabel]) -> int:
-        self.stored.update(labels)
-        return len(labels)
+    async def fill(self, unit: str, looked_at: Mapping[str, ClaimParts]) -> int:
+        self.stored.update(looked_at)
+        return sum(not parts.empty for parts in looked_at.values())
 
 
 class _Model:
@@ -47,12 +47,12 @@ class _Model:
         return SimpleNamespace(content=content, finish_reason=finish)
 
 
-def _claim(n: int, audience=ROOM, part="fact", unit="u") -> UnnamedClaim:
-    return UnnamedClaim(unit, f"claim-{n}", part, f"Generated note {n}", audience)
+def _claim(n: int, audience=ROOM, part="fact", unit="u") -> ClaimToRevise:
+    return ClaimToRevise(unit, f"claim-{n}", part, f"Generated note {n}", audience)
 
 
-def _names(*entries: dict) -> str:
-    return "```json\n" + json.dumps({"names": list(entries)}) + "\n```"
+def _said(*entries: dict) -> str:
+    return "```json\n" + json.dumps({"claims": list(entries)}) + "\n```"
 
 
 async def _run(claims, model, *, screen=lambda _: None):
@@ -61,10 +61,10 @@ async def _run(claims, model, *, screen=lambda _: None):
     async def sleep(seconds: float) -> None:
         waits.append(seconds)
 
-    return await name_claims(claims, model, screen, per_minute=12, limit=100, sleep=sleep), waits
+    return await revise_claims(claims, model, screen, per_minute=12, limit=100, sleep=sleep), waits
 
 
-def test_notes_different_people_may_read_are_never_asked_about_together():
+def test_claims_different_people_may_read_are_never_asked_about_together():
     found = batches([_claim(1), _claim(2, DIRECT), _claim(3), _claim(4, unit="other")])
     assert [[c.id for c in batch] for batch in found] == [
         ["claim-1", "claim-3"], ["claim-2"], ["claim-4"]]
@@ -74,28 +74,38 @@ def test_notes_different_people_may_read_are_never_asked_about_together():
 async def test_a_dry_run_asks_and_writes_nothing_and_tells_only_counts():
     claims = _Claims(_claim(1), _claim(2, DIRECT, "situation"))
     report, _ = await _run(claims, None)
-    text = "\n".join(render_naming(report))
+    text = "\n".join(render_revision(report))
     assert (report.found, report.calls, claims.stored) == (2, 2, {})
     assert "2 (1 fact, 1 situation)" in text and "Generated note" not in text
 
 
-async def test_each_note_gets_its_own_label_and_the_calls_are_spaced():
+async def test_each_claim_gets_its_own_parts_and_the_calls_are_spaced():
     claims = _Claims(_claim(1), _claim(2, part="trait"), _claim(3, DIRECT))
     model = _Model(
-        _names({"n": 2, "short_name": "Early riser"},
-               {"n": 1, "short_name": "Bakery job", "attribute": "work", "value": "A bakery"},
-               {"n": 9, "short_name": "Nobody's"}, {"n": True, "short_name": "Not a number"}),
-        _names())
+        _said({"n": 2, "title": "Early riser"},
+              {"n": 1, "title": "Release 8.0.3", "summary": "Built.", "attribute": "status",
+               "value": "Built"},
+              {"n": 9, "title": "Nobody's"}, {"n": True, "title": "Not a number"}),
+        _said())
     report, waits = await _run(claims, model)
-    assert claims.stored == {"claim-1": ClaimLabel("Bakery job", "work", "A bakery"),
-                             "claim-2": ClaimLabel("Early riser")}
-    assert (report.named, report.unnamed, report.failed_calls, waits) == (2, 1, 0, [5.0])
+    assert claims.stored == {
+        "claim-1": ClaimParts("Release 8.0.3", "Built.", "status", "Built"),
+        "claim-2": ClaimParts("Early riser"), "claim-3": ClaimParts()}
+    assert (report.filled, report.left, report.failed_calls, waits) == (2, 1, 0, [5.0])
 
 
-async def test_a_cut_off_answer_names_nothing_and_a_second_run_goes_on_with_the_rest():
+async def test_an_answer_nobody_can_read_is_asked_for_claim_by_claim():
+    claims = _Claims(_claim(1), _claim(2))
+    whole = _said({"n": 1, "title": "Named"})
+    report, _ = await _run(claims, _Model((whole, "length"), whole, "no object"))
+    assert claims.stored == {"claim-1": ClaimParts("Named"), "claim-2": ClaimParts()}
+    assert (report.calls, report.filled, report.left) == (3, 1, 1)
+
+
+async def test_a_call_that_failed_leaves_its_claims_due_and_a_second_run_goes_on():
     claims = _Claims(_claim(1), _claim(2, DIRECT))
-    whole = _names({"n": 1, "short_name": "Named"})
-    first, _ = await _run(claims, _Model((whole, "length"), whole))
+    whole = _said({"n": 1, "title": "Named"})
+    first, _ = await _run(claims, _Model(TimeoutError(), whole))
     assert (list(claims.stored), first.failed_calls) == (["claim-2"], 1)
     second, _ = await _run(claims, _Model(whole))
     assert (sorted(claims.stored), second.calls) == (["claim-1", "claim-2"], 1)
@@ -109,7 +119,7 @@ async def test_a_run_ends_when_nothing_answers():
 
 async def test_what_the_screen_refuses_is_not_stored():
     claims = _Claims(_claim(1), _claim(2))
-    said = _names({"n": 1, "short_name": "secret"},
-                  {"n": 2, "short_name": "Home", "attribute": "home", "value": "secret"})
+    said = _said({"n": 1, "title": "secret", "summary": "Fine."},
+                 {"n": 2, "title": "Home", "attribute": "home", "value": "secret"})
     await _run(claims, _Model(said), screen=lambda text: "x" if text == "secret" else None)
-    assert claims.stored == {"claim-2": ClaimLabel("Home")}
+    assert claims.stored == {"claim-1": ClaimParts(None, "Fine."), "claim-2": ClaimParts("Home")}

@@ -33,7 +33,7 @@ from nora.memory.app.subject_claims import (
     TextScreen,
     ViewerAccess,
 )
-from nora.memory.domain.graph import ClaimAttribute, Confidence
+from nora.memory.domain.graph import Confidence
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 T = TypeVar("T")
@@ -76,10 +76,13 @@ class ClaimItem(BaseModel):
     unit: str
     part: ClaimPart
     text: str | None = None
-    short_name: str | None = Field(None, description=(
-        "What it is called, in a few words; null while it has no such name."))
-    attribute: ClaimAttribute | None = Field(None, description=(
-        "Which attribute a fact states; null for any other claim and while it is not said."))
+    title: str | None = Field(None, description=(
+        "What it is called, in a few words; null while it has no title."))
+    summary: str | None = Field(None, description=(
+        "What holds now, in a sentence or two; null while it has no summary."))
+    attribute: str | None = Field(None, description=(
+        "Which attribute a fact states, one word such as `home` or `status`; words may be added. "
+        "Null for any other claim and while it is not said."))
     value: str | None = Field(None, description="The value of `attribute`; null without one.")
     state: ClaimState
     reasoning: ClaimReasoning | None = None
@@ -111,7 +114,8 @@ def _to_item(shown: ShownClaim) -> ClaimItem:
         unit=shown.unit,
         part=shown.part,
         text=shown.text,
-        short_name=shown.short_name,
+        title=shown.title,
+        summary=shown.summary,
         attribute=shown.attribute,
         value=shown.value,
         state=shown.state,
