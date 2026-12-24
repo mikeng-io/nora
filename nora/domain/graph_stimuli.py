@@ -101,10 +101,12 @@ class EmissionPolicy:
     def suppresses(self, source: str, platform: str | None, event_kind: str | None) -> bool:
         """Whether a stimulus an earlier policy raised would no longer be raised.
 
-        Intake judges only an arrival that names its event kind. A failed act, a verdict or a
-        clock names none and is never suppressed.
+        A stimulus that names no event kind is withheld only when its source is declared silent.
+        A failed act, a verdict or a clock names none, and its source is undeclared.
         """
-        return event_kind is not None and not self.stimulates(source, platform, event_kind)
+        if event_kind is None:
+            return DEFAULT_EMISSION.get(source) in ("ignore", "record_only")
+        return not self.stimulates(source, platform, event_kind)
 
 
 #: Prefixes the occurrence of the request an ended parent raises for each held child.

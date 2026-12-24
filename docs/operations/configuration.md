@@ -43,6 +43,7 @@ Existing `*_env` fields remain explicit references. A present process variable w
 even when empty; an absent variable falls back to the file. Required empty values
 fail without displaying values. No automatic `NORA_` prefix or global environment
 mutation is used. `nora config validate` validates settings without secrets/network.
+It also refuses a `[doctrine]` or `[dreamer]` `dir` that the installed version does not have.
 Do not pass secret values to `nora config set` or store them in config.toml.
 
 Local Python consumers read the sibling secret file. Container consumers receive

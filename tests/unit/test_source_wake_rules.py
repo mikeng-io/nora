@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
+from nora.domain.graph_stimuli import DEFAULT_EMISSION, EmissionPolicy, GraphStimulus
 from nora.memory.adapters.retrieval_load import _ROLE
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.wake import (
@@ -262,12 +262,18 @@ def test_a_stimulus_the_policy_now_withholds_neither_starts_nor_joins_a_wake(dis
     assert next_wake(pending, WakeHistory(), NOW, policy, target=story.graph_id) is None
 
 
-def test_a_stimulus_that_names_no_event_kind_is_never_withheld():
+def test_a_stimulus_that_names_no_event_kind_wakes_unless_its_source_is_declared_silent():
     """Internal sources are undeclared, which silences intake, not what Nora raised herself."""
     policy = replace(POLICY, source_rules={}, batch_min=1)
+    check = arrival("social_poll", 5000, platform="instagram")
+    assert decide((check,), policy) == WakeDecision(brake="empty")
+    assert next_wake(((check, 0),), WakeHistory(), NOW, policy, target=None) is None
+    declared = [(source, "new_item") for source, default in DEFAULT_EMISSION.items()
+                if default == "ordinary"]
     for source, kind in (("nora_act_outcome", "failed_act"), ("verify", "verdict"),
-                         ("clock", "deadline")):
+                         ("clock", "deadline"), *declared):
         stimulus = arrival(source, 5000, kind=kind)
+        assert claim_batch((check, stimulus), policy, "default") == (stimulus,)
         assert decide((stimulus,), policy).reason is not None
         assert claim_batch((stimulus,), policy, "default") == (stimulus,)
 
