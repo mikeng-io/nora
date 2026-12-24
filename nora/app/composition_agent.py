@@ -19,7 +19,7 @@ from nora.domain.ports import ComputeBackend
 from nora.domain.subagent import SUBAGENT_KIND
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
-from nora.infra.sql.social_stream import readable_social_store
+from nora.infra.sql.social_choice_store import social_store
 from nora.infra.sql.video_readings import SqlVideoReadingStore
 from nora.infra.version import VersionManifest
 
@@ -227,7 +227,7 @@ def _build_tool_registry(
         ),
         **_record_tool_args(
             cfg=cfg, engine=engine, observation_store=observation_store,
-            persons=persons,
+            persons=persons, access=lineage._access,
         ),
         **_media_tool_args(
             blobs=blobs, cfg=cfg, engine=engine, image_generator=image_generator,
@@ -281,16 +281,17 @@ def _memory_tool_args(
 
 
 def _record_tool_args(
-    cfg: Any, engine: Any, observation_store: Any, persons: Any,
+    cfg: Any, engine: Any, observation_store: Any, persons: Any, access: Any,
 ) -> Any:
 
     """The Record surface's tools: observations, social items and call log."""
     return {
         "observations": observation_store,
         # `social_read`: the social stream's recorded items, a SELECT, so no flag (an empty
-        # Record answers `nothing_found`). Its store leaves out every item of a person whose
-        # `identity.toml` block sets `social = false`, the same set the poller's store is given.
-        "social_items": readable_social_store(engine, persons),
+        # Record answers `nothing_found`). Its store leaves out every item of a person who
+        # turned social reading off, asked as the poller's store asks it.
+        "social_items": social_store(
+            engine, persons, None if access is None else access.live_social_off),
         # `web_fetch`'s own backend ([search] fetch_provider) and the page
         # index its offset/about reads answer from; the store is unconditional
         # like `tool_call_log_store` (one pool, one lifecycle).

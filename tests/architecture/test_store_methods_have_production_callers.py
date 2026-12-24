@@ -321,6 +321,10 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # Runtime wiring calls the registry store. The graph adapters and
         # compute poller call their methods through ports.
         "heads", "flush", "hydrate", "pending", "restore",
+        # `SqlSocialChoiceStore` asks the posters' live choice, then calls the same read of the
+        # store it extends; the composed Nora is given one or the other.
+        "items_of", "posted", "record_perception", "social_activity", "still_readable",
+        "unperceived",
     }
 )
 
@@ -350,7 +354,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
         "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
         "room_roster.py",
-        "snapshot_at.py", "social_stream.py",
+        "snapshot_at.py", "social_choice_store.py", "social_stream.py",
         "stimuli.py",
         "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",
         "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",

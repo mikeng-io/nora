@@ -116,6 +116,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("graph_stimulus_claim", "pass_id"): "reflection pass identifier, not a registry id",
     ("graph_stimulus_claim", "trigger_rule"): "resolved wake policy rule key, not a graph id",
     ("graph_stimulus_claim", "trigger_room"): "canonical wake group room key, not a graph id",
+    ("graph_stimulus_claim", "close_reason"): _ENUM_OR_LABEL,
     ("intention", "owner"): _ENUM_OR_LABEL,
     ("intention", "owed_to"): _ENUM_OR_LABEL,
     ("intention", "form"): _ENUM_OR_LABEL,

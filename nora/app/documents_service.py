@@ -6,6 +6,7 @@ leaving only creator access."""
 from __future__ import annotations
 
 import copy
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -34,7 +35,10 @@ from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.policy import Policy
 
+log = logging.getLogger(__name__)
+
 _HANDLE_TRIES = 5
+_NOT_CHECKED = "Who is asking could not be checked right now, so nothing was changed."
 
 
 def _wall_ms() -> int:
@@ -89,7 +93,7 @@ class StateResult:
 
 
 def rooms_named(policy: Policy, person_id: str) -> frozenset[RoomKey]:
-    """Every `(platform, conversation_id)` whose room names `person_id`, every id a
+    """Every `(platform, conversation_id)` whose room names `person_id` in the file, every id a
     room answers to included. A `"*"` room is left out: it names nobody."""
     return frozenset(
         (convo.platform, cid)
@@ -97,12 +101,6 @@ def rooms_named(policy: Policy, person_id: str) -> frozenset[RoomKey]:
         if convo.persons is not None and person_id in convo.persons
         for cid in convo.ids
     )
-
-
-def room_names_audience(policy: Policy, platform: str, conversation_id: str) -> bool:
-    """Require explicit nonempty membership before promising room-wide access."""
-    convo = policy.conversation(platform, conversation_id)
-    return convo is not None and convo.persons is not None and bool(convo.persons)
 
 
 def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
@@ -134,7 +132,7 @@ class DocumentService:
         media: MediaObjectStore,
         media_window: int,
         room_ids: Callable[[str, str], frozenset[str]],
-        is_person: Callable[[str], bool],
+        is_person: Callable[[str], Awaitable[bool]],
         new_id: Callable[[], UUID] = uuid4,
         now_ms: Callable[[], int] = _wall_ms,
         public_url: str = "",
@@ -144,7 +142,7 @@ class DocumentService:
         # read by its creator alone (8765_44827).
         rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
         content_checks: bool = True,
-        shared_room: Callable[[str, str, str], bool] | None = None,
+        shared_room: Callable[[str, str, str], Awaitable[bool]] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
         writes: EffectRecorder | None = None,
         room_unit: Callable[[str, str], str | None] | None = None,
@@ -226,11 +224,10 @@ class DocumentService:
     async def _named(self, person_id: str | DocumentAuthority | None) -> frozenset[RoomKey]:
         """Without a requester or policy, no room grants access beyond creator rights."""
         if isinstance(person_id, DocumentAuthority):
-            return frozenset(
-                (p, c)
-                for p, c in person_id.rooms
-                if self._shared_room is not None and self._shared_room(person_id.unit, p, c)
-            )
+            if self._shared_room is None:
+                return frozenset()
+            return frozenset([(p, c) for p, c in person_id.rooms
+                              if await self._shared_room(person_id.unit, p, c)])
         if self._rooms_of is None or person_id is None:
             return frozenset()
         return await self._rooms_of(person_id)
@@ -326,6 +323,22 @@ class DocumentService:
             state=current.summary.state,
         )
 
+    async def _known(self, person_id: str) -> bool | None:
+        """Whether this is a known person's id; None when that cannot be told."""
+        try:
+            return await self._is_person(person_id)
+        except Exception as exc:  # noqa: BLE001 - an authority that is down is `unavailable`
+            log.error("document person check failed: %s", type(exc).__name__)
+            return None
+
+    async def _turned_away(self, person_id: str) -> PublishResult | None:
+        """Why this id may not publish, or None for a known person."""
+        known = await self._known(person_id)
+        if known is None:
+            return PublishResult("unavailable", note=_NOT_CHECKED)
+        return None if known else PublishResult("refused", findings=(
+            Finding("", "unknown_person", "only a known member can publish a document"),))
+
     async def set_state(
         self,
         *,
@@ -338,7 +351,10 @@ class DocumentService:
     ) -> StateResult:
         """Resolve all states so deleted documents can be restored. Treat ambiguous and foreign
         handles exactly like unknown IDs."""
-        if isinstance(person_id, DocumentAuthority) or not self._is_person(person_id):
+        known = not isinstance(person_id, DocumentAuthority) and await self._known(person_id)
+        if known is None:
+            return StateResult("unavailable", note=_NOT_CHECKED)
+        if not known:
             return StateResult(
                 "refused",
                 findings=(Finding("", "unknown_person", "only a known member can do that"),),
@@ -578,13 +594,8 @@ class DocumentService:
             if isinstance(outcome, PublishResult):
                 return outcome
             raw, written_by = outcome
-        if isinstance(person_id, str) and not self._is_person(person_id):
-            return PublishResult(
-                "refused",
-                findings=(
-                    Finding("", "unknown_person", "only a known member can publish a document"),
-                ),
-            )
+        if isinstance(person_id, str) and (away := await self._turned_away(person_id)):
+            return away
         if document_id is not None and base_revision is None:
             return PublishResult(
                 "refused",
@@ -722,6 +733,5 @@ __all__ = [
     "StateResult",
     "primary_room",
     "room_label",
-    "room_names_audience",
     "rooms_named",
 ]

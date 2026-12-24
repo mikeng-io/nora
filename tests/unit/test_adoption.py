@@ -13,6 +13,7 @@ import logging
 
 import pytest
 
+from nora.access import IdentityAccess
 from nora.app import adoption
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.obs.metrics import Metrics
@@ -39,7 +40,7 @@ def _msg(*, body="hello", ts=1, sender="+852111", platform="signal") -> Normaliz
 
 async def _run(audit, persons, metrics=None, **kw):
     return await adoption.backfill(
-        audit=audit, persons=persons,
+        audit=audit, access=IdentityAccess.for_files(persons, None),
         metrics=metrics if metrics is not None else Metrics(),
         start_delay_seconds=0.0, **kw,
     )
@@ -200,7 +201,7 @@ async def test_the_sweep_waits_before_touching_the_single_writer():
     row_id = await audit.append(message=_msg())
 
     task = asyncio.create_task(adoption.backfill(
-        audit=audit, persons=_persons(), metrics=Metrics(),
+        audit=audit, access=IdentityAccess.for_files(_persons(), None), metrics=Metrics(),
         start_delay_seconds=5.0,
     ))
     await asyncio.sleep(0.05)

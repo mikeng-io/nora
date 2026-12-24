@@ -1,4 +1,4 @@
-"""0212_channel_category up, down and up on a stored channel."""
+"""0213_channel_category up, down and up on a stored channel."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from sqlalchemy.engine import make_url
 
 from nora.infra.sql.migrations_runner import alembic_config, run_migrations
 
-_BEFORE, _REVISION = "0211_presence_person_indexes", "0212_channel_category"
+_BEFORE, _REVISION = "0212_claim_close_reason", "0213_channel_category"
 
 
 def test_a_stored_channel_stays_and_its_category_starts_unknown(clean_pg_url: str) -> None:

@@ -10,8 +10,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0212_channel_category"
-down_revision = "0211_presence_person_indexes"
+revision = "0213_channel_category"
+down_revision = "0212_claim_close_reason"
 branch_labels = None
 depends_on = None
 

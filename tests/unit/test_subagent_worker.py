@@ -57,6 +57,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.fakes import answering
 
 ROOT = Path(__file__).resolve().parents[2]
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -141,7 +142,7 @@ class _Rig:
             store=self.documents_store, records=_Rows(),
             media=FakeMediaObjectStore((), fail=False), media_window=50,
             room_ids=lambda platform, cid: frozenset({cid}),
-            is_person=lambda person_id: person_id == "miles", public_url="",
+            is_person=answering(lambda person_id: person_id == "miles"), public_url="",
         )
         self.registry = ToolRegistry(
         unit_for=lambda platform, cid: cid,

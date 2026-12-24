@@ -59,6 +59,8 @@ To tell "quiet" from "broken":
    back by who is in the room is no failure: it is looked at every five minutes
    and never parked, and the `pass_id` of its claim begins with `held:`. `stopped:` marks
    one whose process ended in the turn; it counts nothing and is tried at once.
+   `unread:` marks a reflection's input given back because rights or membership could not be
+   read: `deferred` counts those tries, each longer apart, and the input is never parked for them.
 
    ```bash
    curl -s http://127.0.0.1:9100/metrics \
@@ -826,6 +828,10 @@ every group member does.
 `identity.toml`; new messages resolve after hot reload. Lazy adoption runs at
 the next startup and resolves their earlier audited messages so those can enter
 memory. Nora never writes `identity.toml` herself (D6).
+
+With `[identity] backend = "managed"`, neither command reads people from the files: `groups` still
+shows which rooms the policy declares and says that the identity service holds who may speak, and
+`pending` refuses, because accounts are [registered without an edit](../design/identity/registration.md).
 
 ```bash
 $ uv run nora groups

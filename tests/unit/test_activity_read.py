@@ -319,10 +319,13 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
         RoomFacts("signal", frozenset({dm_active_id}), unit.id, None, primary_id=dm_active_id),
     )
     reader = RetrievalAccess(services.access, LineagePolicy(rooms=rooms, _access=services.access))
-    _, scope, _ = await reader.authority(
+    target, scope, _ = await reader.authority(
         ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
     )
     assert scope.play_audience == frozenset({"a", "old-a", "b"})
+    assert not target.unknown_members
+    assert {"signal:g1", "signal:g-solo"} <= scope.document_rooms
+    assert f"signal:{dm_active_id}" not in scope.document_rooms
     for allowed_ids in (("a",), ("old-a",), ("b",), ("a", "b")):
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in allowed_ids)}).to_json()
         assert unit_permits(scope, "activity_session", None, raw)
@@ -332,11 +335,19 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in denied_ids)}).to_json()
         assert not unit_permits(scope, "activity_session", None, raw)
 
+    await bindings.hold_identity(person_id="b", operation_id="fixture-publication")
+    held, _, _ = await reader.authority(
+        ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
+    )
+    assert held.unknown_members
+
     grants.down = True
-    _, degraded_scope, _ = await reader.authority(
+    degraded, degraded_scope, _ = await reader.authority(
         ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
     )
     assert degraded_scope.play_audience == frozenset()
+    assert degraded.unknown_members
+    assert degraded_scope.document_rooms == frozenset()
     assert not unit_permits(
         degraded_scope, "activity_session", None,
         Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json(),

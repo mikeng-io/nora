@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.instagram_links import shortcode_of
 from nora.domain.social_actions import ResolvedSocialItem
+from nora.domain.social_consent import SocialOff
 from nora.memory.adapters.query_engine import open_mechanical_graph
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -17,9 +18,10 @@ from nora.memory.domain.retrieval import RetrievalUnavailableError
 class SqlRecordedSocialItems:
     def __init__(
         self, engine: AsyncEngine, clock: Callable[[], datetime],
-        *, opted_out: Set[str] = frozenset(),
+        *, opted_out: Set[str] = frozenset(), social_off: SocialOff | None = None,
     ) -> None:
         self._engine, self._clock, self._opted_out = engine, clock, opted_out
+        self._social_off = social_off
 
     async def recorded_item(self, *, graph_id: str, unit: str) -> ResolvedSocialItem | None:
         """None is a row that may not be acted on; an unreadable graph raises."""
@@ -43,6 +45,11 @@ class SqlRecordedSocialItems:
             ):
                 continue
             person, code = str(image.get("person") or ""), shortcode_of(str(image.get("item_id")))
-            if person and person not in self._opted_out and code is not None:
+            if person and code is not None and not await self._is_off(person):
                 return ResolvedSocialItem("instagram", f"post:{code}", person)
         return None
+
+    async def _is_off(self, person: str) -> bool:
+        """Raises when the person's live choice cannot be read: the item is then unreadable."""
+        off = self._opted_out if self._social_off is None else await self._social_off((person,))
+        return person in off

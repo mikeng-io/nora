@@ -54,7 +54,7 @@ def test_agenda_glosses_match_the_rendered_item_attributes(source, body, address
     builder = GraphPresentationBlocks(NOW, GROUP, frozenset())
     bounds = RetrievalBounds(0, 1, 1, NOW - timedelta(days=1), NOW)
     result = RetrievalResult("ok", bounds, (ITEM,))
-    (agenda, outcomes), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
+    (agenda, outcomes), *_ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
     opening = re.search(r"<item ([^>]+)>", str(agenda.body))
     assert opening is not None
     assert f'kind="{label}"' in opening[1]
