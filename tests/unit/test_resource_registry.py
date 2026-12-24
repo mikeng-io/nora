@@ -393,8 +393,8 @@ def test_a_channel_is_unsettled_only_while_a_blank_name_or_its_server_keeps_it_o
     """Not when it shares a name, when the entry excludes it, or once it is deleted: those are
     answers. A channel without an id speaks for no other of its server."""
     guild, other = "100000000000000001", "100000000000000002"
-    channels = {guild: {"a": " ", "b": "\t", "c": "Quiet", "d": "Workshop", "e": "workshop", "": "Lost",
-                        " ": " "}}
+    channels = {guild: {"a": " ", "b": "\t", "c": "Quiet", "d": "Workshop", "e": "workshop",
+                        "": "Lost", " ": " "}}
     spaces = {
         ("discord", id_): Conversation(
             "discord", frozenset(), frozenset(PEOPLE), unit="unit", guild=id_,

@@ -285,6 +285,7 @@ _GUILD = "100000000000000001"
 async def test_a_unit_wake_gives_back_what_rests_on_a_channel_only_while_it_has_no_name(
     scenario, plan, words, names,
 ):
+    names = dict(names)
     space = Conversation("discord", frozenset(), frozenset({"server-member", PERSON}),
                          unit=UNIT, guild=_GUILD)
     rooms = scenario.policy.rooms()
