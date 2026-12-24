@@ -36,6 +36,8 @@ HOUR_MS = 3_600_000
 SETTLING_MS = HOUR_MS
 #: How far around a window its trips and their places are looked for.
 MARGIN_MS = 24 * HOUR_MS
+#: From here on the time between two legs is said to be one in which somebody was not seen.
+UNSEEN_MS = HOUR_MS // 2
 
 #: How far from its centre a stay in progress still reaches a newer position, at the least.
 REACH_M = 150.0
@@ -89,8 +91,6 @@ class Told:
     grants: tuple[Grant, ...]
     shown: tuple[Grant, ...]
     unknown: tuple[Interval, ...]
-    #: In each of these one circle was shared with and read all the time, and no position came.
-    quiet: tuple[Interval, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +101,8 @@ class ShownStay:
     from_ms: int
     to_ms: int
     row: StayRow
-    #: When the leg before it ended, where only the phone was quiet from then until this began.
-    quiet_from: int | None = None
+    #: When the leg before it ended, where that is `UNSEEN_MS` or more ago.
+    unseen_from: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +118,7 @@ class ShownTrip:
     to_ms: int
     grants: tuple[Grant, ...]
     #: As of a stay.
-    quiet_from: int | None = None
+    unseen_from: int | None = None
     #: The positions received on the way, where they were asked for.
     line: tuple[PresenceFix, ...] | None = None
     #: Beside the line and never in it: what its silent stretches probably were.
@@ -228,14 +228,10 @@ def told(allowed: Allowed, person: PastPerson, readings: Readings) -> Told:
         polled = readings.polled.get(grant.circle_id, ())
         unknown += [*unsure, *without(whole, polled)]
         grants += [replace(grant, from_ms=a, to_ms=b) for a, b in common(shared, polled)]
-    shown = tuple(
+    return Told(tuple(grants), tuple(
         replace(g, from_ms=a, to_ms=b) for g in grants for a, b in common(
             ((g.from_ms, g.to_ms),),
-            readings.seen.get((person.person_id, g.circle_id, g.unit), ())))
-    return Told(tuple(grants), shown, merged(unknown), tuple(
-        (a, b) for g in shown
-        for a, b in readings.quiet.get((person.person_id, g.circle_id, g.unit), ())
-        if g.from_ms <= a and b <= g.to_ms))
+            readings.seen.get((person.person_id, g.circle_id, g.unit), ()))), merged(unknown))
 
 
 def _shared(
@@ -349,15 +345,13 @@ def past_days(
         moved = [r for r in found.trips if r.person_id == person_id]
         around = _person_stays(person, mine, shown_in)
         ways = _person_trips(person, moved, shown_in, around)
-        # Only between two legs that are both told: where a hidden one ended is not said.
-        ended = {stay.to_ms for stay in around} | {way.to_ms for way in ways}
-        quiet = {b: a for a, b in times[person_id].quiet if a in ended}
-        around = [replace(stay, quiet_from=quiet.get(stay.from_ms)) for stay in around]
+        unseen = _unseen((*around, *ways))
+        around = [replace(stay, unseen_from=unseen.get(stay.from_ms)) for stay in around]
         shown = [
             _cut(stay, from_ms, until) for stay in around
             if stay.from_ms < until and stay.to_ms > from_ms
         ]
-        ridden = [replace(t, quiet_from=quiet.get(t.from_ms)) for t in ways
+        ridden = [replace(t, unseen_from=unseen.get(t.from_ms)) for t in ways
                   if t.from_ms < until and t.to_ms > from_ms]
         stays += shown
         trips += ridden
@@ -376,11 +370,22 @@ def past_days(
     return PastDays(tuple(stays), tuple(trips), frozenset(unread))
 
 
+def _unseen(legs: Iterable[ShownStay | ShownTrip]) -> dict[int, int]:
+    """When each leg after a long gap began and the one before it ended, by the legs alone."""
+    out: dict[int, int] = {}
+    last: int | None = None
+    for leg in sorted(legs, key=lambda leg: leg.from_ms):
+        if last is not None and leg.from_ms - last >= UNSEEN_MS:
+            out[leg.from_ms] = last
+        last = max(leg.to_ms, last or leg.to_ms)
+    return out
+
+
 def _cut(stay: ShownStay, from_ms: int, to_ms: int) -> ShownStay:
     start, end = max(stay.from_ms, from_ms), min(stay.to_ms, to_ms)
     return replace(stay, id=object_handle("stay", f"{stay.person.person_id}/{start}"),
                    from_ms=start, to_ms=end,
-                   quiet_from=stay.quiet_from if start == stay.from_ms else None)
+                   unseen_from=stay.unseen_from if start == stay.from_ms else None)
 
 
 def together(
