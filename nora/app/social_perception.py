@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, tzinfo
 from typing import Protocol
 
@@ -46,7 +46,7 @@ class SocialPerception:
         store: SqlSocialStreamStore,
         media_objects: MediaObjectStore,
         comprehension: MediaComprehension | None,
-        units: Mapping[str, tuple[str, ...]],
+        units_of: Callable[[str], Awaitable[tuple[str, ...]]],
         daily_cap: int,
         tz: tzinfo,
         chunk_seconds: int,
@@ -61,7 +61,7 @@ class SocialPerception:
         self._store = store
         self._media_objects = media_objects
         self._comprehension = comprehension
-        self._units = units
+        self._units_of = units_of
         self._cap = daily_cap
         self._tz = tz
         self._chunk_seconds = chunk_seconds
@@ -110,7 +110,9 @@ class SocialPerception:
             return
         used = await self._store.perception_used(since=since)
         for item in items:
-            units = self._units.get(item.person, ())
+            if not await self._may_read(item):
+                continue
+            units = await self._units_of(item.person)
             if item.expired:
                 # Its bytes went at the story bound before any read landed:
                 # nothing is left to read, and no day changes that.
@@ -141,6 +143,17 @@ class SocialPerception:
             for u in units:
                 spent = used.setdefault(u, {})
                 spent[item.origin] = spent.get(item.origin, 0) + calls
+
+    async def _may_read(self, item: Unperceived) -> bool:
+        """Asked right before each item: a batch takes minutes, and a no holds at once."""
+        # An item left out here is not settled: it is listed again once its poster allows it.
+        try:
+            return await self._store.still_readable(
+                network=item.network, item_id=item.item_id, person=item.person)
+        except Exception as exc:  # noqa: BLE001 - the message may name the person
+            log.warning("social perception: a poster's choice was not read: %s",
+                        type(exc).__name__)
+            return False
 
     def _calls_at_most(self, obj: MediaObject | None) -> int:
         """What reading one medium may cost, before it is read."""

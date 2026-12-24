@@ -112,7 +112,8 @@ class SqlDeliveryHistory:
         self._engine = engine
 
     async def read(
-        self, unit: str, intention: str, destination: str, *, occurrence: str | None = None,
+        self, unit: str, intention: str, destinations: Collection[str], *,
+        occurrence: str | None = None,
     ) -> DeliveryEvidence | None:
         async with self._engine.connect() as conn:
             await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -139,7 +140,7 @@ class SqlDeliveryHistory:
             else:
                 separate = sa.false()
             acts = await _acts(
-                conn, unit, {destination}, firing=False, separate=separate,
+                conn, unit, destinations, firing=False, separate=separate,
                 told_once=schedule is not None and schedule.stop_after_delivery,
             )
             rows = await _include_authorities(conn, unit, {intention: raw}, acts)

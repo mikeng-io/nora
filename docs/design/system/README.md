@@ -65,6 +65,7 @@ flowchart TB
 | **projection publisher** | the read-only copy of who and where is admitted, which every bridge checks before it captures | [platform](../platform/README.md#inbound) |
 | **public door** | Nora's API for people: sign-in, reads, operations and change notices | [callers](../api/callers.md#two-doors-one-api) |
 | **portal** | the pages, running wholly in the browser as a caller of the public door | [web](../web/README.md) |
+| **file server** | sending the portal's files and passing its calls on to the public door, from a network where it reaches nothing else | [web](../web/README.md#parts) |
 | **identity services** | sessions and credentials, who may do what, and client sign-ins | [identity](../identity/README.md), [sign-in](../web/sign-in.md) |
 | **position collector** | reading where people are, as the only holder of that provider's credentials | [presence](../presence/README.md) |
 | **analytics** | folding what was recorded into counts and baselines that can be recomputed | [observation](../cognition/observation.md#aggregates) |
@@ -124,7 +125,8 @@ with the turn it is owed, and the main process answers it.
   and a page Nora is asked to read is fetched by the web reader. Neither can reach her
   stores. An address the main process opens itself, for a picture or a link preview, may
   only be a public one.
-- **One door faces the internet.** People come in through the public door. The private
+- **One door faces the internet.** People come in through the public door, behind the file
+  server that sends them the pages. The private
   door, the stores and the helpers are reachable only inside the installation
   ([exposure](../../operations/exposure.md)).
 
@@ -138,7 +140,7 @@ everything once access is kept in them. The rest are **optional parts**.
 | left out | what follows |
 |---|---|
 | a platform's bridge | she is not on that platform |
-| the public door and the portal | she is met only in chat |
+| the public door, the portal and its file server | she is met only in chat |
 | the collector, voice or the computer | that capability is absent, and she does not offer it |
 | the web reader | pages are read through the configured search provider, or not at all |
 | the embedder | search is by words, not by meaning |

@@ -861,6 +861,9 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # settings, who sends its sign-in codes ([otp]) and answers its messages. Off by default. It needs
 # [identity] backend = "managed" and portal_origin. Files' bytes come only from [media.rustfs].
 
+# An installed release runs the door and the web app while it is enabled; host and port are then
+# the release's own.
+
 # enabled = false
 # host = "127.0.0.1"
 # port = 9111

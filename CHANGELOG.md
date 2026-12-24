@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.1](https://github.com/mikeng-io/nora/compare/v8.0.0...v8.0.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **bridge:** install the plugins where the config that enables them is read ([a66b82a](https://github.com/mikeng-io/nora/commit/a66b82a53051dfcaaec523297204651e2f87c5f6))
+
 ## [8.0.0](https://github.com/mikeng-io/nora/compare/v7.21.54...v8.0.0) (2026-12-24)
 
 

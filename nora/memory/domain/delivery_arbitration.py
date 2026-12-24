@@ -1,5 +1,6 @@
 """The recorded evidence required to arbitrate a scheduled delivery."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -19,5 +20,8 @@ class DeliveryEvidence:
 
 class DeliveryHistory(Protocol):
     async def read(
-        self, unit: str, intention: str, destination: str, *, occurrence: str | None = None,
-    ) -> DeliveryEvidence | None: ...
+        self, unit: str, intention: str, destinations: Collection[str], *,
+        occurrence: str | None = None,
+    ) -> DeliveryEvidence | None:
+        """`destinations` is every key of the one room the delivery would go to."""
+        ...

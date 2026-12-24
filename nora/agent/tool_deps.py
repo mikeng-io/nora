@@ -264,7 +264,7 @@ class ToolDeps:
         object.__setattr__(self, "_obs_off", _obs_off)
         by_id = self.dream_adaptor == COGNITION_ADAPTOR
         object.__setattr__(self, "by_id", by_id)
-        _route_person_names = _known_names(self.persons)
+        _route_person_names = _known_names(self.persons, getattr(self.room, "access", None))
         object.__setattr__(self, "_route_person_names", _route_person_names)
         _disclosed_live_addresses: set[str] = set()
         object.__setattr__(self, "_disclosed_live_addresses", _disclosed_live_addresses)
@@ -320,7 +320,7 @@ class ToolDeps:
         object.__setattr__(self, "_media_window", _media_window)
         video_on_tag = not (self.fire_turn or self.dream_adaptor or self.subagent_job)
         object.__setattr__(self, "video_on_tag", video_on_tag)
-        _search_person_names = _known_names(self.persons)
+        _search_person_names = _route_person_names
         object.__setattr__(self, "_search_person_names", _search_person_names)
         unwired_owners = (
             frozenset() if self.external_files is not None else frozenset({"file_fetch"})

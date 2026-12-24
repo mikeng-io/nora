@@ -11,11 +11,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.social_consent import SocialOff, who_is_off
 from nora.infra.sql.gallery_notices import holds_any, text_array
 from nora.infra.sql.held_media import shown_media
 from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM
 from nora.infra.sql.schema_gallery import SMALL_COPY
-from nora.media.adapters.held_items import SocialOff, who_is_off
 from nora.media.domain.gallery import (
     GalleryFilter,
     GalleryPlace,

@@ -58,6 +58,6 @@ def recognition(
     memory = importlib.import_module("nora.memory")
     return RecognitionWiring(*media.recognition(
         cfg.media.recognition, engine, references=references, blobs=blobs, metrics=metrics,
-        opted_out=LiveSet(persons.social_off_ids),
+        opted_out=LiveSet(persons.social_off_ids), social_off=access.live_social_off,
         sightings=memory.wire.sightings(engine, admission),
     ))
